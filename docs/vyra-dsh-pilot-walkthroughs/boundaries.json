@@ -1,0 +1,33 @@
+{
+  "name": "boundaries: bad args, concurrency, timeouts",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "no.such.action", "label": "unknown action", "expect": "error" },
+    { "action": "session.prompt", "args": {}, "label": "prompt with no sessionId", "expect": "error" },
+    { "action": "session.prompt", "args": { "sessionId": "s", "content": "" }, "label": "prompt with empty content", "expect": "error" },
+    { "action": "session.wait", "args": { "sessionId": "s", "timeoutMs": -5 }, "label": "negative timeout is clamped/ignored", "expect": "error" },
+    { "action": "team.op", "args": { "op": "no-such-op" }, "label": "unknown team op", "expect": "error" },
+    { "action": "team.op", "args": {}, "label": "team.op without an op", "expect": "error" },
+    { "action": "jobs.read", "args": {}, "label": "jobs.read without an id", "expect": "error" },
+    { "action": "jobs.kill", "args": {}, "label": "jobs.kill without an id", "expect": "error" },
+
+    { "action": "sandbox.setMode", "args": { "mode": "danger-full-access" }, "label": "forbidden: sandbox", "expect": "forbidden" },
+    { "action": "permission.setPreset", "args": { "preset": "danger-full-access" }, "label": "forbidden: permission", "expect": "forbidden" },
+    { "action": "approval.answer", "args": { "id": "x", "answer": "yes" }, "label": "forbidden: approval", "expect": "forbidden" },
+    { "action": "credentials.set", "args": { "key": "K", "value": "V" }, "label": "forbidden: credentials", "expect": "forbidden" },
+
+    { "action": "session.create", "capture": "a=sessionId", "label": "session 1" },
+    { "action": "session.create", "capture": "b=sessionId", "label": "session 2" },
+    { "action": "session.create", "capture": "c=sessionId", "label": "session 3" },
+    { "action": "session.prompt", "args": { "sessionId": "$a", "content": "Reply with: ONE" }, "label": "prompt 1" },
+    { "action": "session.prompt", "args": { "sessionId": "$b", "content": "Reply with: TWO" }, "label": "prompt 2" },
+    { "action": "session.prompt", "args": { "sessionId": "$c", "content": "Reply with: THREE" }, "label": "prompt 3" },
+    { "action": "session.wait", "args": { "sessionId": "$a", "timeoutMs": 120000 }, "label": "wait 1" },
+    { "action": "session.wait", "args": { "sessionId": "$b", "timeoutMs": 120000 }, "label": "wait 2" },
+    { "action": "session.wait", "args": { "sessionId": "$c", "timeoutMs": 120000 }, "label": "wait 3" },
+
+    { "action": "session.wait", "args": { "sessionId": "$a", "timeoutMs": 1 }, "label": "a 1ms wait on an idle session returns promptly" },
+
+    { "action": "pilot.actions", "label": "still healthy after all of that" }
+  ]
+}

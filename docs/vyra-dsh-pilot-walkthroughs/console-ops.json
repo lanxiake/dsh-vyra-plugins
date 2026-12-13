@@ -1,0 +1,93 @@
+{
+  "name": "console: catalogs, model select, settings, skills, mcp",
+  "stopOnFail": false,
+  "steps": [
+    {
+      "action": "console.model.list",
+      "label": "model catalog"
+    },
+    {
+      "action": "console.model.select",
+      "args": {
+        "provider": "ydy-ds",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "label": "select a model"
+    },
+    {
+      "action": "console.model.select",
+      "args": {
+        "provider": "nonexistent-provider",
+        "model": "nope"
+      },
+      "label": "a bogus model is refused",
+      "expect": "error"
+    },
+    {
+      "action": "console.settings.list",
+      "label": "settings pages"
+    },
+    {
+      "action": "console.settings.get",
+      "args": {
+        "ns": "agent-default-model"
+      },
+      "label": "read one settings namespace"
+    },
+    {
+      "action": "console.skill.list",
+      "label": "installed skills"
+    },
+    {
+      "action": "console.mcp.list",
+      "label": "mcp servers"
+    },
+    {
+      "action": "console.plugin.list",
+      "label": "plugin inventory"
+    },
+    {
+      "action": "console.plugin.setEnabled",
+      "args": {
+        "id": "include:llm-retry",
+        "enabled": false
+      },
+      "label": "disable an installed plugin",
+      "expect": "ok"
+    },
+    {
+      "action": "console.plugin.list",
+      "label": "it is off now"
+    },
+    {
+      "action": "console.plugin.setEnabled",
+      "args": {
+        "id": "include:llm-retry",
+        "enabled": true
+      },
+      "label": "re-enable it"
+    },
+    {
+      "action": "console.plugin.setEnabled",
+      "args": {
+        "id": "no-such-entry",
+        "enabled": true
+      },
+      "label": "unknown entry refused",
+      "expect": "error"
+    },
+    {
+      "action": "console.plugin.remove",
+      "args": {
+        "name": "not-installed-anywhere"
+      },
+      "label": "remove protected by confirm",
+      "expect": "confirm-required"
+    },
+    {
+      "action": "console.noSuchAction",
+      "label": "an unknown console action",
+      "expect": "error"
+    }
+  ]
+}

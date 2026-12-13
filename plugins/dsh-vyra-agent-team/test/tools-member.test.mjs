@@ -239,7 +239,7 @@ describe('导出面：memberTools(rt) 给出 3 个定义，每个都能被 regis
     try {
       const { rt } = makeRt({ root, db })
       const defs = memberTools(rt)
-      assert.deepEqual(defs.map((def) => def.name), ['team_update', 'team_post', 'team_ask'])
+      assert.deepEqual(defs.map((def) => def.name), ['team_update', 'team_post', 'team_ask', 'team_cancel'])
       for (const def of defs) {
         assert.equal(typeof def.description, 'string', `${def.name} 要有 description`)
         assert.ok(def.description.length > 0)
@@ -251,7 +251,7 @@ describe('导出面：memberTools(rt) 给出 3 个定义，每个都能被 regis
       const registered = []
       const agentCtx = { tools: { register: (def) => { registered.push(def.name); return () => undefined }, schemas: () => [] } }
       for (const def of defs) agentCtx.tools.register(def)
-      assert.deepEqual(registered, ['team_update', 'team_post', 'team_ask'])
+      assert.deepEqual(registered, ['team_update', 'team_post', 'team_ask', 'team_cancel'])
     } finally {
       db.close()
     }
@@ -290,15 +290,28 @@ describe('★ team_update：attempt_id 不匹配 → 拒绝，message 含 stale'
     }
   })
 
-  test('★ 缺 attempt_id：同样拒绝成 stale（不替你猜"大概是这一代"）', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 缺 attempt_id：拒绝，并给出可直接照抄的完整参数（不替你猜"大概是这一代"）', { timeout: TIMEOUT_MS }, async () => {
+    /**
+     * 2026-12-10 真机：文案曾经只说"令牌要么是这个要么是那个"，模型读不出
+     * "必须由我把它填进参数"，于是**原样重发同一个两键 JSON 到熔断**
+     * （会话日志里三次 `{"status":"in_progress","task_id":"k_..."}`）。
+     *
+     * 所以断言从"含 stale 这个词"改成三条更贴近病因的：
+     *   ① 必须点明是**缺字段**（不能只说是过期 —— 那会让模型"等下一次派活"）
+     *   ② 必须把令牌值本身写出来（它就在任务字段里，不是秘密）
+     *   ③ 必须给出可照抄的完整 JSON（含 attempt_id），这是模型能自救的关键
+     */
     const { root, db } = await makeTeam()
     try {
-      const { taskId } = await claimedTask(root)
+      const { taskId, attemptId } = await claimedTask(root)
       const { rt } = makeRt({ root, db })
       const { result } = await asAlice(memberTools(rt), 'team_update', { task_id: taskId, status: 'completed' })
       assert.equal(result.ok, false)
-      assert.equal(result.code, 'stale')
-      assert.match(result.message, /stale/)
+      assert.equal(result.code, 'stale', 'code 仍归到 stale：它确实是"凭据不成立"这一族')
+      assert.match(result.message, /缺参数|没有 attempt_id/u, '① 要点明是缺字段')
+      assert.ok(result.message.includes(attemptId), '② 把令牌值写出来，模型不用往回翻')
+      assert.match(result.message, /"attempt_id"/u, '③ 给出含 attempt_id 的可照抄 JSON')
+      assert.match(result.message, /team_post/u, '反复失败时的退路要写清（别继续重试）')
       assert.equal((await taskOnDisk(root, taskId)).status, 'in_progress', '状态不动')
     } finally {
       db.close()
@@ -1140,6 +1153,114 @@ describe('★ 收尾之后成员状态按名下任务回算', () => {
       })
       assert.equal(result.ok, true, JSON.stringify(result))
       assert.equal((await onDisk(root)).agents[ALICE].status, 'working', '★ 另一条还在跑，他仍在干活')
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// P2 / M3：team_cancel（取消自己名下的任意一条）
+// ===========================================================================
+
+describe('★ team_cancel：只能取消自己名下的，且真的停', () => {
+  test('★ 取消自己名下的 in_progress → cancelled、work stopped、会话被中断', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId } = await claimedTask(root, { status: 'in_progress' })
+      const workId = (await taskOnDisk(root, taskId)).outgoing?.workId
+      if (workId !== undefined) {
+        await mutateTeam(root, TEAM, (team) => { team.tasks[taskId].outgoing = { workId } })
+      }
+      const { rt } = makeRt({ root, db })
+      const cancelled = []
+      const registry = {
+        get: (id) => ({ id, status: 'running', cancel: (cause) => cancelled.push(cause) }),
+      }
+      const originalGet = rt.get
+      rt.get = (name) => (name === 'agents' ? registry : originalGet(name))
+      await mutateTeam(root, TEAM, (team) => { team.tasks[taskId].sessionId = SESSION[ALICE] })
+
+      const { result } = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId, reason: '用户要求停' })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.status, 'cancelled')
+      assert.equal(result.stoppedSession, true, '★ 会话被中断')
+      assert.deepEqual(cancelled, [{ kind: 'user' }])
+      const task = await taskOnDisk(root, taskId)
+      assert.equal(task.status, 'cancelled')
+      assert.equal(task.attemptId, null, '令牌清空：迟到的 team_update 不许改回去')
+      assert.equal(task.failure?.message, '用户要求停')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 取消**别人的**任务 → not-assignee，且任务一个字节都没动', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId } = await claimedTask(root, { assignee: BOB })
+      const { rt } = makeRt({ root, db })
+      const { result } = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'not-assignee')
+      const task = await taskOnDisk(root, taskId)
+      assert.equal(task.status, 'in_progress', '别人的活不动')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 取消已 completed 的任务 → 幂等成功，work 不动', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId } = await claimedTask(root, { status: 'completed' })
+      const { rt } = makeRt({ root, db })
+      const { result } = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId })
+      assert.equal(result.ok, true)
+      assert.equal(result.alreadyTerminal, true)
+      assert.equal(result.status, 'completed', '终态不变')
+      assert.equal(result.settledWork, false)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 重复取消 → 第二次幂等（不报错、不重复结算）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId } = await claimedTask(root, { status: 'in_progress' })
+      const { rt } = makeRt({ root, db })
+      const first = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId })
+      const second = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId })
+      assert.equal(first.result.ok, true)
+      assert.equal(second.result.ok, true, JSON.stringify(second.result))
+      assert.equal(second.result.alreadyTerminal, true)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 取消 pending 的任务 → 不用停会话（它还没开）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { taskId } = await claimedTask(root, { status: 'pending' })
+      const { rt } = makeRt({ root, db })
+      const { result } = await asAlice(memberTools(rt), 'team_cancel', { task_id: taskId })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.stoppedSession, false, '没有会话可停')
+      assert.equal((await taskOnDisk(root, taskId)).status, 'cancelled')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('task_id 缺失 / 不存在 → 明确拒绝', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      const { rt } = makeRt({ root, db })
+      const defs = memberTools(rt)
+      assert.equal((await asAlice(defs, 'team_cancel', {})).result.code, 'unknown-task')
+      assert.equal((await asAlice(defs, 'team_cancel', { task_id: 'k_deadbeef' })).result.code, 'unknown-task')
     } finally {
       db.close()
     }

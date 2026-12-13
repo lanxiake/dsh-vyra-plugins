@@ -17,7 +17,6 @@ import { fileURLToPath } from 'node:url'
 import { collapsePackageOwnerDuplicates } from './collapse-package-owner.mjs'
 import { CATEGORY_ORDER, normalizeCategory } from '../web/src/logic/categories.js'
 import { compareVersions } from '../web/src/logic/versions.js'
-import { SITE } from '../web/src/logic/site.js'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const OWN_INDEX = join(ROOT, 'docs', 'index.json')
@@ -152,8 +151,9 @@ function fromOwn(item) {
     install: { method: 'dsh-plugin-add', spec: item.name },
     sources: ['vyra'],
     verified: true,
-    // 自有插件 = 作者是本站 owner；第三方快照保持原名收录，不算「出品」
-    featured: owner === SITE.owner,
+    // Vyra 出品 = Vyra 索引源收录的全部条目（plugins/ 目录下的插件）。
+    // 不以 author 字段判断：第三方作者的快照同样由本站收录与维护，属于 Vyra 出品。
+    featured: true,
   }
 }
 

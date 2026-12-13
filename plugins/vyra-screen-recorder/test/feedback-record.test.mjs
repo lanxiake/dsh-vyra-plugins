@@ -1,0 +1,68 @@
+/**
+ * 录屏反馈回归：
+ *   1. 「整个桌面」直接开录，不再强制进框选；框选是它行上的次操作
+ *   2. 框选时选区保持原色，只有选区之外压暗
+ *   3. 录制计时条不进成片（编码时抹掉），但人看得见、点得停
+ *   4. Agent 录制同样能停，且同样抹掉计时条
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const source = readFileSync(path.join(here, '..', 'src', 'client.body.js'), 'utf8')
+const host = readFileSync(path.join(here, '..', 'index.js'), 'utf8')
+
+test('整个桌面直接开录，不再先框选', () => {
+  // 整屏分支必须调用 startRecording，而不是 openRegionCapture。
+  const branch = source.indexOf("choice.type === 'desktop' && virtual")
+  assert.ok(branch > 0, '缺少「整个桌面」直接开录的分支')
+  // 只看这条分支自己的身体：到它自己的 return 为止。
+  const end = source.indexOf('return', branch)
+  const block = source.slice(branch, end)
+  assert.match(block, /startRecording\(/, '整屏没有直接开录')
+  assert.doesNotMatch(block, /openRegionCapture\(/, '整屏分支仍在进框选')
+})
+
+test('自定义区域不再单列一行', () => {
+  // 不能有独立的「自定义区域」行按钮；框选改成挂在整屏行上。
+  assert.doesNotMatch(source, /className: 'vsr-row vsr-row-custom'/, '仍残留独立的「自定义区域」行')
+  assert.match(source, /vsr-row-pick/, '缺少挂在整屏行上的框选按钮')
+})
+
+test('框选时选区保持原色（压暗不再排除录屏稿）', () => {
+  const dimAt = source.indexOf("ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'")
+  assert.ok(dimAt > 0)
+  // 压暗条件的上一段不能出现 !isRegion：那会让整块屏幕连选区一起变暗。
+  const before = source.slice(Math.max(0, dimAt - 500), dimAt)
+  assert.doesNotMatch(before.slice(-260), /sel && !isRegion/, '录屏框选仍整屏压暗')
+})
+
+test('计时条在编码时被抹掉', () => {
+  assert.match(source, /function pillRectsFor\(/, '缺少计时条位置计算')
+  assert.match(source, /function eraseRegions\(/, '缺少抹除实现')
+  assert.match(source, /eraseRegions\(ctx, pillRects/, '编码循环没有调用抹除')
+})
+
+test('计时条可点停止；agent 录制也能停', () => {
+  assert.match(source, /async function stopAgentRecording\(/, '缺少 Agent 录制停止')
+  assert.match(source, /\/agent\/stop/, '没有调用宿主的 agent 停止路由')
+  // AgentPill 必须有停止按钮，否则用户看得见停不下。
+  const pillAt = source.indexOf('function AgentPill(')
+  const pill = source.slice(pillAt, pillAt + 900)
+  assert.match(pill, /vsr-rec-stop/, 'Agent 计时条没有停止按钮')
+  assert.match(pill, /stopAgentRecording/, 'Agent 停止按钮没有接上处理')
+})
+
+test('点停止不会被 phase 守卫吞掉', () => {
+  assert.match(source, /let stopping = false/, '缺少 stopping 守卫')
+  assert.match(source, /if \(stopping\) return/, '重复点击没有去重')
+})
+
+test('Agent 录制带上解析后的录制矩形', () => {
+  assert.match(host, /function agentCaptureRect\(/, 'Host 缺少录制矩形解析')
+  assert.match(host, /captureRect: agentCaptureRect/, 'agent 状态没有回传 captureRect')
+  assert.match(source, /capture: \{ rect: agentRun\.rect/, 'agent 编码没有带上矩形')
+})

@@ -41,6 +41,7 @@
  */
 import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
+import { stopLiveTask } from '../session/stop.js'
 import { newTaskId } from '../ids.js'
 import { appendEvent, readEvents } from '../state/events.js'
 import { __addTask } from '../state/team.js'
@@ -107,9 +108,298 @@ const TERMINAL_WORK_STATUS = new Set(['done', 'failed', 'stopped'])
 /** "任务还开着"的三个状态（`group.js` 的 `OPEN_TASK_STATUS`：**含 `pending`**）。 */
 const OPEN_TASK_STATUS = new Set(['pending', 'claimed', 'in_progress'])
 
+/**
+ * 同一会话里"同一工具 + 同一参数"连续重复了几次（熔断的计数）。
+ *
+ * ## 为什么需要它（这是 2026-12-07 事故的最后一道闸）
+ *
+ * 宿主自己有重复调用告警（`Repeated tool call detected`），但它有两个缺口：
+ * ① 只提醒、不拦；② 第 3 次之后**告警本身也不再触发**。
+ * 于是"模型发不出不同参数"这件事没有任何东西能止住它 —— 那次跑了 135 步、198 秒，
+ * 直到人手动 abort。
+ *
+ * 这里按**会话 × 工具 × 参数指纹**计数，达到 {@link REPEAT_LIMIT} 就抛硬错误并要求
+ * 换路线。计数放在 `rt` 上的一个 WeakMap 里（不落盘：它是一个进程内的看门狗，
+ * 重启后重新计数是正确的）。
+ *
+ * ## 为什么按"连续"而不是"累计"
+ *
+ * 用户可能真的要对同一条任务追加两次同长度证据 —— 但那时中间会夹着别的调用。
+ * 只有**连续**同一参数才说明"模型卡住了"。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ * @param {unknown} args
+ * @returns {{ count: number, tripped: boolean }}
+ */
+function noteRepeat(rt, sessionId, toolName, args) {
+  if (typeof sessionId !== 'string' || sessionId === '') return { count: 0, tripped: false }
+  if (rt === null || typeof rt !== 'object') return { count: 0, tripped: false }
+  // 每个 rt 一份表（Not a WeakMap 键：rt 可能是普通对象；用 Symbol 挂，避免与别处键冲突）。
+  const table = rt[REPEAT_STATE] ?? (rt[REPEAT_STATE] = new Map())
+  let fingerprint
+  try {
+    fingerprint = stableFingerprint(args)
+  } catch {
+    fingerprint = ''
+  }
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key)
+  const count = previous !== undefined && previous.fingerprint === fingerprint ? previous.count + 1 : 1
+  /**
+   * ★ 第二道闸：**窗口内同工具失败次数**（不要求逐字节相同）。
+   *
+   * 「开发」审查指出的漏洞：只按"连续同一参数"计数时，模型只要在 `task_id` / `note` 上
+   * 做一点点噪声扰动（多一个空格、换个 note 文案），熔断就形同虚设 —— 每次都是"新参数"，
+   * 计数永远回到 1。
+   *
+   * 所以除了「同一指纹连续 N 次」，再加「同一工具连续 N 次**都失败**」。
+   * 后者由调用方在失败时通过 {@link noteToolFailure} 记；成功则清零
+   * （成功的调用证明模型没卡住）。
+   */
+  const failures = previous !== undefined && Array.isArray(previous.failures) ? previous.failures : []
+  table.set(key, { fingerprint, count, failures })
+  return { count, tripped: count >= REPEAT_LIMIT, failures: failures.length }
+}
+
+/**
+ * 记一次"同一工具失败"（不看参数是否相同）。
+ *
+ * 这是熔断的**第二道闸**（见 {@link noteRepeat}）：它防的是"模型每次微调参数但都失败"
+ * 那种情况 —— 逐字节指纹判不出来，但"连续 N 次失败"判得出来。
+ *
+ * 成功时由 {@link clearToolFailures} 清零：一次成功就说明没卡住。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ * @returns {{ failures: number, tripped: boolean }}
+ */
+function noteToolFailure(rt, sessionId, toolName) {
+  if (typeof sessionId !== 'string' || sessionId === '') return { failures: 0, tripped: false }
+  if (rt === null || typeof rt !== 'object') return { failures: 0, tripped: false }
+  const table = rt[REPEAT_STATE] ?? (rt[REPEAT_STATE] = new Map())
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key) ?? { fingerprint: '', count: 0, failures: [] }
+  const failures = [...(Array.isArray(previous.failures) ? previous.failures : []), nowOf(rt)]
+  // 只留最近 `FAILURE_WINDOW` 条：这个闸看的是"最近连续几次"，不是历史总量。
+  while (failures.length > FAILURE_WINDOW) failures.shift()
+  table.set(key, { ...previous, failures })
+  return { failures: failures.length, tripped: failures.length >= FAILURE_WINDOW }
+}
+
+/** 同一工具连续失败多少次算"卡住了"（比逐字节熔断宽一档：噪声扰动也算）。 */
+const FAILURE_WINDOW = 4
+
+/**
+ * 一次成功 → 清零失败计数。
+ *
+ * 不清的话，一次长会话里零散的正常失败（stale / terminal）会累积到窗口上限，
+ * 把一条**正常工作**的会话误熔断。
+ *
+ * @param {object} rt
+ * @param {string} sessionId
+ * @param {string} toolName
+ */
+function clearToolFailures(rt, sessionId, toolName) {
+  if (typeof sessionId !== 'string' || sessionId === '' || rt === null || typeof rt !== 'object') return
+  const table = rt[REPEAT_STATE]
+  if (table === undefined) return
+  const key = `${sessionId}\u0000${toolName}`
+  const previous = table.get(key)
+  if (previous === undefined) return
+  table.set(key, { ...previous, failures: [] })
+}
+
+/**
+ * 参数的稳定指纹：键排序后序列化。
+ *
+ * 为什么不用 `JSON.stringify(args)`：同一个参数集在不同轮次里键序可能不同
+ * （模型生成 JSON 的键序并不稳定），那样"逐字节相同"就判不出来，熔断会漏。
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function stableFingerprint(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map(stableFingerprint).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableFingerprint(value[key])}`).join(',')}}`
+}
+
+/**
+ * 连续同一参数多少次算"卡住了"。
+ *
+ * ## ⚠️ 内存计数在重启后归零（「开发」审查指出的高风险项，2026-12-07）
+ *
+ * 这个计数器挂在 `rt` 的 Symbol 上 —— **进程内**。重启就归零，于是长会话 / 多次重启时
+ * "132 次同样的调用"照样可能复发（每次重启又白送 3 次）。
+ *
+ * 所以 {@link noteRepeat} 之外还有一道**持久**闸：熔断一旦触发，就把
+ * `agent.blocked` 标在名册上（走 `lib/failure-class.js` 已有的那条路径），
+ * 重启后仍然拦着 —— 那种状态只有"下一轮健康 `turn/end`"或用户手动解除才会清掉。
+ */
+const REPEAT_LIMIT = 3
+
+/** 挂在 `rt` 上的熔断状态（Symbol 键，不与装配层别的字段抢名字）。 */
+const REPEAT_STATE = Symbol.for('dsh-vyra-agent-team.repeat-state')
+
+/**
+ * 熔断触发后**落盘**的那条阻塞标记的原因码。
+ *
+ * 用 `failure-class.js` 认得的 `needs-user` 族：它要求"人来处理"，正好对应
+ * "这个成员在打转，需要人看一眼"。
+ */
+const REPEAT_BLOCK_REASON = 'tool-loop'
+
+/**
+ * 熔断触发时把"这个成员在打转"**落盘**（跨重启的持久闸）。
+ *
+ * ## 为什么内存计数不够
+ *
+ * `noteRepeat` 的表挂在 `rt` 的 Symbol 上，进程内、重启即归零。于是"每次重启又白送
+ * 3 次同样的死循环"—— 长会话 / 频繁重启下，那次 132 次的事故照样可能复发。
+ *
+ * `agent.blocked` 是**名册上的持久标记**：`lib/failure-class.js` 的
+ * `shouldBlockMember` 认它，调度器据此不再给这个成员派活；面板的 `needs-attention`
+ * 徽标也会亮。清它只有两条路：下一轮健康 `turn/end`，或用户手动解除
+ *（`clear-member-block`）。这正是"需要人看一眼"该有的语义。
+ *
+ * ## 失败不挡熔断
+ *
+ * 写名册可能失败（只读窗口 / 锁冲突）。那时**仍然抛熔断错误**（主作用），
+ * 只留一行 warn —— 内存计数这一轮还是有效的，下次重启后才会失去保护。
+ *
+ * @param {object} rt
+ * @param {object} exec - 工具执行上下文（取会话 id 定位成员）
+ * @param {number} count
+ * @returns {Promise<void>}
+ */
+async function markRepeatBlocked(rt, exec, count) {
+  const sessionId = sessionIdOf(exec)
+  if (sessionId === null) return
+  if (typeof rt?.locate !== 'function' || typeof rt?.mutateTeam !== 'function') return
+  let where
+  try {
+    where = await rt.locate(sessionId)
+  } catch {
+    return
+  }
+  if (where === null || typeof where !== 'object' || !filled(where.teamId) || !filled(where.agentId)) return
+  try {
+    await rt.mutateTeam(where.teamId, (fresh) => {
+      const record = isRecord(fresh?.agents?.[where.agentId]) ? fresh.agents[where.agentId] : undefined
+      if (record === undefined || record.status === 'removed') return
+      // 已经有标记时**不覆盖**（保住最初那条原因 —— 它是排查的线索）。
+      if (isRecord(record.blocked)) return
+      fresh.agents[where.agentId] = {
+        ...record,
+        blocked: {
+          reason: REPEAT_BLOCK_REASON,
+          message: `连续 ${count} 次用完全相同的参数调用 team_update：模型很可能卡在工具参数上，`
+            + '需要人看一眼（通常是工具契约太松，或这次的任务描述让它无从下手）。',
+          at: nowOf(rt),
+          by: 'tool-loop-breaker',
+        },
+      }
+    })
+    logLine(rt, `熔断已落盘：成员 ${where.agentId} 标成 blocked（reason=${REPEAT_BLOCK_REASON}）`)
+  } catch (error) {
+    if (typeof rt?.warn === 'function') {
+      rt.warn(`agent-team: 熔断的持久标记写不进去（不影响本次熔断）：${String(error?.message ?? error)}`)
+    }
+  }
+}
+
+/**
+ * 一行工具级日志（用户 2026-12-07 第 2 条：「需要尽量打印运行日志，好进行排查和判断」）。
+ *
+ * ## 为什么死循环那次只能靠人肉解析 851KB 的 jsonl
+ *
+ * 因为**成功的调用不留痕、失败的调用只回给模型、日志里什么都没有**。排查的人只能看结果，
+ * 看不到"它在反复调同一个东西"。
+ *
+ * 现在每次 `team_update` 都至少留一行（工具名 + 参数 + 结果 + 连续重复次数）。一个正在打转
+ * 的会话会在日志里变成十几行一模一样的东西 —— 那是**最容易看懂**的信号。
+ *
+ * ## 为什么只是控制台，不写事件账本
+ *
+ * 事件账本是**业务历史**（群消息、任务变更），往里面塞调试日志会污染 `log-tail` 与快照的
+ * 事件流。控制台 + `rt.log` 是宿主本来就有的观察面，够了。
+ *
+ * @param {object} rt
+ * @param {string} message
+ */
+function logLine(rt, message) {
+  // ① 结构化通道优先（与 `group.js` 的 `logAt` 同一个出口）：`rt.log.log(level, event, ctx)`。
+  //    宿主日志面板按 level 过滤，结构化那条才能被正确归类。
+  try {
+    if (rt?.log && typeof rt.log.log === 'function') {
+      rt.log.log('info', message, { scope: 'tool', tool: 'team_update' })
+      return
+    }
+  } catch {
+    // 落到下面。
+  }
+  if (typeof rt?.log === 'function') {
+    try {
+      rt.log(`agent-team: ${message}`)
+      return
+    } catch {
+      // 落到下面的 warn。
+    }
+  }
+  if (typeof rt?.warn === 'function') {
+    try {
+      rt.warn(`agent-team: ${message}`)
+    } catch {
+      // 日志失败绝不冒泡 —— 它是观察工具，不是功能的一部分。
+    }
+  }
+}
+
 /** 判别式拒绝（不抛）。 */
 function refusal(code, message, extra = {}) {
   return { ok: false, code, message, ...extra }
+}
+
+/**
+ * **硬**拒绝：抛出去，让宿主把它变成 `isError: true` 的工具错误。
+ *
+ * ## 为什么需要它（2026-12-07 的真机事故）
+ *
+ * `refusal()` 返回的是 `{ ok: false, message }` —— 宿主认为「工具**成功执行**了，
+ * 结果里 `ok` 是 false」。模型收到的是 `isError: false` 的一条**普通文本**，于是它的
+ * 合理决策是"我少了个字段，补上再试一次"。
+ *
+ * 真机后果：一个 Lead 会话为了收尾一条问句任务，**132 次**重复 `team_update({task_id})`，
+ * 参数逐字节相同，198 秒后被用户手动 abort。模型每一轮 reasoning 都在写"这次一定带
+ * status"，但约束解码让它稳定输出最短合法 JSON —— 它**发不出**不同参数。
+ *
+ * 软错误 + 无熔断 = 一个稳定的死循环。所以凡是**「参数与意图明显不符、且重试同一个调用
+ * 必然同样失败」**的那一类，都必须用硬错误：让模型看到"这是一次失败"，走错误分支
+ * （换工具 / 换路线 / 止损），而不是"再试一次"。
+ *
+ * ## 判据（只有这几类用硬错误，其余仍走 `refusal`）
+ *
+ * | 情况 | 硬错误？ | 理由 |
+ * |---|---|---|
+ * | `task_id` / `status` / `note` 全给不全，什么也做不了 | **是** | 重试同一个参数必然同样失败 |
+ * | 参数本身合法、只是业务状态不许（stale / terminal / 不是你的活） | 否 | 模型读文案能改（换任务 / 等下一次派活） |
+ *
+ * @param {string} code
+ * @param {string} message
+ * @param {object} [extra]
+ * @returns {never}
+ */
+function hardRefusal(code, message, extra = {}) {
+  const error = new Error(message)
+  error.name = 'AgentTeamToolError'
+  // 宿主只看"抛没抛"，但把结构化字段挂上去便于日志与测试断言。
+  error.code = code
+  error.detail = { ok: false, code, message, ...extra }
+  throw error
 }
 
 /** 非空字符串。 */
@@ -256,18 +546,63 @@ function teamUpdateTool(rt) {
     description:
       '上报你手上这条活的进度。status 只能按 pending → claimed → in_progress → completed/failed 走'
       + '（不能从 claimed 直达 completed）。必须带上你收到的那枚 attempt_id（过期了就报不进去）。'
-      + '任务已经结束后，仍然可以用 note 追加一条证据（不会重新开工）。',
+      + '任务已经结束后，仍然可以用 note 追加一条证据（不会重新开工）。'
+      + '**status 与 note 至少给一个**，只给 task_id 会被直接拒绝。',
     parameters: {
       type: 'object',
       properties: {
         task_id: { type: 'string', description: '任务 id（派活消息里给的那条）' },
         attempt_id: { type: 'string', description: '这一代的令牌（派活消息里给的）；追加证据时也要' },
-        status: { type: 'string', enum: ['claimed', 'in_progress', 'completed', 'failed', 'cancelled'], description: '目标状态' },
+        // `status` 是**硬必填**（见下方说明）。`'note'` 是哨兵值：语义为"只追加证据、
+        // 不改任务状态"，用来替代原先 `anyOf` 里那条"只给 note"的分支 —— 约束解码对
+        // `anyOf` 不可靠，而 enum 里的一个值一定可靠。
+        status: { type: 'string', enum: ['claimed', 'in_progress', 'completed', 'failed', 'cancelled', 'note'], description: '目标状态；只想追加证据、不改状态时填 note' },
         summary: { type: 'string', description: '完成时的一句话结论（父亲会话会读它）' },
         error: { type: 'string', description: '失败时的原因' },
         note: { type: 'string', description: '追加一条证据 / 备注（任务结束后也能写）' },
       },
-      required: ['task_id'],
+      // ★ `task_id` 之外**必须**再给一个能落地的东西，否则这次调用什么也做不了。
+      //
+      //   曾经 `required` 只有 `task_id`，于是约束解码下模型稳定生成"最短合法参数" =
+      //   `{"task_id":"k_xxx"}`，而工具回一句软错误"既没有 status 也没有 note"。
+      //   真机后果（2026-12-07，会话 v4.jsonl）：一个 Lead 会话 135 步里 **132 步**在重复
+      //   这同一个调用，参数逐字节相同，198 秒后被用户手动 abort，任务卡永远停在 working。
+      //
+      //   约束解码（constrained decoding）会收敛到"满足 schema 的最短输出"，所以
+      //   **schema 是唯一可靠的约束点**：模型不必"想起来"带 status，schema 逼它带。
+      //
+      //   ⚠️ **2026-12-09 实测：`anyOf` 这层约束没有生效。**
+      //
+      //   上一版用的是
+      //       anyOf: [ { required: ['status'] }, { required: ['note'] } ]
+      //   注释当时写"这是标准写法，且各家解码器都支持" —— 那句话是**错的**，至少在本宿主上不成立。
+      //   真机日志（member.js 自己的 noteRepeat 计数）：
+      //       team_update 拒绝（缺 status/note）task_id=k_ae6aa466 参数={"task_id":"k_ae6aa466"} 连续第 1 次
+      //   `JSON.stringify` 是逐字回显，所以那不是"钩子把字段丢了"，是模型**真的只生成了 task_id**。
+      //   连发 4 次 → 触发熔断 → 成员 a_f37a89c1 被标 blocked（reason=tool-loop），
+      //   Lead 在群里报"team_update 连续报参数不合格，钩子似乎把我的 status/note 丢掉了"。
+      //   用户看到的则是"团队卡住了"，而根因是 schema 层没约束住。
+      //
+      //   修法：把"至少一个"改成**两个互相独立的必填**里挑一个不可能被省掉的形式 ——
+      //   直接用 `required: ['task_id', 'status']` 把 status 变成硬必填。
+      //
+      //   代价与取舍：`status` 的 enum 里补上 `'note'` 这个哨兵值，语义是"我只追加证据、
+      //   不改状态"。这样"只写 note"的场景仍然走得通，而 schema 里没有任何可选分支，
+      //   约束解码没有"省略"的空间。
+      // ★ `attempt_id` 也必须是**硬必填**（2026-12-10 真机第二次根因）。
+      //
+      //   上面那段注释把机制说透了：约束解码会收敛到"满足 schema 的最短输出"，
+      //   而只有 `required` 里的字段才不会被省掉。`status` 修好之后，模型稳定生成的是
+      //
+      //       {"task_id":"k_...","status":"completed"}      ← 没有 attempt_id
+      //
+      //   于是它在"缺 attempt_id"上打转：文案越清楚（我把令牌值、照抄样例都写进去了），
+      //   它越明白自己缺一个字段，但**它的输出通道里那个字段根本不存在**。
+      //   真机表现：成员在 summary 里写"我的工具参数里没有 attempt_id 这个字段可填"。
+      //
+      //   所以把它加进 required。空串是合法值，留给"任务已结算、令牌已清空"时
+      //   纯追加证据（只传 note）那条路 —— 那条路本来就不校验令牌。
+      required: ['task_id', 'attempt_id', 'status'],
       additionalProperties: false,
     },
     output: {
@@ -289,6 +624,44 @@ function teamUpdateTool(rt) {
       },
     },
     async execute(args, exec) {
+      const sessionKey = sessionIdOf(exec)
+      // ★ 熔断（第一道）：同一会话、同一工具、同一参数连续第 N 次 → 硬错误 + 明确出口。
+      //   宿主自带的重复告警只提醒、不拦，而且第 3 次之后连提醒也没有（见 `noteRepeat`）。
+      const repeats = noteRepeat(rt, sessionKey, 'team_update', args)
+      // ★ 熔断（第二道）：同一工具**连续失败** N 次（不看参数是否相同）。
+      //   防的是"模型每次微调参数但都失败"—— 逐字节指纹判不出来，失败计数判得出来。
+      const failures = noteToolFailure(rt, sessionKey, 'team_update')
+      if (repeats.count > 1) {
+        // 每次重复都留痕：这是排查死循环**最直接**的那条线索（132 次同样的调用）。
+        // 这里还不知道 teamId（要 locate），所以事件留给后面的失败路径写；
+        // 控制台这一行不带 teamId 也够定位。
+        logLine(rt, `team_update 第 ${repeats.count} 次连续相同参数 task_id=${String(args?.task_id ?? '')}（连续失败 ${failures.failures} 次）`)
+      }
+      if (failures.tripped) {
+        logLine(rt, `team_update 熔断（失败窗口）：连续 ${failures.failures} 次失败，参数一直在变`)
+        await markRepeatBlocked(rt, exec, failures.failures)
+        hardRefusal(
+          MEMBER_TOOL_CODE.INVALID_TRANSITION,
+          `【已熔断】你已经连续 ${failures.failures} 次调用 team_update 都失败了（参数虽然不同，但没有一次成功）。`
+            + '继续试下去不会好转。请改用 team_post 把当前进展说明到群里并结束本回合；'
+            + '如果你判断这条任务本来就不需要改状态，直接结束即可。',
+          { failures: failures.failures },
+        )
+      }
+      if (repeats.tripped) {
+        logLine(rt, `team_update 熔断：连续 ${repeats.count} 次相同参数 task_id=${String(args?.task_id ?? '')}，已要求模型换路线`)
+        // ★ **落盘**再抛（「开发」审查的高风险项）：内存计数重启就归零，落盘的
+        //   `agent.blocked` 才跨重启。写失败不挡熔断本身 —— 抛错才是主作用。
+        await markRepeatBlocked(rt, exec, repeats.count)
+        hardRefusal(
+          MEMBER_TOOL_CODE.INVALID_TRANSITION,
+          `【已熔断】你连续第 ${repeats.count} 次用**完全相同的参数**调用 team_update，`
+            + '继续这样调用不会得到不同结果。请立刻改用 team_post 把当前进展说明到群里并结束本回合；'
+            + '如果这条任务本来就不需要改状态，直接结束即可。不要再调用 team_update。',
+          { repeats: repeats.count },
+        )
+      }
+
       const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
       if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要上报哪一条？')
 
@@ -320,30 +693,100 @@ function teamUpdateTool(rt) {
       //    这样"上一代的那个人"补得进去，"谁都不知道令牌的人"补不进去。
       //    带 `status` 的上报必须与**当前**令牌逐字相等。
       const attemptId = typeof args?.attempt_id === 'string' ? args.attempt_id : ''
-      const status = typeof args?.status === 'string' ? args.status : ''
+      /**
+       * `'note'` 是 schema 里的**哨兵值**，不是真状态（见该工具 `parameters` 的注释）。
+       *
+       * 它存在的唯一理由：`status` 变成硬必填之后，"只想追加一条证据、不改状态"
+       * 这个场景仍然需要一条合法路径。在这里就把它抹成"没有给 status"，
+       * 后面所有状态机逻辑（终态判定、`transitionError`）都不必知道它存在。
+       */
+      const rawStatus = typeof args?.status === 'string' ? args.status : ''
+      const status = rawStatus === 'note' ? '' : rawStatus
       const note = typeof args?.note === 'string' ? args.note.trim() : ''
       const summary = typeof args?.summary === 'string' ? args.summary : ''
       const error = typeof args?.error === 'string' ? args.error : ''
       const appendOnly = status === '' && note !== ''
 
       if (status === '' && note === '') {
-        return refusal(
+        // ★ 硬错误（见 `hardRefusal` 的注释）。而且**把收到的参数原样回显** —— 模型
+        //   反复重试时的核心错觉是"我明明带了 status"。回显它实际收到的 JSON，模型
+        //   才可能意识到"我发出去的就是没有"，而不是继续相信自己带了。
+        //
+        // 回显必须**逐字**（`JSON.stringify` 收到的对象），不要做任何美化或补全：
+        //   一旦补上"缺 status"，就正好强化了那个错觉。
+        logLine(rt, `team_update 拒绝（缺 status/note）task_id=${taskId} 参数=${JSON.stringify(args ?? {})} 连续第 ${repeats.count} 次`)
+        hardRefusal(
           MEMBER_TOOL_CODE.INVALID_TRANSITION,
-          '既没有 status 也没有 note：要上报什么都写出来（status 改状态，note 追加一条证据）。',
-          { taskId },
+          `【参数不合格】你这次发来的参数是 ${JSON.stringify(args ?? {})}，只有 task_id，`
+            + '既没有 status 也没有 note —— 这样的调用什么也做不了。'
+            + '请重新调用一次，并在同一个 JSON 里**同时**写入 status（改状态）或 note（追加证据）之一。'
+            + '例：' + JSON.stringify({ task_id: taskId || 'k_xxx', attempt_id: '<你收到的令牌>', status: 'completed', summary: '一句话结论' })
+            + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
+          { taskId, received: args ?? {} },
         )
       }
 
       if (attemptId === '') {
+        /**
+         * 空串的两种情形要分开：
+         *
+         * 1. **纯追加证据（只传 note、不改状态）** —— 这是模块注释里承诺过的能力：
+         *    "终态任务补得进去"。任务结算时 `attemptId` 会被清空（`scheduler` 的结算路径），
+         *    那条任务自己的会话此后**拿不出任何令牌**。要求令牌就等于让这条能力永不可达
+         *    （2026-12-02 评审 B-2 点过这个自相矛盾：能力承诺了，判据把它锁死）。
+         *    纯追加不改变状态，方向安全，所以不校验令牌 —— 与 `team_cancel` 同理。
+         *
+         * 2. **带 status 的上报** —— 仍然必须带令牌，否则任何人都能改任何任务的状态。
+         *    这里回一句能照抄的完整参数。
+         */
+        if (appendOnly) {
+          // 走到下面共用落盘路径即可；`nextStatus` 会是 null，只追加 evidence。
+        } else {
+          // ★ 2026-12-10 真机：模型漏带 attempt_id 时会**原样重发**到熔断。
+          //
+          //   会话日志里它连发三次 `{"status":"in_progress","task_id":"k_..."}`
+          //   —— 令牌字段整个没有。只描述"令牌是哪一个"不够，模型（弱模型尤其）
+          //   读不出「必须由我把它填进参数里」；后来 `attempt_id` 进了 `required`
+          //   才从输出层根治，这段文案是第二道保险：给一条改一个字就能用的样例。
+          const tokenHint = task.attemptId ?? ''
+          const example = JSON.stringify({
+            task_id: taskId || 'k_xxx',
+            attempt_id: tokenHint === '' ? '<派活消息里给你的那枚令牌>' : tokenHint,
+            status: 'completed',
+            summary: '一句话结论',
+          })
+          return refusal(
+            MEMBER_TOOL_CODE.STALE,
+            `【缺参数】你这次发来的参数里 attempt_id 是空的 —— 这不是"令牌过期"，是**少填了一个必填字段**，重发同样的参数永远还是这个结果。`
+              + `这一单当前的令牌是 ${tokenHint === '' ? '（任务已结算，没有令牌；要补话请只传 note）' : tokenHint}。`
+              + '请**原样照抄**下面这一行，只改 status 与 summary 里的内容：'
+              + example
+              + '。如果你已经连续两次发出同样的参数，说明你无法生成额外字段 —— 那时请改用 team_post 说明情况并结束本回合，不要继续重试。',
+            { taskId, currentAttemptId: task.attemptId ?? null, received: args ?? {} },
+          )
+        }
+      }
+      // ★ 纯追加证据（只 note、不改状态）在**令牌为空**时放行，但**带了错误令牌仍拒绝**。
+      //
+      //   为什么区分"空"与"错"：
+      //   - 空 = "我这条会话拿不到令牌"（终态结算后令牌被清空），这正是
+      //     模块注释承诺过的"终态任务补得进去"。方向安全（不改状态），放行。
+      //   - 错 = "我给了一个不属于这一代的令牌"。这不是缺信息，是**主张错误**：
+      //     它可能是别的任务/别人那一代的令牌，放行就等于让 stale 的调用往这条
+      //     工作记录里写东西（`tools-member.test.mjs` 有专门的用例钉这一点）。
+      const known = attemptId === ''
+        || task.attemptId === attemptId
+        || (Array.isArray(task.evidence) && task.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
+      const appendWithNoToken = appendOnly && attemptId === ''
+      if (!known && !appendWithNoToken) {
         return refusal(
           MEMBER_TOOL_CODE.STALE,
-          `stale：没有带 attempt_id。这一单的令牌要么是 ${task.attemptId ?? '（已结算，没有令牌）'}，要么是你当时收到的那一枚；没有令牌的上报一律不收。`,
+          `stale：你带的 attempt_id 不是任务 ${taskId} 当前的这一代。`
+            + '这一单已经过期（被重派 / 已经结算 / 你拿的是旧的令牌）：不要重试，等下一次派活。',
           { taskId, currentAttemptId: task.attemptId ?? null },
         )
       }
-      const known = task.attemptId === attemptId
-        || (Array.isArray(task.evidence) && task.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
-      if (!known || (status !== '' && task.attemptId !== attemptId)) {
+      if (status !== '' && task.attemptId !== attemptId) {
         return refusal(
           MEMBER_TOOL_CODE.STALE,
           `stale：你带的 attempt_id 不是任务 ${taskId} 当前的这一代。`
@@ -383,11 +826,17 @@ function teamUpdateTool(rt) {
             stale = true
             return
           }
-          // 锁内重判令牌（判据与锁外同源）：带状态的上报必须对当前令牌；
-          // 纯追加允许"当前令牌或这条任务自己记录过的旧令牌"。
-          const stillKnown = current.attemptId === attemptId
-            || (Array.isArray(current.evidence) && current.evidence.some((item) => isRecord(item) && item.attemptId === attemptId))
-          if (!stillKnown || (nextStatus !== null && current.attemptId !== attemptId)) {
+          // 锁内重判令牌（判据必须与锁外**逐字同源**，否则锁外放行、锁内判 stale，
+          // 用户看到的是"它说成功了但没生效"）：
+          //   - 带状态的上报 → 必须对当前令牌；
+          //   - 纯追加 + 令牌为空 → 放行（终态结算后令牌已清空，方向安全）；
+          //   - 纯追加 + 令牌非空 → 仍要认得（对当前这一代，或这条任务记录过的旧令牌）。
+          const stillKnown = nextStatus === null
+            ? (attemptId === ''
+                || current.attemptId === attemptId
+                || (Array.isArray(current.evidence) && current.evidence.some((item) => isRecord(item) && item.attemptId === attemptId)))
+            : current.attemptId === attemptId
+          if (!stillKnown) {
             stale = true
             return
           }
@@ -458,6 +907,11 @@ function teamUpdateTool(rt) {
       const parts = []
       if (nextStatus !== null) parts.push(`任务 ${taskId} → ${nextStatus}`)
       if (note !== '') parts.push(`追加了第 ${evidenceCount} 条证据`)
+      // ★ 成功路径也留一行。死循环排查最缺的就是"它在反复调同一个东西"这个信号 ——
+      //   而那个信号只有把**每一次**调用都记下来才看得出来。
+      logLine(rt, `team_update 成功 task_id=${taskId} status=${nextStatus ?? '(无)'} note=${note === '' ? 0 : note.length}字 证据=${evidenceCount}`)
+      // 成功 → 清零"连续失败"计数（见 `clearToolFailures`：不清会把正常会话误熔断）。
+      clearToolFailures(rt, sessionKey, 'team_update')
 
       // ★ 进了终态就**必须**把这一单收干净：结算 work + 把结果交回派活人。
       //   第一版没有这一步 —— work 永远 `running`，成员被永久判成 busy，Lead 也永远看不到结果。
@@ -1168,9 +1622,175 @@ function teamAskTool(rt) {
  * @param {object} rt
  * @returns {Array<{ name: string, description: string, parameters: object, output: object, execute: Function }>}
  */
+/**
+ * `team_cancel` 定义（P2 / M3）。
+ *
+ * ## 与 `team_update({status:'cancelled'})` 的分工
+ *
+ * | | `team_update({status:'cancelled'})` | `team_cancel` |
+ * |---|---|---|
+ * | 对象 | **当前这一代**（必须带对令牌） | **任意一条自己名下的**任务（不必带令牌） |
+ * | 前提 | 任务处于 `claimed`/`in_progress` | 任意未终态 |
+ * | 用途 | 模型自己决定不干了 | 用户/Lead 要求停某一条 |
+ *
+ * ## 为什么不必带 `attempt_id`
+ *
+ * 取消是**方向安全**的动作（只会让活停下来，不会让它继续），而令牌只出现在**那一条**任务
+ * 的会话上下文里。要求令牌会让"我发现 a 跑偏了，但 a 的令牌不在我这个会话里"变成死局 ——
+ * 而用户问的正是"在 B 里让 A 停掉第 3 条"。
+ *
+ * 代价用**归属校验**补上：只能取消 `assignee === 调用者` 的任务。别人的任务一律拒绝。
+ */
+function teamCancelTool(rt) {
+  return {
+    name: 'team_cancel',
+    description:
+      '把一条**你名下**的任务标记为取消，并真的中断它的会话（释放并发名额）。'
+      + '只能取消归你名下的；取消别人的会被拒 —— 用 team_ask 让他自己取消，或让 Lead 处理。'
+      + '任务结束后仍可重复调用（幂等，不会重复结算）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string', description: '要取消的任务 id（team_list / team_status / 身份段里能看到）' },
+        reason: { type: 'string', description: '为什么取消（会写进任务失败原因，给 Lead 看）' },
+      },
+      required: ['task_id'],
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          message: { type: 'string' },
+          taskId: { type: 'string' },
+          status: { type: 'string' },
+          alreadyTerminal: { type: 'boolean' },
+          stoppedSession: { type: 'boolean' },
+          settledWork: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? value)
+      },
+    },
+    async execute(args, exec) {
+      const taskId = typeof args?.task_id === 'string' ? args.task_id.trim() : ''
+      if (taskId === '') return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, 'task_id 缺失：要取消哪一条？')
+      const reason = typeof args?.reason === 'string' ? args.reason.trim() : ''
+
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const { teamId, agentId } = located.where
+
+      const team = await rt.readTeam(teamId).catch((error) => ({ __error: error }))
+      if (isRecord(team?.__error)) {
+        return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `读不出团队 ${teamId}：${String(team.__error?.message ?? team.__error)}。`, { teamId })
+      }
+      const task = isRecord(team?.tasks) ? team.tasks[taskId] : undefined
+      if (!isRecord(task)) return refusal(MEMBER_TOOL_CODE.UNKNOWN_TASK, `名册里没有任务 ${taskId}。`, { taskId })
+
+      // ① 归属。先判这一条：别人的活，说什么都不该由你来停。
+      if (task.assignee !== agentId) {
+        return refusal(
+          MEMBER_TOOL_CODE.NOT_ASSIGNEE,
+          `任务 ${taskId} 不在你名下（它属于 ${task.assignee === null || task.assignee === undefined ? '无主' : task.assignee}）。`
+            + '取消别人的任务请用 team_ask 让他自己停，或者让 Lead 处理。',
+          { taskId },
+        )
+      }
+
+      // ② 已经终态：幂等返回成功。`cancelled` 重复取消不该报错（用户连点两次是常态）。
+      if (TERMINAL_STATUS.has(task.status)) {
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: task.status,
+          alreadyTerminal: true,
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 已经是「${task.status}」，不需要再取消。`,
+        }
+      }
+
+      // ③ 落盘：改成 `cancelled`，清掉令牌（迟到的 `team_update` 不许把它改回去）。
+      let live = null
+      try {
+        await rt.mutateTeam(teamId, (fresh) => {
+          const record = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+          if (!isRecord(record)) return
+          // 锁内复核归属与终态：锁外的判断可能已经过期。
+          if (record.assignee !== agentId || TERMINAL_STATUS.has(record.status)) return
+          live = {
+            sessionId: typeof record.sessionId === 'string' && record.sessionId !== '' ? record.sessionId : null,
+            workId: isRecord(record.outgoing) && typeof record.outgoing.workId === 'string' ? record.outgoing.workId : null,
+            agentId,
+          }
+          record.status = 'cancelled'
+          record.attemptId = null
+          record.failure = {
+            code: 'cancelled',
+            message: reason === '' ? '成员取消了这条任务' : reason,
+            at: nowOf(rt),
+            by: agentId,
+          }
+          record.updatedAt = nowOf(rt)
+        })
+      } catch (error) {
+        return refusal(MEMBER_TOOL_CODE.WRITE_FAILED, `取消失败（写名册被拒）：${String(error?.message ?? error)}。`, { taskId })
+      }
+
+      if (live === null) {
+        // 锁内发现已经终态 / 归属变了：重读一次给出准确答案。
+        const fresh = await rt.readTeam(teamId).catch(() => null)
+        const now = isRecord(fresh?.tasks) ? fresh.tasks[taskId] : undefined
+        return {
+          ok: true,
+          code: MEMBER_TOOL_CODE.OK,
+          taskId,
+          status: isRecord(now) ? now.status : 'cancelled',
+          alreadyTerminal: isRecord(now) && TERMINAL_STATUS.has(now.status),
+          stoppedSession: false,
+          settledWork: false,
+          message: `任务 ${taskId} 现在不是可以取消的状态（可能刚被结算）。`,
+        }
+      }
+
+      // ④ 真的停：中断会话 + 结算 work（与面板的「停止」同一个实现）。
+      const stopped = await stopLiveTask(rt, live, { summary: reason === '' ? '成员取消了这条任务' : reason })
+      const eventWarning = await noteEvent(rt, teamId, {
+        kind: 'task-update',
+        task: taskId,
+        by: agentId,
+        status: 'cancelled',
+        ...(reason === '' ? {} : { note: reason }),
+      })
+
+      return {
+        ok: true,
+        code: MEMBER_TOOL_CODE.OK,
+        taskId,
+        status: 'cancelled',
+        alreadyTerminal: false,
+        stoppedSession: stopped.session,
+        settledWork: stopped.work,
+        message: `已取消任务 ${taskId}`
+          + (stopped.session ? '，那一轮会话已中断' : '（这条任务没有在跑的会话）')
+          + (stopped.work ? '，并发名额已释放' : '') + '。'
+          + (reason === '' ? '' : `原因：${reason}。`),
+        ...(eventWarning === null ? {} : { warnings: [eventWarning] }),
+      }
+    },
+  }
+}
+
 export function memberTools(rt) {
   if (rt === null || typeof rt !== 'object') throw new TypeError('memberTools 需要 rt 对象')
-  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt)]
+  return [teamUpdateTool(rt), teamPostTool(rt), teamAskTool(rt), teamCancelTool(rt)]
 }
 
 export { PASS_TOKEN }

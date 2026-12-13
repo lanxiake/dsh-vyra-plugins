@@ -267,7 +267,34 @@ async function waitSnapshot(frame, teamId, predicate, label) {
     last = await snap(frame, teamId)
     return predicate(last)
   }, { label }).catch(async (error) => {
-    throw new Error(`${error.message} :: ${JSON.stringify({ chat: chatTexts(last ?? {}), tasks: (last?.tasks ?? []).map((t) => `${t.id}:${t.status}`) })}`)
+    /**
+     * 诊断：等不到时把「任务为什么没动」需要的字段全打出来。
+     *
+     * 原来只有 `id:status` —— 看不出**是谁的活、有没有 work、成员忙不忙**，
+     * 而那三样恰恰是 pending 卡住的三种不同原因（没名额 / 没信可投 / 死卡堵路）。
+     * 2026-12-07 把 e2e 接进 `npm test` 之后，这条 flake 成了门禁问题，
+     * 于是必须让它**一次就说清**，而不是让人再猜一轮。
+     */
+    const tasks = (last?.tasks ?? []).map((task) => ({
+      id: task.id,
+      status: task.status,
+      assignee: task.assignee ?? null,
+      kind: task.kind ?? null,
+      work: task.outgoing?.workId ?? null,
+      subject: String(task.subject ?? '').slice(0, 24),
+      // ★ 失败原因：`failed` 的任务必须说清为什么 —— 这一轮的真凶就在这里
+      //   （Lead 回话成功、任务却被标 failed）。
+      ...(task.failure === undefined || task.failure === null ? {} : { failure: task.failure }),
+    }))
+    const agents = (last?.agents ?? []).map((agent) => ({
+      name: agent.name,
+      activity: agent.activity,
+      badge: agent.badge,
+      busy: agent.busyCount ?? null,
+      max: agent.maxConcurrentTasks ?? null,
+      current: agent.currentTask ?? null,
+    }))
+    throw new Error(`${error.message} :: ${JSON.stringify({ chat: chatTexts(last ?? {}).slice(-6), tasks, agents })}`)
   })
   return last
 }

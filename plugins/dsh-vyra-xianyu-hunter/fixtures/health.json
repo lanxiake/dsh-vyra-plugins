@@ -1,0 +1,23 @@
+{
+    "ok":  true,
+    "data":  {
+                 "ok":  true,
+                 "snapshot":  {
+                                  "dir":  "C:\\Users\\75791\\.dsh\\闲鱼客服\\_quark\\data",
+                                  "files":  2,
+                                  "days":  [
+                                               "2026-12-08",
+                                               "2026-12-09"
+                                           ],
+                                  "missing":  false
+                              },
+                 "inventory":  {
+                                   "missing":  false
+                               },
+                 "subjectsWithErrors":  [
+
+                                        ],
+                 "lastCollectAt":  null,
+                 "cooldownLeftMs":  0
+             }
+}

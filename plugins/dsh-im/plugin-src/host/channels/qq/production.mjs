@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { QqConfigStore } from '../../../../src/channels/qq/config-store.mjs';
-import { QqHarnessClient } from '../../../../src/channels/qq/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { QqController } from '../../../../src/channels/qq/qq-controller.mjs';
 import { QqRuntime } from '../../../../src/channels/qq/qq-runtime.mjs';
 import { QqQrAuth } from '../../../../src/channels/qq/qr-auth.mjs';
@@ -50,7 +50,7 @@ export async function createProductionController(ctx, config = {}, internals = {
 
   const ConfigStore = internals.ConfigStore ?? QqConfigStore;
   const StateStore = internals.StateStore ?? QqStateStore;
-  const Harness = internals.HarnessClient ?? QqHarnessClient;
+  const Harness = internals.HarnessClient ?? HarnessClient;
   const Controller = internals.Controller ?? QqController;
   const Runtime = internals.Runtime ?? QqRuntime;
   const QrAuth = internals.QrAuth ?? QqQrAuth;

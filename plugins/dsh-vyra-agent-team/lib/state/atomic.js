@@ -239,7 +239,7 @@ const stripLeadingBom = (text) => (text.charCodeAt(0) === 0xfeff ? text.slice(1)
 export async function readJsonOr(path, fallback) {
   let text
   try {
-    text = await readFile(path, 'utf8')
+    text = await readFileWithRetry(path)
   } catch (error) {
     if (error?.code === 'ENOENT') return fallback
     throw error
@@ -253,6 +253,52 @@ export async function readJsonOr(path, fallback) {
       }),
       { code: 'broken-json', path },
     )
+  }
+}
+
+/**
+ * Windows 上"这个文件正被换掉"的那几个错误码。
+ *
+ * ## 为什么必须重试（真机 e2e 抓到的）
+ *
+ * 名册（`teams/<id>.json`）是**热点文件**：每次派单/收尾都要读一次，同时群里每来一句话
+ * 都可能触发一次原子写（写临时文件 → `rename` 覆盖）。Windows 的 `rename` 不像 POSIX
+ * 那样允许"有人在读就等着" —— 读的那一侧会直接拿到 `EBUSY`（偶尔 `EPERM`）。
+ *
+ * 真机现象：`t02` 偶发红，`EBUSY: resource busy or locked, open '...\t_fc71d841.json'`，
+ * 栈落在 `readJsonOr` → `readTeam`。这不是测试问题：**用户在一次派单正撞上群消息时就会
+ * 遇到同样的失败**，表现为"这句话丢了 / 任务是失败了"。
+ *
+ * POSIX 上永远不会出现这几个码（那条路径上是原子的），所以这个重试只对 Windows 有意义，
+ * 对别的平台是零成本的 `switch`。
+ */
+const SHARING_VIOLATION_CODES = new Set(['EBUSY', 'EPERM', 'EACCES'])
+
+/** 共享冲突时最多重试几次（每次几毫秒，总预算 < 100ms）。 */
+const READ_RETRY_ATTEMPTS = 12
+
+/**
+ * 读一个文件；遇到 Windows 的共享冲突就在短时间内重试。
+ *
+ * 重试次数与间隔刻意很小：这是"别人正在把它换掉"的瞬时窗口（微秒级），不是慢磁盘 ——
+ * 等太久会把一次派单拖成几百毫秒，而那条路径上通常还有别的活等着。
+ *
+ * 其它错误（`ENOENT` / 权限 / 磁盘满）**一律原样抛**：把"文件不在了"重试成"慢"没有意义，
+ * 而且 `ENOENT` 是调用方明确要区分的一种结果（表示"还不存在"）。
+ *
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
+async function readFileWithRetry(path) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await readFile(path, 'utf8')
+    } catch (error) {
+      const retryable = SHARING_VIOLATION_CODES.has(error?.code) && attempt < READ_RETRY_ATTEMPTS
+      if (!retryable) throw error
+      // 第三轮之后稍微退让一点（1ms → 4ms），让持锁的那次 rename 有机会落定。
+      await new Promise((resolve) => setTimeout(resolve, attempt < 2 ? 1 : 4))
+    }
   }
 }
 

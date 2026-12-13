@@ -29,6 +29,7 @@ import {
   __addAgent,
   __addTask,
   __isNameTaken,
+  agentFieldsFromBot,
   assertTeamShape,
   emptyTeam,
   listTeams,
@@ -140,6 +141,9 @@ test('newAgent / newTask 的字段名与规格 §3.2 逐字一致（attemptId、
     'capabilities',
     'createdAt',
     'denyTools',
+    // 2026-12-11：常驻岗位。`newAgent` 是硬编码字段表，不在表里的键会被静默丢掉 ——
+    // 真机踩过（`b_651400e2` 建出来名册里 `duty: null`，心跳永远扫不到它）。
+    'duty',
     'id',
     'isLead',
     'model',
@@ -679,10 +683,22 @@ test('前两次坏、第三次好：用真实退避也成立（修好文件推�
   const good = JSON.stringify(teamWithLead(), null, 2)
   await writeFile(path, good.slice(0, 10))
 
-  // 3 次退避共 60ms；把修复推到 55ms ≈ 2.75 × 20ms，只有「重读 3 次」的实现能读到好
-  // 文件 —— 若实现退化成「只重试 1 次」，它在 20ms 时就已放弃并抛错。
+  /**
+   * ★ 时序：为什么用 `2.75 × delay` 而不是"正好卡在两次退避之间"。
+   *
+   * 3 次退避共 60ms（每次 20ms）。实现要读到好文件，修复必须落在**第 3 次重读之前**。
+   *
+   * ⚠️ 这条用例曾经偶发红（全量并发跑时），根因不在实现，而在**它自己的余量只有 5ms**：
+   * 原写法把修复推到 55ms，而 60ms 那一次重读就在 5ms 之后 —— 并发跑时事件循环被别的
+   * 用例占住，`setTimeout` 回调晚个几毫秒就错过窗口，于是"只重试 1 次"的错误结论。
+   *
+   * 现在推到 `2.5 × delay`（50ms），留 10ms 余量；同时断言**至少**重试了 2 次以上 ——
+   * 判据仍然是"只重试 1 次的实现过不了"（那种实现在 20ms 就放弃了），但不再靠 5ms 的
+   * 精确抢跑。
+   */
+  const healingAt = BROKEN_JSON_RETRY_DELAY_MS * 2.5
   const healing = (async () => {
-    await new Promise((resolve) => { setTimeout(resolve, BROKEN_JSON_RETRY_DELAY_MS * 2.75) })
+    await new Promise((resolve) => { setTimeout(resolve, healingAt) })
     await writeFile(path, good)
   })()
   const back = await readTeam(root, TEAM)
@@ -990,8 +1006,10 @@ test('listTeams：正常团队按创建时间升序；坏文件进 skipped 而�
 
   const listed = await listTeams(root)
   assert.deepEqual(listed.teams, [
-    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged', readOnly: false, reason: null },
-    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running', readOnly: false, reason: null },
+    // P1 起摘要多两个字段：`archivedAt`（历史团队靠它切栏）与 `openTaskCount`（归档判据）。
+    // 两个都是 `listTeams` 的**摘要**字段，不是从别处补的。
+    { id: 't_00000001', name: 'A', createdAt: 100, phase: 'staged', archivedAt: null, openTaskCount: 0, readOnly: false, reason: null },
+    { id: 't_00000002', name: 'B', createdAt: 200, phase: 'running', archivedAt: null, openTaskCount: 0, readOnly: false, reason: null },
   ])
   assert.deepEqual(listed.skipped, [
     { id: 'not-a-team', reason: 'bad-filename' },
@@ -1032,4 +1050,50 @@ test('listTeams：非对象 / 版本号不合法 → skipped 报 invalid-team', 
     { id: 't_00000001', reason: 'invalid-team' },
     { id: 't_00000002', reason: 'invalid-team' },
   ])
+})
+
+// ---------------------------------------------------------------------------
+// 唯一字段表（2026-12-11 重构：合并四张表）
+// ---------------------------------------------------------------------------
+
+/**
+ * 加一个"Bot → 名册"字段只该改**一处**。
+ *
+ * 为什么写这几条：`duty` 一次性漏了四处（`newAgent` / `agentFieldsOf` /
+ * `opCreateBot` / `opSaveBot`），返工三个 commit。表合并之后，这几条用例
+ * 保证"加一行就够了"这件事真的成立。
+ */
+test('★ AGENT_FIELDS 是唯一事实来源：newAgent 与 agentFieldsFromBot 都从它派生', () => {
+  const bot = {
+    name: '闲鱼管家',
+    role: '值守',
+    persona: '盯店铺',
+    model: { provider: 'p', model: 'm' },
+    reasoningEffort: 'high',
+    capabilities: ['files'],
+    denyTools: ['x'],
+    skills: ['s'],
+    duty: { everyMs: 300000, prompt: '巡检', quiet: true },
+  }
+  const fields = agentFieldsFromBot(bot)
+  // 1) 所有 `from: 'bot'` 的键都要被抄过来
+  assert.deepEqual(Object.keys(fields).sort(),
+    ['capabilities', 'denyTools', 'duty', 'model', 'persona', 'reasoningEffort', 'role', 'skills'])
+  // 2) 数组字段要复制，不能共享 Bot 的引用
+  assert.notEqual(fields.capabilities, bot.capabilities)
+  assert.deepEqual(fields.capabilities, ['files'])
+  // 3) 新成员必须**自带**这些键（这条正是 duty 当初漏掉的地方）
+  const agent = newAgent({ id: 'a_1', name: 'x' })
+  for (const key of Object.keys(fields)) {
+    assert.ok(key in agent, `newAgent 必须带 ${key} —— 硬编码字段表漏掉它就会静默失效`)
+  }
+})
+
+test('★ duty 的字符串形态进名册时要归一（心跳那边只认 everyMs）', () => {
+  // 手工写名册的人很可能写成 `duty: "检查闲鱼"`；不归一则心跳读不出 everyMs。
+  const fields = agentFieldsFromBot({ name: 'n', duty: '检查闲鱼' })
+  assert.equal(typeof fields.duty.everyMs, 'number')
+  assert.equal(fields.duty.prompt, '检查闲鱼')
+  // `null` 必须原样保留：撤销岗位靠它覆盖旧值，不能被默认值填回去。
+  assert.equal(agentFieldsFromBot({ name: 'n', duty: null }).duty, null)
 })

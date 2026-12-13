@@ -1,0 +1,23 @@
+{
+  "name": "ui: real browser multi-scenario",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "console.ui.list", "label": "page state" },
+    { "action": "console.ui.snapshot", "capture": "sid=value.snapshotId", "label": "read the DOM" },
+
+    { "action": "console.ui.open", "args": { "target": "settings", "section": "models" }, "label": "open settings/models" },
+    { "action": "console.ui.state", "label": "settings is open on models" },
+
+    { "action": "console.ui.snapshot", "capture": "sid2=value.snapshotId", "label": "snapshot inside settings" },
+    { "action": "console.ui.act", "args": { "action": "click", "ref": "e1", "snapshotId": "$sid2" }, "label": "click the first element in settings" },
+
+    { "action": "console.ui.close", "args": { "target": "settings" }, "label": "close settings" },
+    { "action": "console.ui.state", "label": "settings is closed" },
+
+    { "action": "console.ui.act", "args": { "action": "click", "ref": "e999", "snapshotId": "$sid" }, "label": "a stale/unknown ref is refused", "expect": "error" },
+    { "action": "console.ui.act", "args": { "action": "nonsense", "ref": "e1" }, "label": "an unknown act verb is refused", "expect": "error" },
+    { "action": "console.ui.open", "args": { "target": "no-such-surface" }, "label": "an unknown open target is refused", "expect": "error" },
+
+    { "action": "console.ui.list", "label": "still alive after the refusals" }
+  ]
+}

@@ -90,6 +90,7 @@
  *
  * @module dsh-vyra-agent-team/scheduler
  */
+import { HARD_CAP_CONCURRENT } from './bot/store.js'
 import { DELIVERY_FAILURE, DELIVERY_KIND, deliver, renderDirectReply, renderDispatch } from './delivery.js'
 import { newAttemptId } from './ids.js'
 import { createKeyedQueue } from './keyed-queue.js'
@@ -98,7 +99,7 @@ import { activityDetailOf, mayWake } from './members/presence.js'
 import { appendEvent } from './state/events.js'
 import { readTeam, teamLockKey } from './state/team.js'
 import { listTeams } from './state/team.js'
-import { ownedOpenTask, pickTask, transitionError, wouldCycle } from './tasks.js'
+import { openTasksOf, pickTask, transitionError, wouldCycle } from './tasks.js'
 
 /**
  * 一单为什么没派出去（§7.3 各步的稳定原因码）。调用方按码分支，**不要按文案分支**。
@@ -349,14 +350,35 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
   }
 
   /** 名册锁内判死的"会话没了"任务：它的 work 要在锁外结算（回调是同步的）。 */
-  let ghostWork = null
-  let ghostMessage = null
+  /**
+   * 锁内判死的"会话没了"任务：它们的 work 要在**锁外**结算（回调是同步的，不能 await 账本）。
+   * P2 之后可能一次判死多条（并发放开），所以是数组。
+   * @type {Array<{ workId: string, message: string }>}
+   */
+  const ghostWorks = []
   const ticket = await rt.mutateTeam(teamId, (team) => {
     if (team?.halted === true || team?.phase === 'halted' || team?.phase === 'staged') {
       return result(DISPATCH_REASON.HALTED)
     }
     const cur = team?.agents?.[agentId]
     if (!isAgentRecord(cur) || cur.status === 'removed') return result(DISPATCH_REASON.AGENT_UNKNOWN)
+
+    /**
+     * ★ P2 / 规格 §12.1：**只有用户能修的错误**之后，这个成员不再接新活。
+     *
+     * 否则 `blocked` 就只是一个没人读的标记：任务照样被派进去、再失败一次、
+     * 再烧一次额度，用户看到的是"Bot 一直不回话"而不是"去设置里填 key"。
+     *
+     * 为什么是 `BLOCKED` 而不是 `AGENT_UNKNOWN`：成员还在名册里，它只是暂时不能干活。
+     * 面板要能把它画成"待修"，而不是"离队"。
+     */
+    if (isRecord(cur.blocked)) {
+      return result(DISPATCH_REASON.BLOCKED, {
+        wakeReason: 'blocked',
+        blocked: cur.blocked,
+        detail: `这个成员被标记为「待用户处理」：${String(cur.blocked.reason ?? '')}`,
+      })
+    }
 
     // ③ `mayWake`：唯一闸门。`stopping === true` 也在这里被拦下。
     //
@@ -366,79 +388,155 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
     const detail = cur.sessionId === null || cur.sessionId === undefined
       ? { activity: 'unknown', reason: 'absent' }
       : activityDetailOf(rt.agents, cur.sessionId)
-    if (!mayWake(cur, detail)) return result(DISPATCH_REASON.BLOCKED, { wakeReason: detail.reason })
+    /**
+     * ★ P2 / M1b：**前台会话在跑，不等于这个 Bot 不能再接活**。
+     *
+     * `mayWake` 查的是成员的**前台会话**（`cur.sessionId`）。那个判据在"一个成员只有一条
+     * 会话"的时代是对的：会话在跑 = 它正忙着一轮。
+     *
+     * 但 P2 之后，`kind: 'task'` 的活**各开一条自己的会话**（`openSessionFor` 的
+     * `spawnTaskSession`），与前台会话互不阻塞。于是：
+     *
+     * - 用户在跟 Bot 闲聊（前台会话 `running`）时，派一条任务 → 应当放行（不同会话）；
+     * - 派一条**主对话**（`kind: 'chat'`，复用前台会话）→ 必须挡住（同一条会话不能塞两轮）。
+     *
+     * 所以这里把 `working` 那一档交给一个**更宽的判据**：只有"这条活会用前台会话"才挡。
+     * 其余七档（`no-service` / `query-failed` / `unknown-status` / `bad-session-id` …）
+     * 原样交给 `mayWake`，一个字都不放宽 —— 那些是"问不出来"，与"正在跑"是两件事。
+     *
+     * 判"这条活会不会用前台会话"用的是**这个装配有没有独立任务会话的能力**：
+     * 有 `rt.spawnTaskSession`（或注入了 `__spawnSession`）→ 真任务会新开会话；
+     * 没有 → 所有活都退回前台会话（老装配语义，与改造前一致）。
+     */
+    // ★ 这里**只挡"确定不能派"的档**。`working` 那一档留到挑完任务再判（见 ④ 之后）：
+    //   闸门跑在挑任务之前，那时还不知道这一单是 chat（会用前台会话）还是 task
+    //   （会新开会话）。提前放宽会让 chat 单子在"前台正在跑"时被放进来，
+    //   两条消息挤进同一个 Agent 的 inbox —— 真机复现的后果是宿主 turn 崩溃
+    //   （`message.source` 为 undefined），而不是一条温和的错误。
+    if (!mayWake(cur, detail) && detail?.reason !== 'working') {
+      return result(DISPATCH_REASON.BLOCKED, { wakeReason: detail.reason })
+    }
+    /** 前台会话正在跑（`working`）：挑完任务之后再决定放不放。 */
+    const frontBusy = detail?.reason === 'working'
 
-    // ④ `ownedOpenTask`：手上还有没结束的活 → 不领新（Review Focus #3 的闸）。
+    // ④ 并发闸门（P2 / M1）：名额按 **Bot** 算，不再是"手上有一条就 busy"。
     //
-    // "孤儿"**只可能是 `claimed`**：`claimed` 是"我们决定给它了、但还没确认投出去"那一刻。
-    // `in_progress` 意味着投递已经成立、活正在跑 —— 它本来就该占着这个成员（`busy`），
-    // 而不是被"恢复"成新的一代（那会给同一条活反复开新代数，还会再投一遍）。
+    //    历史：这里原来是 `ownedOpenTask`（单条闸）。它在"一个成员同时只跑一轮"的时代是对的，
+    //    但它让"一个 Bot 并行 3 条任务"永远不可能 —— 第 2 条一进来就被判 `BUSY`，即使
+    //    Bot 配了 `maxConcurrentTasks: 4`。
     //
-    // 判定"没被观察过"用的是**令牌**：本进程派过的每一代都会在 `park` 里留一笔（成功、
-    // 失败回滚、恢复失败都写），所以"这一代没有记号"正是"本进程从没见过它"。
-    const owned = ownedOpenTask(team, agentId)
+    //    现在拆成两步，**冷恢复优先**：
+    //      a. 名下有 `claimed` + 本进程没见过的那一代 → 先恢复它（§7.4），这条不计入"新派"；
+    //      b. 否则数名额：`openTasksOf` 的长度 vs `maxConcurrentTasks`。
+    //
+    //    "孤儿"**只可能是 `claimed`**：`claimed` 是"我们决定给它了、但还没确认投出去"那一刻。
+    //    `in_progress` 意味着投递已经成立、活正在跑 —— 它本来就该占着一个名额，而不是被
+    //    "恢复"成新的一代（那会给同一条活反复开新代数，还会再投一遍）。
+    //
+    //    判定"没被观察过"用的是**令牌**：本进程派过的每一代都会在 `park` 里留一笔（成功、
+    //    失败回滚、恢复失败都写），所以"这一代没有记号"正是"本进程从没见过它"。
+    //
+    //    ⚠️ `parkedKey` 是四元组 `(teamId, botId, taskId, attemptId)`（`parkedKey` 的签名）。
+    //       少传 `taskId` 会永远命不中，每条 `claimed` 都被判成孤儿 → 每次 kick 重复投递。
+    const active = openTasksOf(team, agentId)
+    // `session-gone` 的处置要在锁外结算 work：收集进锁外那个 `ghostWorks`（回调同步，不能 await）。
     let recovery = null
     let task
-    if (owned !== undefined) {
-      /**
-       * ★ `in_progress` + **会话已经不在了** → 判 `failed(session-gone)`，释放名额。
-       *
-       * ## 为什么必须在这里判
-       *
-       * `in_progress` 的语义是"这条活正在某个会话里跑"。会话没了（进程重启 / 被 dispose /
-       * 宿主重建），这条活就**永远不会再有结果**，而它仍占着这个 Bot 的并发名额：
-       * 之后用户的每一句话都只能排队，界面上表现为"发了消息一直排队中 / 没有任何回复"
-       * （真机复现：迁移过来的团队里 Lead 的会话是一个不存在的 `session-1`，`in_progress`
-       * 那条任务把名额永久占死）。
-       *
-       * fail-closed 的正确处置不是"当作没发生继续派新活"（那会同时跑两条、副作用翻倍），
-       * 而是把这一单**如实标记失败**，让名额回到可用，并把原因留给面板。
-       *
-       * 判据只用 `absent`（宿主明确说这条会话不在）。`query-failed` / `unknown-status`
-       * 是"问不出来"，那时候**不能**判死 —— 它很可能正跑着。
-       */
-      const ownedSessionMissing = owned.status === 'in_progress'
-        && filled(owned.sessionId)
-        && activityDetailOf(rt.agents, owned.sessionId).reason === 'absent'
-      if (ownedSessionMissing) {
-        const at = nowOf(rt)
-        const failure = {
-          code: 'session-gone',
-          message: `任务 ${owned.id} 的会话 ${owned.sessionId} 已经不在了：这一单没有结果，已标记失败以释放名额。`,
-          at,
-        }
-        owned.status = 'failed'
-        owned.failure = failure
-        owned.attemptId = null
-        owned.updatedAt = at
-        // 同名 work 的结算**不能在锁内做**（这个回调是同步的）：记下 workId，出锁之后收。
-        ghostWork = isRecord(owned.outgoing) && typeof owned.outgoing.workId === 'string' ? owned.outgoing.workId : null
-        ghostMessage = failure.message
-        logAt(rt, 'warn', 'dispatch.session-gone', {
-          team: teamId, agent: agentId, task: owned.id, session: owned.sessionId, work: ghostWork,
-        })
-        // 这一单不再参与本轮判定：继续往下挑新任务（名额已经释放）。
-        task = pickTask(team, agentId)
-        if (task === null) return result(DISPATCH_REASON.IDLE, { taskId: owned.id, failedSessionGone: true })
-      } else if (owned.status !== 'claimed' || !filled(owned.attemptId)) {
-        // 开放的 `in_progress` / 阻塞态，或者 `claimed` 但没令牌：都没有"可恢复的那一代"。
-        return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
-      } else if (isParked(teamId, agentId, owned.id, owned.attemptId)) {
-        return result(DISPATCH_REASON.BUSY, { taskId: owned.id, blockedBy: 'owned-open-task' })
-      } else {
-        // 本进程从未观察到这一代的结算：孤儿，冷恢复一次（§7.4）。
-        task = owned
-        recovery = {
-          status: owned.status,
-          assignee: owned.assignee,
-          attempt: owned.attempt,
-          attemptId: owned.attemptId,
-          result: owned.result ?? null,
-        }
+
+    // a. 逐条检查"会话没了"的 in_progress —— 它永远不会再有结果，必须判失败释放名额。
+    //
+    //    为什么必须判：`in_progress` 的语义是"这条活正在某个会话里跑"。会话没了（进程重启 /
+    //    被 dispose / 宿主重建），这条活就**永远不会再有结果**，而它仍占着名额：之后用户的
+    //    每句话都只能排队（真机复现：迁移过来的团队里 Lead 的会话是一个不存在的 `session-1`）。
+    //
+    //    判据只用 `absent`（宿主明确说这条会话不在）。`query-failed` / `unknown-status`
+    //    是"问不出来"，那时候**不能**判死 —— 它很可能正跑着。
+    const alive = []
+    for (const item of active) {
+      const missing = item.status === 'in_progress'
+        && filled(item.sessionId)
+        && activityDetailOf(rt.agents, item.sessionId).reason === 'absent'
+      if (!missing) {
+        alive.push(item)
+        continue
+      }
+      const at = nowOf(rt)
+      const failure = {
+        code: 'session-gone',
+        message: `任务 ${item.id} 的会话 ${item.sessionId} 已经不在了：这一单没有结果，已标记失败以释放名额。`,
+        at,
+      }
+      item.status = 'failed'
+      item.failure = failure
+      item.attemptId = null
+      item.updatedAt = at
+      const ghostWorkId = isRecord(item.outgoing) && typeof item.outgoing.workId === 'string' ? item.outgoing.workId : null
+      if (ghostWorkId !== null) ghostWorks.push({ workId: ghostWorkId, message: failure.message })
+      logAt(rt, 'warn', 'dispatch.session-gone', {
+        team: teamId, agent: agentId, task: item.id, session: item.sessionId, work: ghostWorkId,
+      })
+    }
+
+    // b. 冷恢复：`claimed` 且本进程没见过那一代 → 先把它重新派出去（不算新名额）。
+    const orphan = alive.find((item) => item.status === 'claimed'
+      && filled(item.attemptId)
+      && !isParked(teamId, agentId, item.id, item.attemptId))
+    if (orphan !== undefined) {
+      task = orphan
+      recovery = {
+        status: orphan.status,
+        assignee: orphan.assignee,
+        attempt: orphan.attempt,
+        attemptId: orphan.attemptId,
+        result: orphan.result ?? null,
       }
     } else {
-      task = pickTask(team, agentId)
-      if (task === null) return result(DISPATCH_REASON.IDLE)
+      // c. 名额：`active` 里那些**真的占着名额**的（`claimed` / `in_progress`）。
+      //    上一步判失败的已经从 `alive` 里剔掉了，所以这里数 `alive`。
+      const limit = concurrencyLimitOf(rt, teamId, agentId)
+      if (alive.length >= limit) {
+        return result(DISPATCH_REASON.BUSY, {
+          blockedBy: 'concurrency-limit',
+          active: alive.length,
+          limit,
+          taskId: alive[0]?.id ?? null,
+        })
+      }
+      task = pickTask(team, agentId, { skipWithoutWork: true })
+      if (task === null) {
+        // 名额还有，但没有可挑的任务：如果刚才判死了会话，如实报出来。
+        if (ghostWorks.length > 0) {
+          return result(DISPATCH_REASON.IDLE, { failedSessionGone: true, taskId: null })
+        }
+        return result(DISPATCH_REASON.IDLE)
+      }
+    }
+
+    /**
+     * ★ ④′ 前台会话正在跑时，**只放行确定会新开会话的单子**（P2 / M1b）。
+     *
+     * 到了这一步已经挑出了 `task`，可以按真实种类判断：
+     *
+     * | 情形 | 判 |
+     * |---|---|
+     * | `task.kind === 'chat'`（复用前台会话） | **挡住** —— 同一条会话不能塞两轮 |
+     * | `task.kind === 'task'` 且装配能开独立会话 | 放行 |
+     * | `task.kind === 'task'` 但装配开不了（老装配） | **挡住** —— 它最终也会落回前台会话 |
+     * | 冷恢复（`recovery !== null`，已有会话） | 放行 —— 用的是那条任务会话 |
+     *
+     * 提前在闸门处放宽（不挑任务就看装配能力）会让 chat 单子混进来：两条消息挤进同一个
+     * Agent 的 inbox，宿主 turn 里 `message.source` 变成 undefined，整轮崩掉。
+     * 那不是一个能恢复的错误 —— 真机实测这就是"Bot 突然不回话"。
+     */
+    if (frontBusy === true) {
+      const isChat = task.kind === 'chat'
+      const hasOwnSession = filled(task.sessionId)
+      const canSpawn = typeof rt?.spawnTaskSession === 'function'
+      // 会用前台会话的三种情形：主对话、已有独立会话要复用（不算）、老装配没有独立会话能力。
+      const usesForeground = recovery === null && !hasOwnSession && (isChat || !canSpawn)
+      if (usesForeground) {
+        return result(DISPATCH_REASON.BLOCKED, { wakeReason: 'working', taskId: task.id })
+      }
     }
 
     // ⑤ 没有真 work 的任务**不派**：派出去投什么？账上没有信，投递层只会回 `no-claim`，
@@ -454,7 +552,7 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
     //    已有的 `dispatchedBy`（人建的任务两者都没有 → 没边 → 不成环）。
     const existingFrom = filled(task.dispatchedBy) ? task.dispatchedBy : null
     const fromAgentId = filled(byAgentId) ? byAgentId : existingFrom
-    if (fromAgentId !== null && wouldCycle(team, fromAgentId, agentId)) {
+    if (fromAgentId !== null && cycleAfterAddingEdge(team, task, fromAgentId, agentId)) {
       // 不改任务：拒绝就只是拒绝。也不写 `spawnError` —— 成环不是故障，改数据或换人即可。
       return result(DISPATCH_REASON.CYCLE, { taskId: task.id, fromAgentId, toAgentId: agentId })
     }
@@ -489,20 +587,29 @@ async function claimTicket(rt, teamId, agentId, isParked, byAgentId) {
     }
   })
 
-  // 锁外结算那条"会话没了"的 work（锁内不能 await 账本）。
-  if (ghostWork !== null) {
+  // 锁外结算那些"会话没了"的 work（锁内不能 await 账本）。P2 之后可能一次有多条。
+  if (ghostWorks.length > 0) {
+    let db = null
     try {
-      const db = await ledgerOf(rt)
-      if (db !== null && typeof db.settleWork === 'function') {
-        const current = typeof db.getWork === 'function' ? await db.getWork(ghostWork) : null
-        const settled = current === null
-          || (current.status !== 'done' && current.status !== 'failed' && current.status !== 'stopped')
-        if (settled) await db.settleWork(ghostWork, { status: 'failed', summary: ghostMessage ?? '' })
-      }
+      db = await ledgerOf(rt)
     } catch {
-      // 收不掉就交给对账；名册已经是 failed，面板看得到。
+      db = null
     }
-    if (typeof rt.warn === 'function') rt.warn(`agent-team: ${ghostMessage ?? ''}`)
+    for (const ghost of ghostWorks) {
+      try {
+        if (db !== null && typeof db.settleWork === 'function') {
+          const current = typeof db.getWork === 'function' ? await db.getWork(ghost.workId) : null
+          const settled = current === null
+            || (current.status !== 'done' && current.status !== 'failed' && current.status !== 'stopped')
+          if (settled) await db.settleWork(ghost.workId, { status: 'failed', summary: ghost.message })
+        }
+      } catch {
+        // 收不掉就交给对账；名册已经是 failed，面板看得到。
+      }
+    }
+    if (typeof rt.warn === 'function') {
+      for (const ghost of ghostWorks) rt.warn(`agent-team: ${ghost.message}`)
+    }
   }
   return ticket
 }
@@ -550,7 +657,7 @@ function taskHasWork(task) {
  *
  * @returns {Promise<{ ok: true, work: object | null } | { ok: false, reason: string }>}
  */
-async function claimWork(db, ticket) {
+async function claimWork(rt, db, ticket) {
   const workId = ticket.workId
   if (!filled(workId)) return { ok: true, work: null }
   if (typeof db?.getWork !== 'function' || typeof db?.claimReady !== 'function') {
@@ -573,7 +680,21 @@ async function claimWork(db, ticket) {
       }
       const probe = await ledgerProbe(db, workId)
       if (!probe.claimable) break
-      const claimed = await db.claimReady({ teamId: ticket.teamId, excludeAgentIds: [...excluded] })
+      /**
+       * ★ `limitOf`：把这个 Bot 的并发数交给账本（P2 / M1）。
+       *
+       * 账本自己不知道 Bot 配置（`maxConcurrentTasks` 在 `bots/<botId>.json`，另一套存储），
+       * 所以由调用方传。不传 → 账本按 1 处理（改造前的契约）。
+       *
+       * 这里必须传：调度器刚在 `claimTicket` 里按名额放行了这一单，账本如果还按"1 条"
+       * 拦，它会返回 `null` → `claimWork` 判 `no-work` → 派单回滚成 `pending` →
+       * 第 2 条**永远派不出去**，日志里只有一行 `dispatch.no-work`。
+       */
+      const claimed = await db.claimReady({
+        teamId: ticket.teamId,
+        excludeAgentIds: [...excluded],
+        limitOf: (agentId) => concurrencyLimitOf(rt, ticket.teamId, agentId),
+      })
       if (claimed === null) break
       if (claimed.id === workId) return { ok: true, work: claimed }
       // 领到了别的成员的 work：退回队列，并把它的目标排进排除表再问一次。
@@ -659,7 +780,20 @@ function taskText(rt, { taskId, attemptId, subject, description, workRef, fromNa
   const goal = [subject, description].filter((part) => typeof part === 'string' && part !== '').join('\n\n')
     || `任务 ${taskId}`
   // 收尾所需的**两样事实**：它们是消息的一部分，不是"模型可以自己推"的东西。
-  const ticketLines = `任务：${taskId}\n令牌：${attemptId}`
+  //
+  // ★ 2026-12-10 真机：只写「令牌：att_xxx」时，模型**不会**把它填进 `attempt_id`。
+  //   会话日志里一个弱模型连发三次 `{"status":"in_progress","task_id":"k_..."}` ——
+  //   令牌字段整个没有，于是 stale 报错、原样重发、熔断。中文"令牌"与参数名
+  //   `attempt_id` 之间那一步对应关系，对模型不是自动的。
+  //
+  //   所以这里把**参数名与一行可直接照抄的调用**一起写进去。多几行字换掉一整类
+  //   "任务永远收不了尾"，值得。
+  const ticketLines = [
+    `任务：${taskId}`,
+    `令牌：${attemptId}`,
+    `收尾时调用 team_update，把上面两个值原样放进参数：`
+      + `{"task_id":"${taskId}","attempt_id":"${attemptId}","status":"completed","summary":"一句话结论"}`,
+  ].join('\n')
   const isChat = kind === 'chat'
   const custom = typeof rt.renderText === 'function' && !isChat ? rt.renderText : null
   let body
@@ -932,6 +1066,18 @@ export async function __dispatchTo(input) {
   }
   const store = input.store ?? { parked: new Map() }
   const root = await dataRootOf(rt)
+  /**
+   * 一次 `dispatchTo` = 一次 `dispatchOnce`（**一条**活）。
+   *
+   * 这里曾经试过"补到名额满"的循环，被 `scheduler.test.mjs` 的三条并发用例打回来：
+   * 那些用例按"连派 3 次、每次派一条"写的，循环会让第一次调用就吃掉后面两次的目标，
+   * `delivered` 的形状与调用方的意图不再一一对应。
+   *
+   * 而且**不需要**它：`team_delegate` 每派一条活就调一次 `dispatchTo`，派 3 条就是
+   * 3 次调用；`group.js` 的 `onMemberIdle` 那条路本来就有自己的补满循环。真正让
+   * "3 条只跑 1 条"的是别的东西 —— 判环（`cycleAfterAddingEdge`）与名额读取
+   * （`rt.botOf` 的写时更新），不是这里少了个循环。
+   */
   return memberQueue.run(memberQueueKey(root, teamId, agentId), () =>
     dispatchOnce({ rt, root, store, teamId, agentId, byAgentId, spawnSession: input.spawnSession }))
 }
@@ -1153,7 +1299,7 @@ async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId, spawn
   }
 
   // ④ 出锁：领这一单的 work。领不到 = 账上还没有可投的信（不是失败）。
-  const claimed = await claimWork(db, ticket)
+  const claimed = await claimWork(rt, db, ticket)
   if (!claimed.ok) {
     return result(DISPATCH_REASON.LEDGER_UNAVAILABLE, { detail: claimed.reason, taskId: ticket.taskId })
   }
@@ -1333,6 +1479,80 @@ async function dispatchOnce({ rt, root, store, teamId, agentId, byAgentId, spawn
     rolledBack: rolled.rolledBack,
     recovered: ticket.recovery !== null,
   })
+}
+
+/**
+ * 「**加上这一条边**」会不会成环（而不是「图里现在有没有环」）。
+ *
+ * `wouldCycle(team, from, to)` 问的是「从 `from` 出发的链上有没有 `to`」。它把**这一对
+ * 成员已有的边**也算进去：`Lead → Worker` 派过一次之后，Worker 名下那条任务写着
+ * `dispatchedBy: Lead`，于是从 `Lead` 出发走一步就撞上 `Worker` —— 明明加的正是这条边。
+ *
+ * 这在"一个成员同时只跑一轮"的时代看不到：第一单派完目标就 busy 了，`claimTicket` 的
+ * ④ 名额闸在 ⑥ 判环之前就把它挡住，第 2、3 条只会被记成"排队"，永远走不到判环。
+ * 并发放开之后（P2 / M1）它们真的会走到这里 —— `e2e-multi-task` 长期红就是这个：
+ * 3 条任务只跑了 1 条，另两条的 work 一直 `queued`。
+ *
+ * ## 为什么可以把「同一对成员的已有边」整批剔掉
+ *
+ * 加一条**与已有边完全相同**的边，不改变任何可达性：既然 `from→to` 已经在图里，这条边
+ * 能连通的节点本来就连通了。所以它**不可能**因此新造出环。真正要判的是"除了这条边之外，
+ * 从 `to` 能不能走回 `from`" —— 那才是新边闭合出的环。
+ *
+ * 剔完再问，`Alice → Bob` 之后 `Bob → Alice` 仍然是环（那是另一对方向，不在剔除之列），
+ * §G4 的用例照旧成立。
+ *
+ * @param {object} team
+ * @param {{ id: string }} task - 这次要派的任务（它自己也算同一条边）。
+ * @param {string} fromAgentId - 派活的人。
+ * @param {string} toAgentId - 接活的人。
+ * @returns {boolean} 加这条边会成环时为 `true`。
+ */
+function cycleAfterAddingEdge(team, task, fromAgentId, toAgentId) {
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  const without = {}
+  for (const [id, item] of Object.entries(tasks)) {
+    // ① 这次要派的那条任务自己：它的边还没落盘。
+    if (id === task?.id) continue
+    // ② 与它完全相同的边：重复添加不改变可达性，见上面的论证。
+    const sameEdge = isRecord(item) && item.assignee === toAgentId && item.dispatchedBy === fromAgentId
+    if (sameEdge) continue
+    without[id] = item
+  }
+  return wouldCycle({ ...team, tasks: without }, fromAgentId, toAgentId)
+}
+
+/**
+ * 这个 Bot 同时能跑几条任务（P2 / M1 的并发闸门）。
+ *
+ * ## 判据只有一处：`rt.botOf` → `maxConcurrentTasks`
+ *
+ * `group.js` 里有一份同名的实现（`concurrencyLimitOf`），它用于**闲置边一次补几条**；
+ * 本函数用于**派单事务放不放行**。两者读的是同一个字段、同一套回落规则，所以答案一致 ——
+ * 但它们是两份代码（`group.js` 的是模块私有）。改动任一处都要同时改另一边，否则会出现
+ * "闲置边补了 4 条，调度器只放 1 条"这种沉默的不一致（计划 §T1.5）。
+ *
+ * ## 回落是 **1**，不是 4
+ *
+ * 老装配（没有 `rt.botOf`）必须与改造前**逐字一致**：一个成员一次只跑一轮。
+ * 返回 4 会让所有老路径突然并发，而那些路径从没被并发测过。
+ *
+ * @param {object} rt
+ * @param {string} teamId
+ * @param {string} agentId 名册里的成员 id（`a_xxx`）
+ * @returns {number} 正整数
+ */
+function concurrencyLimitOf(rt, teamId, agentId) {
+  let bot
+  try {
+    bot = typeof rt?.botOf === 'function' ? rt.botOf(teamId, agentId) : undefined
+  } catch {
+    bot = undefined
+  }
+  if (!isRecord(bot)) return 1
+  const wanted = bot.maxConcurrentTasks
+  if (!Number.isInteger(wanted) || wanted < 1) return 1
+  return Math.min(wanted, HARD_CAP_CONCURRENT)
 }
 
 /**

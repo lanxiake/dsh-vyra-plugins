@@ -136,6 +136,23 @@ test('appearance.setLocale calls the Client locale service', () => {
   assert.equal(result.value, 'en', 'a write reports what it wrote')
 })
 
+test('appearance.setLocale refuses a missing or non-string id instead of crashing', () => {
+  // Regression for the 2026-12-06 appearance probe. `locale.setLocale(id)`
+  // reads `id.toLowerCase()` internally, so passing `undefined` — which an
+  // external caller sending `{ locale: 'en' }` produces — threw
+  // "Cannot read properties of undefined (reading 'toLowerCase')" out of the
+  // page: an internal crash rather than a parameter error the caller can act
+  // on. The service must not be reached at all.
+  const calls = []
+  const services = { locale: { setLocale: (id) => calls.push(id) } }
+  for (const args of [{}, { locale: 'en' }, { id: '' }, { id: 42 }, { id: null }]) {
+    const result = exports.__internal.applyOp(services, 'appearance.setLocale', args)
+    assert.equal(result.status, 'error', `args ${JSON.stringify(args)} must be refused`)
+    assert.match(result.reason, /locale id string/)
+  }
+  assert.deepEqual(calls, [], 'the locale service must never see a bad id')
+})
+
 test('appearance.state reports both services it read', () => {
   const { services } = spyServices()
   const result = exports.__internal.applyOp(services, 'appearance.state', {})

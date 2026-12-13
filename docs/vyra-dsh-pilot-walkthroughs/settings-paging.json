@@ -1,0 +1,141 @@
+{
+  "name": "console: settings write + pagination + mcp",
+  "stopOnFail": false,
+  "steps": [
+    {
+      "action": "console.settings.get",
+      "args": {
+        "ns": "agent-loop"
+      },
+      "capture": "before=value",
+      "label": "read agent-loop settings"
+    },
+    {
+      "action": "console.settings.set",
+      "args": {
+        "ns": "agent-loop",
+        "patch": {}
+      },
+      "label": "write an empty patch to a host namespace"
+    },
+    {
+      "action": "console.settings.set",
+      "args": {
+        "ns": "agent-loop",
+        "patch": "not-an-object"
+      },
+      "label": "a non-object patch is refused",
+      "expect": "error"
+    },
+    {
+      "action": "console.settings.set",
+      "args": {
+        "patch": {
+          "x": 1
+        }
+      },
+      "label": "a missing ns is refused",
+      "expect": "error"
+    },
+    {
+      "action": "console.settings.set",
+      "args": {
+        "ns": "no-such-namespace",
+        "patch": {
+          "x": 1
+        }
+      },
+      "label": "an unknown namespace is refused",
+      "expect": "error"
+    },
+    {
+      "action": "console.mcp.list",
+      "label": "mcp inventory"
+    },
+    {
+      "action": "console.mcp.probe",
+      "args": {
+        "name": "no-such-server"
+      },
+      "label": "probing an unknown server is an error",
+      "expect": "error"
+    },
+    {
+      "action": "session.create",
+      "capture": "sid=sessionId",
+      "label": "a session for pagination"
+    },
+    {
+      "action": "session.prompt",
+      "args": {
+        "sessionId": "$sid",
+        "content": "Reply with exactly: PAGE1"
+      },
+      "label": "turn 1"
+    },
+    {
+      "action": "session.wait",
+      "args": {
+        "sessionId": "$sid",
+        "timeoutMs": 120000
+      },
+      "capture": "seq=state.cursor",
+      "label": "wait and capture the cursor"
+    },
+    {
+      "action": "session.prompt",
+      "args": {
+        "sessionId": "$sid",
+        "content": "Reply with exactly: PAGE2"
+      },
+      "label": "turn 2"
+    },
+    {
+      "action": "session.wait",
+      "args": {
+        "sessionId": "$sid",
+        "timeoutMs": 120000,
+        "afterSeq": "$seq"
+      },
+      "label": "wait after a cursor sees only the new turn"
+    },
+    {
+      "action": "session.events",
+      "args": {
+        "sessionId": "$sid",
+        "maxMessages": 1
+      },
+      "label": "events limited to one message"
+    },
+    {
+      "action": "session.events",
+      "args": {
+        "sessionId": "$sid",
+        "beforeSeq": 5
+      },
+      "label": "events before a seq"
+    },
+    {
+      "action": "session.events",
+      "args": {
+        "sessionId": "$sid",
+        "throughSeq": 3
+      },
+      "label": "events through a seq"
+    },
+    {
+      "action": "jobs.list",
+      "args": {
+        "sessionId": "$sid"
+      },
+      "label": "jobs for this session"
+    },
+    {
+      "action": "session.state",
+      "args": {
+        "sessionId": "$sid"
+      },
+      "label": "final state"
+    }
+  ]
+}

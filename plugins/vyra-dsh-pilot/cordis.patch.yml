@@ -1,0 +1,24 @@
+# The DSH pilot row, inserted at the host plane.
+#
+# The Host half registers the `dsh_pilot` tool and the loopback RPC endpoint
+# that the vyra-pilot CLI drives; together they let an external program or the
+# agent operate a real, running DSH: create and prompt sessions, wait for turn
+# results, drive the whole console surface, call agent teams, and relaunch a
+# standalone instance safely.
+#
+# Security posture (decided with the user, 2026-12-06): loopback-only, no
+# token. The RPC endpoint applies the same fence rule as
+# dsh-vyra-dsh-console's /api/vyra-console/rpc — the Host header must name a
+# loopback or bind address, cross-site browser markers are refused, and a
+# present Origin must match. Nothing beyond that: this is a single-user local
+# machine. The FORBIDDEN table in core.js still permanently refuses the four
+# authority-changing actions, and plugin.remove still honours
+# confirmDestructive.
+#
+# The user's patch layer survives plugin upgrades.
+- insert:
+    - id: dsh-vyra-dsh-pilot
+      name: 'dsh-vyra-dsh-pilot'
+      # config:
+      #   confirmDestructive: true
+      #   clientTimeoutMs: 5000

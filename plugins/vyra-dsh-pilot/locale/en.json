@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Pilot",
+    "description": "Drive a real running DSH from outside: the vyra-pilot CLI (actions, status, call, run) plus the dsh_pilot tool operate real Sessions, the console surface, agent teams, background jobs and a standalone relaunch. Loopback-only, no token needed."
+  }
+}

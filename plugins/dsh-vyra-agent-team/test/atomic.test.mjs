@@ -355,3 +355,52 @@ test('writeFileAtomic：并发写同一目标共用各自的暂存文件，最�
   assert.deepEqual(await readdir(dir), ['a.json'])
 })
 
+/**
+ * ★ 读写撞车（真机 e2e `t02` 偶发红的那一次）。
+ *
+ * 名册是热点文件：一次派单在读它，同时群消息可能正在原子覆写它。Windows 的 `rename`
+ * 不像 POSIX 那样"有人在读就排队"，读的那一侧直接拿到 `EBUSY`：
+ *
+ * ```
+ * EBUSY: resource busy or locked, open '...\teams\t_fc71d841.json'
+ * ```
+ *
+ * 这不是测试环境特有的：**用户在一次派单正撞上群消息时就会遇到**，表现为"这句话丢了"。
+ * 所以 `readJsonOr` 必须对那几个共享冲突码重试。
+ *
+ * ⚠️ 真撞车在单测里没法稳定复现（窗口是微秒级），所以这里直接验证**行为契约**：
+ * 并发【写 + 读】跑很多轮，任何一轮都不许抛 `EBUSY` / `EPERM` / `EACCES`。
+ * 这在 Linux 上也会通过（那边本来就不会有共享冲突），在 Windows 上会真的压到那条路径。
+ */
+test('★ readJsonOr 与并发原子写撞车时不许抛共享冲突（EBUSY / EPERM / EACCES）', async () => {
+  const dir = await tempDir()
+  const file = join(dir, 'hot.json')
+  await writeFileAtomic(file, JSON.stringify({ round: 0, pad: 'x'.repeat(4096) }))
+
+  const rounds = 40
+  const writer = (async () => {
+    for (let round = 1; round <= rounds; round += 1) {
+      await writeFileAtomic(file, JSON.stringify({ round, pad: 'x'.repeat(4096) }))
+    }
+  })()
+  const reader = (async () => {
+    const seen = []
+    for (let i = 0; i < rounds * 4; i += 1) {
+      // 只允许"文件还不存在"（ENOENT → fallback）；共享冲突必须已经被内部重试吃掉。
+      const value = await readJsonOr(file, { round: -1 })
+      if (value !== null && typeof value === 'object') seen.push(value.round)
+    }
+    return seen
+  })()
+
+  const [, seen] = await Promise.all([writer, reader])
+  // 每一次读都拿到过某一份**完整**内容（不会读到半截 JSON —— 那是 rename 的语义）。
+  assert.ok(seen.length > 0, '至少要读到一次')
+  for (const round of seen) {
+    assert.equal(Number.isInteger(round), true, `读到的不是完整记录：${round}`)
+  }
+  // 收尾：最终文件必须是完整可解析的。
+  const final = await readJsonOr(file, null)
+  assert.equal(final.round, rounds)
+})
+

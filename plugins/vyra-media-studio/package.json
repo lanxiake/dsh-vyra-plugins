@@ -1,0 +1,66 @@
+{
+  "name": "dsh-vyra-media-studio",
+  "version": "0.2.2",
+  "description": "DeepSeek Harness 插件。内容决策：线索→拆解→选题→交稿→发布→归因，以账号画像为源头，受众、角度、钩子、系列四类可复用资产持续沉淀。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "node scripts/audit-css.mjs && node scripts/audit-structure.mjs && node scripts/audit-wiring.mjs && node scripts/audit-theme.mjs && node scripts/audit-tokens.mjs && node scripts/check-tokens.mjs && node scripts/check-buttons.mjs && node scripts/audit-copy.mjs && node --test \"test/*.test.mjs\""
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "media",
+    "content"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/vyra-media-studio"
+  },
+  "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/vyra-media-studio#readme",
+  "bugs": {
+    "url": "https://github.com/lanxiake/dsh-vyra-plugins/issues"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "dist",
+    "client",
+    "scripts",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "docs",
+    "assets",
+    "preset",
+    "README.md",
+    "LICENSE"
+  ]
+}

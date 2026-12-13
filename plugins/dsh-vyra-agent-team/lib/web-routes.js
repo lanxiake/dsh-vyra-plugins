@@ -108,8 +108,12 @@ import { nameProblem } from './mentions.js'
 import { claimSession, releaseSession } from './session/claim.js'
 import { snapshot, snapshotRevision } from './snapshot.js'
 import { isHeld } from './state/lock.js'
+import { stopLiveTask } from './session/stop.js'
 import { __addAgent, __addTask, emptyTeam, writeTeam } from './state/team.js'
 import { haltTeam, wouldCycle } from './tasks.js'
+import { approvePlan, discardPlan, requestFeedback } from './staging.js'
+import { appendEvent } from './state/events.js'
+import { normalizeDuty } from './duty.js'
 
 /**
  * 路由的 op 表 —— **这就是 HTTP 面的全部能力**，多一个名字就多一条能驱动 Agent 团队的路。
@@ -129,6 +133,19 @@ export const OP = Object.freeze([
   'delete-agent',
   'halt',
   'resume',
+  // P1：历史团队归档（不删数据，只标已结束）。
+  'archive-team',
+  'unarchive-team',
+  // P1 staging（§10.5）：计划审阅。**批准**是三道硬性规则里唯一由用户触发的那一道：
+  // 模型不能自己批自己的计划（`canApprove` 在 `lib/staging.js` 里判），所以必须有这条
+  // 只属于用户的入口 —— 否则团队会永远停在 `staged`。
+  'approve-plan',
+  'request-plan-feedback',
+  'discard-plan',
+  // P2 §12.1：把成员身上那个 `blocked` / `paused` 标记**手动**清掉。
+  // 自动路径是"下一轮健康 turn/end 自愈"，但那要求模型先跑起来；被 blocked 的成员
+  // 恰恰是"跑不起来"的那一个，所以用户需要一个按钮，否则这道标记就是永久的。
+  'clear-member-block',
   'create-task',
   'cancel-task',
   'send-user-message',
@@ -175,6 +192,8 @@ const TEAMLESS_OPS = new Set([
  */
 const KICK_AFTER = Object.freeze(new Set([
   'create-team',
+  'create-bot',
+  'save-bot',
   'save-agent',
   'delete-agent',
   'halt',
@@ -513,7 +532,29 @@ function stringField(body, name, { max, required = false } = {}) {
   if (max !== undefined && trimmed.length > max) {
     return refuse(invalid(`${name} 最长 ${max} 个字符（收到 ${trimmed.length} 个）`, name))
   }
+  /**
+   * ★ 拒绝**替换字符**（U+FFFD `�`）。
+   *
+   * 它只会在一种情况下出现在合法的 JSON 字符串里：调用方把**别的编码**（GBK / Latin-1）
+   * 当 UTF-8 解码后再发过来。JSON 本身是 UTF-8 的，所以到这里还能看到 `�`，就意味着
+   * 源头已经坏掉了 —— 存下去就是一个永远修不回来的乱码名字（真机复现：工作区标题
+   * 变成「�ڶ�֧�Ŷ�」，用户 2026-12-05 报的就是这个）。
+   *
+   * 拒在入口比"存下来再想办法修"好：名字是身份的一部分（`@` 的键、面板标题、工作区名）。
+   * 交给调用方重发一次正确编码的请求，成本远低于事后拿不准该还原成哪个字。
+   */
+  if (containsReplacementChar(trimmed)) {
+    return refuse(invalid(
+      `${name} 里有编码损坏的字符（U+FFFD）：请用 UTF-8 重新发送。`,
+      name,
+    ))
+  }
   return { ok: true, value: trimmed }
+}
+
+/** 字符串里有没有 U+FFFD（编码转换失败时留下的替换字符）。 */
+function containsReplacementChar(value) {
+  return typeof value === 'string' && value.includes('�')
 }
 
 /**
@@ -1122,6 +1163,22 @@ async function opCreateBot(rt, body) {
   if (!concurrency.ok) return { envelope: failEnvelope(concurrency.error) }
   bot.maxConcurrentTasks = concurrency.value
   if (body?.isDefault === true) bot.isDefault = true
+  /**
+   * 常驻岗位（2026-12-11）。
+   *
+   * ★ 这里是 `create-bot`，与 `save-bot` 是两条独立的路 —— 只在 `save-bot` 里加字段
+   *   会让"建 Bot 时带上 duty"静默丢掉（真机踩到：建出来的 Bot 文件里 `duty: null`，
+   *   而请求里明明给了）。两处必须都认，字段语义保持一致。
+   */
+  if (body?.duty !== undefined && body.duty !== null && body.duty !== false) {
+    const normalized = normalizeDuty(body.duty)
+    if (normalized === null) {
+      return {
+        envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, '常驻岗位要写清"这一轮做什么"（prompt 不能为空）', { field: 'duty' })),
+      }
+    }
+    bot.duty = normalized
+  }
   // ★ 模型默认「跟随宿主」：`bot.model` 留 null，由 `materialize` 在派单时读宿主的
   //   `agentDefaultModel`。以前这里把当时的宿主默认**抄**进记录，看起来"配好了"，
   //   代价是宿主以后换默认模型，这些 Bot 全被钉死在旧模型上。
@@ -1131,6 +1188,10 @@ async function opCreateBot(rt, body) {
     if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
     bot.model = chosen.value
   }
+  // ★ 能力 / 技能 / 屏蔽工具（用户 2026-12-05：不给 Bot 配这些，它和别的 Bot 没区别）。
+  const picks = readBotPicks(body)
+  if (!picks.ok) return { envelope: failEnvelope(picks.error) }
+  Object.assign(bot, picks.value)
 
   try {
     await writeBotOf(rt, botId, bot)
@@ -1202,12 +1263,39 @@ async function opSaveBot(rt, body) {
     next.maxConcurrentTasks = concurrency.value
   }
   if (body?.isDefault !== undefined) next.isDefault = body.isDefault === true
+  /**
+   * 常驻岗位（2026-12-11）。
+   *
+   * 三种入参：`undefined` = 不动；`null` / `false` = 撤掉岗位；对象或字符串 = 设置。
+   * `normalizeDuty` 会在下面统一归一（间隔夹到 [1 分钟, 24 小时]、缺 prompt 视为无效）。
+   *
+   * ★ 故意**不接受**请求里给的畸形 duty 静默变 null：用户填了 prompt 却写错 `everyMs`，
+   *   我们夹到合法值；但**没写 prompt** 时 `normalizeDuty` 返回 `null`，这里如实报
+   *   `invalid`，否则用户会以为"设上了"，而它根本不会被叫醒。
+   */
+  if (body?.duty !== undefined) {
+    if (body.duty === null || body.duty === false) {
+      next.duty = null
+    } else {
+      const normalized = normalizeDuty(body.duty)
+      if (normalized === null) {
+        return {
+          envelope: failEnvelope(fail(ROUTE_ERROR.INVALID, '常驻岗位要写清"这一轮做什么"（prompt 不能为空）', { field: 'duty' })),
+        }
+      }
+      next.duty = normalized
+    }
+  }
   // 模型：显式给值才改（`null` / `''` = 跟随宿主）。
   if (body?.model !== undefined) {
     const chosen = readModelChoice(body.model)
     if (!chosen.ok) return { envelope: failEnvelope(chosen.error) }
     next.model = chosen.value
   }
+  // 能力 / 技能 / 屏蔽工具（用户 2026-12-05）。
+  const picks = readBotPicks(body)
+  if (!picks.ok) return { envelope: failEnvelope(picks.error) }
+  Object.assign(next, picks.value)
 
   try {
     await writeBotOf(rt, botId.value, next)
@@ -1224,6 +1312,46 @@ async function opSaveBot(rt, body) {
     else syncFailed.push({ teamId: id, reason: bridged.reason ?? 'unknown' })
   }
   return { envelope: okEnvelope({ botId: botId.value, bot: next, linked, syncFailed }) }
+}
+
+/**
+ * 读 Bot 的「能力 / 技能 / 屏蔽工具」三个可选字段（用户 2026-12-05）。
+ *
+ * 三个都是**字符串数组**，且只在请求里出现时才改（`undefined` 不动），这样
+ * `save-bot` 只改并发上限时不会把能力清空。
+ *
+ * 能力 id 必须是目录里有的（`CAPABILITY_IDS`）：打错一个 id 会让 `applyCapabilities`
+ * 抛 `unknown-capability`，用户看到的是"这个 Bot 建出来了但一个工具都没有"。所以在这里
+ * 就拒，并点名那个 id。
+ *
+ * @param {object} body
+ * @returns {{ ok: true, value: object } | { ok: false, error: object }}
+ */
+function readBotPicks(body) {
+  const out = {}
+  if (body?.capabilities !== undefined) {
+    const list = stringArrayField(body, 'capabilities', { max: CAPABILITY_IDS.length })
+    if (!list.ok) return list
+    const unknown = list.value.filter((id) => !isCapabilityId(id))
+    if (unknown.length > 0) {
+      return refuse(invalid(
+        `不认识的能力：${unknown.join(', ')}。可选的：${CAPABILITY_IDS.join(' / ')}`,
+        'capabilities',
+      ))
+    }
+    out.capabilities = [...new Set(list.value)]
+  }
+  if (body?.skills !== undefined) {
+    const list = stringArrayField(body, 'skills', { max: 64 })
+    if (!list.ok) return list
+    out.skills = [...new Set(list.value)]
+  }
+  if (body?.denyTools !== undefined) {
+    const list = stringArrayField(body, 'denyTools', { max: 128 })
+    if (!list.ok) return list
+    out.denyTools = [...new Set(list.value)]
+  }
+  return { ok: true, value: out }
 }
 
 /**
@@ -1602,6 +1730,299 @@ async function opDeleteAgent(rt, body) {
  *
  * @returns {Promise<object>}
  */
+/**
+ * 归档 / 解归档（P1：历史团队视图）。
+ *
+ * ## 为什么是标记，不是删除
+ *
+ * 一支跑完的团队里有用户要看的东西：做了什么、谁做的、结果与失败带着什么。
+ * 删掉了就没了。所以归档只写一个 `archivedAt`，名册、任务、会话、事件账本一个字节都不动。
+ *
+ * ## 为什么要拒绝归档“还在跑”的团队
+ *
+ * 归档后它不再出现在主列表，用户会以为它停了 —— 而它可能正在干活。那是一个
+ * 比“归档不成功”更坏的错觉。所以归档前强制看一眼：有未完成的任务（或停在计划审阅）就拒绝。
+ *
+ * @returns {Promise<{ envelope: object }>}
+ */
+async function opArchiveTeam(rt, body) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  // 调用方可以显式要求强制（用户在面板上确认过“我知道它还没跑完”）。
+  const force = body.force === true
+
+  const found = await readTeamOf(rt, teamId.value)
+  if (!found.ok) return { envelope: failEnvelope(found.error) }
+  const team = found.value
+
+  if (team.archivedAt !== undefined && team.archivedAt !== null && Number.isFinite(team.archivedAt)) {
+    return { envelope: okEnvelope({ teamId: teamId.value, alreadyArchived: true, archivedAt: team.archivedAt }) }
+  }
+
+  const tasks = isRecord(team.tasks) ? Object.values(team.tasks) : []
+  const open = tasks.filter((task) => isRecord(task) && ['pending', 'claimed', 'in_progress'].includes(task.status))
+  const staged = team.phase === 'staged'
+  if (!force && (open.length > 0 || staged)) {
+    return {
+      envelope: failEnvelope(fail(
+        ROUTE_ERROR.CONFLICT,
+        open.length > 0
+          ? `这支团队还有 ${open.length} 条没完成的任务：归档之后它不再出现在主列表，但这些活还没完。`
+          : '这支团队还停在计划审阅：归档之前先决定批不批那份计划。',
+        { field: 'teamId', openTasks: open.length },
+      )),
+    }
+  }
+
+  try {
+    await rt.mutateTeam(teamId.value, (fresh) => {
+      fresh.archivedAt = Date.now()
+    })
+  } catch (error) {
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+  return { envelope: okEnvelope({ teamId: teamId.value, alreadyArchived: false }) }
+}
+
+/**
+ * 解归档：把历史团队拉回主列表。幂等。
+ */
+async function opUnarchiveTeam(rt, body) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  const found = await readTeamOf(rt, teamId.value)
+  if (!found.ok) return { envelope: failEnvelope(found.error) }
+  if (found.value.archivedAt === undefined || found.value.archivedAt === null) {
+    return { envelope: okEnvelope({ teamId: teamId.value, alreadyActive: true }) }
+  }
+  try {
+    await rt.mutateTeam(teamId.value, (fresh) => {
+      fresh.archivedAt = null
+    })
+  } catch (error) {
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+  return { envelope: okEnvelope({ teamId: teamId.value, alreadyActive: false }) }
+}
+
+/**
+ * 计划审阅的三个动作：`approve` / `feedback` / `discard`（staging / §10.5）。
+ *
+ * ## 为什么三个动作共用一个函数
+ *
+ * 三者**只差一个状态迁移**，其余（读名册、比对 `team.plan`、落盘、把拒绝原因翻成 HTTP）
+ * 完全相同。分成三个函数就得把那 30 行抄三遍，而抄出来的三份迟早会在某个判据上分叉
+ * （例如"没有计划时回 409 还是 404"）—— 那正是用户在面板上看到两种不同错误的原因。
+ *
+ * ## 批准为什么要 `humanSpokeAt`
+ *
+ * 规格 §10.5 的硬性规则 2：「模型不能自己批准自己的计划」。判据是**用户在这份计划摆出来
+ * 之后说过话**（`humanSpokeAt > plan.stagedAt`），不是"有个人类"这种含糊的东西。
+ *
+ * 所以这里必须先查出"用户最后一次说话的时间"：`seenTurns` 里记录着每个群回合的时间戳
+ * （`group.js` 的 `recordTurn` 写的），取最大值即可 —— 那是**用户发的**话（模型之间的派活
+ * 不写 `seenTurns`）。查不到就传 `null`：`canApprove` 会如实拒绝，而不是放行。
+ *
+ * @param {object} rt
+ * @param {object} body
+ * @param {'approve' | 'feedback' | 'discard'} action
+ * @returns {Promise<object>}
+ */
+async function opPlanAction(rt, body, action) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  const found = await readTeamOf(rt, teamId.value)
+  if (!found.ok) return { envelope: failEnvelope(found.error) }
+  const team = found.value
+  if (!isRecord(team.plan)) {
+    return {
+      envelope: failEnvelope(fail(ROUTE_ERROR.CONFLICT, '这个团队没有待审的计划：先让领队用 team_plan 把分工摆出来', {
+        reason: 'no-plan',
+      })),
+    }
+  }
+
+  const now = nowOf(rt)
+  const humanSpokeAt = lastHumanTurnAtOf(team)
+  // 三个动作各自的纯函数（`lib/staging.js`），**判据只有那一份**。路由层只做搬运。
+  const outcome = action === 'approve'
+    ? approvePlan({ plan: team.plan, now, humanSpokeAt })
+    : action === 'feedback'
+      ? requestFeedback(team.plan, now)
+      : discardPlan(team.plan, now)
+
+  if (outcome.ok !== true) {
+    // 三种拒绝都可操作：状态不对（已被批过/已放弃）、用户还没说话、由模型发起批准。
+    return {
+      envelope: failEnvelope(fail(ROUTE_ERROR.CONFLICT, outcome.detail !== '' ? outcome.detail : `计划没被${action === 'approve' ? '批准' : '改动'}（${outcome.reason}）`, {
+        reason: outcome.reason,
+        field: 'plan',
+      })),
+    }
+  }
+
+  const next = outcome.plan
+  // `rt.mutateTeam` **成功时返回写好的名册本身**（失败才抛），所以这里不需要再判一次
+  // `written.ok` —— 判了反而会把"成功"当成 500（第一版就这么错过了）。
+  try {
+    await rt.mutateTeam(teamId.value, (fresh) => {
+      fresh.plan = next
+      // 批准 = 这道闸放行：团队从 `staged` 进 `running`，调度器下一轮才会派活。
+      // 放弃 = 回到 `running` 但**没有**计划（成员与任务保留，用户自己决定下一步）。
+      // 要改 = 留在 `staged`（模型改完会重新提交）。
+      if (action === 'approve' || action === 'discard') {
+        if (fresh.phase === 'staged') fresh.phase = 'running'
+      }
+    })
+  } catch (error) {
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+
+  return {
+    envelope: okEnvelope({
+      teamId: teamId.value,
+      action,
+      state: typeof next.state === 'string' ? next.state : '',
+      // 批准之后要**告诉模型**计划过了（硬性规则 3）：没有这条控制消息，模型会一直等着。
+      steer: typeof outcome.steer === 'string' ? outcome.steer : '',
+      alreadyDone: outcome.reason === 'already' || outcome.reason === 'noop',
+    }),
+  }
+}
+
+/**
+ * 用户手动清掉成员身上的 `blocked` / `paused` 标记（P2 §12.1）。
+ *
+ * ## 为什么需要这个入口
+ *
+ * 自动自愈的条件是"下一轮健康 `turn/end`"（`shouldClearBlock`）。但被 `blocked` 的成员
+ * 恰恰是**跑不起来**的那一个（没配 key、余额不足），它永远等不到那一轮 —— 于是这个标记
+ * 会一直挂着，而调度器会一直拦着它。用户把 key 配好之后，没有任何东西会自己恢复。
+ *
+ * ## 与自动清的区别
+ *
+ * | | 自动（`turn/end`） | 这里 |
+ * |---|---|---|
+ * | 触发 | 模型真的跑完了一轮 | 用户点了按钮 |
+ * | 证据 | `reason.kind ∈ {stop, tool-calls}` | 用户说"我修好了" |
+ * | 记录 | 事件账本 | **记下是谁在什么时候清的** |
+ *
+ * 所以这里**不调** `shouldClearBlock` 去要求"这一轮跑完了" —— 用户点按钮就是那个证据。
+ * 但确实要写一条事件，否则事后无法回答"它为什么又动了"。
+ *
+ * @param {object} rt
+ * @param {object} body - `{ teamId, agentId }`。
+ * @returns {Promise<object>}
+ */
+async function opClearMemberBlock(rt, body) {
+  const teamId = teamIdOf(body)
+  if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
+  const found = await readTeamOf(rt, teamId.value)
+  if (!found.ok) return { envelope: failEnvelope(found.error) }
+  const team = found.value
+  // 必填：缺了就是参数错（400），不是"找不到这个人"（404）——
+  // 后者会让客户端以为"这个成员被删了"，而其实是它压根没传 id。
+  const agentId = stringField(body, 'agentId', { max: 100, required: true })
+  if (!agentId.ok) return { envelope: failEnvelope(agentId.error) }
+  const record = isRecord(team.agents) ? team.agents[agentId.value] : undefined
+  if (!isRecord(record)) {
+    return {
+      envelope: failEnvelope(fail(ROUTE_ERROR.NOT_FOUND, '这个团队成员不存在', { field: 'agentId' })),
+    }
+  }
+
+  // 记下**清掉的是什么**：面板要说"已解除阻塞"，而事后看日志要能回答"之前为什么停的"。
+  let cleared = null
+  try {
+    await rt.mutateTeam(teamId.value, (fresh) => {
+      const target = isRecord(fresh.agents?.[agentId.value]) ? fresh.agents[agentId.value] : undefined
+      if (target === undefined) return
+      const kinds = []
+      if (isRecord(target.blocked)) kinds.push('blocked')
+      if (isRecord(target.paused)) kinds.push('paused')
+      if (kinds.length === 0) return
+      // 留住原因（写进事件），然后删掉标记本身。
+      cleared = {
+        kinds,
+        reason: String(target.blocked?.reason ?? target.paused?.reason ?? ''),
+        message: String(target.blocked?.message ?? target.paused?.message ?? ''),
+        at: Number.isFinite(target.blocked?.at) ? target.blocked.at : (Number.isFinite(target.paused?.at) ? target.paused.at : null),
+      }
+      const next = { ...target }
+      delete next.blocked
+      delete next.paused
+      fresh.agents[agentId.value] = next
+    })
+  } catch (error) {
+    if (error?.routeError !== undefined) return { envelope: failEnvelope(error.routeError) }
+    throw error
+  }
+
+  // 本来就没有标记 → 幂等成功（用户可能连点了两下）。
+  if (cleared === null) {
+    return { envelope: okEnvelope({ teamId: teamId.value, agentId: agentId.value, cleared: [], alreadyClear: true }) }
+  }
+  // 写一条事件：自动清与手动清在账本上必须分得开，否则事后查不出"是用户点掉的"。
+  //
+  // 直接用 `state/events.js` 的 `appendEvent(root, teamId, event)`（与 `group.js` 同一条路径，
+  // `rt` 上**没有** `appendEvent` 这个桥）。写失败**不影响**清标记本身 —— 用户要的是
+  // "它能动了"，不该因为一条留痕写不进就回滚。
+  const root = rootOf(rt)
+  if (root !== '') {
+    try {
+      await appendEvent(root, teamId.value, {
+        kind: 'member-unblocked',
+        agentId: agentId.value,
+        cleared: cleared.kinds,
+        reason: cleared.reason,
+        message: cleared.message,
+        blockedAt: cleared.at,
+        by: 'user',
+        t: nowOf(rt),
+      })
+    } catch {
+      // 忽略：事件是留痕，不是业务条件。
+    }
+  }
+  return {
+    envelope: okEnvelope({
+      teamId: teamId.value,
+      agentId: agentId.value,
+      cleared: cleared.kinds,
+      alreadyClear: false,
+      reason: cleared.reason,
+      message: cleared.message,
+    }),
+  }
+}
+
+/**
+ * 用户在这支团队里**最后一次说话**的时间（`seenTurns` 里最大的 `at`）。
+ *
+ * `seenTurns` 只由 `group.js` 的 `recordTurn` 在**用户消息**成功处理之后写，所以它的
+ * 时间戳就是"人说过话"的证据。模型之间的派活不写这张表。
+ *
+ * 读不出/没有 → `null`：`canApprove` 会如实拒绝。**不猜一个时间**：猜了就等于把
+ * "模型自己批自己"放行。
+ *
+ * @param {unknown} team
+ * @returns {number | null}
+ */
+function lastHumanTurnAtOf(team) {
+  const table = isRecord(team) && isRecord(team.seenTurns) ? team.seenTurns : null
+  if (table === null) return null
+  let best = null
+  for (const entry of Object.values(table)) {
+    const at = isRecord(entry) && Number.isFinite(entry.at) ? entry.at : null
+    if (at === null) continue
+    if (best === null || at > best) best = at
+  }
+  return best
+}
+
 async function opHalt(rt, body) {
   const teamId = teamIdOf(body)
   if (!teamId.ok) return { envelope: failEnvelope(teamId.error) }
@@ -1775,9 +2196,179 @@ async function opCreateTask(rt, body) {
     }
     return { envelope: failEnvelope(written.error) }
   }
-  return {
-    envelope: okEnvelope({ teamId: teamId.value, taskId: id.value, status: 'pending', workId: null }),
+  /**
+   * ★ 建任务之后**必须**给它建一条 work，否则这条任务永远派不出去（2026-12-07 实测）。
+   *
+   * 调度器 `claimTicket` 的第 ⑤ 道闸是 `taskHasWork(task)`：名册上必须有
+   * `task.outgoing.workId`，否则在**落盘之前**就 `dispatch.no-work` 退出（任务留在 pending）。
+   * 那条注释写着"人建的任务由工具层在有 work 之后再来 kick" —— 但**面板上的「建任务」
+   * 没有那个"工具层"**，于是它建出来的任务是一条永远排不出去的死卡。
+   *
+   * 真机症状（我用自己的团队验证出来的）：四条任务全 `pending`、成员全 `idle`，
+   * 日志里只有 `dispatch.no-work`。用户看到的是"点了建任务，什么都没发生"。
+   *
+   * 有指派对象才建 work（没指派 = 还没决定给谁，那时没信可投是对的）。
+   * 建 work 失败**不让建任务失败**：任务卡本身是有意义的（用户能看见、能后来指派），
+   * 所以只把 `workId: null` 如实报回去，并在日志里留一行。
+   */
+  let workId = null
+  if (assignee !== null) {
+    const withWork = await attachWork(rt, teamId.value, id.value, { assignee, subject: subject.value, description: description.value })
+    workId = withWork.workId
+    if (withWork.error !== null && typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 任务 ${id.value} 没能建 work（派不出去）：${withWork.error}`)
+    }
   }
+  return {
+    envelope: okEnvelope({ teamId: teamId.value, taskId: id.value, status: 'pending', workId }),
+  }
+}
+
+/**
+ * 取这个 rt 的账本。
+ *
+ * 三种形状都要认：`rt.db` 是**对象**（正常装配）、是**函数**（`makeRt` 那种测试接缝）、
+ * 或者根本没给。第一次我直接用了 `rt.db`，而测试里它是 `() => db` —— 于是
+ * `typeof db.createWork` 判成 undefined，work 静默没建，用例报了个看起来无关的
+ * "actual: 'object'"。
+ *
+ * @param {object} rt
+ * @returns {Promise<object | null>}
+ */
+async function ledgerOf(rt) {
+  const raw = rt?.db
+  if (raw === null || raw === undefined) return null
+  if (typeof raw === 'function') {
+    try {
+      const value = await raw()
+      return value !== null && typeof value === 'object' ? value : null
+    } catch {
+      return null
+    }
+  }
+  return typeof raw === 'object' ? raw : null
+}
+
+/**
+ * 给一条**人建的任务**建 work，并把 `workId` 写进名册的 `task.outgoing`。
+ *
+ * 与 `group.js` 派群消息那一段同构（`db.createWork` + `db.appendInbox` + `outgoing`），
+ * 只是 `from` 是 `'user'`、`kind` 是 `'task'` —— 用户自己建的活没有"派活的 Agent"。
+ *
+ * ## 顺序是硬约束：先建 work，再写名册
+ *
+ * 反过来（先写 outgoing 再建 work）如果 createWork 失败，名册上就会留下一个指向**不存在
+ * 的 work** 的引用 —— 调度器会去领它、`ledgerProbe` 回 null、然后每轮都 `no-work`，
+ * 而且看不出是数据坏了。
+ *
+ * @param {object} rt
+ * @param {string} teamId
+ * @param {string} taskId
+ * @param {{ assignee: string, subject: string, description: string }} task
+ * @returns {Promise<{ workId: string | null, error: string | null }>}
+ */
+async function attachWork(rt, teamId, taskId, task) {
+  const db = await ledgerOf(rt)
+  if (db === null || typeof db.createWork !== 'function') {
+    return { workId: null, error: '账本不可用（rt.db 缺失或没有 createWork）' }
+  }
+  let workId
+  try {
+    workId = await db.createWork({
+      teamId,
+      /**
+       * ⚠️ `kind` 只能是 `delegation` / `group_post` / `foreground`（账本的白名单，
+       * 见 `state/db.js` 的 `WORK_KIND`）。第一次我写了 `'task'` —— 那是**名册里**任务的
+       * `kind`，不是 work 的，账本直接 `invalid_argument`。
+       *
+       * 用 `delegation`：这是"用户把一条活派给某个成员"，与 `team_delegate` 同构。
+       */
+      kind: 'delegation',
+      from: 'user',
+      to: task.assignee,
+      priority: 0,
+      payload: { text: task.subject, taskId, description: task.description, by: 'user', origin: 'panel' },
+    })
+  } catch (error) {
+    return { workId: null, error: `createWork 抛错：${String(error?.message ?? error)}` }
+  }
+  if (typeof workId !== 'string' || workId === '') {
+    return { workId: null, error: `createWork 没给出 workId（收到 ${describe(workId)}）` }
+  }
+  // ⚠️ **不需要**再 `appendInbox`：`createWork` 自己就插了一条 `request` 信
+  //    （`state/db.js` 的 `stmt.insertInbox.run(id, 'request', body, at)`）。
+  //    第一次我多插了一条 `kind: 'task'` —— 那个值不在 `INBOX_KIND` 里，直接抛错。
+  //
+  //    这条 `request` 信就是 `ledgerProbe` 判"可领"的依据（它要求 `pendingInbox` 非空）。
+  // work 建好了才写名册。写失败 → 那条 work 成为孤儿（对账会看见），但名册不会指向空。
+  try {
+    await mutateOf(rt, teamId, (fresh) => {
+      const record = fresh?.tasks?.[taskId]
+      if (record === undefined || record === null) return
+      record.outgoing = { workId }
+      record.updatedAt = nowOf(rt)
+      /**
+       * ★ 给一个被 `tool-loop-breaker` 锁住的成员派新活，等于"用户要他再试一次"，
+       * 所以顺手解开那把锁（2026-12-10 真机第二次撞上）。
+       *
+       * ## 为什么必须在这里做
+       *
+       * `group.js` 的`dispatchTo` 已经在"用户对成员说话"时解 `tool-loop-breaker`，
+       * 但那条自愈只覆盖 `send-user-message` 一条路。面板「建任务」走的是
+       * `opCreateTask → attachWork → 调度器 kick`，**完全绕开那个自愈**。
+       *
+       * 于是同一种自锁在派活路径上又出现一次：
+       *
+       *     blocked → claimTicket 第一道闸拒绝 → 不派活 → 跑不了一轮
+       *             → shouldClearBlock 永不满足 → 永久 blocked
+       *
+       * 真机症状（2026-12-10 我自己的团队验证出来的）：审核手上并发跑完三条任务后
+       * 熔断成 `blocked`，此后 `create-task` 派的活全部停在 `pending`，
+       * 日志里只有 `dispatch.refused reason=blocked`，界面上看起来"任务永远不消化"。
+       *
+       * ## 为什么只解这一种
+       *
+       * `tool-loop` 不是"用户得去设置里改点什么"才能解决的事，而是**这一次调用卡住了**；
+       * 用户既然又派了活，就是"再试一次"的意图。凭据/模型/余额那几种仍然拦住 —— 它们
+       * 真的修好了才会好，提前放行只会让失败再演一遍。
+       *
+       * ## 为什么放在这个闭包里
+       *
+       * 这里**已经**在一次 `mutateOf` 事务里（且不是嵌套调用 —— 早期两次"排队不消化"
+       * 的修法都因为在外层再包一层 `mutateTeam` 而死锁）。顺带改成员记录不增加新的
+       * 锁边界，也就没有新的死锁面。
+       */
+      /**
+       * `task` 是调用方传进来的参数（`attachWork(rt, teamId, taskId, task)`）。
+       * 这里用可选链：`task` 为 `undefined` 时，**先解熔断**这件事仍然成立
+       * （我们已经有 `taskId` 与 `teamId`，成员名从名册上取不到就跳过），
+       * 但不该因为调用方少传一个参数就抛错 —— 那个异常会冒到 `mutateOf` 外层，
+       * 变成一条看起来毫无关系的"写 outgoing 抛错"。
+       */
+      const target = typeof task?.assignee === 'string' ? task.assignee : ''
+      const members = fresh?.agents
+      if (target !== '' && isRecord(members) && isRecord(members[target])) {
+        const blockedNow = isRecord(members[target].blocked) ? members[target].blocked : null
+        if (blockedNow !== null && blockedNow.by === 'tool-loop-breaker') {
+          const next = { ...members[target] }
+          delete next.blocked
+          fresh.agents[target] = next
+          if (rt?.log && typeof rt.log.log === 'function') {
+            rt.log.log('info', 'block.cleared-by-task', {
+              team: teamId,
+              agent: target,
+              task: taskId,
+              reason: String(blockedNow.reason ?? ''),
+              since: blockedNow.at ?? null,
+            })
+          }
+        }
+      }
+    })
+  } catch (error) {
+    return { workId: null, error: `写 outgoing 抛错：${String(error?.message ?? error)}` }
+  }
+  return { workId, error: null }
 }
 
 /**
@@ -2240,52 +2831,6 @@ async function opCancelTask(rt, body) {
   }
 }
 
-/**
- * 停掉一条正在跑的任务：中断那条会话的当前轮次，并把它的 work 结算成 `stopped`。
- *
- * @param {object} rt
- * @param {{ sessionId: string | null, workId: string | null, agentId: string | null } | null} live
- * @returns {Promise<{ session: boolean, work: boolean }>}
- */
-async function stopLiveTask(rt, live) {
-  const result = { session: false, work: false }
-  if (live === null || live === undefined) return result
-
-  // ① 中断会话。宿主 `agent.cancel(cause)` 清空 next-turn / next-step 并 abort 当前轮。
-  if (typeof live.sessionId === 'string' && live.sessionId !== '') {
-    try {
-      const registry = typeof rt?.get === 'function' ? rt.get('agents') : undefined
-      const found = typeof registry?.get === 'function' ? registry.get(live.sessionId) : undefined
-      const agent = found?.agent ?? found
-      if (agent !== null && agent !== undefined && typeof agent.cancel === 'function') {
-        agent.cancel({ kind: 'user' })
-        result.session = true
-      }
-    } catch (error) {
-      if (typeof rt.warn === 'function') rt.warn(`agent-team: 停会话 ${live.sessionId} 失败（任务已取消，但那一轮可能还在跑）：${String(error?.message ?? error)}`)
-    }
-  }
-
-  // ② 结算 work。不结算的话它会永远 `running`，那个 Bot 的名额就再也放不出来。
-  if (typeof live.workId === 'string' && live.workId !== '') {
-    try {
-      const db = typeof rt.db === 'function' ? await rt.db() : rt.db
-      if (db !== null && db !== undefined && typeof db.settleWork === 'function') {
-        const current = typeof db.getWork === 'function' ? await db.getWork(live.workId) : null
-        const terminal = current !== null && isRecord(current)
-          && ['done', 'failed', 'stopped'].includes(current.status)
-        if (!terminal) {
-          await db.settleWork(live.workId, { status: 'stopped', summary: '用户取消了这条任务' })
-          result.work = true
-        }
-      }
-    } catch (error) {
-      if (typeof rt.warn === 'function') rt.warn(`agent-team: 结算 work ${live.workId} 失败（它会一直占着名额，等对账）：${String(error?.message ?? error)}`)
-    }
-  }
-  return result
-}
-
 // ---------------------------------------------------------------------------
 // 业务：send-user-message
 // ---------------------------------------------------------------------------
@@ -2664,6 +3209,15 @@ export function createRoutes(rt) {
         case 'delete-agent': answer = await opDeleteAgent(rt, payload); break
         case 'halt': answer = await opHalt(rt, payload); break
         case 'resume': answer = await opResume(rt, payload); break
+    // P1：历史团队归档 / 解归档。
+    case 'archive-team': answer = await opArchiveTeam(rt, payload); break
+    case 'unarchive-team': answer = await opUnarchiveTeam(rt, payload); break
+    // P1 staging：计划审阅的三个动作（都只改 `team.plan`，然后落盘）。
+    case 'approve-plan': answer = await opPlanAction(rt, payload, 'approve'); break
+    case 'request-plan-feedback': answer = await opPlanAction(rt, payload, 'feedback'); break
+    case 'discard-plan': answer = await opPlanAction(rt, payload, 'discard'); break
+    // P2 §12.1：用户修好之后手动清掉标记（自动路径是下一轮健康 turn/end）。
+    case 'clear-member-block': answer = await opClearMemberBlock(rt, payload); break
         case 'create-task': answer = await opCreateTask(rt, payload); break
         case 'cancel-task': answer = await opCancelTask(rt, payload); break
         case 'send-user-message': answer = await opSendUserMessage(rt, payload); break

@@ -1,0 +1,1138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>内容决策 · 闭环业务流程原型</title>
+<style>
+  :root {
+    --bg:#fbfbfd; --panel:#fff; --line:#e6e6ec; --text:#1d1d1f; --muted:#6e6e76;
+    --accent:#0a84ff; --soft:#f2f4f7; --ok:#2ea043; --warn:#b35900; --bad:#d1242f;
+    --flow:#ff6b00; --radius:12px;
+    --mint:#e8f7ef; --mint-line:#bfe6d2;
+    --sky:#eaf2ff;  --sky-line:#c9dcff;
+    --sand:#fdf3e3; --sand-line:#f0dcbb;
+    --blush:#fdecee; --blush-line:#f5c9cf;
+    --violet:#f0ecff; --violet-line:#d8ceff;
+  }
+  body.dark {
+    --bg:#0f1013; --panel:#17181c; --line:#2a2c33; --text:#e9e9ee; --muted:#9a9aa4;
+    --soft:#1d1f24; --accent:#4c9fff; --flow:#ff8c42;
+    --mint:#16241d; --mint-line:#254434;
+    --sky:#141c2b;  --sky-line:#24374f;
+    --sand:#241d12; --sand-line:#473a24;
+    --blush:#2a1618; --blush-line:#4a262b;
+    --violet:#1c1830; --violet-line:#332a55;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body {
+    background:var(--bg); color:var(--text); overflow:hidden;
+    font:14px/1.55 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  button { font:inherit; }
+  code, .mono { font-family:"SF Mono",Consolas,"PingFang SC",monospace; font-size:12px; }
+
+  .app { display:grid; grid-template-columns:236px 1fr; height:100vh; }
+
+  /* ── sidebar ── */
+  .side {
+    border-right:1px solid var(--line); padding:13px 9px; background:var(--panel);
+    display:flex; flex-direction:column; gap:9px; overflow:auto;
+  }
+  .brand { display:flex; align-items:center; gap:9px; padding:0 8px 3px; }
+  .brand .dot { width:26px; height:26px; border-radius:8px; background:linear-gradient(135deg,#ff2d55,#ff9500); }
+  .brand b { font-size:15px; } .brand small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
+  .nav { display:flex; flex-direction:column; gap:2px; }
+  .nav .grp { margin:11px 8px 3px; font-size:10.5px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+  .nav button {
+    appearance:none; border:0; background:transparent; color:var(--text); text-align:left;
+    padding:7px 10px; border-radius:8px; cursor:pointer; display:flex; align-items:center; gap:8px; font-size:13.5px;
+  }
+  .nav button:hover { background:var(--soft); }
+  .nav button[aria-current="true"] { background:var(--sky); font-weight:600; }
+  .nav button .g { width:16px; text-align:center; opacity:.75; }
+  .foot { margin-top:auto; display:flex; gap:6px; padding:0 4px; }
+  .foot button {
+    flex:1; appearance:none; border:1px solid var(--line); background:transparent;
+    color:var(--muted); border-radius:8px; padding:6px; cursor:pointer; font-size:12px;
+  }
+  .foot button:hover { background:var(--soft); }
+
+  main { overflow:auto; padding:22px 26px 70px; }
+  .head { display:flex; align-items:baseline; gap:12px; margin-bottom:6px; flex-wrap:wrap; }
+  .head h1 { font-size:22px; margin:0; letter-spacing:-.01em; }
+  .head .sub { color:var(--muted); font-size:13px; }
+  .lead { margin:0 0 18px; color:var(--muted); font-size:13px; line-height:1.75; max-width:78ch; }
+
+  .card {
+    background:var(--panel); border:1px solid var(--line); border-radius:var(--radius);
+    padding:16px 18px; margin-bottom:14px;
+  }
+  .card > h2 { margin:0 0 12px; font-size:15px; display:flex; align-items:center; gap:8px; }
+  .card > h2 .sp { flex:1; }
+  .muted { color:var(--muted); }
+  .small { font-size:12.5px; }
+  .row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .stack { display:flex; flex-direction:column; gap:10px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:12px; }
+
+  .btn {
+    appearance:none; cursor:pointer; border:1px solid var(--line); background:var(--panel);
+    color:var(--text); border-radius:999px; padding:6px 14px; font-size:13px;
+  }
+  .btn:hover { background:var(--soft); }
+  .btn.primary { background:var(--mint); border-color:var(--mint-line); font-weight:600; }
+  .btn.primary:hover { background:var(--sky); }
+  .btn[disabled] { opacity:.45; cursor:not-allowed; }
+  .btn.tiny { padding:3px 10px; font-size:12px; }
+  .btn.ghost { border-color:transparent; color:var(--muted); }
+  .btn.agent { background:var(--violet); border-color:var(--violet-line); }
+
+  .pill {
+    display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600;
+    padding:2px 9px; border-radius:999px; background:var(--soft); border:1px solid var(--line); white-space:nowrap;
+  }
+  .pill.ok { background:var(--mint); border-color:var(--mint-line); }
+  .pill.warn { background:var(--sand); border-color:var(--sand-line); }
+  .pill.bad { background:var(--blush); border-color:var(--blush-line); }
+  .pill.info { background:var(--sky); border-color:var(--sky-line); }
+  .pill.agent { background:var(--violet); border-color:var(--violet-line); }
+  .dot { width:8px; height:8px; border-radius:999px; background:var(--line); flex:0 0 auto; }
+  .dot.ok { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
+
+  /* ══════════ the loop rail ══════════ */
+  .rail {
+    display:grid; grid-template-columns:repeat(8,1fr); gap:6px;
+    padding:14px 12px 10px; border:1px solid var(--line); border-radius:14px;
+    background:var(--panel); position:relative;
+  }
+  .node {
+    appearance:none; cursor:pointer; border:1px solid var(--line); background:var(--bg);
+    border-radius:10px; padding:9px 8px; text-align:left; color:var(--text);
+    display:flex; flex-direction:column; gap:3px; min-width:0; position:relative;
+  }
+  .node:hover { border-color:var(--accent); }
+  .node[aria-current="true"] { border-color:var(--flow); background:var(--sand); box-shadow:0 0 0 2px var(--sand-line); }
+  .node .no {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:17px; height:17px; border-radius:999px; background:var(--soft);
+    font-size:10.5px; font-weight:700; color:var(--muted);
+  }
+  .node[aria-current="true"] .no { background:var(--flow); color:#fff; }
+  .node .nm { font-size:12.5px; font-weight:600; }
+  .node .io { font-size:10.5px; color:var(--muted); line-height:1.45; overflow-wrap:anywhere; }
+  .node .who { margin-top:2px; }
+
+  .loopback {
+    margin:12px 0 18px; padding:10px 14px; border-radius:10px;
+    background:var(--violet); border:1px dashed var(--violet-line);
+    font-size:12.5px; line-height:1.8; color:var(--text);
+  }
+  .loopback b { color:var(--flow); }
+
+  /* ══════════ step detail ══════════ */
+  .io-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:11px; margin-top:4px; }
+  .io-box { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:var(--bg); }
+  .io-box .lb { font-size:10.5px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin-bottom:5px; }
+  .io-box ul { margin:0; padding-left:16px; font-size:12.5px; line-height:1.8; }
+  .io-box li { margin:0; }
+  .io-box.in { border-color:var(--sky-line); background:var(--sky); }
+  .io-box.out { border-color:var(--mint-line); background:var(--mint); }
+  .io-box.agent { border-color:var(--violet-line); background:var(--violet); }
+  .io-box.stuck { border-color:var(--sand-line); background:var(--sand); }
+
+  /* source rows */
+  .src { display:flex; gap:12px; align-items:flex-start; border:1px solid var(--mint-line); background:var(--mint); border-radius:10px; padding:11px 13px; }
+  .src.err { border-color:var(--blush-line); background:var(--blush); }
+  .src .body { flex:1; min-width:0; }
+  .src .name { font-weight:600; }
+  .src .meta { font-size:12px; color:var(--muted); word-break:break-all; }
+  .src .acts { display:flex; gap:5px; flex-wrap:wrap; }
+
+  /* patterns */
+  .bars { display:flex; flex-direction:column; gap:9px; }
+  .bar-row .lbl { display:flex; align-items:baseline; gap:7px; margin-bottom:3px; font-size:12.5px; }
+  .bar-row .lbl .sp { flex:1; }
+  .track { height:7px; border-radius:999px; background:var(--soft); overflow:hidden; }
+  .track > i { display:block; height:100%; border-radius:999px; background:var(--accent); }
+  .track.weak > i { background:var(--warn); opacity:.6; }
+
+  /* queue */
+  .pkg { border:1px solid var(--line); border-radius:10px; padding:13px 15px; margin-bottom:11px; }
+  .pkg.late { border-color:var(--sand-line); background:var(--sand); }
+  .pkg h3 { margin:0 0 6px; font-size:14.5px; }
+  .fails { display:flex; flex-direction:column; gap:5px; margin:9px 0; }
+  .fails .f { display:flex; gap:7px; font-size:12.5px; color:var(--muted); }
+  .fails .f b { color:var(--text); font-weight:600; }
+  .fails .f .b { color:var(--bad); }
+  details summary { cursor:pointer; font-size:12.5px; color:var(--muted); }
+  pre.body {
+    margin:8px 0 0; padding:10px 12px; border-radius:8px; background:var(--soft);
+    font:12.5px/1.75 inherit; white-space:pre-wrap; word-break:break-word;
+  }
+
+  /* order steps */
+  .order { display:flex; flex-direction:column; gap:0; }
+  .order .step { display:flex; gap:12px; padding:11px 0; border-bottom:1px solid var(--line); }
+  .order .step:last-child { border-bottom:0; }
+  .order .n {
+    flex:0 0 auto; width:24px; height:24px; border-radius:999px; background:var(--mint);
+    border:1px solid var(--mint-line); display:flex; align-items:center; justify-content:center;
+    font-size:12px; font-weight:700;
+  }
+  .order .body { flex:1; min-width:0; }
+  .order .t { font-weight:600; margin-bottom:2px; }
+  .order .d { font-size:12.5px; color:var(--muted); line-height:1.7; }
+
+  /* modal */
+  .mask { position:fixed; inset:0; background:rgba(0,0,0,.32); display:none; align-items:center; justify-content:center; padding:24px; z-index:40; }
+  .mask.on { display:flex; }
+  .modal {
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    width:min(640px,100%); max-height:84vh; display:flex; flex-direction:column;
+    box-shadow:0 18px 50px rgba(0,0,0,.22);
+  }
+  body.dark .modal { box-shadow:0 18px 50px rgba(0,0,0,.6); }
+  .modal header { padding:18px 22px 6px; font-size:16px; font-weight:600; }
+  .modal .sub { padding:0 22px 10px; color:var(--muted); font-size:12.5px; line-height:1.75; }
+  .modal .body { padding:4px 22px 18px; overflow:auto; }
+  .modal footer { padding:12px 22px 18px; border-top:1px solid var(--line); display:flex; gap:8px; justify-content:flex-end; }
+  .modal input, .modal textarea, .modal select {
+    width:100%; font:inherit; color:var(--text); background:var(--bg);
+    border:1px solid var(--line); border-radius:9px; padding:9px 11px;
+  }
+  .field { margin-bottom:13px; }
+  .field label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin-bottom:5px; }
+
+  .toast {
+    position:fixed; right:22px; bottom:22px; z-index:60; padding:10px 16px; border-radius:999px;
+    background:var(--panel); border:1px solid var(--line); box-shadow:0 8px 24px rgba(0,0,0,.14);
+    font-size:13px; opacity:0; transform:translateY(6px); transition:.22s; pointer-events:none; max-width:420px;
+  }
+  .toast.on { opacity:1; transform:none; }
+
+  .page { display:none; } .page.on { display:block; }
+  .note { font-size:12px; color:var(--muted); margin-top:10px; line-height:1.75; }
+  .note b { color:var(--text); }
+  .kbd { font-size:11px; padding:1px 6px; border-radius:5px; border:1px solid var(--line); background:var(--soft); }
+
+  table.mini { width:100%; border-collapse:collapse; font-size:12.5px; }
+  table.mini th, table.mini td { text-align:left; padding:7px 9px; border-bottom:1px solid var(--line); vertical-align:top; }
+  table.mini th { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+  table.mini tr:last-child td { border-bottom:0; }
+  @media (max-width:1100px) { .rail { grid-template-columns:repeat(4,1fr); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ══════════════ sidebar ══════════════ -->
+  <aside class="side">
+    <div class="brand">
+      <div class="dot"></div>
+      <div><b>内容决策</b><small>闭环业务流程 · 原型</small></div>
+    </div>
+
+    <div class="nav">
+      <div class="grp">流程</div>
+      <button data-go="loop" aria-current="true"><span class="g">↻</span>八步闭环</button>
+      <button data-go="order"><span class="g">①</span>使用顺序</button>
+      <button data-go="agent"><span class="g">✦</span>Agent 怎么用</button>
+
+      <div class="grp">环节细节</div>
+      <button data-go="collect"><span class="g">↓</span>采集</button>
+      <button data-go="research"><span class="g">◎</span>研究</button>
+      <button data-go="package"><span class="g">▦</span>发布包</button>
+    </div>
+
+    <div class="foot"><button id="themeBtn">浅色 / 深色</button></div>
+  </aside>
+
+  <main>
+
+    <!-- ══════════════════ 1. 八步闭环 ══════════════════ -->
+    <section class="page on" id="page-loop">
+      <div class="head">
+        <h1>八步闭环</h1>
+        <span class="sub">每一步都有输入、产出，以及「谁来做」</span>
+      </div>
+      <p class="lead">
+        点上面任意一步，看它吃什么、吐什么、卡住时会怎样。<b>最后一步的数据会回灌到前面</b>，
+        这才是闭环 —— 不是八件事排成一队，而是第八步改变了第一、二、五步的判断。
+      </p>
+
+      <div class="rail" id="rail"></div>
+
+      <div class="loopback">
+        <b>↺ 回灌</b>：复盘得出的结论写回 <b>画像事实</b>（影响以后每条选题的评分）、
+        <b>同源选题的优先级</b>（影响眼前排产），以及 <b>采集关键词</b>（知道哪类话题有人看，下一轮就去收那一类）。
+        所以第 8 步不是终点，它改的是第 1、5、2 步的输入。
+      </div>
+
+      <div class="card" id="stepDetail"></div>
+
+      <div class="card">
+        <h2>为什么这八步是「一个环」而不是「一条线」</h2>
+        <table class="mini">
+          <thead><tr><th>没有回灌时</th><th>有回灌之后</th></tr></thead>
+          <tbody>
+            <tr><td>每次选题都从零想，靠感觉</td><td>选题评分带上了「这类开头历史表现如何」</td></tr>
+            <tr><td>拆解是给这一次用的，拆完就忘</td><td>拆解样本进入研究，攒够 3 条就开始出结论</td></tr>
+            <tr><td>采集靠刷到什么算什么</td><td>复盘说了哪类话题有人看，采集就往那类去收</td></tr>
+            <tr><td>发完就看一眼数字，然后关掉</td><td>数字变成画像事实，下一轮直接生效</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 2. 使用顺序 ══════════════════ -->
+    <section class="page" id="page-order">
+      <div class="head">
+        <h1>使用顺序</h1>
+        <span class="sub">第一次跑通一条，之后每天只做一步</span>
+      </div>
+      <p class="lead">
+        这套东西最怕的是「一上来要填八张表」。所以顺序是刻意这样排的：
+        <b>先用最小的一条内容把线走通</b>，再让数据自己长出后面的判断。
+      </p>
+
+      <div class="grid2">
+        <div class="card" style="margin:0">
+          <h2>第一次用（约 30 分钟，跑通一条）</h2>
+          <div class="order">
+            <div class="step"><span class="n">1</span><div class="body">
+              <div class="t">写账号画像</div>
+              <div class="d">定位句三格：谁、他卡在哪、你帮他解决哪一步。写不实，后面全是空的。</div>
+            </div></div>
+            <div class="step"><span class="n">2</span><div class="body">
+              <div class="t">进一条线索</div>
+              <div class="d">粘一条链接就行，<b>不需要先配采集源</b>。采集源是以后省力用的。</div>
+            </div></div>
+            <div class="step"><span class="n">3</span><div class="body">
+              <div class="t">拆这一条</div>
+              <div class="d">五层填满。这一条的结构模型会成为你后面所有选题的骨架来源。</div>
+            </div></div>
+            <div class="step"><span class="n">4</span><div class="body">
+              <div class="t">建一条选题 → 铺大纲 → 写正文</div>
+              <div class="d">大纲会照着你刚拆的结构铺好，一节一节填，不从空白页开始。</div>
+            </div></div>
+            <div class="step"><span class="n">5</span><div class="body">
+              <div class="t">打包 → 发出去 → 登记</div>
+              <div class="d">按平台打包，过检查，复制粘贴发出去，回来登记链接。闭环到这里就有一个真实数据点了。</div>
+            </div></div>
+            <div class="step"><span class="n">6</span><div class="body">
+              <div class="t">首小时补一次数</div>
+              <div class="d">有了这一条，归因页就能开始比。研究要等攒够再回来看。</div>
+            </div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin:0">
+          <h2>之后每天（约 5 分钟决策 + 写作时间）</h2>
+          <div class="order">
+            <div class="step"><span class="n">◎</span><div class="body">
+              <div class="t">打开「今日」</div>
+              <div class="d">它告诉你两件事：这条线堵在哪一步、今天该写哪篇。不用自己判断。</div>
+            </div></div>
+            <div class="step"><span class="n">→</span><div class="body">
+              <div class="t">按提示做那一步</div>
+              <div class="d">堵在拆解就去拆，堵在选题就去建，堵在发布就去打包。一次只做一步。</div>
+            </div></div>
+            <div class="step"><span class="n">◔</span><div class="body">
+              <div class="t">该补数的时候补数</div>
+              <div class="d">今日页会列出「哪条欠数据」。补完它自己会算归因。</div>
+            </div></div>
+            <div class="step"><span class="n">◎</span><div class="body">
+              <div class="t">每周看一次「研究」</div>
+              <div class="d">不是每天看。<b>攒够 3 条</b>它才会给出站得住的结论；不够时它会说自己不够。</div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>什么时候可以省掉哪一步</h2>
+        <table class="mini">
+          <thead><tr><th>情况</th><th>可以省掉</th><th>但别省掉</th></tr></thead>
+          <tbody>
+            <tr><td>刚开始、还没有任何数据</td><td>研究（没样本）+ 定时采集</td><td>画像、拆解 —— 这两步省了后面全是猜</td></tr>
+            <tr><td>已经有稳定选题手感</td><td>研究也可以只在你犹豫时看</td><td>复盘 —— 它是唯一的反馈来源</td></tr>
+            <tr><td>已经有自己的素材渠道</td><td>采集源（继续手工粘）</td><td>去重/入库仍走这里，别在别处建第二份表</td></tr>
+            <tr><td>一次性的短内容</td><td>系列、角度这些资产可以后补</td><td>钩子 —— 没钩子不能派工是硬规矩</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 3. Agent ══════════════════ -->
+    <section class="page" id="page-agent">
+      <div class="head">
+        <h1>Agent 怎么用</h1>
+        <span class="sub">每一步都可以你点，也可以让 agent 做</span>
+      </div>
+      <p class="lead">
+        这个插件给 agent 注册了 12 个工具。它们的规则和页面上的完全一样 ——
+        <b>agent 没法绕过一个表单会拒绝的东西</b>。所以你可以让它跑完整个流程，也可以只让它做其中一步。
+      </p>
+
+      <div class="card">
+        <h2>三种用法的分工</h2>
+        <div class="io-grid">
+          <div class="io-box">
+            <div class="lb">你点</div>
+            <ul>
+              <li>判断类：画像三格、选题角度</li>
+              <li>写作类：正文、钩子</li>
+              <li>发布：复制、粘贴、登记</li>
+            </ul>
+          </div>
+          <div class="io-box agent">
+            <div class="lb">交给 agent</div>
+            <ul>
+              <li>机械类：跑采集、铺大纲、打包</li>
+              <li>查数类：今天该写哪篇、哪些欠数</li>
+              <li>整理类：把一条链接拆成五层草稿</li>
+            </ul>
+          </div>
+          <div class="io-box stuck">
+            <div class="lb">谁都不许替你</div>
+            <ul>
+              <li>画像事实只能你写或你采纳</li>
+              <li>结论写回哪几项由你挑</li>
+              <li>发布这一步必须人来点</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>工具清单（按环节）</h2>
+        <table class="mini">
+          <thead><tr><th>环节</th><th>工具</th><th>你直接说</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>① 画像</td>
+              <td class="mono">media_studio_state</td>
+              <td>「我现在这个号什么状态」</td>
+            </tr>
+            <tr>
+              <td>② 采集</td>
+              <td class="mono">media_studio_collect</td>
+              <td>「用小红书搜一下周报自动化，收 20 条」<br>「把这批链接推进来」</td>
+            </tr>
+            <tr>
+              <td>③ 拆解</td>
+              <td class="mono">media_studio_teardown</td>
+              <td>「把这条拆成五层」</td>
+            </tr>
+            <tr>
+              <td>④ 研究</td>
+              <td class="mono">media_studio_research</td>
+              <td>「数据说明了什么」<br>「把这条发现变成选题」</td>
+            </tr>
+            <tr>
+              <td>⑤ 选题</td>
+              <td class="mono">media_studio_idea</td>
+              <td>「按这个受众建三条选题」</td>
+            </tr>
+            <tr>
+              <td>⑥ 加工</td>
+              <td class="mono">media_studio_package<span class="muted"> · outline</span></td>
+              <td>「给这张工单铺大纲」</td>
+            </tr>
+            <tr>
+              <td>⑦ 发布包</td>
+              <td class="mono">media_studio_package<span class="muted"> · build / queue</span></td>
+              <td>「按小红书打一个包」<br>「这周该发什么」</td>
+            </tr>
+            <tr>
+              <td>⑧ 复盘</td>
+              <td class="mono">media_studio_attribute</td>
+              <td>「这条为什么没点动」</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Agent 干的活和 skill 的分界</h2>
+        <div class="stack small">
+          <div class="row"><span class="pill agent">工具</span>
+            <span class="muted">管数据：写一张表、跑一次采集、算一次归因。<b>不会创作</b>，也不会替你判断。</span></div>
+          <div class="row"><span class="pill">技能</span>
+            <span class="muted">管方法：比如 <code>media-studio-hook-craft</code> 讲钩子怎么写；
+              装了 social-collector 之后那 60 个采集技能讲各平台怎么采。<b>它们不碰数据</b>，只给做法。</span></div>
+        </div>
+        <div class="note">
+          这样分的原因：<b>方法会过时，数据不会</b>。钩子的规矩可能明年就变了，但你今年发的内容和它的数据还在。
+          把两者混在一起，改一次方法就得碰一次数据。
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>一个具体例子：让它跑完 ② 到 ⑦</h2>
+        <pre class="body">你：帮我在小红书上找「周报自动化」近期的笔记，收 20 条，把点得动的那几条拆开看为什么
+
+agent：① media_studio_collect  —— 去采，20 条入库
+       ② media_studio_teardown —— 对互动最高的 3 条做五层拆解
+       ③ media_studio_research —— 看数据里钩子和点击率的关系
+       ④ media_studio_idea     —— 按发现建一条选题
+
+你：这条选题我想自己写
+
+agent：⑤ media_studio_package · outline —— 铺好大纲，等你填
+       …你写完…
+       ⑥ media_studio_package · build   —— 按小红书打包，检查有没有违规话术
+
+你：复制，发出去，回来登记</pre>
+        <div class="note">
+          注意它<b>没有替你做</b>：画像、正文、发布。这三件正好是「必须有人」的部分。
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 4. 采集 ══════════════════ -->
+    <section class="page" id="page-collect">
+      <div class="head">
+        <h1>采集</h1>
+        <span class="sub">手动为主，定时可选</span>
+      </div>
+      <p class="lead">
+        <b>采集不需要定时。</b>最普通的用法就是「我想找点东西 → 点一下跑 → 看结果」。
+        定时是给「我每天都要看这个源」的人省力用的，是可选项，不是前提。
+      </p>
+
+      <div class="card">
+        <h2>两种触发方式<span class="sp"></span>
+          <button class="btn tiny" data-toast="4 个源：新进来 1 条，1 个没成功，1 个在等人跑">全跑一遍</button>
+          <button class="btn tiny primary" id="addSrcBtn">＋ 加一个源</button>
+        </h2>
+
+        <table class="mini" style="margin-bottom:14px">
+          <thead><tr><th>触发</th><th>什么时候用</th><th>在哪儿</th></tr></thead>
+          <tbody>
+            <tr><td><b>手动跑一次</b></td><td>想看了才跑。大多数人的常态</td><td>每个源右边「跑一次」/ 顶部「全跑一遍」</td></tr>
+            <tr><td><b>定时</b></td><td>固定每天要看的那几个源</td><td>源上「自动」那一栏，或「定时设置」</td></tr>
+            <tr><td><b>交给 agent</b></td><td>你不在电脑前，让它替你看</td><td>「用小红书搜一下 X，收 20 条」</td></tr>
+            <tr><td><b>别人推</b></td><td>你已经有别的采集工具</td><td>推送接口，数据照样走同一套去重</td></tr>
+          </tbody>
+        </table>
+
+        <h2 style="font-size:13.5px;margin:16px 0 9px">可选的方案</h2>
+        <div class="stack small" style="margin-bottom:16px">
+          <div class="row"><i class="dot ok"></i><b>订阅源</b><span class="muted">填一个 RSS / Atom，不用登录</span></div>
+          <div class="row"><i class="dot ok"></i><b>采集 CLI</b><span class="muted">调本机命令（social-collector 那套 60 多个技能）</span></div>
+          <div class="row"><i class="dot ok"></i><b>外部推送</b><span class="muted">别的工具把数据推进来</span></div>
+          <div class="row"><i class="dot bad"></i><b>关键词搜索</b><span class="muted">没装 Agent Reach</span></div>
+          <div class="row"><i class="dot bad"></i><b>MediaCrawler</b><span class="muted">已停止维护，适配器没有引擎可挂</span></div>
+        </div>
+
+        <h2 style="font-size:13.5px;margin:16px 0 9px">已有的源</h2>
+        <div class="stack">
+          <div class="src">
+            <div class="body">
+              <div class="row">
+                <span class="name">内容运营观察</span><span class="pill">订阅源</span>
+                <span class="pill ok">累计 128 条</span>
+                <span class="pill info">自动 · 每 60 分钟</span>
+              </div>
+              <div class="meta">https://www.ruanyifeng.com/blog/atom.xml</div>
+              <div class="meta">上次找到 3 条，入库 1 条</div>
+            </div>
+            <div class="acts">
+              <button class="btn tiny" data-toast="跑了 1 个源，新进来 1 条">跑一次</button>
+              <button class="btn tiny" id="autoBtn">定时</button>
+            </div>
+          </div>
+
+          <div class="src">
+            <div class="body">
+              <div class="row">
+                <span class="name">小红书：周报自动化</span><span class="pill">采集 CLI</span>
+                <span class="pill">仅手动</span>
+              </div>
+              <div class="meta">bridge-social-cli.mjs --skill xhs-search</div>
+              <div class="meta">上次找到 20 条，入库 0 条 <span class="muted">（都是已经有的，属正常）</span></div>
+            </div>
+            <div class="acts">
+              <button class="btn tiny" data-toast="看了 20 条，都是已经有的">跑一次</button>
+              <button class="btn tiny ghost">改</button>
+            </div>
+          </div>
+
+          <div class="src">
+            <div class="body">
+              <div class="row">
+                <span class="name">小红书上找周报</span><span class="pill">需要人跑</span><span class="pill">仅手动</span>
+              </div>
+              <div class="meta">目标：小红书 周报</div>
+              <div class="meta">点「跑一次」会给你一段任务，跑完把结果推回来</div>
+            </div>
+            <div class="acts"><button class="btn tiny" id="taskBtn">跑一次</button></div>
+          </div>
+
+          <div class="src err">
+            <div class="body">
+              <div class="row">
+                <span class="name">关键词：周报</span><span class="pill">关键词搜索</span><span class="pill bad">没成功</span>
+              </div>
+              <div class="meta" style="color:var(--bad)">上次没成功：没装 Agent Reach，搜索源现在跑不了</div>
+            </div>
+            <div class="acts">
+              <button class="btn tiny" data-toast="还是没成功：没装 Agent Reach">跑一次</button>
+              <button class="btn tiny ghost">删</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="note">
+          四种状态要分得开：<b>正常入库</b>（绿框）、<b>跑了但没新的</b>（普通文字，最容易被误读成故障）、
+          <b>需要人跑</b>（给任务）、<b>失败</b>（红框 + 原因）。
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>定时设置放在哪</h2>
+        <div class="io-grid">
+          <div class="io-box">
+            <div class="lb">每个源上</div>
+            <ul>
+              <li>「仅手动 / 自动 · 每 N 分钟」</li>
+              <li>一个源的频率不用管别的源</li>
+            </ul>
+          </div>
+          <div class="io-box">
+            <div class="lb">统一设置里</div>
+            <ul>
+              <li>「全部源每 N 分钟跑一次」</li>
+              <li>一个开关：关掉就全部只手动</li>
+            </ul>
+          </div>
+          <div class="io-box out">
+            <div class="lb">要谁去跑</div>
+            <ul>
+              <li>交给 <b>DSH 定时任务</b>（自动化任务面板）</li>
+              <li>本插件不自建调度器</li>
+            </ul>
+          </div>
+        </div>
+        <div class="note">
+          为什么不自己造定时器：DSH 已经有「自动化任务」，再做一个会出现两个地方都设了定时、
+          互相不知道的情况。<b>插件只提供「跑一次」这个动作，什么时候调它由宿主决定。</b>
+          界面上那句「交给定时任务」就是把这件事说清楚，并一键生成那条任务的参数。
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn primary" id="scheduleBtn">交给 DSH 定时任务…</button>
+          <span class="muted small">生成一条每天 09:00 跑全部源的定时任务</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 5. 研究 ══════════════════ -->
+    <section class="page" id="page-research">
+      <div class="head">
+        <h1>研究</h1>
+        <span class="sub">输入是「已经发生过的事」，输出是「下一轮怎么改」</span>
+      </div>
+      <p class="lead">
+        它不是又一个清单页。<b>输入</b>是已完成的拆解和已发内容的两轮数据；
+        <b>输出</b>是能拿去改选题的结论，或者一条待验证的发现。样本不够时它会说自己不够。
+      </p>
+
+      <div class="card">
+        <h2>输入 → 输出</h2>
+        <div class="io-grid">
+          <div class="io-box in">
+            <div class="lb">吃这些</div>
+            <ul>
+              <li>已完成的拆解（五层的落点句）</li>
+              <li>已发布内容的首小时 / 24 小时数</li>
+              <li>钩子的押注类型</li>
+              <li>选题与它的结构来源</li>
+            </ul>
+          </div>
+          <div class="io-box out">
+            <div class="lb">吐这些</div>
+            <ul>
+              <li>交叉统计结论（带样本量）</li>
+              <li>「这周最值得先动手」的那一条</li>
+              <li>待验证的发现（可一键变选题）</li>
+            </ul>
+          </div>
+          <div class="io-box stuck">
+            <div class="lb">不够会怎样</div>
+            <ul>
+              <li>低于 3 条：明说「还看不出结论」</li>
+              <li>某组样本少：标「样本不够」，不参与比较</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>数据自己说的<span class="sp"></span><span class="pill ok">2 条站得住</span></h2>
+        <div class="grid2">
+          <div class="card" style="margin:0">
+            <h2 style="font-size:13.5px">哪种钩子更点得动</h2>
+            <div class="bars">
+              <div class="bar-row">
+                <div class="lbl"><b>缺口牵引</b><span class="muted">21.0% · 3 条</span></div>
+                <div class="track"><i style="width:100%"></i></div>
+              </div>
+              <div class="bar-row">
+                <div class="lbl"><b>处境认领</b><span class="muted">10.0% · 3 条</span></div>
+                <div class="track"><i style="width:48%"></i></div>
+              </div>
+            </div>
+            <div class="note">高 11.0 个百分点。数字和表里是同一份，不是另算的。</div>
+          </div>
+          <div class="card" style="margin:0">
+            <h2 style="font-size:13.5px">结构写多长，人还能读完</h2>
+            <div class="bars">
+              <div class="bar-row">
+                <div class="lbl"><b>4 到 5 段</b><span class="muted">62.4% · 6 条</span></div>
+                <div class="track"><i style="width:88%"></i></div>
+              </div>
+              <div class="bar-row">
+                <div class="lbl"><b>6 段以上</b><span class="muted">41.0% · 2 条</span><span class="sp"></span><span class="pill warn">样本不够</span></div>
+                <div class="track weak"><i style="width:58%"></i></div>
+              </div>
+            </div>
+            <div class="note">弱样本不参与结论，但它们被留下来，让你看见为什么不算。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>我在研究的问题（1）<span class="sp"></span>
+          <button class="btn tiny" data-toast="打开提问表单">＋ 提一个问题</button>
+        </h2>
+        <div class="row" style="margin-bottom:6px"><b>什么开头让人愿意读完</b><span class="pill warn">在查</span></div>
+        <div class="muted small" style="margin-bottom:12px">问题：处境开场和结论开场，哪种完读率更高？</div>
+
+        <div class="stack">
+          <div class="src">
+            <div class="body">
+              <div style="font-weight:600;margin-bottom:4px">处境开头的完读率比结论开头高两成</div>
+              <div class="muted small">「周一周一早上七点，你打开三个系统……」 —— 《周报自动化的七种做法》</div>
+              <div class="row" style="margin-top:8px"><span class="pill ok">我确定</span><span class="pill ok">已变成选题</span></div>
+            </div>
+          </div>
+          <div class="src" style="border-color:var(--sky-line);background:var(--sky)">
+            <div class="body">
+              <div style="font-weight:600;margin-bottom:4px">数据类开头点得动，但完读一般</div>
+              <div class="muted small">没有原文，只是我这几次的观察</div>
+              <div class="row" style="margin-top:8px"><span class="pill warn">大致如此</span>
+                <span style="flex:1"></span>
+                <button class="btn tiny" data-toast="已变成一条选题">变成选题</button>
+                <button class="btn tiny ghost">删</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="note">
+          发现可以一键变选题，选题记住<b>是哪条发现来的</b>。变选题走同一套选题规则，
+          所以「写职场人会被退回」对它一样生效。
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════════════ 6. 发布包 ══════════════════ -->
+    <section class="page" id="page-package">
+      <div class="head">
+        <h1>发布包</h1>
+        <span class="sub">输入是一篇写完的工单，输出是一条发布记录</span>
+      </div>
+      <p class="lead">
+        这一环的作用是把「写完了」变成「发出去了，并且有据可查」。
+        <b>它不替你发</b>，因为多数平台不允许自动化，而且这插件不碰登录态。
+      </p>
+
+      <div class="card">
+        <h2>输入 → 处理 → 输出</h2>
+        <div class="io-grid">
+          <div class="io-box in">
+            <div class="lb">输入</div>
+            <ul>
+              <li>一张「待发」状态的工单</li>
+              <li>它背后的选题与钩子</li>
+              <li>要发到哪个平台</li>
+            </ul>
+          </div>
+          <div class="io-box">
+            <div class="lb">处理</div>
+            <ul>
+              <li>按平台限制生成标题/正文/标签</li>
+              <li>跑四项检查</li>
+              <li>过关才变成「可以发」</li>
+            </ul>
+          </div>
+          <div class="io-box out">
+            <div class="lb">输出</div>
+            <ul>
+              <li>可粘贴的成品文本</li>
+              <li>一条发布记录（带链接）</li>
+              <li>复盘从此有东西可归因</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-bottom:8px">队列<span class="sp"></span>
+          <span class="pill ok">可以发 1</span><span class="pill bad">卡住 1</span>
+        </h2>
+
+        <div class="pkg late">
+          <div class="row" style="margin-bottom:4px">
+            <h3 style="margin:0">周报我做了个东西让它自己跑</h3>
+            <span class="pill">小红书</span><span class="pill bad">过期了</span>
+          </div>
+          <div class="muted small" style="margin-bottom:9px">排期 2026-12-05</div>
+          <details><summary>看正文</summary>
+            <pre class="body">周一早上七点，你打开三个系统，把它们的数据粘到同一张表里。
+
+这个动作我做了四年，直到我写了个东西让它自己跑。</pre>
+          </details>
+          <div class="row" style="margin-top:11px">
+            <button class="btn primary" id="regBtn">复制并登记已发</button>
+            <button class="btn">改</button><button class="btn ghost tiny">删</button>
+          </div>
+        </div>
+
+        <div class="pkg">
+          <div class="row" style="margin-bottom:4px">
+            <h3 style="margin:0">效率提升的三个方法</h3>
+            <span class="pill">抖音</span><span class="pill bad">还发不了</span>
+          </div>
+          <div class="fails">
+            <div class="f"><span class="b">•</span><span><b>没有违规话术</b> 这几处得改：「保证」「最好」</span></div>
+            <div class="f"><span class="b">•</span><span><b>标题不超过 55 字</b> 现在 61 字，超了 6 字</span></div>
+          </div>
+          <div class="row" style="margin-top:9px">
+            <button class="btn primary" disabled title="还有检查没过，先改">复制并登记已发</button>
+            <button class="btn">改</button>
+          </div>
+          <div class="note" style="margin-top:8px">检查项说<b>哪一格不对</b>，不说「校验失败」。过了才自动变「可以发」。</div>
+        </div>
+
+        <div class="pkg" style="opacity:.72">
+          <div class="row" style="margin-bottom:4px">
+            <h3 style="margin:0">表格自动化：我踩过的三个坑</h3>
+            <span class="pill">B站</span><span class="pill ok">已发</span>
+          </div>
+          <div class="muted small">已生成发布记录，去「复盘」补两轮数据</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>登记之后链到哪儿去</h2>
+        <div class="order">
+          <div class="step"><span class="n">①</span><div class="body"><div class="t">过包自己的检查</div><div class="d">标题长度、违规话术、你自己的红线。</div></div></div>
+          <div class="step"><span class="n">②</span><div class="body"><div class="t">走六步发布门禁</div><div class="d">和「发布」页同一个门 —— 发布包不是绕开规则的暗道。</div></div></div>
+          <div class="step"><span class="n">③</span><div class="body"><div class="t">生成发布记录，写回 publishId</div><div class="d">包状态变「已发」，复盘页多出一条待补数的。</div></div></div>
+          <div class="step"><span class="n">④</span><div class="body"><div class="t">两轮数补上之后，归因页开始工作</div><div class="d">结论写回画像和选题 —— 这时候闭环才真正合上。</div></div></div>
+        </div>
+        <div class="note">
+          重复登记会被拒；检查不过不会留下半条记录；复制失败不影响登记
+          （浏览器不让写剪贴板是复制的问题，不是「这篇没发」）。
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="mask" id="mask">
+  <div class="modal" role="dialog" aria-modal="true">
+    <header id="mTitle"></header>
+    <div class="sub" id="mSub"></div>
+    <div class="body" id="mBody"></div>
+    <footer id="mFoot"></footer>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+
+/* ── the eight steps: input, work, output, agent, stuck ────────────── */
+const STEPS = [
+  {
+    no: 1, name: '账号画像', io: '你是谁 · 帮谁',
+    input: ['你自己的身份与能力边界', '目标读者是谁（岗位/处境）', '你帮他解决哪一步', '你的红线'],
+    work: '写定位句三格。这三格是后面所有判断的来源 —— 写虚了，选题和钩子全是空的。',
+    output: ['accounts 记录', '定位句三格（后面每一条选题都会挂它）', '红线（发布前检查会用到）'],
+    agent: ['media_studio_state —— 看现状，不知道从哪开始时先调它'],
+    stuck: '三格缺一就建不起来。写「职场人」这种会被退回，要求写岗位或处境。',
+    page: null,
+  },
+  {
+    no: 2, name: '采集', io: '线索进来 → 去重表',
+    input: ['一个订阅地址 / 关键词 / 一批链接', '或者别人推来的数据'],
+    work: '点「跑一次」，或交给 agent，或粘一条。不需要定时 —— 想看的时候跑就行。',
+    output: ['discoveries（已去重、已过滤）', '每条带平台、作者、互动数、发布时间'],
+    agent: ['media_studio_collect run / runAll —— 跑采集', 'media_studio_collect push —— 把外部结果推回来'],
+    stuck: '「找到 0 条」和「失败」是两件事：前者正常，后者红框带原因。',
+    page: 'collect',
+  },
+  {
+    no: 3, name: '拆解', io: '一条线索 → 结构模型',
+    input: ['第 2 步进来的一条线索'],
+    work: '五层填满：人群、钩子、结构、动作、分发。每层要有落点句。',
+    output: ['teardowns', '结构模型（骨架 + 给出去的东西）—— 第 6 步铺大纲就抄它'],
+    agent: ['media_studio_teardown —— 可以让它先填草稿，你改'],
+    stuck: '五层不满不能拿去生选题。失败时会告诉你缺哪几层。',
+    page: null,
+  },
+  {
+    no: 4, name: '研究', io: '历史数据 → 判断',
+    input: ['已完成的拆解', '已发内容的两轮数据', '你还没答完的问题'],
+    work: '看数据给出的结论；把从别处看到的规律记成一条发现。',
+    output: ['cross-tab 结论（带样本量）', 'findings —— 可一键变选题'],
+    agent: ['media_studio_research patterns —— 「数据说明了什么」', 'media_studio_research toIdea —— 把发现变选题'],
+    stuck: '低于 3 条样本会明说「还看不出结论」，不会硬给一个。',
+    page: 'research',
+  },
+  {
+    no: 5, name: '选题', io: '决定写什么',
+    input: ['受众（第 1 步的资产）', '角度与来源', '第 4 步的结论或发现'],
+    work: '建选题。写清受众、人群、具体问题、角度。',
+    output: ['ideas（带优先级）', '每条的来源可追'],
+    agent: ['media_studio_idea —— 按受众批量建'],
+    stuck: '写「职场人」「效率低」会被退回并指出哪一格不合格。',
+    page: null,
+  },
+  {
+    no: 6, name: '加工', io: '选题 → 成稿',
+    input: ['一张工单（由选题派生）'],
+    work: '铺大纲（照第 3 步的结构），一节一节写正文。',
+    output: ['drafts.outline / drafts.body', '可以打包的成稿'],
+    agent: ['media_studio_package outline —— 铺好骨架，正文留给你'],
+    stuck: '没钩子不能派工；大纲已经写了内容时不会重铺，避免覆盖你手打的东西。',
+    page: null,
+  },
+  {
+    no: 7, name: '发布包', io: '成稿 → 可发文本',
+    input: ['待发的工单', '目标平台'],
+    work: '按平台打包，过四项检查，复制出去发，回来登记链接。',
+    output: ['packages（可粘贴文本）', '过检查后才「可以发」'],
+    agent: ['media_studio_package build / queue —— 打包、看排期'],
+    stuck: '检查不过就还是草稿，按钮禁用。发布这一步永远是人来点。',
+    page: 'package',
+  },
+  {
+    no: 8, name: '复盘', io: '数据 → 改下一轮',
+    input: ['已发布的内容', '首小时 + 24 小时两轮数'],
+    work: '录数，看卡在漏斗哪一层，决定写回哪几项。',
+    output: ['attributions 诊断', '写回画像事实 / 选题优先级 —— 回到第 1、5 步'],
+    agent: ['media_studio_attribute diagnose —— 看卡在哪一层', 'apply —— 写回（写哪些你挑）'],
+    stuck: '完读不能大于点击，点击不能大于曝光 —— 填错会被拒。写回哪几项由你决定。',
+    page: null,
+  },
+]
+
+/* ── rail ─────────────────────────────────────────────────────────── */
+const rail = $('#rail')
+const detail = $('#stepDetail')
+
+STEPS.forEach((step, index) => {
+  const button = document.createElement('button')
+  button.className = 'node'
+  button.setAttribute('aria-current', String(index === 0))
+  button.innerHTML = `
+    <span class="no">${step.no}</span>
+    <span class="nm">${step.name}</span>
+    <span class="io">${step.io}</span>
+    <span class="who">${step.page ? '<span class="pill info">有独立页</span>' : ''}</span>`
+  button.addEventListener('click', () => {
+    $$('.node', rail).forEach((node) => node.setAttribute('aria-current', String(node === button)))
+    renderStep(step)
+  })
+  rail.append(button)
+})
+
+function list(items) {
+  return `<ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul>`
+}
+
+function renderStep(step) {
+  detail.innerHTML = `
+    <h2>第 ${step.no} 步 · ${step.name}<span class="sp"></span>
+      ${step.page ? `<button class="btn tiny" data-goto="${step.page}">打开界面</button>` : ''}
+    </h2>
+    <div class="io-grid">
+      <div class="io-box in"><div class="lb">输入</div>${list(step.input)}</div>
+      <div class="io-box"><div class="lb">你要做什么</div><div class="small" style="line-height:1.8">${step.work}</div></div>
+      <div class="io-box out"><div class="lb">产出（落到哪）</div>${list(step.output)}</div>
+      <div class="io-box agent"><div class="lb">Agent 能替你做</div>${list(step.agent)}</div>
+      <div class="io-box stuck"><div class="lb">卡住的时候</div><div class="small" style="line-height:1.8">${step.stuck}</div></div>
+    </div>`
+  $$('[data-goto]', detail).forEach((button) => {
+    button.addEventListener('click', () => go(button.dataset.goto))
+  })
+}
+renderStep(STEPS[0])
+
+/* ── nav ──────────────────────────────────────────────────────────── */
+function go(target) {
+  const button = $$('.nav button[data-go]').find((node) => node.dataset.go === target)
+  if (!button) return
+  $$('.nav button[data-go]').forEach((node) => node.setAttribute('aria-current', String(node === button)))
+  $$('.page').forEach((page) => page.classList.toggle('on', page.id === `page-${target}`))
+  $('main').scrollTop = 0
+}
+$$('.nav button[data-go]').forEach((button) => {
+  button.addEventListener('click', () => go(button.dataset.go))
+})
+
+/* ── theme ────────────────────────────────────────────────────────── */
+$('#themeBtn').addEventListener('click', () => document.body.classList.toggle('dark'))
+
+/* ── toast ────────────────────────────────────────────────────────── */
+const toastEl = $('#toast')
+let toastTimer
+function toast(message) {
+  toastEl.textContent = message
+  toastEl.classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastEl.classList.remove('on'), 2200)
+}
+$$('[data-toast]').forEach((button) => {
+  button.addEventListener('click', () => toast(button.dataset.toast))
+})
+
+/* ── modal ────────────────────────────────────────────────────────── */
+const mask = $('#mask')
+function openModal({ title, sub, body, footer }) {
+  $('#mTitle').textContent = title
+  $('#mSub').textContent = sub ?? ''
+  $('#mBody').innerHTML = body ?? ''
+  $('#mFoot').innerHTML = footer ?? ''
+  mask.classList.add('on')
+}
+function closeModal() { mask.classList.remove('on') }
+mask.addEventListener('mousedown', (event) => { if (event.target === mask) closeModal() })
+
+/* 加一个源 */
+$('#addSrcBtn').addEventListener('click', () => {
+  openModal({
+    title: '加一个采集源',
+    sub: '同一个地址只入库一次。用不了的方式灰着并告诉你装什么。定时是可选的，不设也能用。',
+    body: `
+      <div class="field"><label>用哪种方式</label>
+        <div class="stack" style="gap:6px">
+          <button class="btn tiny primary">订阅源</button>
+          <button class="btn tiny" disabled title="没装 Agent Reach">✕ 关键词搜索</button>
+          <button class="btn tiny" disabled title="MediaCrawler 已停止维护">✕ MediaCrawler</button>
+          <button class="btn tiny">采集 CLI</button>
+          <button class="btn tiny">外部推送</button>
+        </div>
+        <div class="note">本插件自己跑。填一个 RSS / Atom 地址，不需要登录。</div>
+      </div>
+      <div class="field"><label>名字</label><input value="内容运营观察" /></div>
+      <div class="field"><label>订阅地址</label><input placeholder="https://example.com/feed.xml" /></div>
+      <div class="field"><label>触发方式</label>
+        <select>
+          <option>仅手动（想跑的时候点一下）</option>
+          <option>自动 · 每 30 分钟</option>
+          <option>自动 · 每 60 分钟</option>
+          <option>自动 · 每天一次</option>
+        </select>
+        <div class="note">默认仅手动。选自动之后还需要在「自动化任务」里有一条任务会调它。</div>
+      </div>`,
+    footer: `<button class="btn ghost" onclick="closeModal()">取消</button>
+             <button class="btn primary" onclick="closeModal(); toast('存好了，随时可以点「跑一次」')">保存</button>`,
+  })
+})
+
+/* 单个源的定时 */
+$('#autoBtn')?.addEventListener('click', () => {
+  openModal({
+    title: '这个源多久跑一次',
+    sub: '定时是可选的便利，不是前提。不设的话，你想看的时候点「跑一次」就行。',
+    body: `
+      <div class="field"><label>频率</label>
+        <select id="freq">
+          <option>仅手动</option>
+          <option selected>每 30 分钟</option>
+          <option>每 60 分钟</option>
+          <option>每 3 小时</option>
+          <option>每天一次</option>
+        </select>
+      </div>
+      <div class="field"><label>只在每天这个时间段跑（可空）</label>
+        <input placeholder="例如 09:00-22:00" />
+        <div class="note">空着就是全天都跑。</div>
+      </div>
+      <div class="note">
+        <b>谁去触发</b>：本插件不自己造调度器，由 DSH 的「自动化任务」按你设的频率去调
+        <code>media_studio_collect runAll</code>。这样只有一个地方能设定时，不会两处打架。
+      </div>`,
+    footer: `<button class="btn ghost" onclick="closeModal()">取消</button>
+             <button class="btn primary" onclick="closeModal(); toast('已设为每 60 分钟，记得在自动化任务里建一条')">保存</button>`,
+  })
+})
+
+/* 交给定时任务 */
+$('#scheduleBtn').addEventListener('click', () => {
+  openModal({
+    title: '交给 DSH 定时任务',
+    sub: '生成一条会调用采集的定时任务。插件本身不建调度器 —— 所有定时都在「自动化任务」一处管理。',
+    body: `
+      <div class="field"><label>任务名</label><input value="每天采集一次内容线索" /></div>
+      <div class="field"><label>什么时候</label>
+        <select><option>每天 09:00</option><option>每 6 小时</option><option>每周一 09:00</option></select>
+      </div>
+      <div class="field"><label>它要做什么</label>
+        <pre class="body" style="margin:0">调 media_studio_collect { action: "runAll" }
+跑完把结果报给我：新进来几条、哪几个源没成功</pre>
+      </div>
+      <div class="note">
+        这样设的好处：<b>你在「自动化任务」面板里能看到它、能停、能改频率</b>，
+        而不会出现「插件里设了一遍、宿主的定时里又设了一遍」。
+      </div>`,
+    footer: `<button class="btn ghost" onclick="closeModal()">取消</button>
+             <button class="btn primary" onclick="closeModal(); toast('已生成任务草稿，去「自动化任务」确认')">生成</button>`,
+  })
+})
+
+/* guided 任务 */
+$('#taskBtn').addEventListener('click', () => {
+  openModal({
+    title: '这个源要人来跑 · 小红书上找周报',
+    sub: '本插件调不到它的接口（MCP 服务 / agent skill 都调不到），所以把任务给你。跑完把结果推回这个源。',
+    body: `<pre class="body" style="margin:0">用「MediaCrawler」采「小红书 周报」
+范围：小红书
+只要提到这些的：周报
+采到之后，把 {title, url, platform, excerpt, stats} 推到这个源上：
+POST /api/media-studio/sources/s_7f3a/push
+
+标题和链接必填，其余能填就填。去重和入库由内容决策做，别自己编号。</pre>
+      <div class="note">任务里写死了推回哪个地址 —— <b>不说怎么把数据拿回来的任务，是个死胡同。</b></div>`,
+    footer: `<button class="btn" onclick="toast('任务已复制，粘贴给 agent 就行')">复制任务</button>
+             <button class="btn primary" onclick="closeModal()">知道了</button>`,
+  })
+})
+
+/* 登记发布 */
+$('#regBtn').addEventListener('click', () => {
+  toast('已复制，去平台粘上就能发')
+  setTimeout(() => {
+    openModal({
+      title: '登记已发',
+      sub: '贴上发布后的链接，复盘要按它去查数据。还没发就先关掉，别急着登记。',
+      body: `<div class="field"><label>发布后的链接（可空）</label>
+        <input value="https://www.xiaohongshu.com/explore/6a7f" />
+        <div class="note">空着也能登记，但复盘时找不到这条，得手动补。</div>
+      </div>
+      <div class="note">登记之后：<b>包状态变已发</b> → 生成发布记录 → 复盘页多出一条等补数的。</div>`,
+      footer: `<button class="btn ghost" onclick="closeModal()">还没发</button>
+               <button class="btn primary" onclick="closeModal(); toast('登记好了，记得回头去「复盘」补数据')">登记</button>`,
+    })
+  }, 620)
+})
+</script>
+</body>
+</html>

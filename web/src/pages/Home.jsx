@@ -63,7 +63,7 @@ export default function Home() {
     sources: sources.length,
   }
   const command = `dsh plugin --profile ${profile} add dsh-vyra-plugin-market`
-  // 「Vyra 出品」= 自研插件按真实 star 排序取前 4；「编辑精选」= 全站跨源 top 取前 4。
+  // 「Vyra 出品」= Vyra 索引源条目按真实 star 排序取前 4；「编辑精选」= 全站跨源 top 取前 4。
   const vyraTop = [...featured].sort((a, b) => (b.stats?.stars ?? 0) - (a.stats?.stars ?? 0)).slice(0, 4)
   const editorsPick = top.slice(0, 4)
 

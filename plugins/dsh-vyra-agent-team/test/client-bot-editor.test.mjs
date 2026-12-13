@@ -61,6 +61,10 @@ test('★ 提交体：只发服务端认的字段，编辑时带 botId、新建�
     // 显式发 `model: null` = 跟随宿主。每次都发，用户才能把单独指定过的模型改回跟随。
     model: null,
     maxConcurrentTasks: 6,
+    // ★ 能力 / 技能 / 屏蔽工具无条件发（用户 2026-12-05）：取消全部勾选就是"清空"。
+    capabilities: [],
+    skills: [],
+    denyTools: [],
     botId: 'b_x',
   })
 

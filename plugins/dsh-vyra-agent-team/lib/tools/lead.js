@@ -46,12 +46,14 @@
  * @module dsh-vyra-agent-team/tools/lead
  */
 import { renderDispatch } from '../delivery.js'
+import { HARD_CAP_CONCURRENT } from '../bot/store.js'
 import { newTaskId } from '../ids.js'
 import { PASS_TOKEN } from '../group.js'
 import { CLAIM_REASON, claimSession, releaseSession } from '../session/claim.js'
 import { appendEvent } from '../state/events.js'
 import { __addTask } from '../state/team.js'
-import { haltTeam, wouldCycle } from '../tasks.js'
+import { delegationDepthOf, haltTeam, MAX_DELEGATION_DEPTH, wouldCycle } from '../tasks.js'
+import { approvePlan, newPlan } from '../staging.js'
 
 /**
  * 稳定原因码（工具结果的 `code`）。调用方（模型、端到端测试、客户端）按码分支，**不要按文案**。
@@ -172,6 +174,31 @@ function sessionIdOf(exec) {
 }
 
 /** 现在（`rt.now` 是测试接缝）。 */
+/**
+ * 用户最后一次在这个团队里说话的时刻（毫秒）。
+ *
+ * ## 为什么要从 `seenTurns` 里找，而不是问宿主
+ *
+ * `seenTurns` 是群逻辑自己记的“用户对这个团队说过的话”。它里面每条都带 `at`，
+ * 而且只有**用户**说的话会进来（成员之间的派活不走这个表，它们是工作的 `key`）。
+ * 问宿主“人最后说了什么”没有可靠接口，而这张表是我们自己写的。
+ *
+ * @param {object} team
+ * @returns {number | null} 没有就 `null`（→ 批准会被拒）。
+ */
+function lastHumanTurnAt(team) {
+  const seen = isRecord(team?.seenTurns) ? team.seenTurns : null
+  if (seen === null) return null
+  let latest = null
+  for (const entry of Object.values(seen)) {
+    if (!isRecord(entry)) continue
+    const at = Number.isFinite(entry.at) ? entry.at : null
+    if (at === null) continue
+    if (latest === null || at > latest) latest = at
+  }
+  return latest
+}
+
 function nowOf(rt) {
   const value = typeof rt?.now === 'function' ? rt.now() : Date.now()
   return typeof value === 'number' && Number.isFinite(value) ? value : Date.now()
@@ -322,6 +349,46 @@ function requireLead(where) {
     LEAD_TOOL_CODE.NOT_LEAD,
     `你不是这个团队的 Lead（你是 ${where?.agentId ?? '一个成员'}）：派活与停团队是 Lead 的职责。`
       + '成员用 team_update 上报进度、team_post 在群里发言、team_ask 问队友。',
+  )
+}
+
+/**
+ * `team_delegate` 的准入（2026-12-11 用户裁定：**成员也能往下派**）。
+ *
+ * ## 与 {@link requireLead} 的区别
+ *
+ * 其余 Lead 工具（halt / resume / plan / approve）仍然只给 Lead —— 它们改的是**团队**
+ * 的状态，成员不该有。但"把一件活交给别人"是**工作本身**，一个常驻成员发现
+ * "这件事得找审核看"，它应该能直接派，而不是等 Lead 转一遍。
+ *
+ * ## 两层上限（用户选的 2 层）
+ *
+ * ```
+ * 用户 → 成员 A（第 1 层）→ 成员 B（第 2 层）→ ✗
+ * ```
+ *
+ * Lead 不占层。第 2 层的成员再派就被拒 —— 这是防"A 找 B、B 找 C、C 找 D"一条链
+ * 无限往下开。`wouldCycle` 只防环，不防链，所以这道闸是必需的。
+ *
+ * 拒绝文案要说清"为什么不行、你该怎么办"，否则模型会当成临时故障重试
+ * （`attempt_id` 那次的教训）。
+ *
+ * @param {object} where - `rt.locate` 的结果。
+ * @param {object} team - 名册（算深度用）。
+ * @returns {object | null}
+ */
+function requireDelegateAllowed(where, team) {
+  // Lead 不占层，也不受深度限制。
+  if (where?.isLead === true) return null
+  const agentId = where?.agentId
+  const depth = delegationDepthOf(team, agentId)
+  if (depth < MAX_DELEGATION_DEPTH) return null
+  return refusal(
+    LEAD_TOOL_CODE.NOT_LEAD,
+    `你已经处在派活的第 ${depth} 层（上限 ${MAX_DELEGATION_DEPTH} 层），不能再往下派。`
+      + '这一层请你**自己把活干完**：它有自己的任务会话，不会和别人抢上下文。'
+      + '真的需要别人配合时，用 team_ask 提问，或用 team_post 说明你需要什么。',
+    { depth, limit: MAX_DELEGATION_DEPTH },
   )
 }
 
@@ -734,12 +801,17 @@ function teamDelegateTool(rt) {
 
       const located = await locateCaller(rt, exec)
       if (located.refusal !== null) return located.refusal
-      const denied = requireLead(located.where)
-      if (denied !== null) return denied
       const { teamId, agentId: fromAgentId } = located.where
 
       const found = await readTeamOrRefuse(rt, teamId)
       if (found.refusal !== null) return found.refusal
+      /**
+       * ★ 准入放在读名册**之后**：成员也能派活（2026-12-11），但要看它处在第几层，
+       *   而层数得从名册的 `dispatchedBy` 链上算。原来这里是 `requireLead(...)`，
+       *   一读 `located.where` 就判，拿不到 team。
+       */
+      const denied = requireDelegateAllowed(located.where, found.team)
+      if (denied !== null) return denied
       const team = found.team
 
       // ① 团队状态。**先于**任何一次落盘（Review Focus #5：halt 之后不能再有新派活）。
@@ -784,6 +856,22 @@ function teamDelegateTool(rt) {
       let workId = null
       let gone = null
       let queued = false
+      /** 判忙那一刻的"在跑 / 名额"（P2 / M4：文案要说名额，不是"手上有活"）。 */
+      let busyAtDispatch = { active: 0, limit: 1 }
+
+      /**
+       * 目标成员的名额上限。
+       *
+       * 吃 `rt.botOf` —— 它现在**写时更新**（见 `index.js` 的 `botsKnown`），所以刚
+       * `create-bot` / `save-bot` 完就派活也能读到新上限，不必在这里再各读一次盘。
+       * 拿不到就按 1（旧契续：一个成员同时只跑一轮）。
+       */
+      const botForLimit = typeof rt?.botOf === 'function' ? rt.botOf(teamId, target.id) : undefined
+      const limit = Number.isInteger(botForLimit?.maxConcurrentTasks) && botForLimit.maxConcurrentTasks >= 1
+        ? Math.min(botForLimit.maxConcurrentTasks, HARD_CAP_CONCURRENT)
+        : 1
+      busyAtDispatch = { active: 0, limit }
+
       try {
         await rt.mutateTeam(teamId, async (fresh) => {
           const inLock = teamRefusal(fresh)
@@ -797,8 +885,24 @@ function teamDelegateTool(rt) {
             throw Object.assign(new Error('locked'), { __toolRefusal: gone })
           }
           // ① 忙 → 只落任务（排队）。
+          //
+          // ★ P2 / M1：这里的"忙"**按名额**判，不是"手上有一条活"。
+          //
+          //   历史：原来是 `open.some(...)` —— 目标名下只要有一条未结算 work 就算忙。
+          //   那在"一个成员同时只跑一轮"的时代是对的，但并发放开之后它就错了：
+          //   一个 `maxConcurrentTasks: 4` 的 Bot 连派 3 条，第 2、3 条会被判"忙"而
+          //   **只落任务、不建 work**。结果这两条永远停在 `pending`，等一个永远不来的
+          //   闲置边（`onMemberIdle` 只在成员**空闲**时触发，而它一直有名额却从没被派满）。
+          //
+          //   真机症状（`e2e-multi-task` 偶发红）：3 条任务只有 2 条 work，
+          //   `["k_1:in_progress","k_2:pending","k_3:pending"]`。
+          //
+          //   所以判据改成「已占名额数 >= 名额上限」。默认上限仍是 1（Bot 没配时），
+          //   于是单槽语义原样保留 —— `tools-lead.test.mjs` 那条"目标忙 → 排队"不受影响。
           const open = typeof db.listOpenWorks === 'function' ? await db.listOpenWorks(teamId) : []
-          const busy = open.some((work) => work.to === target.id && workHolds(fresh, work))
+          const active = open.filter((work) => work.to === target.id && workHolds(fresh, work)).length
+          const busy = active >= limit
+          if (busy) busyAtDispatch = { active, limit }
           // ② 不忙才问环（此时"目标名下没有我派的未结束活"，镜像论元不会被自己的边命中）。
           if (!busy && delegationWouldCycle(fresh, fromAgentId, target.id)) {
             gone = refusal(
@@ -865,8 +969,10 @@ function teamDelegateTool(rt) {
           to: target.name,
           delivered: false,
           message:
-            `${target.name} 手上还有一条没结束的活，这条已经排进它的队列（工作 ${taskRef}）。`
-            + '它下一轮结束时会看到；不要等待或轮询。\n'
+            // ★ 文案说**名额**，不是"手上有活"（P2 / M4）：并发放开之后，"忙"的含义
+            //   从"手上有一条"变成了"名额用满"。模型看到 "4/4 条在跑" 才知道该等多久。
+            `${target.name} 手上 ${busyAtDispatch.active}/${busyAtDispatch.limit} 条在跑，这条已排进队列（工作 ${taskRef}）。`
+            + '他空出名额就会看到；不要等待或轮询。\n'
             + '你把所有事情都交出去之后，结束你的轮次——每完成一个子任务都会把你带回来。',
         }
       }
@@ -973,25 +1079,38 @@ function workHolds(team, work) {
  * "我派给目标会不会绕回去" ≡ "**从目标往上走**，会不会走回我"：
  * `wouldCycle(team, 目标, 我)`。它只在"目标那条链上真的出现了我"时才为真。
  *
- * ## 调用前提（**由调用方保证**，本函数不重判）
+ * ## 还要先剔掉"我自己已经派给他的那条边"（P2 / M1）
  *
- * 只在**目标不忙**时调用（`team_delegate` 先判 `workHolds`，不忙才问环）。目标名下没有
- * 我派的未结束活时，它的链上不会有"我"；真的绕回（Alice 派给 Bob 之后 Bob 派回 Alice）
- * 仍然会被这个镜像拦住 —— 那正是它该拦的形状。
+ * 镜像方向对了，但它**仍把「目标名下那条我派给他的任务」算成目标的链**：那条任务的
+ * `dispatchedBy` 就是我，于是走一步就撞上"我"。结果是「同一对成员派第二单」恒判环。
+ *
+ * 在"一个成员同时只跑一轮"的时代看不出来：第一单派完目标就忙了，判忙先于判环，根本
+ * 走不到这里。并发放开之后（P2 / M1 按**名额**判忙）第二单真的会走到判环，于是立刻回
+ * `Lead → Worker 会绕成环` —— `e2e-multi-task` 的红就是这么来的（3 条任务只跑 1 条）。
+ *
+ * 正确的问法是「**加**这条新边会不会成环」：先把与这一条**完全相同**的已有边剔掉再问。
+ * 重复添加同一条边不改变任何可达性，不可能因此新造出环；而 `Alice → Bob` 之后
+ * `Bob → Alice` 是另一对方向，不在剔除之列，仍然会被拦住。
  *
  * ## 与调度器（权威）的关系
  *
- * `scheduler.js:375` 在**它自己读到的、锁内的**名册上问 `wouldCycle(byAgentId, agentId)`；
- * 那一刻"本单"的 `dispatchedBy` 还没写（`:390` 在判环之后），所以首派不会撞自己。本函数
- * 是"早一点、给人话"的版本：**同一条边、同一个 `wouldCycle`**，只是换了起点。
+ * `scheduler.js` 在**它自己读到的、锁内的**名册上问同一个问题（`cycleAfterAddingEdge`
+ * 做了同样的剔除）。本函数是"早一点、给人话"的版本：**同一条边、同一个判据**。
  *
  * @param {object} team 名册
  * @param {string} fromAgentId 派活人
- * @param {string} toAgentId 接活人（必须**不忙**才调）
- * @returns {boolean} 会绕成环
+ * @param {string} toAgentId 接活人
+ * @returns {boolean} 加这条边会成环时为 `true`
  */
 function delegationWouldCycle(team, fromAgentId, toAgentId) {
-  return wouldCycle(team, toAgentId, fromAgentId)
+  const withoutExistingEdge = {
+    ...team,
+    tasks: Object.fromEntries(
+      Object.entries(isRecord(team?.tasks) ? team.tasks : {})
+        .filter(([, task]) => !(isRecord(task) && task.assignee === toAgentId && task.dispatchedBy === fromAgentId)),
+    ),
+  }
+  return wouldCycle(withoutExistingEdge, toAgentId, fromAgentId)
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,6 +1177,7 @@ function teamStatusTool(rt) {
         tasks: { type: 'boolean', description: '为 true 时额外返回一页任务明细（标题截断）' },
         limit: { type: 'integer', description: `一页几条（默认且最多 ${STATUS_PAGE_LIMIT}）` },
         offset: { type: 'integer', description: '从第几条开始（默认 0）' },
+        agent: { type: 'string', description: '只看这一个人（名字或 agent id）。答"他在干什么"时用它，不用拉整个团队' },
       },
       additionalProperties: false,
     },
@@ -1113,11 +1233,32 @@ function teamStatusTool(rt) {
         return refusal(LEAD_TOOL_CODE.TEAM_NOT_FOUND, `读不出团队 ${teamId} 的快照：${String(error?.message ?? error)}。`, { teamId })
       }
 
-      const tasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      /**
+       * ★ `agent` 过滤（P2 / M2）：只看一个人。
+       *
+       * 用户问"架构师手上三条进度如何"时，拉整个团队的任务明细既慢又吵。按人过滤之后
+       * 返回的就是他那几条。**认不出这个名字就拒绝**，不静默返回全团队 —— 那会让模型
+       * 以为"这些就是他名下的"。
+       */
+      const wantedAgent = typeof args?.agent === 'string' ? args.agent.trim() : ''
+      let filterAgentId = null
+      if (wantedAgent !== '') {
+        const target = resolveAgent(await rt.readTeam(teamId).catch(() => null), wantedAgent)
+        if (target === undefined) {
+          const names = (Array.isArray(snap.agents) ? snap.agents : []).map((row) => row.name).join(', ')
+          return refusal(LEAD_TOOL_CODE.UNKNOWN_AGENT, `没有叫「${wantedAgent}」的 Agent。团队里有：${names || '（没有活着的成员）'}。`, { agent: wantedAgent })
+        }
+        filterAgentId = target.id
+      }
+
+      const allTasks = Array.isArray(snap.tasks) ? snap.tasks : []
+      const tasks = filterAgentId === null ? allTasks : allTasks.filter((task) => task.assignee === filterAgentId)
       const counts = { total: tasks.length }
       for (const status of TASK_STATUSES) counts[status] = tasks.filter((task) => task.status === status).length
 
-      const rows = (Array.isArray(snap.agents) ? snap.agents : []).map((agent) => ({
+      const rows = (Array.isArray(snap.agents) ? snap.agents : [])
+        .filter((agent) => filterAgentId === null || agent.id === filterAgentId)
+        .map((agent) => ({
         id: agent.id,
         name: agent.name,
         isLead: agent.isLead === true,
@@ -1137,6 +1278,7 @@ function teamStatusTool(rt) {
         haltReason: null,
         summary: { agents: rows.length, tasks: counts, messageCount: snap.messageCount, inbox: snap.inbox },
         agents: rows,
+        ...(filterAgentId === null ? {} : { filteredAgent: filterAgentId }),
       }
 
       // 分页（显式要才给）。标题截断是为了"一格一行、一眼能读"。
@@ -1282,7 +1424,313 @@ function teamHaltTool(rt) {
           ? `团队已经是停止状态（又确认了一次）；这次把 ${cancelled} 条未完成的任务标成了 cancelled。`
           : `团队已停止，${cancelled} 条未完成的任务标成了 cancelled。之后不再接受派活。`)
           + (workConverged > 0 ? `另有 ${workConverged} 条 work 收成 stopped（不会有活被永久卡在账上）。` : '')
+          + (reason === '' ? '' : `原因：${reason}。`)
+          + '需要团队重新接活时，用户可以让 Lead 调 team_resume —— 但那不会把这次取消的任务捡回来。',
+      }
+    },
+  }
+}
+
+/**
+ * `team_resume`：把 halted 团队恢复成 running（P2）。
+ *
+ * ## 它能恢复什么、不能恢复什么
+ *
+ * 恢复的是**团队级**的三个字段（`halted` / `haltReason` / `phase`）：之后又能派新活了。
+ *
+ * **恢复不了**被 halt 取消掉的任务 —— 那一步是不可逆的（`haltTeam` 把未完成任务的
+ * `cancelled` 写死，`TRANSITIONS` 里终态没有出边）。所以工具的回执必须把这件事说清楚，
+ * 否则模型会以为"resume 之后原来那些活会自己回来"，而用户看到的是团队空了。
+ *
+ * ## 为什么不是 `confirm: true` 那种危险动作
+ *
+ * halt 危险（丢活）；resume 只是重新打开接单，不改变任何已有数据。所以不带确认门槛。
+ *
+ * @param {object} rt
+ * @returns {object} 工具定义
+ */
+function teamResumeTool(rt) {
+  return {
+    name: 'team_resume',
+    description:
+      '恢复一个已停止（halted）的团队，让它重新接受派活。'
+      + '**不会**把 halt 时被取消的任务捡回来 —— 那些任务要重新派。',
+    parameters: {
+      type: 'object',
+      properties: {
+        reason: { type: 'string', description: '恢复的原因（可选，写进事件账本）。' },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          teamId: { type: 'string' },
+          alreadyRunning: { type: 'boolean' },
+          message: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? (value?.ok === true ? '已恢复。' : '没有恢复。'), value)
+      },
+    },
+    async execute(args = {}, exec) {
+      const reason = typeof args?.reason === 'string' ? args.reason.trim() : ''
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const denied = requireLead(located.where)
+      if (denied !== null) return denied
+      const { teamId, agentId: byAgentId } = located.where
+
+      const found = await readTeamOrRefuse(rt, teamId)
+      if (found.refusal !== null) return found.refusal
+      const wasHalted = found.team.halted === true || found.team.phase === 'halted'
+
+      if (!wasHalted) {
+        return {
+          ok: true,
+          code: LEAD_TOOL_CODE.OK,
+          teamId,
+          alreadyRunning: true,
+          message: `团队本来就接活（没有 halted），什么都不用做。`,
+        }
+      }
+
+      try {
+        await rt.mutateTeam(teamId, (team) => {
+          const stillHalted = team.halted === true || team.phase === 'halted'
+          if (!stillHalted) return
+          team.halted = false
+          team.haltReason = null
+          team.phase = 'running'
+        })
+      } catch (error) {
+        return refusal(
+          LEAD_TOOL_CODE.WRITE_FAILED,
+          `恢复团队失败（写名册被拒）：${String(error?.message ?? error)}。`,
+          { teamId },
+        )
+      }
+
+      await noteEvent(rt, teamId, { kind: 'control', what: 'resumed', by: byAgentId, reason: reason === '' ? null : reason })
+      return {
+        ok: true,
+        code: LEAD_TOOL_CODE.OK,
+        teamId,
+        alreadyRunning: false,
+        message: '团队已恢复，重新接受派活。'
+          + '注意：halt 时被取消的任务**没有**自动捡回来 —— 需要重新派。'
           + (reason === '' ? '' : `原因：${reason}。`),
+      }
+    },
+  }
+}
+
+
+/**
+ * `team_plan`：把打算怎么分工摆出来（staging / §10.5）。
+ *
+ * **不建会话、不派单**：只把 `phase` 改成 `staged` 并落一份 `plan`。三处 guard
+ * （`group.js` / `scheduler.js` / `snapshot.js`）已经把 `staged` 当成“不派”。
+ *
+ * 模型**不得在这一轮自己批准**（规格§10.5 硬性规则 2）—— 那是另一个工具 `team_approve`，
+ * 而它要求“用户在规划之后还说过话”。
+ *
+ * @param {object} rt
+ * @returns {object}
+ */
+function teamPlanTool(rt) {
+  return {
+    name: 'team_plan',
+    description:
+      '把你打算怎么分工摆给用户看（成员 + 任务），然后等他确认。'
+      + '调用之后团队会停在「计划审阅」：**不建会话、不派活**。'
+      + '不要自己批准 —— 用户看完并回话之后再调 team_approve。',
+    parameters: {
+      type: 'object',
+      properties: {
+        summary: { type: 'string', description: '一句话说明这个计划要做什么。' },
+        members: {
+          type: 'array',
+          description: '打算用哪些成员。已存在的写名字即可；新的需要 name。',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              role: { type: 'string' },
+              persona: { type: 'string' },
+            },
+            required: ['name'],
+          },
+        },
+        tasks: {
+          type: 'array',
+          description: '计划里的任务（按执行顺序）。',
+          items: {
+            type: 'object',
+            properties: {
+              subject: { type: 'string' },
+              assignee: { type: 'string' },
+              description: { type: 'string' },
+            },
+            required: ['subject'],
+          },
+        },
+      },
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          teamId: { type: 'string' },
+          state: { type: 'string' },
+          members: { type: 'number' },
+          tasks: { type: 'number' },
+          message: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? (value?.ok === true ? '计划已提交。' : '没有提交。'), value)
+      },
+    },
+    async execute(args = {}, exec) {
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const denied = requireLead(located.where)
+      if (denied !== null) return denied
+      const { teamId, agentId: byAgentId } = located.where
+
+      const members = Array.isArray(args?.members) ? args.members : []
+      const tasks = Array.isArray(args?.tasks) ? args.tasks : []
+      if (members.length === 0 && tasks.length === 0) {
+        return refusal(LEAD_TOOL_CODE.BAD_INPUT, '计划里至少要有一个成员或一条任务。', { teamId })
+      }
+
+      const made = newPlan({
+        members,
+        tasks,
+        now: nowOf(rt),
+        by: byAgentId,
+        summary: typeof args?.summary === 'string' ? args.summary : '',
+      })
+
+      try {
+        await rt.mutateTeam(teamId, (team) => {
+          team.phase = 'staged'
+          team.plan = made
+        })
+      } catch (error) {
+        return refusal(LEAD_TOOL_CODE.WRITE_FAILED, `写计划失败：${String(error?.message ?? error)}。`, { teamId })
+      }
+
+      await noteEvent(rt, teamId, { kind: 'control', what: 'planned', by: byAgentId, members: made.members.length, tasks: made.tasks.length })
+      return {
+        ok: true,
+        code: LEAD_TOOL_CODE.OK,
+        teamId,
+        state: made.state,
+        members: made.members.length,
+        tasks: made.tasks.length,
+        message: `计划已提交：${made.members.length} 名成员 / ${made.tasks.length} 条任务。`
+          + '团队现在停在「计划审阅」：**不会建会话、不会派活**。'
+          + '把它告诉用户，等他确认（他回话之后你才能调 team_approve）。',
+      }
+    },
+  }
+}
+
+/**
+ * `team_approve`：用户看完计划、回话确认之后，把团队开起来（§10.5 硬性规则 2/3/4）。
+ *
+ * @param {object} rt
+ * @returns {object}
+ */
+function teamApproveTool(rt) {
+  return {
+    name: 'team_approve',
+    description:
+      '批准上一次 team_plan 的计划并开始调度。'
+      + '**只能在用户看完计划并回话之后调** —— 你不能替他批准。',
+    parameters: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    output: {
+      schema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+          code: { type: 'string' },
+          teamId: { type: 'string' },
+          state: { type: 'string' },
+          message: { type: 'string' },
+        },
+        required: ['ok'],
+      },
+      render: (args, value) => {
+        void args
+        return renderText(value?.message ?? (value?.ok === true ? '已批准。' : '没有批准。'), value)
+      },
+    },
+    async execute(_args = {}, exec) {
+      const located = await locateCaller(rt, exec)
+      if (located.refusal !== null) return located.refusal
+      const denied = requireLead(located.where)
+      if (denied !== null) return denied
+      const { teamId } = located.where
+
+      const found = await readTeamOrRefuse(rt, teamId)
+      if (found.refusal !== null) return found.refusal
+      // 人最后一次说话的时刻：`seenTurns` 里带 `user` 来源的那些。
+      const humanSpokeAt = lastHumanTurnAt(found.team)
+
+      const result = approvePlan({ plan: found.team.plan, now: nowOf(rt), humanSpokeAt })
+      if (!result.ok) {
+        return refusal(LEAD_TOOL_CODE.NEEDS_CONFIRM, result.detail, { teamId, reason: result.reason })
+      }
+
+      try {
+        await rt.mutateTeam(teamId, (team) => {
+          // ★ 先落盘（硬性规则 4：通知失败不回滚 —— 否则用户重试会重复批准）。
+          team.plan = result.plan
+          team.phase = 'running'
+        })
+      } catch (error) {
+        return refusal(LEAD_TOOL_CODE.WRITE_FAILED, `批准落盘失败：${String(error?.message ?? error)}。`, { teamId })
+      }
+
+      await noteEvent(rt, teamId, { kind: 'control', what: 'approved' })
+
+      // 规则 3：模型需要自己的控制消息才知道“可以开干”。投递失败只记录，不回滚。
+      let deliveryError = null
+      if (filled(result.steer) && typeof rt.scheduler?.kickAgent === 'function') {
+        try {
+          rt.scheduler.kickAgent(teamId, located.where.agentId)
+        } catch (error) {
+          deliveryError = String(error?.message ?? error)
+        }
+      }
+
+      return {
+        ok: true,
+        code: LEAD_TOOL_CODE.OK,
+        teamId,
+        state: result.plan.state,
+        message: result.reason === 'already'
+          ? '这份计划已经批准过了，不重复通知。'
+          : `计划已批准，团队开始调度。${deliveryError === null ? '' : `（通知模型时出了一点问题，不影响已批准：${deliveryError}）`}`
+          + '开始建会话并派活。',
       }
     },
   }
@@ -1307,7 +1755,16 @@ function teamHaltTool(rt) {
  */
 export function leadTools(rt) {
   if (rt === null || typeof rt !== 'object') throw new TypeError('leadTools 需要 rt 对象')
-  return [teamLeadTool(rt), teamListTool(rt), teamDelegateTool(rt), teamStatusTool(rt), teamHaltTool(rt)]
+  return [
+    teamLeadTool(rt),
+    teamListTool(rt),
+    teamDelegateTool(rt),
+    teamStatusTool(rt),
+    teamHaltTool(rt),
+    teamResumeTool(rt),
+    teamPlanTool(rt),
+    teamApproveTool(rt),
+  ]
 }
 
 /**

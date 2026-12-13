@@ -388,7 +388,7 @@ def send(cid: str, toid: str, text: str, item_id: str = "") -> dict[str, Any]:
 
 # 判定为「登录已失效」的错误码/文案。命中这些才敢让用户去重新扫码。
 # 分两层：
-#   session 层（cookie2 被平台作废）→ 只能重新扫码，这才是「登录已过期」；
+#   session 层（cookie2 被平台作废）→ 先试无头续期，续不上才需要重新扫码；
 #   token 层（_m_h5_tk 十分钟一换）→ 刷新一下就能续，不该让用户白扫一次码。
 _SESSION_EXPIRED_MARKERS = (
     "FAIL_SYS_SESSION_EXPIRED", "SESSION_EXPIRED",
@@ -397,6 +397,10 @@ _SESSION_EXPIRED_MARKERS = (
 _TOKEN_EXPIRED_MARKERS = (
     "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY", "TOKEN_EXOIRED", "TOKEN_EMPTY",
     "令牌过期", "FAIL_SYS_ILLEGAL_ACCESS",
+    # IM accessToken 走的是 mtop.taobao.idlemessage.pc.login.token：它的 30 分钟
+    # 文件缓存在 /reg 之前就过期时，goofish-cli 直接抛「accessToken 获取失败」，
+    # 根本没打 mtop，所以拿不到 TOKEN_EXOIRED 那个码。归到 token 层续一次即可。
+    "accessToken 获取失败", "accessToken",
 )
 _EXPIRED_MARKERS = _SESSION_EXPIRED_MARKERS + _TOKEN_EXPIRED_MARKERS
 
@@ -667,10 +671,28 @@ REFRESH_STATE = Path.home() / ".goofish-cli" / "refresh-state.json"
 REFRESH_COOLDOWN_SECS = 900  # 15 分钟：失败后别再反复弹浏览器
 
 
+def _refresh_state_path() -> Path:
+    """冷却状态按账号分文件。
+
+    以前是全局一份 refresh-state.json：账号 A 刷新失败，账号 B 也跟着被封 15 分钟；
+    换号之后旧冷却还挂在新号身上，第一次续期就被判「冷却中」。
+    unb 读不出来（比如刚退出登录 / 文件正在被写）时退回全局文件。
+    """
+    try:
+        flat, _ = _read_cookie_state()
+        unb = str(flat.get("unb") or "").strip()
+    except Exception:  # noqa: BLE001
+        unb = ""
+    if not unb:
+        return REFRESH_STATE
+    return REFRESH_STATE.with_name(f"refresh-state.{unb}.json")
+
+
 def _mark_refresh_failure(error: str) -> None:
     try:
-        REFRESH_STATE.parent.mkdir(parents=True, exist_ok=True)
-        REFRESH_STATE.write_text(
+        target = _refresh_state_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
             json.dumps({"failedAt": int(time.time()), "error": str(error)[:300]}, ensure_ascii=False),
             encoding="utf-8",
         )
@@ -680,7 +702,7 @@ def _mark_refresh_failure(error: str) -> None:
 
 def _refresh_cooldown_left() -> int:
     try:
-        state = json.loads(REFRESH_STATE.read_text(encoding="utf-8"))
+        state = json.loads(_refresh_state_path().read_text(encoding="utf-8"))
         failed_at = int(state.get("failedAt") or 0)
     except Exception:  # noqa: BLE001
         return 0
@@ -689,10 +711,12 @@ def _refresh_cooldown_left() -> int:
 
 
 def _clear_refresh_failure() -> None:
-    try:
-        REFRESH_STATE.unlink()
-    except Exception:  # noqa: BLE001
-        pass
+    # 两处都清：本账号那份，以及可能残留的全局那份。
+    for target in {_refresh_state_path(), REFRESH_STATE}:
+        try:
+            target.unlink()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _has_cookies() -> bool:
@@ -740,6 +764,35 @@ def refresh_session(headful: bool = False) -> dict[str, Any]:
         raise
     _clear_refresh_failure()
     return result
+
+
+def keepalive() -> dict[str, Any]:
+    """静默保活：打一次 loginuser.get，让 `_m_h5_tk` 记不住的那次轮换落盘。
+
+    `_m_h5_tk` 只有约十分钟有效期，服务端在每次 mtop 响应里轮换它。空闲超过
+    十分钟（夜里没人来问、插件刚重启），盘上那份就过期了，下一次真正干活的
+    命令必然先吃一个 EXOIRED 再靠刷新续——那一步要开浏览器，慢且脆弱。
+    每 8 分钟打一次这个最轻的接口，配合 `_install_cookie_persist` 的写回，
+    就等于让登录态一直热着，用户永远感觉不到「过期」。
+
+    **失败不弹浏览器**：保活只负责续 token，cookie2 真失效了那是要扫码的事，
+    由 status() 去报，别在后台把浏览器拉起来吓人。
+    """
+    from goofish_cli.core import Session
+
+    try:
+        session = Session.load()
+    except Exception as e:  # noqa: BLE001 — 没有 cookie：没东西可续
+        return {"ok": False, "skipped": "no_cookie", "reason": str(e)[:200]}
+
+    probe = _probe_login(session, timeout=10.0)
+    if probe["ok"]:
+        return {"ok": True, "unb": str(getattr(session, "unb", "") or ""), "at": int(time.time())}
+    return {
+        "ok": False,
+        "skipped": "token" if probe.get("token") else ("session" if probe.get("expired") else "unknown"),
+        "reason": str(probe.get("reason") or "")[:300],
+    }
 
 
 def user_info(cid: str, owner: bool = False) -> dict[str, Any]:
@@ -1275,7 +1328,12 @@ async def _serve() -> None:
         height = int(args.get("height") or 0)
         if not toid:
             raise GoofishError("缺少 toid")
-        if item_id:
+        # 已有会话就按 cid 直接发。
+        # 以前只要 item_id 非空就无条件 create_chat，等于每一轮回复都重新建立会话：
+        # 平台若按 (买家, 商品) 命中了别的会话，消息就落到了不相干的地方；
+        # 而且回包里拿不到 cid 时会直接失败（"创建会话失败：回包里没有 cid"）。
+        has_cid = cid not in ("", "0")
+        if item_id and not has_cid:
             create_mid = await create_chat(ws, myid=session.unb, toid=toid, item_id=item_id)
             fut: asyncio.Future[dict[str, Any]] = loop.create_future()
             pending[create_mid] = fut
@@ -1287,7 +1345,7 @@ async def _serve() -> None:
             if not created:
                 raise GoofishError("创建会话失败：回包里没有 cid，未发送")
             cid = created
-        elif cid in ("", "0"):
+        elif not has_cid:
             raise GoofishError("未知会话 cid；新会话请传 itemId 先创建单聊")
         if kind == "image":
             if not url:
@@ -1307,9 +1365,15 @@ async def _serve() -> None:
         if (ack or {}).get("code") != 200:
             raise GoofishError(f"发送未被服务端接受：code={(ack or {}).get('code')}")
         body = (ack or {}).get("body") or {}
+        # 帧成功（code=200）不等于「买家真的收到了」：风控/限流时服务端会在
+        # body 里给出 rejectReason，或者干脆标记为被 flow control 拦下。
+        # 把这两个都透传给上位，让发送方自己决定「这条到底算不算发出去了」。
+        reject = str(body.get("rejectReason") or body.get("reason") or "")
+        flow = _is_flow_control(reject)
         return {
             "cid": cid, "toid": toid, "kind": "text", "ok": True,
             "mid": mid, "message_id": str(body.get("messageId", "")),
+            "ack": {"code": (ack or {}).get("code"), "reject": reject, "flow": flow},
         }
 
     async with connect(session) as ws:
@@ -1618,9 +1682,414 @@ COMMANDS = {
         float(a.get("price", 0)),
         a.get("originalPrice"), a.get("delivery", "无需邮寄"),
         float(a.get("postPrice", 0)), a.get("locationJson", ""),
+        a.get("specs"), a.get("skuRows"),
     ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
+    "keepalive": lambda a: keepalive(),
+    # 商品写操作。注意 COMMANDS 在函数定义之前求值，必须用 lambda 延迟——
+    # 直接写 item_update 会 NameError（这个文件里 publish 也是这么摆的）。
+    "item-edit-detail": lambda a: item_edit_detail(a["itemId"], a.get("mode", "")),
+    "item-status": lambda a: check_web_editable(a["itemId"]),
+    "account-mode": lambda a: detect_account_mode(),
+    "item-update": lambda a: item_update(a["itemId"], a.get("patch") or {}),
+    "item-sku-detail": lambda a: item_sku_detail(a["itemId"]),
+    "item-sku-update": lambda a: item_sku_update(a["itemId"], a.get("updates") or []),
+    "item-delete": lambda a: item_delete(a["itemId"]),
+    "item-polish": lambda a: item_polish(a["itemId"]),
+    "media-upload": lambda a: media_upload(a["path"]),
+    "category-recommend": lambda a: category_recommend(a["title"], a.get("imagesJson", "[]")),
 }
+
+
+# 平台商品状态：0 = 在售，1 = 已下架。
+_ITEM_ONLINE = "0"
+
+
+# ---- 鱼小铺卖家后台链路（参考 xianyu-auto-reply 的抓包结论）----
+# 个人版：mtop.idle.pc.idleitem.*     （Origin www.goofish.com）
+# 鱼小铺：mtop.idle.pc.backend.idleitem.*（Origin seller.goofish.com + COMMONPRO）
+# 实测：鱼小铺账号调个人版编辑会返回 FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT，
+# 换成 backend 链路就 SUCCESS。所以两种模式都要支持，按 preget 的判定分流。
+_SELLER_ORIGIN = "https://seller.goofish.com"
+_SELLER_REFERER = "https://seller.goofish.com/?site=COMMONPRO"
+_SELLER_SPM = "a21107h.42826273.0.0"
+_SELLER_EXTRA_PARAMS = {"idle_site_biz_code": "COMMONPRO"}
+_SELLER_EXTRA_HEADERS = {"idle_site_biz_code": "COMMONPRO", "idle_user_group_member_id": ""}
+
+
+def _seller_call(session: Any, api: str, data: dict[str, Any], version: str = "1.0") -> dict[str, Any]:
+    """调鱼小铺卖家后台接口（Origin/Referer/站点标识都指向 seller.goofish.com）。"""
+    from goofish_cli.core.mtop import call
+
+    return call(
+        session, api=api, data=data, version=version,
+        spm_cnt=_SELLER_SPM,
+        extra_params=dict(_SELLER_EXTRA_PARAMS),
+        headers={"Origin": _SELLER_ORIGIN, "Referer": _SELLER_REFERER, **_SELLER_EXTRA_HEADERS},
+    )
+
+
+def _specs_from_sku_list(detail: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """从 itemSkuList 反推 itemProperties / 完整的 itemSkuList 载荷。
+
+    editdetail **不返回 itemProperties**，而 edit 是全量覆盖提交——不带它平台就认为
+    规格定义没了。参考项目 xianyu-auto-reply 的 _map_specifications 正是这么反推的：
+    靠 propertySortOrder / valueSortOrder 还原顺序，缺失时退化为首次出现顺序。
+    """
+    skus = detail.get("itemSkuList") or []
+    if not skus:
+        return [], []
+
+    spec_values: dict[str, list[str]] = {}
+    spec_order: dict[str, int] = {}
+    value_order: dict[tuple[str, str], int] = {}
+    rows: list[dict[str, Any]] = []
+    for sku in skus:
+        if not isinstance(sku, dict):
+            continue
+        specs: dict[str, str] = {}
+        for prop in sku.get("propertyList") or []:
+            if not isinstance(prop, dict):
+                continue
+            name = str(prop.get("propertyText") or "").strip()
+            value = str(prop.get("valueText") or prop.get("actualValueText") or "").strip()
+            if not name or not value:
+                continue
+            specs[name] = value
+            values = spec_values.setdefault(name, [])
+            spec_order.setdefault(name, int(prop.get("propertySortOrder") or 0))
+            value_order.setdefault((name, value), int(prop.get("valueSortOrder") or 0))
+            if value not in values:
+                values.append(value)
+        if not specs:
+            continue
+        rows.append({"specs": specs, "sku": sku})
+
+    ordered_names = sorted(spec_values, key=lambda n: spec_order.get(n, 0))
+    item_properties = [
+        {
+            "propertyName": name,
+            "supportImage": False,
+            "propertyValues": [
+                {"propertyValue": v}
+                for v in sorted(spec_values[name], key=lambda v: value_order.get((name, v), 0))
+            ],
+        }
+        for name in ordered_names
+    ]
+    return item_properties, rows
+
+
+_WEB_EDIT_BLOCKED = (
+    "FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT",
+    "LEAD_ITEM_NOT_SUPPORT_CURRENT_EDIT_PATH",
+)
+
+
+def check_web_editable(item_id: str) -> dict[str, Any]:
+    """判断这个商品能不能在网页端编辑（不改动任何东西）。
+
+    平台对**线索宝贝（服务类目，attribute_product 含 leadItem）** 关闭了网页编辑，
+    怎么提交都返回 FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT。与其让用户点一次报一次错，
+    不如提前问清楚：详情里能拿到特征就直接判，拿不到再让调用方按报错处理。
+    """
+    detail = item_edit_detail(item_id)
+    attributes = str(detail.get("attribute_product") or "")
+    lead = "leadItem" in attributes
+    reasons = []
+    if lead:
+        reasons.append("线索宝贝（服务类目）平台不允许网页编辑")
+    if str(detail.get("leadCard") or "") == "1" and not lead:
+        reasons.append("平台标记为线索卡商品")
+    skill = detail.get("itemSkillDTO") or {}
+    if skill.get("skillCategoryName"):
+        reasons.append(f"服务类目：{skill['skillCategoryName']}")
+    return {
+        "item_id": str(item_id),
+        "web_editable": not lead,
+        "attribute_product": attributes,
+        "category": (detail.get("itemCatDTO") or {}).get("catName", ""),
+        "reasons": reasons,
+        "hint": "该商品只能在闲鱼 App 内修改" if lead else "",
+    }
+
+
+def _seller_edit(session: Any, payload: dict[str, Any]) -> dict[str, Any]:
+    """提交编辑。backend 链路要求把整个 payload 序列化成字符串放进 inputJson。
+
+    直接平铺传会被平台拒：FAIL_SYS_BIZPARAM_MISSED::缺少业务参数inputJson。
+
+    另外三个场景字段必须改成鱼小铺的值——goofish-cli 的 _build_edit_payload 写死的是
+    pcMainPublish（个人版），用它提交 backend 会被拒：
+      FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT
+    参考项目 xianyu-auto-reply 的取值是 sourceId/publishScene = pcBackendPublish、bizcode = pcMainPublish。
+    """
+    import json as _json
+
+    clean = dict(payload)
+    clean["sourceId"] = "pcBackendPublish"
+    clean["publishScene"] = "pcBackendPublish"
+    clean["bizcode"] = "pcMainPublish"
+    return _seller_call(
+        session,
+        "mtop.idle.pc.backend.idleitem.edit",
+        {"inputJson": _json.dumps(clean, ensure_ascii=False, separators=(",", ":"))},
+    )
+
+
+def detect_account_mode() -> dict[str, Any]:
+    """判断当前账号是鱼小铺还是个人卖家。
+
+    先问卖家后台的 preget：能调通就是鱼小铺（个人卖家根本没有卖家后台）。
+    失败则回落个人版，并标 detection_reliable=False——参考项目强调过，
+    鱼小铺账号在个人版页面可能被误判成普通卖家，拿不准时发布链路宁可报错。
+    """
+    from goofish_cli.core import Session
+
+    session = Session.load()
+    try:
+        raw = _seller_call(session, "mtop.idle.pc.backend.idleitem.preget",
+                           {"publishScene": "pcBackendPublish"})
+        data = raw.get("data") or {}
+        return {
+            "mode": "fishshop",
+            "detection_reliable": True,
+            "support_sku": bool(data.get("supportSkuOrInventory")),
+            "commission": data.get("commissionConfig") or {},
+            "violation": data.get("violationInfo") or {},
+            "reason": "",
+        }
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)[:200]
+        # FAIL_SYS_ / 风控 / 网络异常都说明「没得到业务结论」，不能据此判定是个人卖家。
+        untrusted = any(k in msg for k in ("FAIL_SYS_", "风控", "验证", "超时", "网络"))
+        return {
+            "mode": "personal",
+            "detection_reliable": not untrusted,
+            "support_sku": False,
+            "commission": {},
+            "violation": {},
+            "reason": msg,
+        }
+
+
+def item_edit_detail(item_id: str, mode: str = "") -> dict[str, Any]:
+    """取编辑快照。鱼小铺走 backend 链路，个人卖家走个人版。"""
+    from goofish_cli.core import Session
+    from goofish_cli.core.mtop import call
+
+    session = Session.load()
+    use_backend = mode == "fishshop" or (not mode and detect_account_mode()["mode"] == "fishshop")
+    if use_backend:
+        raw = _seller_call(session, "mtop.idle.pc.backend.idleitem.editdetail", {"itemId": str(item_id)})
+        return raw.get("data") or {}
+    raw = call(
+        session,
+        api="mtop.idle.pc.idleitem.editDetail",
+        data={"itemId": str(item_id)},
+        version="1.0",
+        spm_cnt="a21ybx.item.edit.0.0",
+    )
+    return raw.get("data") or {}
+
+
+def item_update(item_id: str, patch: dict[str, Any]) -> dict[str, Any]:
+    """改在售商品的价格/标题/描述/图片。
+
+    只传要改的字段。**本函数不做「快照 + patch」的合并**——那需要把平台字段
+    全量回写才能不丢运费模板/服务承诺/类目属性，属于插件侧 lib/draft.js 的事。
+    这里只负责守住一条底线：已下架商品不碰。
+    """
+    from goofish_cli.commands.item.update import update as cli_update
+    from goofish_cli.core import Session
+
+    detail = item_edit_detail(item_id)
+    status = str(detail.get("itemStatus") or "").strip()
+    if status != _ITEM_ONLINE:
+        raise ValueError(
+            f"商品不是在售状态（itemStatus={status or '缺失'}）。"
+            "编辑已下架商品会把它静默重新上架（quantity 0→1、itemStatus 1→0），"
+            "请先在闲鱼操作或改走 App"
+        )
+
+    kwargs: dict[str, Any] = {}
+    if patch.get("price") is not None:
+        kwargs["price"] = float(patch["price"])
+    if patch.get("title"):
+        kwargs["title"] = str(patch["title"])
+    if patch.get("desc"):
+        kwargs["desc"] = str(patch["desc"])
+    if patch.get("images"):
+        kwargs["images"] = list(patch["images"])
+    if not kwargs:
+        raise ValueError("没有要修改的字段")
+
+    session = Session.load()
+    # 鱼小铺走卖家后台的 edit 接口；个人卖家走 goofish-cli 的 PC 链路。
+    account = detect_account_mode()
+    if account["mode"] == "fishshop":
+        from goofish_cli.commands.item.update import _build_edit_payload
+        from goofish_cli.core.write_operation import write_operation
+
+        if kwargs.get("price") is not None and (detail.get("itemSkuList") or []):
+            raise ValueError(
+                f"这个商品有 {len(detail.get('itemSkuList'))} 个规格，改价必须按规格改（item-sku-update）"
+            )
+        if kwargs.get("images"):
+            from goofish_cli.commands.media.upload import upload, validate_image_receipt
+            receipts = []
+            for p in kwargs["images"]:
+                rec = upload(str(p))
+                receipts.append(validate_image_receipt(rec) if validate_image_receipt else rec)
+            detail_for_build = detail
+        else:
+            receipts = None
+            detail_for_build = detail
+        payload = _build_edit_payload(
+            detail_for_build, item_id=str(item_id),
+            price_cents=str(int(round(float(kwargs["price"]) * 100))) if kwargs.get("price") is not None else None,
+            title=kwargs.get("title"),
+            desc=kwargs.get("desc"),
+            image_receipts=receipts,
+        )
+        with write_operation(session, "item.write"):
+            raw = _seller_edit(session, payload)
+        return {"item_id": str(item_id), "ok": True, "message": " | ".join(raw.get("ret") or []),
+                "mode": "fishshop"}
+
+    return cli_update(str(item_id), **kwargs)
+
+
+def item_sku_detail(item_id: str) -> dict[str, Any]:
+    """读多规格商品的规格清单（价格/库存写在 itemSkuList 里）。"""
+    detail = item_edit_detail(item_id)
+    return {
+        "item_id": str(item_id),
+        "item_status": str(detail.get("itemStatus") or ""),
+        "base_price_in_cent": str((detail.get("itemPriceDTO") or {}).get("priceInCent") or ""),
+        "skus": [
+            {
+                "sku_id": str(s.get("skuId") or ""),
+                "price_in_cent": str(s.get("priceInCent") or ""),
+                "quantity": int(s.get("quantity") or 0),
+                "specs": [f"{p.get('propertyText')}={p.get('valueText')}"
+                          for p in (s.get("propertyList") or [])],
+            }
+            for s in (detail.get("itemSkuList") or [])
+        ],
+    }
+
+
+def item_sku_update(item_id: str, updates: list[dict[str, Any]]) -> dict[str, Any]:
+    """按规格改价 / 改库存。
+
+    updates: [{"sku_id": "...", "price": 1.99?, "stock": 10?}, ...]
+
+    做法：拉 editDetail → 在 itemSkuList 里定位 skuId → 只改那两个字段 → 全量回写。
+    没在 updates 里的规格原样保留，不会顺手改掉别的规格的价格。
+    """
+    from goofish_cli.commands.item.update import _build_edit_payload
+    from goofish_cli.core import Session
+    from goofish_cli.core.write_operation import write_operation
+    from goofish_cli.core.mtop import call
+
+    detail = item_edit_detail(item_id)
+    status = str(detail.get("itemStatus") or "").strip()
+    if status != _ITEM_ONLINE:
+        raise ValueError(
+            f"商品不是在售状态（itemStatus={status or '缺失'}），改规格会把它重新上架，已拒绝"
+        )
+    skus = detail.get("itemSkuList") or []
+    if not skus:
+        raise ValueError("这个商品没有规格，请用普通改价")
+
+    # 线索宝贝这类平台关掉网页编辑的商品，先判掉再说——反复试只会让用户点一次报一次错。
+    if "leadItem" in str(detail.get("attribute_product") or ""):
+        raise ValueError(
+            "这个商品是线索宝贝（服务类目），平台不允许网页端编辑，"
+            "请到闲鱼 App 内修改价格"
+        )
+
+    by_id = {str(s.get("skuId") or ""): s for s in skus}
+    changed: list[dict[str, Any]] = []
+    for u in updates or []:
+        sku_id = str((u or {}).get("sku_id") or "")
+        target = by_id.get(sku_id)
+        if target is None:
+            raise ValueError(f"找不到规格 {sku_id}")
+        before_price = str(target.get("priceInCent") or "")
+        before_qty = int(target.get("quantity") or 0)
+        if u.get("price") is not None:
+            cents = int(round(float(u["price"]) * 100))
+            if cents <= 0:
+                raise ValueError(f"规格 {sku_id} 的价格必须大于 0")
+            target["priceInCent"] = str(cents)
+        if u.get("stock") is not None:
+            qty = int(u["stock"])
+            if qty < 0 or qty > 999999:
+                raise ValueError(f"规格 {sku_id} 的库存必须在 0–999999")
+            target["quantity"] = qty
+        changed.append({
+            "sku_id": sku_id,
+            "price": {"old": before_price, "new": str(target.get("priceInCent") or "")},
+            "quantity": {"old": before_qty, "new": int(target.get("quantity") or 0)},
+        })
+
+    if not changed:
+        raise ValueError("没有要修改的规格字段")
+
+    session = Session.load()
+    # editdetail 不返回 itemProperties，而 edit 是全量覆盖——必须从 itemSkuList 反推补上，
+    # 否则平台认为规格定义没了。参考项目 xianyu-auto-reply 的 _map_specifications 就是这么做的。
+    detail["itemSkuList"] = skus
+    item_properties, _rows = _specs_from_sku_list(detail)
+    if item_properties:
+        detail["itemProperties"] = item_properties
+    payload = _build_edit_payload(detail, item_id=str(item_id))
+    account = detect_account_mode()
+    if account["mode"] == "fishshop":
+        with write_operation(session, "item.write"):
+            raw = _seller_edit(session, payload)
+        ret = " | ".join(raw.get("ret") or [])
+        return {"item_id": str(item_id), "changed": changed, "ok": True, "message": ret, "mode": "fishshop"}
+    with write_operation(session, "item.write"):
+        raw = call(
+            session,
+            api="mtop.idle.pc.idleitem.edit",
+            data=payload,
+            version="1.0",
+            spm_cnt="a21ybx.publish.0.0",
+        )
+    ret = " | ".join(raw.get("ret") or [])
+    return {"item_id": str(item_id), "changed": changed, "ok": True, "message": ret, "mode": "personal"}
+
+
+def item_delete(item_id: str) -> dict[str, Any]:
+    """下架（删除在售商品）。不可逆。"""
+    from goofish_cli.commands.item.delete import delete as cli_delete
+
+    return cli_delete(str(item_id))
+
+
+def item_polish(item_id: str) -> dict[str, Any]:
+    """擦亮。平台每日有额度，用完会返回失败原因。"""
+    from goofish_cli.commands.item.polish import polish as cli_polish
+
+    return cli_polish(str(item_id))
+
+
+def media_upload(path: str) -> dict[str, Any]:
+    """只上传图片不发布，拿回执复用。重试时能跳过已传过的图。"""
+    from goofish_cli.commands.media.upload import upload
+
+    return upload(str(path))
+
+
+def category_recommend(title: str, images_json: str = "[]") -> dict[str, Any]:
+    """不发布也能问分类。返回里带 confidence 和 unique_code。"""
+    from goofish_cli.commands.category.recommend import recommend
+
+    return recommend(str(title), images_json or "[]")
 
 
 def publish(
@@ -1632,12 +2101,22 @@ def publish(
     delivery: str = "无需邮寄",
     post_price: float = 0,
     location_json: str = "",
+    specs: list[dict[str, Any]] | None = None,
+    sku_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """发布闲鱼商品（网页端 mtop.idle.pc.idleitem.publish）。"""
+    """发布闲鱼商品（网页端 mtop.idle.pc.idleitem.publish）。
+
+    多规格：传 specs + sku_rows 时走 SKU 发布，价格完全由 itemSkuList 决定，
+    itemPriceDTO 必须留空（参考项目 xianyu-auto-reply 的抓包结论）。
+    """
     from goofish_cli.commands.category.recommend import recommend
     from goofish_cli.commands.location.default import default as get_default_location
     from goofish_cli.commands.media.upload import upload, validate_image_receipt
-    from goofish_cli.core import Session, write_operation
+    from goofish_cli.core import Session
+    # 注意：`from goofish_cli.core import write_operation` 拿到的是**模块**（同名子模块遮蔽了
+    # 包级重导出），调用它会 TypeError: 'module' object is not callable——
+    # 这会让发布直接崩在第一步。必须从子模块导入。
+    from goofish_cli.core.write_operation import write_operation
     from goofish_cli.core.mtop import call
 
     if not title.strip() or not desc.strip():
@@ -1695,9 +2174,12 @@ def publish(
         post_fee["supportFreight"] = True
         post_fee["postPriceInCent"] = int(post_price * 100)
         post_fee["templateId"] = "0"
-    elif delivery == "无需邮寄":
+    elif delivery == "运费模板":
         post_fee["supportFreight"] = True
-        post_fee["templateId"] = "0"
+        post_fee["templateId"] = "-100"
+    # 无需邮寄：保持 supportFreight=False 且不写 templateId。
+    # 早先这里写的是 supportFreight=True + templateId="0"，与抓包里真实成功发布的
+    # 载荷（no shipping）不一致，平台会当成「一口价 0 元运费」而不是虚拟商品免邮。
 
     price_dto = {}
     if price > 0:
@@ -1706,15 +2188,77 @@ def publish(
         price_dto["origPriceInCent"] = str(int(original_price * 100))
 
     first = loc.get("selected") or (loc.get("all") or [{}])[0] if isinstance(loc, dict) else {}
+    # gps 是「纬度,经度」。写成经度在前会把商品定位到海里（平台不报错，只是地址不对）。
+    _lat = first.get("latitude", "")
+    _lng = first.get("longitude", "")
     item_addr = {
         "area": first.get("area", ""),
         "city": first.get("city", ""),
         "divisionId": first.get("divisionId", ""),
-        "gps": f"{first.get('longitude', '')},{first.get('latitude', '')}",
+        "gps": f"{_lat},{_lng}" if _lat not in ("", None) and _lng not in ("", None) else "",
         "poiId": first.get("poiId", ""),
         "poiName": first.get("poi", ""),
         "prov": first.get("prov", ""),
     }
+
+    # ---- 多规格载荷（参考 xianyu-auto-reply 的 build_sku_payload 抓包结论）----
+    # 多规格商品的价格**只认 itemSkuList**，itemPriceDTO 要留空。
+    # 只改 itemPriceDTO 对多规格商品完全无效——这就是「改了价没生效」的根因。
+    item_properties: list[dict[str, Any]] = []
+    item_sku_list: list[dict[str, Any]] = []
+    is_multi_spec = bool(specs and sku_rows)
+    if is_multi_spec:
+        spec_names: list[str] = []
+        allowed: dict[str, set[str]] = {}
+        for spec in specs or []:
+            name = str((spec or {}).get("name") or "").strip()
+            if not name:
+                raise ValueError("规格名称不能为空")
+            values = [
+                str((v.get("name") if isinstance(v, dict) else v) or "").strip()
+                for v in ((spec or {}).get("values") or [])
+            ]
+            values = [v for v in values if v]
+            if not values:
+                raise ValueError(f"规格「{name}」至少要有一个规格值")
+            spec_names.append(name)
+            allowed[name] = set(values)
+            item_properties.append({
+                "propertyName": name,
+                "supportImage": False,
+                "propertyValues": [{"propertyValue": v} for v in values],
+            })
+        seen_combos: set[tuple[str, ...]] = set()
+        for index, row in enumerate(sku_rows or [], 1):
+            row_specs = (row or {}).get("specs") or {}
+            combo: list[str] = []
+            property_list: list[dict[str, str]] = []
+            for spec_name in spec_names:
+                value = str(row_specs.get(spec_name) or "").strip()
+                if not value:
+                    raise ValueError(f"第 {index} 个规格缺少「{spec_name}」")
+                if value not in allowed[spec_name]:
+                    raise ValueError(f"第 {index} 个规格「{spec_name}」的值无效：{value}")
+                combo.append(value)
+                property_list.append({"propertyText": spec_name, "valueText": value})
+            combo_key = tuple(combo)
+            if combo_key in seen_combos:
+                raise ValueError(f"第 {index} 个规格组合重复：{'/'.join(combo)}")
+            seen_combos.add(combo_key)
+            try:
+                stock = int((row or {}).get("stock", 0))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"第 {index} 个规格库存不是整数") from exc
+            if stock < 0 or stock > 999999:
+                raise ValueError(f"第 {index} 个规格库存必须在 0–999999 之间")
+            cents = int(round(float((row or {}).get("price", 0)) * 100))
+            if cents <= 0:
+                raise ValueError(f"第 {index} 个规格售价必须大于 0")
+            item_sku_list.append({
+                "priceInCent": str(cents),
+                "quantity": stock,
+                "propertyList": property_list,
+            })
 
     data = {
         "freebies": False,
@@ -1724,7 +2268,8 @@ def publish(
         "imageInfoDOList": image_do_list,
         "itemTextDTO": {"desc": desc, "title": title, "titleDescSeparate": True},
         "itemLabelExtList": [],
-        "itemPriceDTO": price_dto,
+        "itemPriceDTO": {} if is_multi_spec else price_dto,
+        **({"itemProperties": item_properties, "itemSkuList": item_sku_list} if is_multi_spec else {}),
         "userRightsProtocols": [],
         "itemPostFeeDTO": post_fee,
         "itemAddrDTO": item_addr,

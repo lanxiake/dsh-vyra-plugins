@@ -24,11 +24,22 @@ try {
 import { createGuard } from './lib/guard.js'
 import { createDispatcher } from './lib/dispatch.js'
 import { createLinkService } from './lib/link.js'
-import { createNetdisk } from './lib/netdisk/index.js'
+import { createProvider, PROVIDERS as NETDISK_PROVIDERS, PROVIDER_LABELS } from './lib/netdisk/index.js'
 import { createNotifier, KIND_TEXT } from './lib/notify.js'
 import { createAi, stripFrontmatter } from './lib/ai.js'
-import { createDshAgent } from './lib/agent.js'
+import { createDshAgent, readAgentDiag, clearAgentDiag } from './lib/agent.js'
 import { createXianyuTools } from './lib/tools.js'
+import { classifyBeforeAi } from './lib/intent-guard.js'
+import { checkPriceFloor, priceCorrectionPrompt } from './lib/price-guard.js'
+import { nextControl, manualGate, manualSuffix } from './lib/manual.js'
+import { createOwnerAsk } from './lib/ask-owner.js'
+import { resolveCsTools } from './lib/tool-policy.js'
+import { precheckItem, precheckShop, PRECHECK_LABELS } from './lib/precheck.js'
+import { preflightDraft } from './lib/preflight.js'
+import {
+  DRAFT_STATUS_TEXT, buildPublishPayload, canPublish, newDraftKey, summarizeItemDetail,
+} from './lib/draft.js'
+import { shouldSelfCheck, formatSelfCheck, SELFCHECK_SETTING } from './lib/selfcheck.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
 export const inject = ['tools', 'agents']
@@ -50,6 +61,8 @@ export function apply(ctx, config = {}) {
     // 实时性靠 worker.py 的长连接推送，轮询只是安全网。
     // 之前 15 秒一次，一天 5760 次请求，是触发流控的主因之一。
     chatPollSeconds: 120,
+    // 登录保活：必须小于 `_m_h5_tk` 的十分钟寿命，留出重试余量。
+    authKeepaliveSeconds: 8 * 60,
     dataFile: join(homedir(), '.dsh', 'xianyu-delivery', 'data.sqlite'),
     cliCommand: 'uv',
     cliPrefix: undefined, // 默认用 lib/cli.js 里的 worker 路径
@@ -67,6 +80,128 @@ export function apply(ctx, config = {}) {
 
   const store = createStore(cfg.dataFile)
   const cli = createCli({ command: cfg.cliCommand, prefix: cfg.cliPrefix })
+
+  /**
+   * 合并视图的一行：平台数据 + 本地配置 + 健康度。
+   * 孤儿（本地有平台没）不丢，标出来让用户决定。
+   */
+  //
+  // 字段名以 goofish-cli 的 item list 实际输出为准：
+  //   { item_id, title, price, status, image_url, tags: [文案] }
+  // 早期这里按抓包猜成 image.url / item_status / fishTags，结果图片全空、状态全空，
+  // 「在售」筛选永远是 0。保留旧名兜底，免得别的版本又换回来。
+  function productsRow({ itemId, platform, config, store: s, acc, orphan = false }) {
+    const tags = new Set()
+    for (const t of (Array.isArray(platform?.tags) ? platform.tags : [])) {
+      if (t) tags.add(String(t))
+    }
+    // 老版本把标签挂在 fishTags.r3..r5 里，type:'img' 是图标 key，跳过。
+    for (const r of ['r3', 'r4', 'r5']) {
+      for (const t of (platform?.fishTags?.[r]?.tagList || [])) {
+        if (t?.data?.type === 'img') continue
+        if (t?.data?.content) tags.add(String(t.data.content))
+      }
+    }
+    const health = precheckItem({ store: s, itemId, accountId: acc })
+    const missing = Array.isArray(health?.missing) ? health.missing : []
+    const priceRaw = String(platform?.price ?? '')
+    return {
+      key: itemId,
+      kind: 'item',
+      itemId,
+      title: String(platform?.title || config?.title || itemId),
+      image: String(platform?.image_url || platform?.image?.url || platform?.image || ''),
+      // 平台给的价格自带 ¥ 前缀（priceInfo.preText + price），别再拼一个。
+      price: priceRaw.replace(/^¥\s*/, ''),
+      area: String(platform?.area || ''),
+      statusCode: orphan ? '1' : String(platform?.status_code ?? platform?.item_status ?? platform?.itemStatus ?? ''),
+      statusText: orphan ? '平台上已找不到' : (String(platform?.status || platform?.item_status_str || '') || '在售'),
+      orphan,
+      tags: [...tags].slice(0, 4),
+      wantCount: Number(platform?.want_count ?? platform?.wantCnt ?? 0) || 0,
+      browseCount: Number(platform?.browse_count ?? platform?.browseCnt ?? 0) || 0,
+      health: {
+        level: orphan ? 'n' : (missing.length === 0 ? 'g' : (missing.length >= 2 ? 'r' : 'y')),
+        // 缺哪几项要能说清楚——只给「缺 2 项」用户根本不知道去哪补。
+        missing: missing.map((code) => ({ code, label: PRECHECK_LABELS[code] || code })),
+        boundService: Boolean(Number(config?.service_id)),
+        hasFloor: Boolean(Number(config?.min_price)),
+      },
+      meta: String(config?.updated_at || ''),
+    }
+  }
+
+  /** 草稿预检：把库里的配置和商品健康一起喂给纯函数。 */
+  function draftPreflightOf(draft) {
+    const acc = account()
+    const linked = draft.item_id ? (store.getItem(draft.item_id, acc) || {}) : {}
+    const merged = {
+      ...draft,
+      min_price: linked.min_price ?? 0,
+      service_id: linked.service_id ?? 0,
+      cardCount: (store.listCards(acc) || []).filter(
+        (c) => c.enabled === 1 && String(c.item_id) === String(draft.item_id),
+      ).length,
+    }
+    return preflightDraft({ draft: merged, editing: Boolean(draft.item_id) })
+  }
+
+  /**
+   * 真发布。三层幂等：
+   *   L1 claimDraft 的 CAS（连点两次只有一个能进）
+   *   L2 uniqueCode 用草稿的 draft_key（发出去还认得回来）
+   *   L3 unknown 状态禁止重试（可能已经发出去了）
+   */
+  async function publishDraft(draft, { confirmWarnings = false } = {}) {
+    if (!canPublish(draft.status)) {
+      return {
+        ok: false,
+        status: draft.status,
+        blocking: [{ code: 'status', message: `当前状态「${DRAFT_STATUS_TEXT[draft.status] || draft.status}」不能发布` }],
+      }
+    }
+    const pre = draftPreflightOf(draft)
+    if (!pre.ok) return { ok: false, status: draft.status, blocking: pre.blocking }
+    if (pre.warning.length && !confirmWarnings) {
+      return { ok: false, status: draft.status, needsConfirm: true, warning: pre.warning, blocking: [] }
+    }
+    // 先落库再发请求：进程崩了也不会留下「不知道发没发」的黑洞。
+    if (!store.claimDraft(draft.id)) {
+      return { ok: false, status: 'publishing', blocking: [{ code: 'busy', message: '这一单正在发布中' }] }
+    }
+    const images = (() => {
+      try { return JSON.parse(draft.images || '[]') } catch { return [] }
+    })()
+    try {
+      const payload = buildPublishPayload({ draft, images })
+      const r = await cli.publishItem({
+        title: draft.title,
+        desc: draft.desc,
+        images,
+        price: Number(draft.price) || 0,
+        originalPrice: Number(draft.original_price) || undefined,
+        delivery: draft.delivery,
+        postPrice: Number(draft.post_price) || 0,
+        locationJson: draft.addr_json && draft.addr_json !== '{}' ? draft.addr_json : '',
+      })
+      const itemId = String(r?.item_id || r?.itemId || '')
+      if (!itemId) {
+        // 平台说成功却没给 itemId —— 商品很可能已经存在，绝不能当失败重试。
+        store.markDraftUnknown(draft.id, { code: 'NO_ITEM_ID', message: '平台未返回商品 ID' })
+        return { ok: false, status: 'unknown', blocking: [{ code: 'no_item_id', message: '平台未返回商品 ID，请到闲鱼确认' }] }
+      }
+      store.markDraftSubmitted(draft.id, { itemId, redirectUrl: String(r?.redirect_url || '') })
+      return { ok: true, status: 'submitted', itemId, payload }
+    } catch (err) {
+      const msg = String(err?.message || err)
+      // 超时 / 网络中断：结果未知。明确失败才允许重试。
+      const unknown = /timeout|超时|ETIMEDOUT|ECONNRESET|socket hang up|网络/i.test(msg)
+      if (unknown) store.markDraftUnknown(draft.id, { code: 'NETWORK', message: msg })
+      else store.markDraftFailed(draft.id, { code: 'PUBLISH', message: msg })
+      return { ok: false, status: unknown ? 'unknown' : 'failed', blocking: [{ code: 'publish', message: msg }] }
+    }
+  }
+
   // 常驻 IM 通道：chats/history/send 复用一条连接，不再每条命令起一个新进程。
   const im = createIm({ command: cfg.cliCommand || 'uv', prefix: cfg.cliPrefix ?? defaultPrefix(), logger: log })
 
@@ -91,8 +226,28 @@ export function apply(ctx, config = {}) {
   /** 当前能不能打闲鱼接口：过期/退出/说不清都不打，避免每轮都撞一轮错误。 */
   const canReachPlatform = () => !authCache.loading && authCache.valid === true
   // 网盘只读 CLI 能力；发货内容由它确定性生成，不经过大模型。
-  const netdisk = createNetdisk({ provider: String(cfg.netdisk?.provider || 'quark'), timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 })
-  const links = createLinkService({ store, netdisk, account, logger: log })
+  // 网盘实例按需创建并缓存：面板切换网盘、发货按商品选网盘，都用同一个工厂。
+  // 以前只造一个实例，等于整个插件只能用一个网盘。
+  const netdiskConfig = { timeoutMs: Number(cfg.netdisk?.timeoutMs) || 60000 }
+  const netdiskCache = new Map()
+  const resolveNetdisk = (provider) => {
+    const id = String(provider || cfg.netdisk?.provider || 'quark')
+    if (netdiskCache.has(id)) return netdiskCache.get(id)
+    const inst = createProvider(id, { ...netdiskConfig, provider: id })
+    netdiskCache.set(id, inst)
+    return inst
+  }
+  // 默认网盘：面板当前选中的那个（见 selectNetdisk），否则用配置里的。
+  let defaultProvider = String(store.getSetting('netdisk.default') || cfg.netdisk?.provider || 'quark')
+  const currentNetdisk = () => resolveNetdisk(defaultProvider)
+  const netdisk = new Proxy({}, {
+    get(_t, prop) {
+      const inst = currentNetdisk()
+      const value = inst[prop]
+      return typeof value === 'function' ? value.bind(inst) : value
+    },
+  })
+  const links = createLinkService({ store, netdisk, resolveNetdisk, account, logger: log })
   // 通知出口来自 dsh-im（ctx.get('dshIm')）；没装就没出口，事件会留在面板的未送达计数里。
   const notifier = createNotifier({ store, getDshIm: () => (typeof ctx.get === 'function' ? ctx.get('dshIm') : undefined), logger: log })
   const dispatcher = createDispatcher({
@@ -102,7 +257,7 @@ export function apply(ctx, config = {}) {
     notify: (kind, payload) => { void notifier.emit(kind, payload).catch((err) => log(`notify failed: ${err?.message || err}`)) },
   })
   // 把闲鱼能力注册成主 Agent 可调用的工具。
-  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account })
+  const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account, links })
   ctx.effect(() => {
     const disposers = xianyuTools.map((def) => ctx.tools.register(def))
     return () => { for (const dispose of disposers) dispose() }
@@ -112,6 +267,35 @@ export function apply(ctx, config = {}) {
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
 
   // 周期性清理：消息镜像 30 天，去重事件 30 天，通知日志 90 天。
+  // 每日 AI 自检：DSH 升级后 agent 链路可能悄悄失效，表现是「一条都不回」。
+  // 用一次性会话真跑一轮，失败就通知卖家，别等人发现。
+  ctx.effect(() => {
+    let stopped = false
+    const runSelfCheck = async () => {
+      if (stopped) return
+      try {
+        const last = store.getSetting(SELFCHECK_SETTING)
+        if (!shouldSelfCheck({ lastAt: last })) return
+        const result = await ai.selfCheck?.()
+        if (!result) return
+        store.setSetting(SELFCHECK_SETTING, new Date().toISOString())
+        store.setSetting(`${SELFCHECK_SETTING}.result`, JSON.stringify(result))
+        if (!result.ok) {
+          log(`selfcheck failed: ${result.reason || ''} ${result.detail || ''}`)
+          await notifier.emit('selfcheck_failed', { detail: formatSelfCheck(result) })
+        }
+      } catch (err) {
+        log(`selfcheck crashed: ${err?.message || err}`)
+      }
+    }
+    const timer = setInterval(() => { void runSelfCheck() }, 60 * 60 * 1000)
+    const first = setTimeout(() => { void runSelfCheck() }, 5 * 60 * 1000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      clearTimeout(first)
+    }
+  }, 'xianyu-delivery.selfcheck')
   ctx.effect(() => {
     let stopped = false
     const sweep = () => {
@@ -134,11 +318,17 @@ export function apply(ctx, config = {}) {
   }, 'xianyu-delivery.prune')
   // 闲鱼客服会话统一落在这个目录：DSH 侧栏按工作区分组，于是有了独立分组。
   const csWorkspace = join(homedir(), '.dsh', '闲鱼客服')
-  mkdir(csWorkspace, { recursive: true }).catch(() => {})
+  // 不再建立 DSH 会话后，这个工作区已经没有用处：对话统一在插件的
+  // 「客服 → 对话记录」里看。默认不再创建，也不再往那里挂会话。
+  // 需要它的旧部署可以设 ai.useDshWorkspace=true 恢复。
+  const useDshWorkspace = Boolean(cfg.ai?.useDshWorkspace)
+  if (useDshWorkspace) mkdir(csWorkspace, { recursive: true }).catch(() => {})
 
   // DSH 侧栏的分组来自 workspaceRegistry：只放 meta.cwd 不注册工作区，
   // 会话会先出现在「未分组」再消失。这里注册一个「闲鱼客服」工作区并挂会话。
   let csWorkspaceHandle = null
+  // 工作区没就绪时挂失败的会话，留在这一轮补挂，避免掉进「未分组」。
+  const pendingAttach = new Set()
   let csWorkspacePromise = null
   function ensureCsWorkspace() {
     if (csWorkspaceHandle) return Promise.resolve(csWorkspaceHandle)
@@ -159,7 +349,9 @@ export function apply(ctx, config = {}) {
   }
 
   // 工作区随服务就绪再注册，失败就等下一轮。
+  // 关掉 ai.useDshWorkspace 时整块跳过（默认关）：不再建闲鱼客服工作区。
   ctx.effect(() => {
+    if (!useDshWorkspace) return () => {}
     let stopped = false
     let timer = null
     const tryCreate = async () => {
@@ -185,7 +377,8 @@ export function apply(ctx, config = {}) {
     config: cfg,
     logger: log,
     getPreset: () => store.getSetting('ai.agentPreset') || String(cfg.ai?.agentPreset || ''),
-    workspaceCwd: csWorkspace,
+    // 不再建 DSH 会话时，连 cwd 也不需要指定（会话根本不会创建）。
+    workspaceCwd: useDshWorkspace ? csWorkspace : '',
     // 插件建的会话不会继承默认模型，从 DSH 的默认选择里取。
     getDefaultModel: () => {
       try {
@@ -207,9 +400,30 @@ export function apply(ctx, config = {}) {
       }
     },
     // 建完/续写完把会话挂到「闲鱼客服」工作区，侧栏才会分组显示。
+    // 工作区在插件启动后常要几秒才注册好，以前失败就静默放弃，
+    // 会话于是掉进「未分组」。现在失败会重试，并把待挂载的会话记下来，
+    // 由每轮轮询补挂，保证最终一定归到「闲鱼客服」下。
     attachSession: async (sessionId) => {
-      const ws = await ensureCsWorkspace().catch(() => null)
-      if (ws?.attachSession) await ws.attachSession(sessionId)
+      if (!sessionId) return false
+      // 不再用 DSH 工作区时直接返回 false：没有会话需要归类，
+      // 免得每轮白等 3 次重试、还往 pendingAttach 里堆东西。
+      if (!useDshWorkspace) return false
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const ws = await ensureCsWorkspace().catch(() => null)
+        if (ws?.attachSession) {
+          try {
+            await ws.attachSession(sessionId)
+            pendingAttach.delete(sessionId)
+            return true
+          } catch (err) {
+            log(`attach ${sessionId} failed (attempt ${attempt + 1}): ${err?.message || err}`)
+          }
+        }
+        await new Promise((r) => setTimeout(r, 800 * (attempt + 1)))
+      }
+      pendingAttach.add(sessionId)
+      log(`attach ${sessionId} deferred: 工作区还没就绪，下一轮补挂`)
+      return false
     },
     // 官方改名接口：sessionController.rename({ sessionId, title })。
     renameSession: async (sessionId, title) => {
@@ -219,11 +433,34 @@ export function apply(ctx, config = {}) {
     },
   })
 
+  async function feedOwnerMessage(sessionKey, text) {
+    return dshAgent.feedOwnerMessage?.(sessionKey, text) ?? { ok: false, reason: 'unavailable' }
+  }
+
+  async function takeOwnerNotes(sessionKey) {
+    return dshAgent.takeOwnerNotes?.(sessionKey) ?? ''
+  }
+
   const ai = createAi({
     config: cfg,
     store,
     agent: dshAgent,
     logger: log,
+    // 卖家接管时需要把「我刚才亲自说了什么」带进会话；这两个只是 dshAgent 的转发壳。
+    feedOwnerMessage: (key, text) => dshAgent?.feedOwnerMessage?.(key, text) ?? Promise.resolve({ ok: false }),
+    takeOwnerNotes: (key) => dshAgent?.takeOwnerNotes?.(key) ?? '',
+    // 面板写过的规则闸配置：库里优先于 cordis.patch.yml，重启后保持不变。
+    getSetting: (key) => store.getSetting(key),
+    // 直连 llm 用：服务自己管凭据，插件不需要 apiKey。
+    // agent 循环被 pre-step 钩子拦下（turn/end: blocked）时靠它兜底答复。
+    getLlm: () => getService('llm'),
+    getDefaultModel: () => {
+      try {
+        return getService('agentDefaultModel')?.currentSelection?.() ?? null
+      } catch {
+        return null
+      }
+    },
     toolNames: xianyuTools.map((tool) => tool.name),
     // 和技能列表用同一组目录，避免「面板里能选、Agent 读不到」。
     skillRoots: [
@@ -231,6 +468,13 @@ export function apply(ctx, config = {}) {
       join(homedir(), '.dsh', 'market', 'skills'),
       join(homedir(), '.agents', 'skills'),
       join(homedir(), '.claude', 'skills'),
+      // 额外目录：技能散落在各个项目仓库里时，不必复制进 ~/.dsh/skills。
+      // 逗号或分号分隔；支持 ~ 和 %ENV%。空项自动忽略。
+      ...String(cfg.ai?.extraSkillDirs || '')
+        .split(/[,;\n]/)
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .map((s) => (s.startsWith('~') ? join(homedir(), s.slice(1)) : s)),
       fileURLToPath(new URL('./builtin-skills', import.meta.url)),
     ],
   })
@@ -272,6 +516,13 @@ export function apply(ctx, config = {}) {
       join(homedir(), '.dsh', 'market', 'skills'),
       join(homedir(), '.agents', 'skills'),
       join(homedir(), '.claude', 'skills'),
+      // 额外目录：技能散落在各项目仓库里时不必复制进 ~/.dsh/skills。
+      // 必须和 createAi 的 skillRoots 用同一份配置，否则「面板能选、Agent 读不到」。
+      ...String(cfg.ai?.extraSkillDirs || '')
+        .split(/[,;\n]/)
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .map((s) => (s.startsWith('~') ? join(homedir(), s.slice(1)) : s)),
       // 插件自带的技能（网盘、客服流程），随包分发。
       fileURLToPath(new URL('./builtin-skills', import.meta.url)),
     ]
@@ -547,7 +798,7 @@ export function apply(ctx, config = {}) {
    * 重启后历史消息会被整片跳过（2026-11-27 那次就是这样）。
    */
   async function catchUpAfterLogin(unb = '') {
-    const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, replied: 0, orders: 0, pending: 0 }
+    const summary = { at: new Date().toLocaleString(), unb: String(unb || ''), sessions: 0, scanned: 0, replied: 0, orders: 0, pending: 0, errors: [] }
     try {
       authCache = emptyAuth()
       // 1. 先落定登录态：面板这一刻就要看到结果，不能等 IM 重连（可能要十几秒）。
@@ -559,7 +810,21 @@ export function apply(ctx, config = {}) {
       try {
         const chats = await pollChats({ force: true })
         summary.sessions = Number(chats?.scanned) || 0
+        summary.total = Number(chats?.total) || 0
+        summary.targets = Number(chats?.targetCount) || 0
         summary.replied = Number(chats?.replied) || 0
+        // 进了循环却没回复，说明 handleConversation 内部失败或判定无需回复。
+        // 把原因带出来，否则只能看到 replied=0 却不知道卡在哪。
+        if (Array.isArray(chats?.errors)) summary.errors = chats.errors.slice(0, 10)
+        if (Number(chats?.scanned) > 0 && !Number(chats?.replied)) {
+          summary.errors.push(`scanned=${chats.scanned} 但无一回复；replySuspended=${replySuspended}`)
+        }
+        if (!Number(chats?.scanned)) {
+          summary.errors.push(`total=${chats?.total} targets=${chats?.targetCount} noise=${chats?.noiseCount} scanned=0`)
+          if (Array.isArray(chats?.debugSample) && chats.debugSample.length) {
+            summary.errors.push('样本: ' + chats.debugSample.join(' | '))
+          }
+        }
       } catch (err) {
         log(`catch-up chats failed: ${err?.message || err}`)
       }
@@ -600,6 +865,62 @@ export function apply(ctx, config = {}) {
    * 「Agent 回复了，聊天记录里看不到，重新登录才出现」。
    * 这里先本地写入（保证立即可见），再尽力拉一次远端历史对齐（拿到真实 message_id）。
    */
+  /**
+   * 发送时先写一条 local-* 占位（保证立刻可见），随后拉远端历史拿到真实 message_id。
+   * 那两条如果都留在库里，同一个回复就会出现两次——现场「我发送的消息重复了」就是这个。
+   *
+   * 这里在写真实消息之前，把「同一个会话、同一个人、正文相同、时间相近」的本地占位删掉。
+   * 时间窗口给 3 分钟：够覆盖慢网络，又不会误删买家真的重复说了两遍的话（那种是平台消息，不是 local-*）。
+   */
+  function dropLocalPlaceholder(cid, message) {
+    const mid = String(message?.message_id || '')
+    if (!mid || mid.startsWith('local-')) return
+    const text = String(message?.message?.text?.text || '').trim()
+    const sender = String(message?.send_user_id || '')
+    const at = Number(message?.created_at) || 0
+    if (!text || !sender) return
+    try {
+      store.dropLocalPlaceholder?.({
+        cid: String(cid), accountId: account(),
+        sendUserId: sender, text, nearTs: at, windowMs: 3 * 60 * 1000,
+      })
+    } catch (err) {
+      log(`清理本地占位失败：${err?.message || err}`)
+    }
+  }
+
+  /**
+   * 展示前的兜底去重：同一个会话里，同一个人、同一段正文、时间相差 3 分钟以内，
+   * 只保留一条（优先保留平台的 message_id，而不是 local-* 占位）。
+   *
+   * 这是给历史脏数据擦屁股的：真正的修复在写入路径（dropLocalPlaceholder），
+   * 但库里已经存在的重复行不会自己消失，读的时候压掉才不至于一直显示两条。
+   */
+  function dedupeMessages(list) {
+    const out = []
+    const seen = []
+    for (const m of list || []) {
+      const mid = String(m.message_id || '')
+      const body = String(m.text || '').trim()
+      const sender = String(m.send_user_id || '')
+      const at = Number(m.created_at) || 0
+      if (!body) { out.push(m); continue }
+      const dupIdx = seen.findIndex((x) => x.body === body && x.sender === sender && Math.abs(x.at - at) <= 180000)
+      if (dupIdx < 0) {
+        seen.push({ body, sender, at, outIdx: out.length })
+        out.push(m)
+        continue
+      }
+      // 重复了：谁来占这个位置——优先留真实 message_id
+      const keep = out[seen[dupIdx].outIdx]
+      if (mid && !mid.startsWith('local-') && keep && String(keep.message_id || '').startsWith('local-')) {
+        out[seen[dupIdx].outIdx] = m
+        seen[dupIdx].at = at
+      }
+    }
+    return out
+  }
+
   async function recordOutbound(cid, toid, itemId, text) {
     const c = String(cid || '0')
     if (c && c !== '0' && text) {
@@ -624,6 +945,8 @@ export function apply(ctx, config = {}) {
       if (c && c !== '0') {
         const history = await im.history(c, 30)
         if (Array.isArray(history) && history.length) {
+          // 先清掉刚才那条 local-* 占位，否则同一句话会在库里留两份。
+          for (const m of history) dropLocalPlaceholder(c, m)
           chatSync.saveMessages(c, history)
           store.setChatState(c, { accountId: account(), lastTs: Date.now() })
         }
@@ -636,6 +959,134 @@ export function apply(ctx, config = {}) {
     void itemId
   }
 
+  /**
+   * 严格校验：会话声明的商品必须是这位买家真实接触过的商品。
+   *
+   * 历史数据里 item_id 会被写坏（比如买家买的是 A，会话却绑在 B 上），
+   * 结果就是「用 A 的话术回答 B 的咨询」。这里按证据强弱判定：
+   *   1. 买家有订单 → 只能在他自己的订单商品里选；会话声明的那个不在其中就采用最近一单
+   *   2. 买家无订单 → 看会话历史里有没有该商品的卡片；都没有才接受传进来的值
+   * 宁可退回「买家最近一单」，也不要拿一个他根本没买过的商品去作答。
+   */
+  function pickVerifiedItemId(cid, declaredItemId, buyerId, history) {
+    const declared = String(declaredItemId || '').trim()
+    let ordered = []
+    try {
+      ordered = String(buyerId || '') ? store.itemsForBuyer(String(buyerId), account()) : []
+    } catch {
+      ordered = []
+    }
+    if (ordered.length) {
+      // 有订单就等于有了硬证据：只认他买过的商品。
+      if (declared && ordered.includes(declared)) return { itemId: declared, source: 'declared+order' }
+      const fallback = ordered[0]
+      if (declared && fallback !== declared) {
+        log(`会话 ${cid} 的 item_id=${declared} 与买家 ${buyerId} 的订单(${fallback}) 不符，以订单为准`)
+      }
+      return { itemId: fallback, source: 'order' }
+    }
+    if (declared) {
+      // 没订单时，会话自己带的 item_id 就是唯一可信来源。
+      // 绝不能拿历史卡片去覆盖它——历史里出现的商品卡片往往是平台推广、
+      // 别人的分享或旧对话残留，用它作答就会把回复发到不相干的语境里。
+      return { itemId: declared, source: 'declared' }
+    }
+    // 既没有订单、会话也没绑定商品：**不猜**。
+    // 历史卡片不足以构成「这位买家在问这个商品」的证据（现场：一个从没下过单的
+    // 会话，仅凭历史里出现过商品链接，就被拿来作答并发错了会话）。
+    // 宁可不回，也不能张冠李戴。
+    const fromHistory = findItemId(history)
+    if (fromHistory) {
+      log(`会话 ${cid} 无订单且未绑定商品，历史卡片(${fromHistory}) 不作为作答依据`)
+    }
+    return { itemId: '', source: 'none' }
+  }
+
+
+  /** 这个商品的议价底线（0 = 没设）。 */
+  function priceFloorOf(itemId) {
+    try {
+      const row = store.getItem(String(itemId || ''), account())
+      return Math.max(0, Number(row?.min_price || 0))
+    } catch {
+      return 0
+    }
+  }
+
+  /** 系统提示里的底线说明：只在设了底线时出现。 */
+  function priceFloorHint(itemId) {
+    const floor = priceFloorOf(itemId)
+    return floor > 0 ? '本商品最低到手价 ¥' + floor + '，任何让价（改价 / 满减 / 赠品折现）都不得低于它。' : ''
+  }
+
+  /** sendRich 的返回值里挑出服务端拒收的原因。 */
+  function sendRejectOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+    for (const item of list) {
+      const ack = item?.ack || item
+      if (!ack) continue
+      if (ack.flow) return 'flow_controlled'
+      if (ack.reject) return String(ack.reject)
+      if (ack.code !== undefined && Number(ack.code) !== 200) return 'code_' + ack.code
+    }
+    return ''
+  }
+
+  function sendMessageIdOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : []
+    for (const item of list) {
+      const id = item?.message_id || item?.messageId || ''
+      if (id) return String(id)
+    }
+    return ''
+  }
+  // ---- AI 拿不准 / 卖家接管（O1-O5）----
+  // 卖家求助：私信卖家 + 建待人工工单，节流键是 kind:cid（不同买家互不吞）。
+  const ownerAsk = createOwnerAsk({
+    account,
+    store,
+    notify: (kind, payload) => notifier.emit(kind, payload),
+    im,
+    logger: log,
+  })
+
+  /** 这个商品的议价底线（0 = 没设）。 */
+  function priceFloorOf(itemId) {
+    try {
+      const row = store.getItem(String(itemId || ''), account())
+      return Math.max(0, Number(row?.min_price || 0))
+    } catch {
+      return 0
+    }
+  }
+
+  /** 系统提示里的底线说明：只在设了底线时出现。 */
+  function priceFloorHint(itemId) {
+    const floor = priceFloorOf(itemId)
+    return floor > 0 ? '本商品最低到手价 ¥' + floor + '，任何让价（改价 / 满减 / 赠品折现）都不得低于它。' : ''
+  }
+
+  /** sendRich 的返回值里挑出服务端拒收的原因。 */
+  function sendRejectOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+    for (const item of list) {
+      const ack = item?.ack || item
+      if (!ack) continue
+      if (ack.flow) return 'flow_controlled'
+      if (ack.reject) return String(ack.reject)
+      if (ack.code !== undefined && Number(ack.code) !== 200) return 'code_' + ack.code
+    }
+    return ''
+  }
+
+  function sendMessageIdOf(sent) {
+    const list = Array.isArray(sent?.results) ? sent.results : []
+    for (const item of list) {
+      const id = item?.message_id || item?.messageId || ''
+      if (id) return String(id)
+    }
+    return ''
+  }
   async function replyToBuyer(cid, question, history, meta = {}) {
     // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
     let itemId = String(meta.itemId || '').trim()
@@ -647,6 +1098,19 @@ export function apply(ctx, config = {}) {
       }
     }
     if (!itemId) itemId = findItemId(history)
+    // 拿到候选后过一遍严格校验：不能拿买家没买过的商品去作答。
+    // 卖家接管窗口：卖家最后一次发言之后 30 分钟内 AI 一律闭嘴。
+    // 窗口过期不需要写库，manual_until 过了自然失效。
+    const manual = manualGate(store.getChatControl(cid), Date.now())
+    if (manual.blocked) {
+      recordEvent({ cid, kind: 'text', itemId, action: 'no-reply:manual' })
+      return false
+    }
+    const verified = pickVerifiedItemId(cid, itemId, meta.send_user_id, history)
+    itemId = verified.itemId
+    if (verified.source && verified.source !== 'declared') {
+      recordEvent({ cid, kind: 'item-context', itemId, action: `item-from:${verified.source}` })
+    }
 
     // 闲鱼 IM 要求首次发消息必须带 itemId，否则拒绝建立会话。
     // 没商品上下文的会话（买家从聊天列表而不是商品页发起）无法回复。
@@ -660,12 +1124,99 @@ export function apply(ctx, config = {}) {
       return false
     }
 
+    // 卖家接管窗口内 AI 一律闭嘴。卖家最后一次发言之后 30 分钟自动恢复，
+    // 不需要定时清理：manual_until 过了自然失效。
+    const gate = manualGate(store.getChatControl(cid), Date.now())
+    if (gate.blocked) {
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:manual',
+      })
+      return false
+    }
+
+    // 进模型之前先过规则闸：退款/投诉/维权/律师这类话题不让大模型自由发挥。
+    const intent = classifyBeforeAi(question, { keywords: ai.handoffKeywords })
+    const logId = store.startReplyLog?.({ cid, accountId: account(), itemId, mode: 'reply', question })
+    const startedAt = Date.now()
+    const finishLog = (patch) => {
+      try {
+        store.finishReplyLog?.(logId, { ...patch, ms: Date.now() - startedAt })
+      } catch (err) {
+        log(`reply log failed: ${err?.message || err}`)
+      }
+    }
+    if (intent.action === 'handoff') {
+      // 规则命中：私信卖家 + 建工单；只要通道可用，顺带给买家一句中性话术。
+      // 这句话不走 AI，固定文案，不承诺任何结果——买家至少知道有人在看。
+      const holdOk = await ownerAsk.ask({
+        cid, itemId,
+        buyerNick: String(meta.send_user_name || ''),
+        question, reason: intent.reason,
+        holdingReply: true,
+      })
+      const item = store.getItem(itemId, account())
+      // 安抚话术发没发出去也要留痕：这决定了「AI 没回」是故意的还是通道坏了。
+      const holdState = holdOk?.holdingReplySent ? 'holding-sent' : 'holding-skipped'
+      finishLog({ state: 'ask_owner', mode: 'rule-handoff', answer: '', error: `${intent.reason} (${holdState})`, model: 'rule' })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:ask_owner',
+      })
+      return false
+    }
+
+    // 卖家刚说过话就直接带上这条事实；之后每轮都让模型看得见。
+    const ownerNotes = store.getChatControl(cid)?.manual_reason ? '' : (typeof ai.takeOwnerNotes === 'function' ? ai.takeOwnerNotes(cid) : '')
     const result = await ai.reply({
       cid, itemId, text: question, history, selfUserId,
       accountId: account(), buyerNick: String(meta.send_user_name || ''),
+      ownerNotes,
+      priceHint: priceFloorHint(itemId),
+      // 试运行是人工点一次问一句：不受冷却与次数上限限制，
+      // 否则连问两句第二句会返回 cooldown，看起来像坏了。
+      skipCooldown: true,
     })
+
+    // 模型明确表示「这轮不回」或「我拿不准，问卖家」：这是结论，不是失败。
+    if (result?.mode === 'silent') {
+      finishLog({ state: 'silent', mode: 'silent', error: String(result.reason || '') })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'no-reply:silent',
+      })
+      return false
+    }
+    if (result?.mode === 'ask_owner') {
+      // 'log' 策略：只留痕，不打扰卖家。卖家人手紧的时候可以把这里关掉。
+      if (ai.askOwnerPolicy !== 'log') {
+        await ownerAsk.ask({
+          cid, itemId,
+          buyerNick: String(meta.send_user_name || ''),
+          question: result.question || question,
+          reason: result.reason || 'AI 拿不准',
+          holdingReply: ai.askOwnerHoldingReply !== false,
+        })
+      }
+      finishLog({ state: 'ask_owner', mode: 'ask_owner', error: String(result.reason || '') })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: ai.askOwnerPolicy === 'log' ? 'no-reply:ask_owner-log' : 'no-reply:ask_owner',
+      })
+      return false
+    }
+
     const answer = result?.text || ''
     if (!answer) {
+      finishLog({ state: 'failed', error: String(result?.reason || 'unknown') })
       recordEvent({
         cid, kind: 'text', itemId,
         from: String(meta.send_user_name || meta.send_user_id || ''),
@@ -675,11 +1226,51 @@ export function apply(ctx, config = {}) {
       return false
     }
 
+    // 输出侧的价格底线：prompt 里写「别低于底线」没有约束力，模型照样会自作主张让价。
+    const floor = priceFloorOf(itemId)
+    const verdict = checkPriceFloor(answer, { minPrice: floor })
+    if (!verdict.ok) {
+      log(`price floor blocked: ${answer.slice(0, 60)}`)
+      await ownerAsk.ask({
+        cid, itemId,
+        buyerNick: String(meta.send_user_name || ''),
+        question,
+        reason: `AI 报价击穿底线 ¥${floor}：${answer.slice(0, 80)}`,
+        holdingReply: ai.askOwnerHoldingReply !== false,
+      })
+      finishLog({ state: 'blocked', mode: 'price-floor', answer, error: 'price_floor' })
+      recordEvent({
+        cid, kind: 'text', itemId,
+        from: String(meta.send_user_name || meta.send_user_id || ''),
+        text: question.slice(0, 40),
+        action: 'blocked:price-floor',
+      })
+      return false
+    }
+
     try {
-      await im.sendRich({ toid: String(meta.send_user_id), itemId, text: answer })
+      // 必须带 cid：这是「回到哪个会话」的唯一凭据。
+      // 只给 toid+itemId 时，worker 会走 create_chat 新建会话，
+      // 平台若按 (买家,商品) 命中了别的会话，回复就落到了不相干的地方。
+      const sent = await im.sendRich({ cid: String(cid), toid: String(meta.send_user_id), itemId, text: answer })
+      // 服务端拒收（限流/风控）时 ack 里带原因：这时候消息其实没发出去，
+      // 不能当成成功，也不 markHandled，下一轮还能重试。
+      const reject = sendRejectOf(sent)
+      if (reject) {
+        guard.recordFailure?.()
+        finishLog({ state: 'failed', answer, error: reject })
+        recordEvent({
+          cid, kind: 'text', itemId,
+          from: String(meta.send_user_name || meta.send_user_id || ''),
+          text: question.slice(0, 40),
+          action: `send-failed:${reject}`,
+        })
+        return false
+      }
       guard.recordSuccess?.()
       // 发完立刻落库，否则聊天记录要等下一轮同步才看得到。
       await recordOutbound(cid, String(meta.send_user_id), itemId, answer)
+      finishLog({ state: 'sent', answer, messageId: sendMessageIdOf(sent) })
       log(`ai replied to ${meta.send_user_name || meta.send_user_id}`)
       recordEvent({
         cid, kind: 'text', itemId,
@@ -691,6 +1282,7 @@ export function apply(ctx, config = {}) {
     } catch (err) {
       guard.recordFailure?.()
       log(`ai reply send failed: ${err?.message || err}`)
+      finishLog({ state: 'failed', answer, error: String(err?.message || err) })
       recordEvent({
         cid, kind: 'text', itemId,
         from: String(meta.send_user_name || meta.send_user_id || ''),
@@ -715,6 +1307,23 @@ export function apply(ctx, config = {}) {
         String(evt.send_user_id || '') !== '' && String(evt.send_user_id) === selfUserId
       if (fromSelf) {
         recordEvent({ cid, kind: 'text', action: 'skip-self', text: messageText.slice(0, 40) })
+        // 卖家亲自回了买家：会话进入人工模式，AI 退场 30 分钟（每次卖家发言都续期）。
+        // 以前这里只记一条日志就 return，AI 完全不知道卖家刚说了什么，
+        // 下一轮还会接着答，于是「我刚说不退款，AI 接着答应了」。
+        try {
+          const control = nextControl({ now, current: store.getChatControl(cid), ownerSpoke: true })
+          store.setChatControl(cid, {
+            accountId: account(),
+            mode: control.mode,
+            manualUntil: control.manualUntil,
+            manualAt: control.manualAt,
+            manualReason: control.manualReason,
+          })
+          await ai.feedOwnerMessage(cid, messageText)
+          recordEvent({ cid, kind: 'text', action: 'manual-takeover', text: messageText.slice(0, 40) })
+        } catch (err) {
+          log(`manual takeover failed: ${err?.message || err}`)
+        }
         return
       }
       if (!ai.enabled) {
@@ -733,7 +1342,16 @@ export function apply(ctx, config = {}) {
       } catch {
         // 历史拿不到也能回，只是少了上下文
       }
-      await replyToBuyer(cid, messageText, history, evt)
+      // 与轮询路径共用同一把锁，避免同一条买家消息被回两次。
+      const hit = latestBuyerText(history, { self: selfUserId })
+      const lockKey = hit?.id ? `msg:${hit.id}` : `cid:${cid}`
+      if (inFlightKeys.has(lockKey)) return
+      inFlightKeys.add(lockKey)
+      try {
+        await replyToBuyer(cid, messageText, history, evt)
+      } finally {
+        inFlightKeys.delete(lockKey)
+      }
       return
     }
 
@@ -754,6 +1372,25 @@ export function apply(ctx, config = {}) {
   // 拉到的历史统一处理：有订单号就发货，否则回复最新一条买家提问。
   // 轮询和 watch 都走这里，保证两条路径行为一致。
   async function handleConversation(cid, history, meta = {}) {
+    // 同一个买家消息只允许一个处理流程在跑。
+    //
+    // 事件推送（watch → replyToBuyer）和轮询（pollChats → handleConversation）
+    // 是两条独立路径，它们可能在几秒内同时拿到同一条买家消息。
+    // 以前只有「发送成功后 markHandled」，两个流程都还没标记就都发出去了，
+    // 买家会连着收到两条一模一样的回复（现场 6 个会话全部重复 2 次）。
+    // 这里用内存锁把握手期挡住，shutdown 后靠 handled_events 兜底。
+    const pendingMsg = latestBuyerText(history, { self: selfUserId })
+    const lockKey = pendingMsg?.id ? `msg:${pendingMsg.id}` : `cid:${cid}`
+    if (inFlightKeys.has(lockKey)) return
+    inFlightKeys.add(lockKey)
+    try {
+      await handleConversationInner(cid, history, meta)
+    } finally {
+      inFlightKeys.delete(lockKey)
+    }
+  }
+
+  async function handleConversationInner(cid, history, meta = {}) {
     // 消息镜像落库：面板回放、断线补扫都靠它，重启后不丢上下文。
     try {
       for (const m of history || []) {
@@ -776,11 +1413,16 @@ export function apply(ctx, config = {}) {
       const last = (history || []).reduce((acc, m) => (
         !acc || Number(m.created_at) > Number(acc.created_at) ? m : acc
       ), null)
+      // 昵称修正：会话列表接口返回的是平台脱敏后的淘宝昵称（如「历***蛋」），
+      // 完整昵称只在消息记录里。同一个 uid 在库里可能显示成两个「历***蛋」，
+      // 根本分不出是谁。这里用消息里出现过的完整昵称覆盖掉打码名。
+      const fullNick = pickFullNick(history, selfUserId)
       if (last) {
         store.upsertChatMeta({
           cid,
           accountId: account(),
-          peerNick: String(meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
+          // 优先用消息里的完整昵称；退回到 meta 里的（可能已被平台打码）。
+          peerNick: String(fullNick || meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
           peerUserId: String(meta.peer_user_id || last.send_user_id || ''),
           itemId: String(meta.item_id || ''),
           itemTitle: String(meta.item_title || ''),
@@ -817,10 +1459,14 @@ export function apply(ctx, config = {}) {
       recordEvent({ cid, kind: 'text', action: 'skip-ai-disabled', text: latest.text.slice(0, 40) })
       return
     }
-    if (latest.id) store.markHandled('message', latest.id, { cid, action: 'seen' })
-    await replyToBuyer(cid, latest.text, history, {
+    // 关键：**发出去之后**才标记已处理。
+    // 以前是先 markHandled 再尝试回复，只要这一轮失败（模型报错、被流控、发送失败），
+    // 这条买家消息就永久变成「已处理」，之后再也不会被扫到——买家眼里就是「老客户发消息没人理」。
+    // 现场数据：17 条标记里 10 条一条回复都没发出去。
+    const replied = await replyToBuyer(cid, latest.text, history, {
       ...meta, send_user_id: latest.userId, send_user_name: latest.nick,
     })
+    if (replied && latest.id) store.markHandled('message', latest.id, { cid, action: 'replied' })
   }
 
   // 轮询会话：首次全量、之后增量，全部落库（见 lib/chat-sync.js）。
@@ -832,13 +1478,43 @@ export function apply(ctx, config = {}) {
     handleConversation,
   })
 
+  /**
+   * 只管入库、绝不回复的闸门。
+   * 试运行 / 手动刷新期间打开它，后台轮询就只同步消息，不会替 AI 发话。
+   * 之前没有这道闸，试运行期间轮询照样在回复，结果测试消息真的发给了买家。
+   */
+  let replySuspended = false
+  // 正在处理中的买家消息（按 message_id，退化到 cid）。
+  // 事件推送与轮询是两条独立路径，靠它避免同一条消息被回复两次。
+  const inFlightKeys = new Set()
+
+  /**
+   * 从一段历史里挑出买家的「完整昵称」。
+   *
+   * 会话列表接口给的是平台脱敏后的淘宝昵称（例如「历***蛋」），同一个 uid
+   * 可能在列表里出现成两个一模一样的打码名，根本分不清是谁。完整昵称只在
+   * 消息记录里，所以这里优先取不含 '*' 的那个，且只认买家自己发的
+   * （排除「交易消息」「等待你发货」这类系统占位名）。
+   */
+  function pickFullNick(history, selfId) {
+    const self = String(selfId || '')
+    const BAD = /^(交易消息|等待你发货|买家已拍下|快给ta|我已付款|你有一条新消息|我完成|对方|未知)/
+    const candidates = (history || [])
+      .filter((m) => String(m.send_user_id || '') !== self)
+      .map((m) => String(m.send_user_name || '').trim())
+      .filter((n) => n && !n.includes('*') && !BAD.test(n))
+    // 取最后一次出现的：昵称可能改过，最近的才是现名。
+    return candidates.length ? candidates[candidates.length - 1] : ''
+  }
+
   async function pollChats({ force = false } = {}) {
     // 登录失效/已退出时不轮询：没有有效 cookie 时任何 IM 调用都只会报错。
     // （以前只判 valid===false，但 worker 永远回 valid:true，这条从没生效过。）
     if (!canReachPlatform()) return { scanned: 0, replied: 0, total: 0 }
     try {
       // 分页保持保守（60）：fetch-num 越大越容易被闲鱼流控。
-      const stats = await chatSync.sync({ reply: true, limit: 60, historyLimit: 30, force })
+      // reply 受闸门控制：试运行/手动刷新期间只入库不回复。
+      const stats = await chatSync.sync({ reply: !replySuspended, limit: 60, historyLimit: 30, force })
       if (stats.flowControlled) log('chat poll: 被流控，本轮跳过，冷却后重试')
       else if (stats.degraded) {
         // 会话列表走了备用路径：不报错（仍能拿到买家会话），但要让人知道可能不全。
@@ -861,7 +1537,30 @@ export function apply(ctx, config = {}) {
     return {
       // label 是给人看的名字：真实昵称 / 系统会话的类型名 / 「闲鱼买家」。
       // 以前前端拿 peer_nick 兜底成「买家 1500」，那是一串谁都认不出的 ID。
-      sessions: rows.map((row) => ({ ...row, label: chatLabel(row) })),
+      sessions: rows.map((row) => {
+        const cid = String(row.session_id || '')
+        // 「谁在等回复」是客服最关心的状态，但列表里没有这个字段。
+        // 用最后一条消息的发送方判断：买家最后说话 = 待回复。
+        let awaiting = false
+        let lastFromMe = false
+        try {
+          const last = store.messagesAscending(cid, 1, account()).pop()
+          if (last) {
+            lastFromMe = String(last.send_user_id || '') === String(selfUserId || '')
+            awaiting = Boolean(last.send_user_id) && !lastFromMe && Number(last.content_type) === 1
+          }
+        } catch { /* 读不到就当未知 */ }
+        // 用户手动「忽略」过的会话不再算待回复（对话已收尾）。
+        const ignored = store.isHandled('ignore', cid)
+        if (ignored) awaiting = false
+        return {
+          ...row,
+          label: chatLabel(row),
+          awaiting,
+          lastFromMe,
+          ignored,
+        }
+      }),
       source: 'db',
       // 会话列表走了备用通道时告诉前端：消息可能不全，别让人以为是丢消息。
       degraded: Boolean(lastChatDegraded),
@@ -923,6 +1622,56 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.skills-install')
 
+  // 一次性清掉 `ai.enabled` 这条历史脏键：它曾经能独立于配置生效，现在配置是唯一真源，
+  // 留着只会让面板/排障误以为是「面板开着但配置关着」的矛盾状态。
+  ctx.effect(() => {
+    if (store.getSetting('ai.enabled.retired') === '1') return
+    try {
+      const stale = store.getSetting('ai.enabled')
+      if (stale !== '') {
+        log(`清理历史脏键 ai.enabled='${stale}'（已忽略；AI 开关以配置 ai.enabled=${cfg.ai?.enabled === true} 为准）`)
+      }
+      store.setSetting('ai.enabled', '')
+      store.setSetting('ai.enabled.retired', '1')
+    } catch (err) {
+      log(`清理 ai.enabled 失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.settings-migrate')
+
+  // 一次性把 generate 卡券接到网盘来源上：老版本保存网盘路径时不回填 cards.source_id，
+  // 于是面板写着「已配置」、发货永远 path_required。这里补一次，之后每次保存也会自动补。
+  ctx.effect(() => {
+    if (store.getSetting('cards.sourceLinked') === 'v1') return
+    try {
+      const linked = store.backfillCardSources?.(account()) || 0
+      store.setSetting('cards.sourceLinked', 'v1')
+      if (linked) log(`已把 ${linked} 张 generate 卡券关联到网盘路径（此前发货会报 path_required）`)
+    } catch (err) {
+      log(`卡券网盘关联修复失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.card-source-link')
+
+  // 一次性修复「幽灵已处理」：旧逻辑先 markHandled 再尝试回复，回复一失败这条买家消息
+  // 就永久判死，之后再也不会被扫描到（老客户发消息没人理就是这么来的）。
+  // 这里把「标了已处理、但自己从来没回过」的标记删掉，让轮询重新扫到它们去补回答。
+  ctx.effect(() => {
+    if (store.getSetting('chats.ghostFix') === 'v1') return
+    try {
+      const ghosts = store.ghostHandledMessages?.(selfUserId) || []
+      let cleared = 0
+      for (const g of ghosts) {
+        if (!g?.kind || !g?.ref) continue
+        cleared += Number(store.unmarkHandled(g.kind, g.ref)) || 0
+      }
+      store.setSetting('chats.ghostFix', 'v1')
+      if (cleared) {
+        log(`已释放 ${cleared} 条「标了处理但从没回过」的买家消息，下一轮轮询会重新回答`)
+      }
+    } catch (err) {
+      log(`幽灵已处理清理失败：${err?.message || err}`)
+    }
+  }, 'xianyu-delivery.ghost-handled-fix')
+
   // 一次性修复历史脏数据：平台曾把系统文案/商品类目写进 peer_nick（「快给ta一个评价吧～」
   // 「软件/网站开发」），导致聊天列表显示错误昵称。用已存消息重建，每个版本只跑一次
   // （v2 = 2026-12-03：把类目名、以及只挂在订单卡片上的真名一起修掉）。
@@ -937,9 +1686,56 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.chat-repair')
 
+  /**
+   * 只生成、不发送的演练。调用期间 replySuspended=true，
+   * 后台 pollChats 也会跳过回复，避免「演练顺手把消息发出去」。
+   */
+  async function runAiDryRun(body = {}) {
+    const cid = String(body.cid || '')
+    let itemId = String(body.itemId || '')
+    let question = String(body.text || '')
+    let history = []
+    if (cid) {
+      history = store.messagesAscending(cid, 30, account()).map((m) => {
+        let parsed = {}
+        try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
+        return {
+          send_user_id: m.send_user_id,
+          send_user_name: m.send_user_name,
+          message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
+          created_at: m.created_at,
+        }
+      })
+      if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
+      if (!itemId) {
+        const verified = pickVerifiedItemId(cid, String(store.getChatMeta(cid)?.item_id || ''), '', history)
+        itemId = verified.itemId
+      }
+    }
+    if (!question) return { ok: false, reason: 'empty-question' }
+    if (!itemId) return { ok: false, reason: 'no-item-context' }
+    const result = await ai.reply({
+      cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
+      accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
+    })
+    return {
+      ok: Boolean(result?.text),
+      reason: result?.reason || '',
+      detail: result?.detail || '',
+      itemId,
+      question,
+      historyCount: history.length,
+      answer: result?.text || '',
+      missingSkills: result?.missingSkills || [],
+    }
+  }
+
   /** 面板「刷新」按钮：触发一次增量同步，把新消息写进库后再读。 */
   async function refreshChats(limit = 200) {
     try {
+      // reply: false —— 手动刷新只同步入库，绝不代替 AI 发消息。
+      // 以前这里用的参数让刷新顺带回复，测试期间就出现过「只是想看看最新数据，
+      // 结果真的给买家发了消息」。
       await chatSync.sync({ reply: false, limit: 60, historyLimit: 50, force: true })
     } catch (err) {
       log(`manual chat refresh failed: ${err?.message || err}`)
@@ -975,11 +1771,29 @@ export function apply(ctx, config = {}) {
   // 旧版本会另外起 worker.py watch 进程；升级后统一清扫一次，避免两条连接互踢。
   let legacySwept = false
   function sweepLegacyWatchers() {
-    if (legacySwept || process.platform !== 'win32') return
+    if (legacySwept) return
     legacySwept = true
-    const script = "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | Where-Object { $_.CommandLine -like '*worker.py watch*' -or $_.CommandLine -like '*worker.py serve*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+    // 以前只认 `Name='python.exe'` + 命令行含 `worker.py watch|serve`。
+    // 但插件自己的 serve 也是这个命令行！DSH 正常重启时残留的 serve 会被
+    // 连带杀掉，于是：
+    //   1. 新实例抢到槽、旧实例被误杀 → 空档期平台那边看到连接抖动；
+    //   2. uv 启动的是**孙进程**，进程名不一定叫 python.exe → 漏杀，
+    //      现场看到 5 个 worker 进程同时用一份 cookie 打闲鱼（2026-12-10），
+    //      这正是 cookie2 被平台作废的主因之一。
+    // 现在的策略：
+    //   - legacy 的 `watch` 进程一律清掉（新架构已不用 watch，留着只会互踢）；
+    //   - `serve` 不在这里杀：serve 有自己的单例锁与心跳，_claim_serve_slot
+    //     会按「心跳过期」接管，误杀反而会制造空档。
+    //   - 匹配范围从 python.exe 扩大到全部常驻解释器 + uv.exe。
+    const killer = process.platform === 'win32'
+      ? "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -like '*worker.py watch*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+      : "pkill -f 'worker.py watch' || true"
+    const cmd = process.platform === 'win32' ? 'powershell' : 'sh'
+    const args = process.platform === 'win32'
+      ? ['-NoProfile', '-NonInteractive', '-Command', killer]
+      : ['-c', killer]
     try {
-      execFileSync('powershell', ['-NoProfile', '-Command', script], { timeout: 8000, windowsHide: true })
+      execFileSync(cmd, args, { timeout: 8000, windowsHide: true })
     } catch {
       // 清扫失败不影响使用
     }
@@ -993,10 +1807,25 @@ export function apply(ctx, config = {}) {
       handleImEvent(evt).catch((err) => log(`im event: ${err?.message || err}`))
     })
     const offDown = im.onDown(() => log('IM 通道断开，等待自动重连'))
+    // 通道频繁掉线 / 登录失效：这两种自己恢复不了，必须叫醒卖家。
+    const offUnstable = im.onUnstable?.((info) => {
+      log('IM 通道 5 次短命连接，已暂停重连 15 分钟')
+      void notifier.emit('channel_unstable', {
+        detail: `5 分钟内连续掉线 ${info?.recent?.length || 0} 次，已暂停重连，请检查网络或账号。`,
+      }).catch(() => {})
+    })
+    const offAuth = im.onAuthFailed?.(() => {
+      log('IM 连续登录失效，已停止自动重连')
+      void notifier.emit('login_expired', {
+        detail: '连续多次登录失效，自动重连已停止。请在面板重新扫码登录。',
+      }).catch(() => {})
+    })
     void im.ensure().catch((err) => log(`IM 启动失败：${err?.message || err}`))
     return () => {
       offEvent()
       offDown()
+      offUnstable?.()
+      offAuth?.()
       void dshAgent.disposeAll()
       im.dispose()
     }
@@ -1034,6 +1863,41 @@ export function apply(ctx, config = {}) {
       clearTimeout(first)
     }
   }, 'xianyu-delivery.chat-poll')
+
+  // 登录态保活：每 8 分钟打一次最轻的接口，让 `_m_h5_tk` 一直热着。
+  //
+  // 为什么必须有：`_m_h5_tk` 约十分钟一换，空闲超过十分钟盘上那份就过期，
+  // 下一次真正干活的命令一定先吃 EXOIRED 再开浏览器续期——慢、且要装浏览器。
+  // 保活把它变成「几乎不发生」。失败**不弹浏览器、不改登录态**：
+  // cookie2 真失效了交给 status() 报，这里只负责续 token。
+  ctx.effect(() => {
+    let stopped = false
+    let running = false
+    const tick = async () => {
+      if (stopped || running) return
+      // 没登录 / 退出登录 / 扫码中：没有可续的东西。
+      if (!canReachPlatform()) return
+      running = true
+      try {
+        const ok = await cli.renewSession('keepalive')
+        if (!ok) {
+          const info = cli.lastRefreshState?.() || {}
+          log(`登录保活失败：${String(info.reason || '').slice(0, 160)}`)
+        }
+      } catch (err) {
+        log(`登录保活异常：${err?.message || err}`)
+      } finally {
+        running = false
+      }
+    }
+    const timer = setInterval(tick, cfg.authKeepaliveSeconds * 1000)
+    const first = setTimeout(tick, 20000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      clearTimeout(first)
+    }
+  }, 'xianyu-delivery.auth-keepalive')
 
   const status = () => ({
     config: {
@@ -1116,7 +1980,7 @@ export function apply(ctx, config = {}) {
     return raw
   }
 
-  async function dispatch(body) {
+  const dispatch = async (body) => {
     switch (String(body.op || '')) {
       case 'status':
         return status()
@@ -1124,9 +1988,49 @@ export function apply(ctx, config = {}) {
         // 带 page 就走分页（返回 { rows, total, page, pageSize }），否则保持旧的数组返回。
         return body.page ? store.pageOrders(Number(body.page), Number(body.pageSize) || 20, account())
           : store.recentOrders(Number(body.limit) || 50, account())
-      case 'deliveries':
-        return body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
-          : store.recentDeliveries(Number(body.limit) || 100, account())
+      case 'deliveries': {
+        const limit = Number(body.limit) || 100
+        const page = body.page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+          : null
+        const rows = page ? page.rows : store.recentDeliveries(limit, account())
+        // 买家/商品/金额来自 orders 表。老记录或平台订单还没落库时这几列是空的，
+        // 界面上就是「买家 商品 金额都没有值」。这里补一次兜底：
+        // 空着的订单号去平台查一遍并落库，再回填到这一页的行上。
+        const missing = [...new Set(rows.filter((r) => !r.buyer_id && r.order_no).map((r) => String(r.order_no)))]
+        if (missing.length) {
+          const filled = new Map()
+          for (const orderNo of missing.slice(0, 20)) {
+            try {
+              const detail = await cli.orderDetail(orderNo)
+              const o = detail?.order || detail
+              if (o && (o.buyer_id || o.buyerId)) {
+                store.upsertPlatformOrder({
+                  order_no: orderNo,
+                  item_id: o.item_id || o.itemId || '',
+                  buyer_id: o.buyer_id || o.buyerId || '',
+                  buyer_nick: o.buyer_nick || o.buyerNick || '',
+                  amount: o.amount || o.soldPrice || o.total_amount || '',
+                  quantity: o.quantity || 1,
+                  status: o.status || o.order_status || '',
+                }, account())
+                filled.set(orderNo, true)
+              } else {
+                // 没法补：至少把平台给的买家昵称挂上，别让整列空着。
+                if (o?.buyer_nick || o?.buyerNick) filled.set(orderNo, { buyerNick: o.buyer_nick || o.buyerNick })
+              }
+            } catch (err) {
+              log(`delivery backfill ${orderNo} failed: ${err?.message || err}`)
+            }
+          }
+          if (filled.size) {
+            const fresh = page ? store.pageDeliveries(Number(body.page), Number(body.pageSize) || 20, account())
+              : { rows: store.recentDeliveries(limit, account()) }
+            if (page) page.rows = fresh.rows
+            else rows = fresh.rows
+          }
+        }
+        return page || rows
+      }
       case 'cards':
         return store.listCards(account())
       case 'updateCard':
@@ -1182,13 +2086,171 @@ export function apply(ctx, config = {}) {
           knowledge: String(body.knowledge || ''),
           skills: String(body.skills || ''),
           aiEnabled: body.aiEnabled ? 1 : 0,
+          // 议价底线：面板传 null 表示「不设」，0 表示明确设成 0（等于不校验）。
+          minPrice: body.minPrice === undefined || body.minPrice === null ? null : Number(body.minPrice) || 0,
+          maxDiscount: body.maxDiscount === undefined || body.maxDiscount === null ? null : Number(body.maxDiscount) || 0,
         })
         return { ok: true }
       case 'ai-status':
         return { enabled: ai.enabled, model: cfg.ai?.model || '', watch: Boolean(im.ready) && watchEnabled }
+      // 排查用：读回 agent 每一轮真正走过的岔路（句柄形状、是否有 ctx/followup、
+      // 回复工具是否在场上、槽位长度）。这些是运行时真实值，不是推断。
+      case 'agentDiag':
+        return { entries: readAgentDiag(Number(body.limit) || 50) }
+      // 模型诊断：AGENT 回空时最常问「到底拿到哪个模型了」。
+      // 以前只能靠 agentDiag 里的 route=none 猜，这里把每一层都摊开。
+      case 'modelDiag': {
+        const svc = getService('agentDefaultModel')
+        let selection = null
+        let err = ''
+        try {
+          selection = svc?.currentSelection?.() ?? null
+        } catch (e) {
+          err = String(e?.message || e)
+        }
+        const llm = getService('llm')
+        return {
+          hasService: Boolean(svc),
+          serviceType: typeof svc,
+          hasCurrentSelection: typeof svc?.currentSelection === 'function',
+          selection: selection ? { provider: selection.provider, model: selection.model } : null,
+          error: err,
+          hasLlm: Boolean(llm),
+          // 客服里空字符串表示「跟随宿主」，非空则是指定模型。
+          services: store.listServices().map((s) => ({
+            id: s.id, name: s.name, model: s.model || '(跟随宿主)',
+          })),
+        }
+      }
+      case 'agentDiagClear':
+        clearAgentDiag()
+        return { ok: true }
+      // 标记/取消忽略某个会话：对话收尾了（「谢谢」「好的」这种）不该一直算待回复。
+      // 用 handled_events 存（kind=ignore），不新增表也不动聊天记录。
+      case 'ignoreChat': {
+        const cid = String(body.cid || '').trim()
+        if (!cid) throw new Error('缺少 cid')
+        const ignore = body.ignore !== false
+        if (ignore) {
+          store.markHandled('ignore', cid, { cid, action: 'ignored' })
+        } else {
+          store.unmarkHandled('ignore', cid)
+        }
+        return { ok: true, cid, ignored: ignore }
+      }
+      // 客服的对话记录：面板里点某个客服 →「对话记录」看它处理过的买家会话。
+      // 数据全在自己库里（chat_meta + chat_messages），不依赖 DSH 会话，
+      // 因为 agent 循环被 pre-step 拦掉后，DSH 那边其实没有对话内容。
+      case 'serviceChats': {
+        const serviceId = Number(body.serviceId) || 0
+        if (!serviceId) throw new Error('缺少 serviceId')
+        // 该客服接管的商品 → 这些商品的会话就是它处理过的。
+        const items = store.listItems(account()).filter((it) => Number(it.service_id) === serviceId)
+        const itemIds = new Set(items.map((it) => String(it.item_id)))
+        const all = store.listChatsFromDb(account(), 200)
+        const mine = all.filter((c) => itemIds.has(String(c.item_id || '')))
+        const rows = mine.map((c) => {
+          const cid = String(c.session_id || '')
+          let awaiting = false
+          let msgCount = 0
+          let lastAt = 0
+          try {
+            const msgs = store.messagesAscending(cid, 500, account())
+            msgCount = msgs.length
+            const last = msgs[msgs.length - 1]
+            if (last) {
+              lastAt = Number(last.created_at) || 0
+              awaiting = String(last.send_user_id || '') !== String(selfUserId || '')
+                && Number(last.content_type) === 1
+            }
+          } catch { /* 读不到就留空 */ }
+          return {
+            session_id: cid,
+            label: chatLabel(c),
+            item_id: String(c.item_id || ''),
+            item_title: String(c.item_title || ''),
+            last_msg: String(c.last_msg || ''),
+            ts: Number(c.ts) || lastAt,
+            msgCount,
+            awaiting,
+          }
+        }).sort((a, b) => (b.ts || 0) - (a.ts || 0))
+        return {
+          serviceId,
+          items: items.map((it) => ({ itemId: String(it.item_id), title: String(it.title || '') })),
+          chats: rows,
+          awaiting: rows.filter((r) => r.awaiting).length,
+        }
+      }
+      // 某个买家会话的完整对话（客服页里点开看）。
+      case 'serviceChatMessages': {
+        const cid = String(body.cid || '').trim()
+        if (!cid) throw new Error('缺少 cid')
+        const raw = store.messagesAscending(cid, 500, account())
+        /**
+         * 同一条消息会被落库两次：
+         *   发送时先用本地临时 id（local-<毫秒>-<随机>）写一次，正文是完整的；
+         *   平台历史回读后又按真实 id（<数字>.PNM）写一次，有时正文反而不全（空）。
+         * 两者 message_id 不同、created_at 差几十毫秒。
+         *
+         * 去重策略：把「同一发送方、时间相邻」的消息聚成一组，组内只留一条，
+         * **优先留正文最完整的那条**（正文长度优先，其次平台 id，最后取较新）。
+         * 不能只按正文分组——空正文和完整正文会变成两个不同的 key。
+         */
+        const WINDOW_MS = 5000
+        const sorted = [...raw].sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0))
+        const clusters = []
+        for (const m of sorted) {
+          const at = Number(m.created_at) || 0
+          const from = String(m.send_user_id || '')
+          const body = String(m.text || '').trim()
+          const last = clusters[clusters.length - 1]
+          // 归到同一簇的条件：同一发送方 + 时间在窗口内 + **正文相同或是空的**。
+          // 正文不同必须另起一簇——买家连发三句不同的话，不能被合成一条；
+          // 而「空正文 + 有正文」是同一句的两次落库，必须合。
+          const sameBody = last && (body === '' || last.body === '' || body === last.body)
+          if (last && last.from === from && sameBody && at - last.to <= WINDOW_MS) {
+            last.items.push(m)
+            last.to = at
+            if (!last.body && body) last.body = body
+          } else {
+            clusters.push({ from, to: at, body, items: [m] })
+          }
+        }
+        const score = (m) => {
+          const len = String(m.text || '').trim().length
+          const isLocal = String(m.message_id || '').startsWith('local-')
+          // 正文越长越好；平台 id 比本地临时 id 好；时间新的略优。
+          return len * 1000 + (isLocal ? 0 : 100) + (Number(m.created_at) || 0) / 1e13
+        }
+        const keep = clusters.map((c) => c.items.reduce((a, b) => (score(b) > score(a) ? b : a)))
+        const messages = keep.map((m) => ({
+          send_user_id: String(m.send_user_id || ''),
+          send_user_name: String(m.send_user_name || ''),
+          text: String(m.text || ''),
+          content_type: Number(m.content_type) || 0,
+          created_at: Number(m.created_at) || 0,
+          mine: String(m.send_user_id || '') === String(selfUserId || ''),
+        }))
+        return { cid, messages }
+      }
       case 'exportConfig':
         // 导出当前账号的可搬迁配置（卡券/客服/网盘路径/商品绑定/发货记录）。
         return store.exportBundle({ accountId: account() })
+      // 把客服对话导出成单文件 HTML。
+      // DSH 的侧边栏渲染崩了（React #300）时，插件面板也可能打不开；
+      // 而对话数据在库里是完整的，缺的只是「能看」。这条路不依赖任何 UI。
+      case 'exportTranscript': {
+        const outPath = String(body.path || join(homedir(), '.dsh', 'xianyu-delivery', 'transcript.html'))
+        const { spawnSync } = await import('node:child_process')
+        const script = fileURLToPath(new URL('./scripts/export-transcript.mjs', import.meta.url))
+        const dbFile = join(homedir(), '.dsh', 'xianyu-delivery', 'data.sqlite')
+        const r = spawnSync(process.execPath, [script, dbFile, outPath], { timeout: 60000, windowsHide: true, encoding: 'utf8' })
+        if (r.status !== 0) {
+          throw new Error(`导出失败：${String(r.stderr || r.stdout || '').slice(0, 200)}`)
+        }
+        return { ok: true, path: outPath, output: String(r.stdout || '').trim() }
+      }
       case 'importConfig': {
         const bundle = body.bundle ?? body.data
         if (!bundle || typeof bundle !== 'object') throw new Error('导入内容为空或格式不对')
@@ -1196,8 +2258,11 @@ export function apply(ctx, config = {}) {
           accountId: account(),
           mode: body.mode === 'replace' ? 'replace' : 'merge',
         })
+        // 导入进来的 generate 卡券同样要接上网盘来源，否则「导入成功但要发货就报 path_required」。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`导入后已关联 ${linked} 张 generate 卡券到网盘路径`)
         log(`import config: ${JSON.stringify(result)}`)
-        return { ok: true, ...result }
+        return { ok: true, ...result, linkedCards: linked }
       }
       case 'auth':
         // force=true 越过 30 秒缓存：扫码刚完成/刚退出时，缓存还是旧值，
@@ -1213,10 +2278,25 @@ export function apply(ctx, config = {}) {
         return cli.items(Number(body.limit) || 50)
       case 'remoteOrders': {
         const page = await cli.soldList(1, String(body.queryCode || 'ALL'))
+        const platform = page.orders || []
+        // 关键：把平台订单落库，而不是只在内存里合并展示。
+        // 以前每次进订单页现拉一遍、用完即弃，库里永远只有「插件处理过的」
+        // 那几条，看着像丢数据。
+        let synced = 0
+        for (const o of platform) {
+          try {
+            if (store.upsertPlatformOrder(o, account())) synced += 1
+          } catch (err) {
+            log(`upsert platform order ${o?.order_no} failed: ${err?.message || err}`)
+          }
+        }
+        if (synced) log(`平台订单已落库 ${synced} 条`)
+        // 落库后直接从库里读回来（这样本地独有的 local_state 之类天然带上）。
         const local = new Map(store.recentOrders(500, account()).map((o) => [o.order_no, o]))
         return {
           total: page.total,
-          orders: (page.orders || []).map((o) => {
+          synced,
+          orders: platform.map((o) => {
             const l = local.get(o.order_no)
             return {
               ...o,
@@ -1247,8 +2327,33 @@ export function apply(ctx, config = {}) {
       }
       case 'itemDetail':
         return cli.itemDetail(String(body.itemId || ''))
-      case 'orderDetail':
-        return cli.orderDetail(String(body.orderId || ''))
+      case 'orderDetail': {
+        const orderNo = String(body.orderId || '')
+        // 和聊天一样：点开先读库，秒开。
+        // 平台原始 components 结构只在需要时才拉，而且拿到后落库缓存一份，
+        // 下次再点同一个订单直接命中本地，不再打接口。
+        const local = store.getOrder(orderNo)
+        const cachedRow = store.getOrderDetailCache?.(orderNo) || null
+        if (!body.refresh && cachedRow?.payload) {
+          try {
+            return { ...JSON.parse(cachedRow.payload), source: 'db', local }
+          } catch {
+            // 缓存坏了就当没缓存，落到下面去拉
+          }
+        }
+        // 没有缓存、或用户点了「刷新平台数据」才走接口。
+        const fresh = await cli.orderDetail(orderNo)
+        try {
+          store.saveOrderDetailCache?.({
+            orderNo,
+            accountId: account(),
+            payload: JSON.stringify(fresh || {}),
+          })
+        } catch (err) {
+          log(`订单详情缓存失败：${err?.message || err}`)
+        }
+        return { ...(fresh || {}), source: 'platform', local }
+      }
       case 'history': {
         const cid = String(body.cid || '')
         const limit = Number(body.limit) || 200
@@ -1260,7 +2365,7 @@ export function apply(ctx, config = {}) {
         const cached = store.messagesAscending(cid, limit, account())
         const needsFull = body.refresh || cached.length < Math.min(limit, 20)
         if (!needsFull) {
-          return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db' }
+          return { messages: dedupeMessages(cached.map((m) => ({ ...m, fromDb: true }))), source: 'db' }
         }
         let remote = []
         try {
@@ -1269,10 +2374,12 @@ export function apply(ctx, config = {}) {
           log(`history refresh failed: ${err?.message || err}`)
         }
         if (remote.length) {
+          // 先清掉与平台消息重复的本地占位，再把平台历史写库。
+          for (const m of remote) dropLocalPlaceholder(cid, m)
           chatSync.saveMessages(cid, remote)
-          return { messages: remote, source: 'im' }
+          return { messages: dedupeMessages(remote), source: 'im' }
         }
-        return { messages: cached.map((m) => ({ ...m, fromDb: true })), source: 'db', stale: true }
+        return { messages: dedupeMessages(cached.map((m) => ({ ...m, fromDb: true }))), source: 'db', stale: true }
       }
       case 'sendMessage': {
         const res = await cli.send({
@@ -1345,22 +2452,337 @@ export function apply(ctx, config = {}) {
       }
       case 'events':
         return eventLog
+      case 'manualControl': {
+        // 聊天页的「AI 开关」：看当前是不是被卖家接管了，以及能不能立刻恢复。
+        const cid = String(body.cid || '')
+        if (!cid) return { mode: 'auto', manualUntil: 0, manualReason: '', bargainCount: 0 }
+        const row = store.getChatControl(cid)
+        return {
+          mode: row?.mode || 'auto',
+          manualUntil: Number(row?.manual_until || 0),
+          manualReason: row?.manual_reason || '',
+          bargainCount: Number(row?.bargain_count || 0),
+          blocked: manualGate(row, Date.now()).blocked,
+        }
+      }
+      case 'releaseManual': {
+        const cid = String(body.cid || '')
+        if (!cid) throw new Error('缺少 cid')
+        const control = nextControl({ now: Date.now(), current: store.getChatControl(cid), released: true })
+        store.setChatControl(cid, {
+          accountId: account(),
+          mode: control.mode,
+          manualUntil: control.manualUntil,
+          manualAt: control.manualAt,
+          manualReason: control.manualReason,
+        })
+        return { mode: control.mode }
+      }
+      case 'replyLog': {
+        // 回复审计：pending → sent/failed/silent/ask_owner/blocked 的完整链路。
+        // 面板靠它回答「AI 这轮到底说了什么、发出去没有、为什么没发」。
+        const cid = String(body.cid || '')
+        const limit = Math.min(200, Math.max(1, Number(body.limit) || 20))
+        return cid ? store.recentReplyLog(cid, limit) : []
+      }
+      case 'setItemFloor': {
+        // 保留为 updateItem 的薄封装：老的 tool/脚本还在调。
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const minPrice = Math.max(0, Math.trunc(Number(body.minPrice) || 0))
+        const maxDiscount = Math.max(0, Math.trunc(Number(body.maxDiscount) || 0))
+        if (maxDiscount && minPrice && maxDiscount >= minPrice) {
+          throw new Error('最大让价必须小于最低到手价')
+        }
+        store.updateItem({ itemId, accountId: account(), patch: { minPrice, maxDiscount } })
+        return { ok: true, itemId, minPrice, maxDiscount }
+      }
+      // ---- 商品：合并视图 / 详情 / 唯一配置写入口 ----
+      case 'products': {
+        // 一次回答三件事：平台是什么样、本地配齐没有、要不要处理。
+        // 以前面板靠内存 join 拼，孤儿商品（本地有平台没有）会静默消失。
+        const acc = account()
+        if (!acc) return { items: [], counts: {}, platformOk: false, platformError: '未登录' }
+        const local = store.listItems(acc)
+        const drafts = store.listDrafts({ accountId: acc })
+        // 商品页每次打开都去拉平台（uv + Playwright，2-5 秒）。
+        // 这里做 60 秒缓存：切页签、来回点都用缓存；点「同步平台」才强制刷新。
+        let platform = []
+        let platformError = ''
+        const cacheKey = `products.platform.${acc}`
+        const cached = body.refresh ? null : (() => {
+          try {
+            const raw = store.getSetting(cacheKey)
+            if (!raw) return null
+            const parsed = JSON.parse(raw)
+            if (!parsed || Date.now() - Number(parsed.at || 0) > 60 * 1000) return null
+            return parsed
+          } catch { return null }
+        })()
+        if (cached) {
+          platform = cached.items || []
+        } else {
+          try {
+            const page = await cli.items(100)
+            platform = Array.isArray(page?.items) ? page.items : (Array.isArray(page) ? page : [])
+            store.setSetting(cacheKey, JSON.stringify({ at: Date.now(), items: platform }))
+          } catch (err) {
+            platformError = String(err?.message || err)
+            // 拉失败但有旧缓存（过期也行）就先给旧的，总比空列表好。
+            try {
+              const raw = store.getSetting(cacheKey)
+              if (raw) platform = JSON.parse(raw).items || []
+            } catch { /* ignore */ }
+          }
+        }
+        const byId = new Map(local.map((it) => [String(it.item_id), it]))
+        const rows = []
+        const seen = new Set()
+
+        for (const it of platform) {
+          const itemId = String(it.item_id || it.itemId || '')
+          if (!itemId) continue
+          seen.add(itemId)
+          rows.push(productsRow({ itemId, platform: it, config: byId.get(itemId) || null, store, acc }))
+        }
+        // 本地有、平台没有：不再丢掉，标出来让用户决定清不清本地记录。
+        for (const it of local) {
+          const itemId = String(it.item_id)
+          if (seen.has(itemId)) continue
+          rows.push(productsRow({ itemId, platform: null, config: it, store, acc, orphan: true }))
+        }
+        for (const d of drafts) {
+          rows.push({
+            key: `draft:${d.id}`,
+            kind: 'draft',
+            itemId: String(d.item_id || ''),
+            draftId: d.id,
+            title: String(d.title || '(未命名草稿)'),
+            image: '',
+            price: String(d.price || ''),
+            statusText: DRAFT_STATUS_TEXT[d.status] || d.status,
+            status: d.status,
+            error: String(d.error || ''),
+            health: null,
+            meta: String(d.updated_at || ''),
+          })
+        }
+        // 「在售」以平台给的中文状态为准（status 字段就是「在售/已下架」），
+        // status_code 只作兜底——早期版本这里是空的，导致在售筛选永远 0 条。
+        const isOnline = (r) => r.statusCode === '0' || r.statusText === '在售'
+        const isOffline = (r) => r.statusCode === '1' || r.statusText === '已下架'
+        const counts = {
+          all: rows.length,
+          online: rows.filter((r) => r.kind === 'item' && !r.orphan && isOnline(r)).length,
+          risk: rows.filter((r) => r.kind === 'item' && !r.orphan && r.health && r.health.level !== 'g').length,
+          offline: rows.filter((r) => r.kind === 'item' && (r.orphan || isOffline(r))).length,
+          draft: rows.filter((r) => r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)).length,
+          failed: rows.filter((r) => r.kind === 'draft' && r.status === 'failed').length,
+        }
+        return { items: rows, counts, platformOk: !platformError, platformError }
+      }
+      case 'productDetail': {
+        // 详情页一次拿全：平台数据（可缓存）、本地配置、健康、发布记录。
+        const itemId = String(body.itemId || '')
+        const acc = account()
+        if (!itemId) throw new Error('缺少 itemId')
+        const config = store.getItem(itemId, acc) || null
+        let detail = null
+        let detailSource = 'none'
+        if (!body.refresh) {
+          const cached = store.getItemDetail(itemId)
+          if (cached) { detail = cached; detailSource = 'cache' }
+        }
+        if (!detail) {
+          try {
+            const raw = await cli.itemDetail(itemId)
+            detail = summarizeItemDetail(raw)
+            detailSource = 'platform'
+            try {
+              store.saveItemDetail({ itemId, accountId: acc, payload: JSON.stringify(detail) })
+            } catch (err) {
+              log(`商品详情缓存失败：${err?.message || err}`)
+            }
+          } catch (err) {
+            return {
+              ok: false,
+              itemId,
+              config,
+              detail: null,
+              error: String(err?.message || err),
+              health: precheckItem({ store, itemId, accountId: acc }),
+              drafts: store.draftsOfItem(itemId, acc),
+            }
+          }
+        } else {
+          store.saveItemDetail({ itemId, accountId: acc, payload: JSON.stringify(detail) })
+        }
+        return {
+          ok: true,
+          itemId,
+          config,
+          detail,
+          detailSource,
+          health: precheckItem({ store, itemId, accountId: acc }),
+          drafts: store.draftsOfItem(itemId, acc),
+        }
+      }
+      case 'updateItem': {
+        // 唯一的商品配置写入口。取代 setItemFloor / setItemService / setItemNetdisk 三处分散写入。
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const patch = body.patch && typeof body.patch === 'object' ? body.patch : {}
+        const expectVersion = body.expectVersion === undefined || body.expectVersion === null
+          ? null
+          : Number(body.expectVersion)
+        if (patch.maxDiscount !== undefined || patch.minPrice !== undefined) {
+          const cur = store.getItem(itemId, account()) || {}
+          const minPrice = Math.max(0, Math.trunc(Number(patch.minPrice ?? cur.min_price) || 0))
+          const maxDiscount = Math.max(0, Math.trunc(Number(patch.maxDiscount ?? cur.max_discount) || 0))
+          if (maxDiscount && minPrice && maxDiscount >= minPrice) {
+            throw new Error('最大让价必须小于最低到手价')
+          }
+        }
+        const r = store.updateItem({ itemId, accountId: account(), patch, expectVersion })
+        return { ok: true, ...r }
+      }
+      case 'draftSave': {
+        const r = store.saveDraft({ accountId: account(), ...(body.fields || {}), id: body.id })
+        return { ok: true, ...r }
+      }
+      case 'draftList':
+        return store.listDrafts({ accountId: account(), status: String(body.status || ''), limit: body.limit })
+      case 'draftPreflight': {
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        return draftPreflightOf(draft)
+      }
+      case 'draftPublish': {
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        return publishDraft(draft, { confirmWarnings: Boolean(body.confirmWarnings) })
+      }
+      case 'draftResolve': {
+        // 结果未知时的人工裁决。绝不做「猜它成功了就重发」。
+        const draft = store.getDraft(body.id)
+        if (!draft) throw new Error('草稿不存在')
+        if (draft.status !== 'unknown') throw new Error('只有「结果未知」的草稿可以手动裁决')
+        if (body.via === 'failed') {
+          store.markDraftFailed(draft.id, { code: 'MANUAL', message: '人工确认：没有发出去' })
+        } else {
+          store.resolveDraftUnknown(draft.id, { itemId: String(body.itemId || '') })
+        }
+        return { ok: true, id: draft.id }
+      }
+      case 'draftArchive':
+        store.archiveDraft(body.id)
+        return { ok: true }
+      case 'draftDelete':
+        return { ok: store.deleteDraft(body.id) }
+      case 'categoryRecommend': {
+        const title = String(body.title || '')
+        if (!title) throw new Error('缺少标题')
+        const r = await cli.categoryRecommend(title, JSON.stringify(body.images || []))
+        return {
+          ok: true,
+          catId: String(r?.cat_id || ''),
+          catName: String(r?.cat_name || ''),
+          channelCatId: String(r?.channel_cat_id || ''),
+          tbCatId: String(r?.tb_cat_id || ''),
+          confidence: typeof r?.confidence === 'number' ? r.confidence : null,
+        }
+      }
+      case 'mediaUpload': {
+        const receipts = []
+        for (const path of (Array.isArray(body.paths) ? body.paths : [body.path])) {
+          if (!path) continue
+          const r = await cli.mediaUpload(String(path))
+          receipts.push({ path: String(path), url: String(r?.url || ''), width: Number(r?.width) || 0, height: Number(r?.height) || 0 })
+        }
+        return { ok: true, receipts }
+      }
+      // 面板选图：浏览器里拿不到文件路径，只能传 dataURL。
+      // 这里落成真实文件（worker 的 media upload 只吃本地路径）。
+      case 'saveImage': {
+        const dataUrl = String(body.dataUrl || '')
+        const m = dataUrl.match(/^data:image\/([a-z0-9+.-]+);base64,(.+)$/i)
+        if (!m) throw new Error('不是有效的图片数据')
+        const extMap = { png: 'png', jpeg: 'jpg', jpg: 'jpg', webp: 'webp', gif: 'gif' }
+        const ext = extMap[m[1].toLowerCase()] || 'png'
+        const buf = Buffer.from(m[2], 'base64')
+        if (!buf.length) throw new Error('图片是空的')
+        if (buf.length > 12 * 1024 * 1024) throw new Error('图片超过 12MB')
+        const safeName = String(body.name || `img-${Date.now()}`).replace(/[^\w.-]/g, '_').slice(0, 60)
+        const dir = join(homedir(), '.dsh', 'xianyu-delivery', 'uploads')
+        await mkdir(dir, { recursive: true })
+        const file = join(dir, `${Date.now().toString(36)}-${safeName.replace(/\.[^.]+$/, '')}.${ext}`)
+        await writeFile(file, buf)
+        return { ok: true, path: file, bytes: buf.length }
+      }
+      case 'itemUpdate': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const r = await cli.itemUpdate(itemId, body.patch || {})
+        // 改完清缓存，下次打开详情拉新的。
+        store.pruneItemDetail(itemId)
+        return { ok: true, result: r }
+      }
+      case 'itemDelist': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        const r = await cli.itemDelete(itemId)
+        store.pruneItemDetail(itemId)
+        return { ok: true, result: r }
+      }
+      case 'itemPolish': {
+        const itemId = String(body.itemId || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        return { ok: true, result: await cli.itemPolish(itemId) }
+      }
+      case 'precheck': {
+        // 商品现在缺什么：没卡券 / 没绑客服 / 没设底线。面板「开始使用」用它。
+        const itemId = String(body.itemId || '')
+        if (!itemId) return { ok: false, missing: [], checks: {} }
+        return precheckItem({ store, itemId, accountId: account() })
+      }
+      case 'health':
+        return {
+          im: im.health || null,
+          selfCheck: (() => { try { return JSON.parse(store.getSetting(`${SELFCHECK_SETTING}.result`) || 'null') } catch { return null } })(),
+          selfCheckAt: store.getSetting(SELFCHECK_SETTING) || null,
+        }
+      case 'replyLogStats':
+        return store.replyLogStats(Number(body.hours) || 24)
       case 'checklist': {
         const services = store.listServices().filter((s) => s.enabled === 1)
         const items = store.listItems(account())
         const bound = items.filter((it) => Number(it.service_id) > 0)
         const cards = store.listCards(account()).filter((c) => c.enabled === 1)
+        const shop = precheckShop({ store, accountId: account() })
         return {
           loggedIn: Boolean(authCache.valid),
           authState: String(authCache.state || ''),
           authError: String(authCache.error || ''),
           account: String(authCache.tracknick || authCache.unb || ''),
+          floorCount: shop.floorCount,
+          skillReady: shop.skillReady,
+          imHealth: im.health || null,
           serviceCount: services.length,
           boundCount: bound.length,
           cardCount: cards.length,
           imReady: Boolean(im.ready),
           watchOn: Boolean(watchEnabled),
           aiOn: ai.enabled,
+          // 上一次自检的结论：面板要能把「AI 其实回不了话」摆在脸上，
+          // 而不是等买家投诉才发现。
+          selfCheck: (() => {
+            try {
+              return JSON.parse(store.getSetting(`${SELFCHECK_SETTING}.result`) || 'null')
+            } catch {
+              return null
+            }
+          })(),
+          selfCheckAt: store.getSetting(SELFCHECK_SETTING) || null,
         }
       }
       case 'quickSetup': {
@@ -1410,30 +2832,71 @@ export function apply(ctx, config = {}) {
           agentPreset: store.getSetting('ai.agentPreset') || String(cfg.ai?.agentPreset || '') || 'builtin',
           aiEnabled: ai.enabled,
           aiMode: String(cfg.ai?.mode || (dshAgent.available ? 'dsh' : 'api')),
+          // ai.enabled 已统一以配置为唯一真源：面板要能把「配置文件说关」这件事说出来，
+          // 否则买家消息会被静默跳过，而面板上看到的仍是旧状态。
+          aiConfigured: cfg.ai?.enabled === true,
+          aiEnvReady: Boolean(dshAgent.available) || Boolean(cfg.ai?.baseUrl && cfg.ai?.apiKey && cfg.ai?.model),
           agentAvailable: dshAgent.available,
           builtin: dshAgent.builtin,
           tools: xianyuTools.map((tool) => ({ name: tool.name, description: tool.description })),
+          // 规则闸的两条配置：拿不准时怎么处理、哪些词直接转人工。
+          askOwnerPolicy: ai.askOwnerPolicy,
+          askOwnerHoldingReply: ai.askOwnerHoldingReply,
+          handoffKeywords: store.getSetting('ai.handoffKeywords') || String(cfg.ai?.handoffKeywords || ''),
         }
-      case 'setSetting':
+      case 'setSetting': {
+        // `ai.enabled` 曾经同时存在「config 里写死」和「DB 里可改」两套真源，
+        // 结果 DB 留了 '1'、config 是 false，代码只读 cfg → 回复链路按关走，
+        // 面板却显示已开启。现在配置是唯一真源，这条键只做清理写入，不再被读取。
         store.setSetting(String(body.key || ''), String(body.value ?? ''))
-        return { ok: true }
+        // 这两条改了要立刻生效：ai 层每次调用都现读，不能只在启动时缓存。
+        if (String(body.key || '') === 'ai.askOwnerPolicy') ai.setAskOwnerPolicy?.(String(body.value || ''))
+        if (String(body.key || '') === 'ai.handoffKeywords') ai.setHandoffKeywords?.(String(body.value || ''))
+        return {
+          ok: true,
+          ...(String(body.key || '') === 'ai.enabled'
+            ? { applied: false, note: 'AI 开关以插件配置 ai.enabled 为准；这里只记录到库中，不改变实际行为' }
+            : {}),
+        }
+      }
 
       // ---- 网盘 ----
       case 'netdiskStatus': {
+        // 面板要能一次看到「两个网盘各自登录到哪一步」，所以这里把所有
+        // provider 的状态都跑一遍，并把当前选中的那个标出来。
+        const wanted = String(body.provider || defaultProvider || 'quark')
+        const inst = resolveNetdisk(wanted)
         const [probe, auth] = await Promise.all([
-          netdisk.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
-          netdisk.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
+          inst.probe().catch((err) => ({ ok: false, error: String(err?.message || err) })),
+          inst.authState().catch((err) => ({ state: 'unknown', hint: String(err?.message || err) })),
         ])
+        const providers = []
+        for (const pid of NETDISK_PROVIDERS) {
+          let state = 'unknown'
+          let ok = false
+          try {
+            const p = resolveNetdisk(pid)
+            const a = await p.authState()
+            state = String(a?.state || 'unknown')
+            // 夸克与百度统一用 'authorized'；'ok' 是历史写法，两个都认。
+            ok = state === 'authorized' || state === 'ok'
+          } catch (err) {
+            state = `error:${String(err?.message || err).slice(0, 60)}`
+          }
+          providers.push({ id: pid, label: PROVIDER_LABELS[pid] || pid, state, ok, selected: pid === inst.id })
+        }
         return {
-          provider: netdisk.id,
-          label: netdisk.label || (netdisk.id === 'quark' ? '夸克网盘' : netdisk.id),
-          unsupported: Boolean(netdisk.unsupported),
+          provider: inst.id,
+          label: inst.label || PROVIDER_LABELS[inst.id] || inst.id,
+          defaultProvider: inst.id,
+          providers,
+          unsupported: Boolean(inst.unsupported),
           probe,
           auth,
           // 凭证按 CLI 进程的 cwd 解析，面板要把「到底连的是哪个位置」显示清楚。
           credentials: (() => {
             try {
-              const info = netdisk.info?.()
+              const info = inst.info?.()
               return info?.credentials || []
             } catch {
               return []
@@ -1442,8 +2905,23 @@ export function apply(ctx, config = {}) {
           sources: store.listCardSources(account()),
         }
       }
-      case 'netdiskAuth':
-        return netdisk.login({ authCode: String(body.authCode || '') })
+      // 切换当前使用的网盘（面板网盘菜单里的那个下拉）。
+      case 'selectNetdisk': {
+        const pid = String(body.provider || '')
+        if (!NETDISK_PROVIDERS.includes(pid)) throw new Error(`未知网盘：${pid}`)
+        defaultProvider = pid
+        store.setSetting('netdisk.default', pid)
+        return { ok: true, provider: pid, label: PROVIDER_LABELS[pid] || pid }
+      }
+      case 'netdiskAuth': {
+        // 按 provider 授权：面板在哪个网盘页点登录，就登哪个。
+        // authConfirmed 只由用户在面板上勾选安全须知后才为 true，绝不代替用户同意。
+        const inst = resolveNetdisk(String(body.provider || defaultProvider))
+        return inst.login({
+          authCode: String(body.authCode || ''),
+          authConfirmed: Boolean(body.authConfirmed),
+        })
+      }
       case 'netdiskBrowse': {
         // 目录浏览只用来帮用户填路径；里面的「关键词搜索」结果永远不进发货内容。
         const parentFid = String(body.parentFid || '0')
@@ -1455,27 +2933,34 @@ export function apply(ctx, config = {}) {
         const path = String(body.path || '').trim()
         if (!path) throw new Error('请先填写网盘路径')
         const expireDays = Number(body.expireDays) || 7
+        // 在哪个网盘页点测试就测哪个，不要一律落到默认网盘。
+        const provider = String(body.provider || defaultProvider || 'quark')
         const out = await links.obtain({
-          itemId: `test-${Date.now()}`, path, strategy: 'fresh', expireDays,
+          itemId: `test-${Date.now()}`, path, provider, strategy: 'fresh', expireDays,
         })
-        return { text: out.text, share: out.share }
+        return { text: out.text, share: out.share, provider }
       }
       case 'cardSources':
         return store.listCardSources(account())
       case 'setCardSource': {
         const itemId = String(body.itemId || '').trim()
         if (!itemId) throw new Error('请选择商品')
+        const specValue = String(body.specValue || '')
+        // 保存到哪家网盘由面板当前选中的那家决定，不能一律落到默认网盘，
+        // 否则在百度页保存会把百度路径写成夸克的记录。
+        const provider = String(body.provider || defaultProvider || 'quark')
+        const inst = resolveNetdisk(provider)
         const path = String(body.path || '').trim()
         // 保存前先解析一次：路径不存在就不让存，避免配置期看起来正常、发货时才失败。
         // 但路径没变时直接复用已解析的 fid，省掉几秒的 CLI 往返。
         let fid = ''
         if (path) {
-          const existing = store.getCardSource(itemId, String(body.specValue || ''), account())
+          const existing = store.getCardSource(itemId, specValue, account(), provider)
           if (existing && existing.path === path && existing.fid) {
             fid = existing.fid
           } else {
             try {
-              const hit = await netdisk.resolve(path)
+              const hit = await inst.resolve(path)
               fid = hit.fid
             } catch (err) {
               throw new Error(`网盘路径无法解析：${err?.message || err}`)
@@ -1485,25 +2970,27 @@ export function apply(ctx, config = {}) {
         const row = store.upsertCardSource({
           accountId: account(),
           itemId,
-          specValue: String(body.specValue || ''),
-          provider: String(body.provider || 'quark'),
+          specValue,
+          provider,
           path,
           fid,
           strategy: body.strategy === 'fresh' ? 'fresh' : 'reuse',
           expireDays: Number(body.expireDays) || 7,
         })
-        return row
+        // 网盘页只写 card_sources，不会回填 cards.source_id；不在这里补上，
+        // 面板会显示「已配置」，发货却一直 path_required。
+        const linked = store.backfillCardSources?.(account()) || 0
+        if (linked) log(`网盘路径已关联 ${linked} 张 generate 卡券`)
+        return { ...row, provider, linkedCards: linked }
       }
-      case 'setItemNetdisk':
-        store.setItem({
-          accountId: account(),
-          itemId: String(body.itemId || ''),
-          title: String(body.title || ''),
-          netdiskPath: String(body.path || ''),
-          netdiskProvider: String(body.provider || 'quark'),
-        })
-        return { ok: true }
-
+      // 删除一条网盘来源。按 (商品,规格,网盘) 定位，避免删错别人的记录。
+      case 'deleteCardSource': {
+        const itemId = String(body.itemId || '').trim()
+        const provider = String(body.provider || '').trim()
+        if (!itemId || !provider) throw new Error('缺少商品或网盘')
+        const removed = store.deleteCardSource(itemId, String(body.specValue || ''), account(), provider)
+        return { ok: true, removed }
+      }
       // ---- 通知 ----
       case 'notifyStatus': {
         const imApi = typeof ctx.get === 'function' ? ctx.get('dshIm') : undefined
@@ -1658,41 +3145,15 @@ export function apply(ctx, config = {}) {
       // 试运行：用真实会话跑一遍 AI 回复链路，但不发送。
       // 客服「发消息没人理」时，这是唯一能看到具体失败原因（no-service / agent-unavailable …）的入口。
       case 'aiDryRun': {
-        const cid = String(body.cid || '')
-        let itemId = String(body.itemId || '')
-        let question = String(body.text || '')
-        let history = []
-        if (cid) {
-          // 必须带账号：messagesAscending 在未绑定账号时返回空（隐私守卫），
-          // 不传的话历史恒为空，AI 拿不到上下文就不会回复。
-          history = store.messagesAscending(cid, 30, account()).map((m) => {
-            let parsed = {}
-            try { parsed = JSON.parse(m.raw || '{}') } catch { parsed = {} }
-            return {
-              send_user_id: m.send_user_id,
-              send_user_name: m.send_user_name,
-              message: { ...parsed, contentType: parsed.contentType ?? m.content_type },
-              created_at: m.created_at,
-            }
-          })
-          if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
-          if (!itemId) itemId = String(store.getChatMeta(cid)?.item_id || '') || findItemId(history)
-        }
-        if (!question) return { ok: false, reason: 'empty-question' }
-        if (!itemId) return { ok: false, reason: 'no-item-context' }
-        const result = await ai.reply({
-          cid: cid || 'dry-run', itemId, text: question, history, selfUserId,
-          accountId: account(), buyerNick: String(body.buyerNick || 'dry-run'),
-        })
-        return {
-          ok: Boolean(result?.text),
-          reason: result?.reason || '',
-          detail: result?.detail || '',
-          itemId,
-          question,
-          historyCount: history.length,
-          answer: result?.text || '',
-          missingSkills: result?.missingSkills || [],
+        // 这是一次「只生成不发送」的演练：全程不得触达任何会发消息的路径。
+        // 之前出过事故——dry-run 期间后台 pollChats 照样在跑并真的回复了买家，
+        // 原因就是它和轮询共用 reply 开关。这里用实例级的闸门彻底断掉。
+        const previous = replySuspended
+        replySuspended = true
+        try {
+          return await runAiDryRun(body)
+        } finally {
+          replySuspended = previous
         }
       }
       // ---- 内置技能安装 ----

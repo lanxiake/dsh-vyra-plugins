@@ -1,0 +1,948 @@
+{
+    "ok":  true,
+    "data":  {
+                 "subject":  {
+                                 "id":  "kw-xhs",
+                                 "type":  "keyword",
+                                 "name":  "小红书下载",
+                                 "cadence":  "daily",
+                                 "note":  "主攻赛道",
+                                 "tags":  [
+                                              "虚拟商品"
+                                          ],
+                                 "pinned":  true,
+                                 "params":  {
+                                                "keyword":  "小红书下载"
+                                            },
+                                 "createdAt":  "2026-12-09T08:59:48.130Z"
+                             },
+                 "subjectId":  "kw-xhs",
+                 "days":  2,
+                 "latest":  {
+                                "day":  "2026-12-09",
+                                "supply":  5818,
+                                "sampled":  30,
+                                "priceMin":  1,
+                                "priceP25":  1,
+                                "priceMedian":  1.88,
+                                "priceP75":  2.88,
+                                "priceMax":  699,
+                                "wantSamples":  26,
+                                "wantTotal":  2551,
+                                "wantDensity":  98.12,
+                                "sortBy":  "default"
+                            },
+                 "previous":  {
+                                  "day":  "2026-12-08",
+                                  "supply":  5463,
+                                  "sampled":  30,
+                                  "priceMin":  0.8,
+                                  "priceP25":  1.03,
+                                  "priceMedian":  1.94,
+                                  "priceP75":  4.5,
+                                  "priceMax":  6.99,
+                                  "wantSamples":  27,
+                                  "wantTotal":  1824,
+                                  "wantDensity":  67.56,
+                                  "sortBy":  "default"
+                              },
+                 "trend":  [
+                               {
+                                   "day":  "2026-12-08",
+                                   "supply":  5463,
+                                   "sampled":  30,
+                                   "priceMin":  0.8,
+                                   "priceP25":  1.03,
+                                   "priceMedian":  1.94,
+                                   "priceP75":  4.5,
+                                   "priceMax":  6.99,
+                                   "wantSamples":  27,
+                                   "wantTotal":  1824,
+                                   "wantDensity":  67.56,
+                                   "sortBy":  "default"
+                               },
+                               {
+                                   "day":  "2026-12-09",
+                                   "supply":  5818,
+                                   "sampled":  30,
+                                   "priceMin":  1,
+                                   "priceP25":  1,
+                                   "priceMedian":  1.88,
+                                   "priceP75":  2.88,
+                                   "priceMax":  699,
+                                   "wantSamples":  26,
+                                   "wantTotal":  2551,
+                                   "wantDensity":  98.12,
+                                   "sortBy":  "default"
+                               }
+                           ],
+                 "changes":  {
+                                 "supply":  6.5,
+                                 "priceMedian":  -3.1,
+                                 "wantDensity":  45.2
+                             },
+                 "opportunity":  {
+                                     "score":  67,
+                                     "partial":  false,
+                                     "breakdown":  [
+                                                       {
+                                                           "key":  "demand",
+                                                           "label":  "需求密度",
+                                                           "value":  98.12,
+                                                           "score":  100,
+                                                           "weight":  45
+                                                       },
+                                                       {
+                                                           "key":  "supply",
+                                                           "label":  "供给竞争",
+                                                           "value":  5818,
+                                                           "score":  25,
+                                                           "weight":  30
+                                                       },
+                                                       {
+                                                           "key":  "price",
+                                                           "label":  "价格走向",
+                                                           "value":  -3.1,
+                                                           "score":  42,
+                                                           "weight":  15
+                                                       },
+                                                       {
+                                                           "key":  "inventory",
+                                                           "label":  "库存匹配",
+                                                           "value":  0.83,
+                                                           "score":  83,
+                                                           "weight":  10
+                                                       }
+                                                   ]
+                                 },
+                 "dataQuality":  {
+                                     "trendOk":  true,
+                                     "minSampleOk":  true,
+                                     "notes":  [
+
+                                               ]
+                                 },
+                 "items":  [
+                               {
+                                   "itemId":  "1029631392052",
+                                   "title":  "小红书去水印下载图片视频实况live下载无水印快捷指令ios iPhone  [1]仅支持红薯笔记，其他平台不支持 [2]仅支持苹果手机和ipad，不支持安卓，要求系统版本ios15及以上 [3]评论区的图片不能保存  [红圆][红圆]有视频教程和文字教程  [红圆][红旗]买前必读 [红圆][红旗...",
+                                   "price":  1.67,
+                                   "want":  490,
+                                   "extra":  "累计降价0.01元 | 490人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价0.01元"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "490人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "肉松海苔",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=1029631392052",
+                                   "rank":  1,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1100382018355",
+                                   "title":  "小红书抖音快手视频号批量下载无水印 【秒发】小红书笔记/抖音/快手/视频号批量下载，无水印视频 自媒体神器！让您轻松下载各大平台无水印视频和图集，打造原创内容，提升您的创作效率。 支持安卓/鸿蒙/Windows系统，批量下载仅支持Window电脑端哦～ 支持批量下载视频和图文，提取文案，提高效率。 下载的视频高清无水印，适合二次编辑。 操作简单，复制链接，粘贴解析，一键下载。 喜欢直接拍下，网盘自动发货！",
+                                   "price":  1.58,
+                                   "want":  17,
+                                   "extra":  "¥1.98 | 17人想要 | 回复超快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "¥1.98"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "17人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "回复超快"
+                                                  }
+                                              ],
+                                   "seller":  "tbNick_djp87",
+                                   "region":  "江苏",
+                                   "url":  "https://www.goofish.com/item?id=1100382018355",
+                                   "rank":  2,
+                                   "original_price":  1.98,
+                                   "badge":  "回复超快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1091449660026",
+                                   "title":  "小红书视频图片下载工具 小红书下载工具XHS-Downloader，支持小红书图文/视频下载，操作简单，界面清晰，功能齐全  功能： - 图文/视频下载 - 支持图片、视频、动态图片下载 - 下载格式可选，图片JPEG，视频分辨率优先 - 不保存作品信息 - 剪贴...",
+                                   "price":  1.09,
+                                   "want":  78,
+                                   "extra":  "78人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "78人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "南方小土豆8",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=1091449660026",
+                                   "rank":  3,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1064805708300",
+                                   "title":  "小红书去水印快捷指令存图下载图片无水印视频｜ios专用 支持照片、视频下载去水印，操作简单，不限使用次数。永久有效。 可批量保存单条笔记的所有图片 虚拟商品，拍下秒发。",
+                                   "price":  2.8,
+                                   "want":  152,
+                                   "extra":  "¥29.9 | 152人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "¥29.9"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "152人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "卡卡英语资料",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=1064805708300",
+                                   "rank":  4,
+                                   "original_price":  29.9,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1079319197341",
+                                   "title":  "批量下载无水印视频图文 小红书笔记/抖音/快手视频批量下载，无水印视频 自媒体神器！  让您轻松下载各大平台无水印视频和图集，打造原创内容，提升您的创作效率。  [火]支持安卓/鸿蒙/Windows系统，[右]批量下载仅支持Window电脑端哦～ [钉子]支持批量...",
+                                   "price":  1,
+                                   "want":  696,
+                                   "extra":  "696人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "696人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "大学生挣零花钱",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=1079319197341",
+                                   "rank":  5,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "911256065393",
+                                   "title":  "小红书视频批量解析下载 批量、无水印、永久免费下载！！！下载原画质 全网功能最多！  一经售卖不退不换",
+                                   "price":  3,
+                                   "want":  178,
+                                   "extra":  "178人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "178人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "杨楼街开朗的珍珠贝",
+                                   "region":  "安徽",
+                                   "url":  "https://www.goofish.com/item?id=911256065393",
+                                   "rank":  6,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1007861462340",
+                                   "title":  "小红书笔记/抖音/快手视频批量下载，无水印视频 自媒体神器！ 让您轻松下载各大平台无水印视频和图集，打造原创内容，提升您的创作效率。自己使用的，包更新~   ·支持安卓/鸿蒙/Windows系统， ·批量下载仅支持Window电脑端哦～  ·支持批量下载视...",
+                                   "price":  1.28,
+                                   "want":  8,
+                                   "extra":  "8人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "8人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "Solara超威加速",
+                                   "region":  "上海",
+                                   "url":  "https://www.goofish.com/item?id=1007861462340",
+                                   "rank":  7,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1046385017350",
+                                   "title":  "【秒发】视频号/小程序/小红书/酷狗/抖音/快手等常见网络资 源下载神器  宝子们，是不是每次想下载个视频、音频或者图片，都被各种繁琐操作和下载限制折磨得死去活来？ Win 和 Mac 用户可用的视频下载工具，支持视频号、小程序、抖音、快手、小红书、直播流、m3u8、酷狗、QQ音乐等常见网络资源，有了...",
+                                   "price":  1,
+                                   "want":  6,
+                                   "extra":  "6人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "6人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "车厢里风趣的珊瑚",
+                                   "region":  "重庆",
+                                   "url":  "https://www.goofish.com/item?id=1046385017350",
+                                   "rank":  8,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "905726764917",
+                                   "title":  "小红书批量提取主页短视频去水印笔记文案图片下载器软件电脑工具 拍“2人小刀”时，点上方的【还差1人刀成，直接刀成无需等待】的按钮，点这里可以自动拼单成功感兴趣的话点“我想要”和我私聊吧～  【24H自动发货】Bai度、Kua克、123盘不限速 虚拟物品...",
+                                   "price":  1,
+                                   "want":  18,
+                                   "extra":  "18人想要 | 回复超快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "18人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "回复超快"
+                                                  }
+                                              ],
+                                   "seller":  "琳琳软件园",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=905726764917",
+                                   "rank":  9,
+                                   "original_price":  null,
+                                   "badge":  "回复超快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1001259639173",
+                                   "title":  "短视频下载工具提取软件抖音快手小红S西瓜视频号批量下载神器 [火][火][火]支持抖音、快手、小红书、B站、火山、美拍等主流平台，手机电脑都能用，操作简单，复制链接粘贴就能下载，批量原画质，不限时间不限次数，支持99%的视频平台。  [hot][hot][hot]工具分为电脑端应用和插件，安卓手...",
+                                   "price":  1,
+                                   "want":  245,
+                                   "extra":  "¥9 | 245人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "¥9"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "245人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "智趣资源库",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=1001259639173",
+                                   "rank":  10,
+                                   "original_price":  9,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1096139080444",
+                                   "title":  "小红书下载工具XHS-Downloader，支持小红书图片/ 视频下载，操作简单，界面清晰  系统要求：电脑win   需要直接拍，直接拍，直接拍 不会操作网盘不要拍 —————————\u0026mda...",
+                                   "price":  1.88,
+                                   "want":  4,
+                                   "extra":  "4人想要 | 百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "4人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "忙碌的飞翔",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=1096139080444",
+                                   "rank":  11,
+                                   "original_price":  null,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "987654056686",
+                                   "title":  "小红书笔记/抖音/快手视频批量下载，无水印视频 自媒体神器！ 让您轻松下载各大平台无水印视频和图集，打造原创内容，提升您的创作效率。  [红圆]支持安卓/鸿蒙/Windows系统， [红旗]支持批量下载视频和图文，提取文案，提高效率。 [红旗]下载的视频高清无水印，适合二次编辑。 [红旗]操作简单...",
+                                   "price":  1,
+                                   "want":  2,
+                                   "extra":  "累计降价22% | 2人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价22%"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "2人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "广陵梦想成真的芥兰",
+                                   "region":  "上海",
+                                   "url":  "https://www.goofish.com/item?id=987654056686",
+                                   "rank":  12,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "896224726107",
+                                   "title":  "『自动发货』小红书快手抖音素材视频下载神器不限次数 [火]软件可以直接使用，一次购买永久使用，无二次收费，有教程，非常简单！ [灯泡]有windows版和Mac版，只支持电脑，没手机版！  [火][火][火] 限时粉丝福利价0.68，马上恢复原价！  [右]支持抖音抓取下载 [右]支持快...",
+                                   "price":  1.18,
+                                   "want":  59,
+                                   "extra":  "累计降价40% | 59人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价40%"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "59人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "细水长流",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=896224726107",
+                                   "rank":  13,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "985379926679",
+                                   "title":  "抖音小红书快手去水印视频图片批量下载 抖音西瓜快手去水印批量 视频下载  这款软件支持多种平台的批量下载与无水印提取，一次购买即可永久使用，无任何二次收费。  支持小红书PC端的批量下载，有效去小红书系统自带的水印，无论是图片、视频还是文案，均可实现无水印提取。 支持抖音PC端的批量下载，让你轻松获取...",
+                                   "price":  1.88,
+                                   "want":  30,
+                                   "extra":  "30人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "30人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "晴天彩虹",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=985379926679",
+                                   "rank":  14,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "993065117530",
+                                   "title":  "【自动发货】短视频批量下载去水印软件抖音快手小红书B站西瓜视 【自动发货】短视频批量下载去水印软件抖音快手小红书B站西瓜视频手机去除高清无痕 短视频去水印，一键去除，不限时间，不限次数，操作简单 苹果安卓电脑均可使用 需要了直接拍，电子资料，非事物，拍下后白渡旺盘秒发货  【注意】虚拟商品，可复制...",
+                                   "price":  1,
+                                   "want":  17,
+                                   "extra":  "17人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "17人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "小祥素材",
+                                   "region":  "上海",
+                                   "url":  "https://www.goofish.com/item?id=993065117530",
+                                   "rank":  15,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1007197047859",
+                                   "title":  "小红书视频图片下载工具 【小红书下载器】 一键保存小红书视频 / 图片 / 图文，无水印更清晰 刷到好内容想保存？ 小红书不让下载、全是水印？ 这个工具直接帮你解决 1、核心功能 • 小红书 视频下载（无水印） • 小红书 图片 / 多图笔记一...",
+                                   "price":  5,
+                                   "want":  null,
+                                   "extra":  "累计降价83% | 卖家信用优秀",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价83%"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用优秀"
+                                                  }
+                                              ],
+                                   "seller":  "量界科技",
+                                   "region":  "河北",
+                                   "url":  "https://www.goofish.com/item?id=1007197047859",
+                                   "rank":  16,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用优秀",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1094878668565",
+                                   "title":  "小红书下载器-图文视频无水印提取 支持实况提取（含浏览器插件 直接下载）  自媒体素材工具｜一键采集 高清导出   此链接包含两个版本。（打包发货）自行选择 第一版本详情： 1：安卓款，安卓款下载apk软件即可。 2： WInDows电脑款，苹果系统。电脑版，小程序运营，无需下载，即可使用。 第二版本...",
+                                   "price":  1,
+                                   "want":  120,
+                                   "extra":  "6天内降价 | 累计降价49% | 120人想要 | 回复超快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r2",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "6天内降价"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价49%"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "120人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "回复超快"
+                                                  }
+                                              ],
+                                   "seller":  "锦鲤锦鲤",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=1094878668565",
+                                   "rank":  17,
+                                   "original_price":  null,
+                                   "badge":  "回复超快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1001386069806",
+                                   "title":  "小红书笔记，视频素材下载，原图，原视频不带水印的。人工下载 感兴趣的话点“我想要”和我私聊吧～",
+                                   "price":  2,
+                                   "want":  2,
+                                   "extra":  "2人想要 | 百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "2人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "一直都打瞌睡",
+                                   "region":  "山东",
+                                   "url":  "https://www.goofish.com/item?id=1001386069806",
+                                   "rank":  18,
+                                   "original_price":  null,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1104060322274",
+                                   "title":  "小红书视频下载工具 2026小红书视频下载器 高清无水印 一次购买终身有效  核心卖点：  - 支持小红书视频下载，高清画质，无水印保存  - 不限次数、不限时长、一次购买，终身使用  - 操作简单，适合日常收藏、学习参考、素材整理等  - 支持windows...",
+                                   "price":  6.9,
+                                   "want":  null,
+                                   "extra":  "¥19.9 | 百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "¥19.9"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "我爱说实话",
+                                   "region":  "北京",
+                                   "url":  "https://www.goofish.com/item?id=1104060322274",
+                                   "rank":  19,
+                                   "original_price":  19.9,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1093468305811",
+                                   "title":  "【生产力的差距，就是收入的差距。】小红书图文下载器｜小红书笔 记图片视频批量保存，去水印。含教程+远程部署。交付形式：工具脚本+图文保姆教程电子资料，远程协助部署。虚拟商品，交付后不退。699买断，含远程部署到能跑，交付验收才算完。慢一步，效率差就是一个身位。 [Agent-SPEC v1|produ...",
+                                   "price":  699,
+                                   "want":  null,
+                                   "extra":  "百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "徐时廉主人",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=1093468305811",
+                                   "rank":  20,
+                                   "original_price":  null,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "1094284268213",
+                                   "title":  "小红书下载工具XHS-Downloader，支持小红书图片/ 视频下载，操作简单，界面清晰，功能齐全  功能： - 支持图片、视频下载 - 下载格式可选，图片JPEG，视频分辨率优先 - 不保存作品信息 - 剪贴板模式，方便处理  系统要求：电脑win   需要直接拍，直接拍，直接拍 不会操作网盘不要...",
+                                   "price":  1.98,
+                                   "want":  2,
+                                   "extra":  "2人想要 | 百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "2人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "忙碌的飞翔",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=1094284268213",
+                                   "rank":  21,
+                                   "original_price":  null,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1107116744662",
+                                   "title":  "小红书原图下载服务 小红书原图下载服务，小红书软件帮看服务",
+                                   "price":  2,
+                                   "want":  null,
+                                   "extra":  "百分百好评",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "百分百好评"
+                                                  }
+                                              ],
+                                   "seller":  "乐观的半夏",
+                                   "region":  "重庆",
+                                   "url":  "https://www.goofish.com/item?id=1107116744662",
+                                   "rank":  22,
+                                   "original_price":  null,
+                                   "badge":  "百分百好评",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1053240520020",
+                                   "title":  "小红书/抖音/快手批量下载工具！高清无水印，图文视频都能下， 操作超简单，复制链接粘贴解析，一键搞定！支持安卓/鸿蒙/Windows，电脑手机都能用，自媒体剪辑、素材收集神器[下][下][下][下][下][下][下]  虚拟商品，拍下自动发网盘链接，[红旗][红旗][红旗]秒发不用等，买了直接用，省心...",
+                                   "price":  2.88,
+                                   "want":  23,
+                                   "extra":  "¥966 | 23人想要",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "¥966"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "23人想要"
+                                                  }
+                                              ],
+                                   "seller":  "小鱼将军",
+                                   "region":  "浙江",
+                                   "url":  "https://www.goofish.com/item?id=1053240520020",
+                                   "rank":  23,
+                                   "original_price":  966,
+                                   "badge":  null,
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "818066629449",
+                                   "title":  "小红书抖音快手去水印视频图片批量下载 抖音西瓜快手去水印批量 视频下载  PC端软件，经过亲自测试，非常好用，工具十分强大，可一键批量下载。  软件可以直接使用，一次购买永久使用，无二次收费 支持小红书批量下载PC端，去的是小红书系统加的水印 支持b站PC端B站带水可以批量 支持抖音批量PC端 支持快...",
+                                   "price":  1.98,
+                                   "want":  3,
+                                   "extra":  "3人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "3人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "山的那边68",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=818066629449",
+                                   "rank":  24,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "940691819682",
+                                   "title":  "小红书代下载博主笔记 小红书批量代下载 5元帮你下载指定的1位博主主页所有笔记图片视频 感兴趣的话点“我想要”和我私聊吧～",
+                                   "price":  5,
+                                   "want":  260,
+                                   "extra":  "260人想要 | 回复超快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "260人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "回复超快"
+                                                  }
+                                              ],
+                                   "seller":  "采集小软件可定制",
+                                   "region":  "北京",
+                                   "url":  "https://www.goofish.com/item?id=940691819682",
+                                   "rank":  25,
+                                   "original_price":  null,
+                                   "badge":  "回复超快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "895534254839",
+                                   "title":  "终于找到了！小红书抖音去水印视频图片批量下载 抖音西瓜快手去 水印批量视频下载  [灯泡]软件可以直接使用，一次购买永久使用，无二次收费 支持小红书批量下载PC端，去的是小红书系统加的水印 支持抖音批量PC端 支持快手批量下载 支持西瓜抖音批量。 支持b站PC端B站带水可以批量  [灯泡]可以单个下载...",
+                                   "price":  1,
+                                   "want":  2,
+                                   "extra":  "2人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "2人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "寻山问墨",
+                                   "region":  "河南",
+                                   "url":  "https://www.goofish.com/item?id=895534254839",
+                                   "rank":  26,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1063528670578",
+                                   "title":  "软件资源分享，批量下载工具 抖音 小红书微博 批量下载工具 支持批量下载小红书笔记、图片、视频等，操作简单，效率高，适合需要收集内容的朋友。  虚拟商品，，不支持退换。 有问题随时私聊。我给下载",
+                                   "price":  5.99,
+                                   "want":  1,
+                                   "extra":  "1人想要 | 回复超快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "1人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "回复超快"
+                                                  }
+                                              ],
+                                   "seller":  "Chic10-24",
+                                   "region":  "河北",
+                                   "url":  "https://www.goofish.com/item?id=1063528670578",
+                                   "rank":  27,
+                                   "original_price":  null,
+                                   "badge":  "回复超快",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "734741597427",
+                                   "title":  "2025去水印视频图片批量下载软件 抖音小红书快手去水印视频图片提取电脑版，短视频去水印批量下载一键去水印解析电脑端  1.抖音批量PC端 2快手批量下载 3.小红书批量下载 会记录作者链接，不用每次添加 可以单个下载也可以批量下载，支持主页内容一并下载 无水印，无水印，无水...",
+                                   "price":  5,
+                                   "want":  77,
+                                   "extra":  "累计降价43% | 77人想要 | 卖家信用优秀",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价43%"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "77人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用优秀"
+                                                  }
+                                              ],
+                                   "seller":  "抱着吉他想着她",
+                                   "region":  "广东",
+                                   "url":  "https://www.goofish.com/item?id=734741597427",
+                                   "rank":  28,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用优秀",
+                                   "firstSeen":  "2026-12-08"
+                               },
+                               {
+                                   "itemId":  "1085570627331",
+                                   "title":  "小红书去水印下载工具 【小红书去水印】 下载图片视频实况live下载无水印快捷指令ios iPhone  [火]仅支持红薯笔记，其他平台不支持 [火]仅支持苹果手机和ipad，不支持安卓，要求系统版本ios15及以上 [火]评论区的图片不能保存  [钉子]有视频...",
+                                   "price":  2.88,
+                                   "want":  6,
+                                   "extra":  "6人想要 | 卖家信用极好",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "6人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "卖家信用极好"
+                                                  }
+                                              ],
+                                   "seller":  "Kinnu",
+                                   "region":  "山东",
+                                   "url":  "https://www.goofish.com/item?id=1085570627331",
+                                   "rank":  29,
+                                   "original_price":  null,
+                                   "badge":  "卖家信用极好",
+                                   "firstSeen":  "2026-12-09"
+                               },
+                               {
+                                   "itemId":  "904129848521",
+                                   "title":  "秒发！小红书去水印下载图片视频实况live下载去水印快捷指令ios 秒发！小红书去水印下载图片视频实况live下载去水印快捷指令ios iPhone  -----★24小时自动发货，直接拍秒发★-----   没有视频教程，文字教程很详细   通过使用指令可直接下载无水印图片、视频和live   买前必读...",
+                                   "price":  1.01,
+                                   "want":  55,
+                                   "extra":  "累计降价18% | 55人想要 | 发货极快",
+                                   "labels":  [
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "累计降价18%"
+                                                  },
+                                                  {
+                                                      "group":  "r3",
+                                                      "type":  "text",
+                                                      "text":  "55人想要"
+                                                  },
+                                                  {
+                                                      "group":  "r4",
+                                                      "type":  "gradientImageText",
+                                                      "text":  "发货极快"
+                                                  }
+                                              ],
+                                   "seller":  "东方资源库",
+                                   "region":  "北京",
+                                   "url":  "https://www.goofish.com/item?id=904129848521",
+                                   "rank":  30,
+                                   "original_price":  null,
+                                   "badge":  "发货极快",
+                                   "firstSeen":  "2026-12-08"
+                               }
+                           ]
+             }
+}

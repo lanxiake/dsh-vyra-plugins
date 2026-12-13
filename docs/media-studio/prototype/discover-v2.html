@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>发现页 · 新原型</title>
+<style>
+  :root{
+    --bg:#fbfbfd; --panel:#fff; --line:#e6e6ec; --text:#1d1d1f; --muted:#6e6e76;
+    --accent:#0a84ff; --soft:#f2f4f7; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1180px; margin:0 auto; padding:22px 24px 60px}
+
+  .searchbar{display:flex; gap:10px; align-items:center}
+  .searchbar input{flex:1; min-width:0; padding:11px 16px; font-size:15px; font-family:inherit;
+    border:1px solid var(--line); border-radius:999px; background:var(--panel); color:inherit}
+  .searchbar input:focus{outline:2px solid var(--accent); outline-offset:1px; border-color:transparent}
+  button{font:inherit; cursor:pointer}
+  .btn{padding:11px 22px; border-radius:999px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text); white-space:nowrap}
+  .btn.primary{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+
+  .plats{display:flex; gap:7px; margin-top:12px; flex-wrap:wrap; align-items:center}
+  .plats .lead{font-size:13px; color:var(--muted); margin-right:2px}
+  .plat{padding:6px 15px; border-radius:999px; border:1px solid var(--line);
+    background:var(--panel); font-size:13px; color:var(--muted)}
+  .plat[aria-pressed="true"]{background:var(--text); border-color:var(--text); color:#fff; font-weight:600}
+
+  /* 可收起的区块 */
+  .section{margin-top:20px}
+  .sechead{display:flex; align-items:center; gap:10px; margin-bottom:11px; cursor:pointer;
+    user-select:none; border:0; background:none; padding:0; width:100%; text-align:left; color:inherit}
+  .sechead .chev{font-size:11px; color:var(--muted); transition:transform .18s ease; display:inline-block}
+  .section[data-collapsed="true"] .chev{transform:rotate(-90deg)}
+  .sechead h2{margin:0; font-size:15px; font-weight:650}
+  .sechead .count{font-size:12.5px; color:var(--muted); font-weight:400}
+  .sechead .hint{margin-left:auto; font-size:12.5px; color:var(--muted)}
+  .secbody{overflow:hidden}
+  .section[data-collapsed="true"] .secbody{display:none}
+
+  /* 卡片网格：两类内容同一套格子，尺寸一致 */
+  .grid{display:grid; gap:12px; grid-template-columns:repeat(auto-fill,minmax(258px,1fr))}
+
+  .card{border:1px solid var(--line); border-radius:var(--radius); background:var(--panel);
+    padding:14px 15px; display:flex; flex-direction:column; gap:8px; cursor:pointer;
+    transition:border-color .18s ease, box-shadow .18s ease}
+  .card:hover{border-color:#cfcfd8; box-shadow:0 4px 14px rgba(0,0,0,.05)}
+
+  .chiprow{display:flex; gap:6px; align-items:center; flex-wrap:wrap}
+  .src{font-size:11.5px; font-weight:600; padding:2px 9px; border-radius:999px;
+    background:var(--soft); color:var(--muted); white-space:nowrap}
+  .rank{font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:999px;
+    background:#fff3e6; color:#a35a00}
+  .tag{font-size:11.5px; padding:2px 8px; border-radius:999px; margin-left:auto; white-space:nowrap}
+  .tag.full{background:#e9f7ee; color:#1c7c39}
+  .tag.thin{background:#fdf3e6; color:#8a5a10}
+
+  .ctitle{font-size:15px; font-weight:650; line-height:1.45; margin:0;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+  .ctext{font-size:13px; color:#4a4a52; line-height:1.65; margin:0;
+    display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden}
+  .cmeta{font-size:12px; color:var(--muted); margin-top:auto; padding-top:4px;
+    display:flex; gap:8px; align-items:center}
+
+  /* 全屏预览 */
+  .mask{position:fixed; inset:0; z-index:50; display:none; background:rgba(20,20,24,.45);
+    padding:3vh 3vw}
+  .mask[data-open="true"]{display:flex}
+  .sheet{margin:auto; width:min(920px,100%); max-height:94vh; display:flex; flex-direction:column;
+    background:var(--panel); border-radius:16px; overflow:hidden;
+    box-shadow:0 24px 70px rgba(0,0,0,.28)}
+  .sheethead{display:flex; gap:12px; align-items:flex-start; padding:20px 26px 14px;
+    border-bottom:1px solid var(--line); flex:0 0 auto}
+  .sheethead h2{margin:0; font-size:19px; line-height:1.45; flex:1; min-width:0}
+  .sheethead .sub{font-size:12.5px; color:var(--muted); margin-top:6px}
+  .close{flex:0 0 auto; width:34px; height:34px; border-radius:50%; border:1px solid var(--line);
+    background:var(--panel); font-size:17px; line-height:1; color:var(--muted)}
+  .close:hover{background:var(--soft); color:var(--text)}
+  .sheetbody{padding:22px 26px; overflow:auto; flex:1 1 auto; font-size:15px; line-height:1.9;
+    white-space:pre-wrap; color:#2b2b31}
+  .sheetfoot{display:flex; gap:8px; align-items:center; padding:14px 26px;
+    border-top:1px solid var(--line); flex:0 0 auto}
+  .sheetfoot .spacer{flex:1}
+  .act{padding:6px 15px; font-size:13.5px; border-radius:8px; border:1px solid var(--line);
+    background:var(--panel); color:var(--text)}
+  .act:hover{background:var(--soft)}
+  .act.main{background:var(--accent); border-color:var(--accent); color:#fff}
+  .warnline{margin:0 26px 16px; padding:10px 14px; border-radius:10px;
+    background:#fdf3e6; color:#8a5a10; font-size:13px; line-height:1.6}
+
+  .note{margin-top:26px; padding:14px 16px; border-radius:var(--radius); background:var(--soft);
+    font-size:13px; color:var(--muted); line-height:1.75}
+  .note b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="searchbar">
+    <input id="q" value="闲鱼虚拟资料 全流程 选品 上架 发货 售后" placeholder="想找什么？一句话就行">
+    <button class="btn primary" id="search">搜索</button>
+  </div>
+
+  <div class="plats">
+    <span class="lead">搜哪里</span>
+    <button class="plat" aria-pressed="true">全网</button>
+    <button class="plat" aria-pressed="false">B站</button>
+    <button class="plat" aria-pressed="false">抖音</button>
+    <button class="plat" aria-pressed="false">公众号</button>
+    <button class="plat" aria-pressed="false">知乎</button>
+  </div>
+
+  <!-- 热榜：卡片，可收起 -->
+  <section class="section" id="hotSection" data-collapsed="false">
+    <button class="sechead" data-toggle="hotSection">
+      <span class="chev">▾</span>
+      <h2>今天什么在热</h2>
+      <span class="count" id="hotCount"></span>
+      <span class="hint">点标题收起</span>
+    </button>
+    <div class="secbody"><div class="grid" id="hotGrid"></div></div>
+  </section>
+
+  <!-- 文章：卡片，可收起 -->
+  <section class="section" id="artSection" data-collapsed="false">
+    <button class="sechead" data-toggle="artSection">
+      <span class="chev">▾</span>
+      <h2>搜到这些</h2>
+      <span class="count" id="artCount"></span>
+      <span class="hint">点标题收起</span>
+    </button>
+    <div class="secbody"><div class="grid" id="artGrid"></div></div>
+  </section>
+
+  <div class="mask" id="mask" data-open="false">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheethead">
+        <div style="flex:1;min-width:0">
+          <h2 id="sheetTitle"></h2>
+          <div class="sub" id="sheetSub"></div>
+        </div>
+        <button class="close" id="closeBtn" aria-label="关闭">✕</button>
+      </div>
+      <div id="sheetWarn"></div>
+      <div class="sheetbody" id="sheetBody"></div>
+      <div class="sheetfoot">
+        <span id="sheetTag" class="tag"></span>
+        <span class="spacer"></span>
+        <button class="act" id="openOrig">打开原页面</button>
+        <button class="act">存为线索</button>
+        <button class="act main">开拆解</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <b>两类卡片都能收起</b>：点区块标题行，或者标题右边的 ▾。收起之后另一类会补上来。<br>
+    <b>文章那几张是真的</b>：来自一次真实搜索，标题和正文都没改。所以有的能读全文，有的只有摘要——
+    这是各平台给的东西不一样，不是原型画糊了。<br>
+    <b>热榜的数值取自真实榜单</b>：B站用的是它的播放和点赞，微博知乎是热度值。
+  </div>
+</div>
+
+<script>
+  const HOT = [
+  {
+    "board": "B站 · 全站排行",
+    "title": "沈腾·斯内普…",
+    "metric": "播放 623.4万 · 点赞 61.5万",
+    "rank": 1
+  },
+  {
+    "board": "微博 · 热搜",
+    "title": "多部门介入顺丰货到付款乱象",
+    "metric": "307 万热度",
+    "rank": 1
+  },
+  {
+    "board": "知乎 · 热榜",
+    "title": "腾讯音乐被曝流失 6400 万月活",
+    "metric": "369 万热度",
+    "rank": 2
+  },
+  {
+    "board": "36氪 · 热榜",
+    "title": "字节跳动调整商业化组织架构",
+    "metric": "综合榜第 3",
+    "rank": 3
+  },
+  {
+    "board": "抖音 · 热搜",
+    "title": "国产大模型集体降价",
+    "metric": "热搜第 5",
+    "rank": 5
+  },
+  {
+    "board": "V2EX · 热榜",
+    "title": "你们公司有这么离谱的考勤吗",
+    "metric": "回复 128",
+    "rank": 4
+  }
+]
+  const ARTICLES = [
+  {
+    "src": "GitHub",
+    "title": "docs/xianyuxuni12/README.md",
+    "host": "github.com",
+    "href": "https://github.com/Programming-With-Love/flygon-dahanghai-2024/blob/master/docs/xianyuxuni12/README.md",
+    "text": "手册出品方：生财有术团队\n\n出品时间：2024 年 12 月 2 日\n\n...\n\n新手谨记 2 个选品思路：\n\n...\n\n从红海赛道选品入门，快速出单闭环找找感觉，再做蓝海选品\n\n...\n\n模仿是新手最快的学习方法，先学会模仿再进行微创新，这是最有效的办法\n\n选好品之后，我们可以直接参考对标商品链接，进行二创，上架并发布商品即可。\n\n上架步骤非常简单，需要稍微花点心思的是这两个：\n\n商品标题\n\n商品主图\n\n注意：选品时，禁卖违禁商品，避免违规封号。\n\n# 💡\n\n# 本章航线图\n\n完成章节 3.1 的学习和实操，即可完成航线图的第二阶段：选品并上架销售（约 2小时/天）\n\n1.\n\n学会基础选品，每天看品选品（约 1 小时/天）\n\n2.\n\n每天上新商品链接 ≥5 个（约 30 分钟/天）\n\n3.\n\n上架链接后，记得回复客户信息（碎片化时间）\n\n4.\n\n进行商品日常运营动作，提高曝光（约 15 分钟/天）\n\n接下来就开始选品、上架你的第一个商品链接吧~\n\n# 3.1 新手选品思路\n\n新手选品思路，记住 2 个点就行：① 先选红海赛道；② 参考对标。\n\n1.\n\n从红海赛道选品入门，快速出单闭环找找感觉，再做蓝海选品\n\n建议新手从红海赛道（品类）低客单品（1-2元）开始，先大量的选品和出单，积累网感。先提升对本项目的信心，再不断精进选品能力，选择高客单蓝海赛道（品类）。\n\n这里补充下红海品、蓝海品的优劣势差异，更好理解：\n\n优势\n\n劣势\n\n红海品\n\n1.买家基数大，更容易出单，新手更容易拿到正反馈\n\n2.客单价低，爆款多，选品的选择更多\n\n3.爆单的概率更高\n\n1.同行竞争更激烈\n\n2.爆单后，客服咨询偏多\n\n3.单品爆单的收益上限低（200-300元）\n\n蓝海品\n\n1.客单价高\n\n2.前期同行竞争小\n\n3.单品爆单的收益上限高，（平均300-500左右，最高客单1000）\n\n1.选品难度高，对品类内容等认知要求高\n\n2.爆单后，会出现更多低价的同行\n\n3.客单高，更容易出现仅退款的订单\n\n低客单选品参考：\n\n低客单品没有特定的用户画像、特点。按照低价、(想要:浏览)≥(1:10)的标准去选品是效率最高的方法。\n\n高客单选品参考：\n\n每个赛道都有高客单的品类，需要对品的内容有足够的认知，最简单的方式就是通过关键词搜索，选择竞争少的品。\n\n2.\n\n模仿是新手最快的学习方法，先学会模仿再进行微创新，这是最有效的办法\n\n模仿的思路很简单：\n\n第一步：任意找到对标品 A、B、C，分析它们的买家画像，找共性、特性，然后用表格列出来。\n\n第二步：再忘掉品 A、B、C，分析这些共性和特性跟出单有什么关系，这些因素如果能影响出单，那么哪些品有这些性质/共性。\n\n第三步：然后再去闲鱼刷品，看想要/浏览，看同一个品不同的店是什么情况。\n\n内容来源：一个账号收入放大5倍———不做矩阵，闲鱼虚拟资料项目也能办到！！！\n\n# 3.2 新手选品方法\n\n选品前可以先建立一个选品库，作为商品素材库：\n\n# 第一步：找对标，选买家画像丰富的品\n\n找对标店铺的作用是什么？\n\n1.\n\n选品的时候有参考范本\n\n2.\n\n可以直接跟品\n\n找对标的思路：\n\n3.\n\n用逆向思维，卖家思维转换成买家思维，思考你作为买家，你在多个角色下是否有其他的需求或者公共的需求。\n\n4.\n\n选买家画像丰富的品。\n\n什么是买家画像丰富的品？\n\n举个例子，像 PPT 素材，它的买家人群有：学生、教师、文员……等；受众广、不同内容的素材需求高。\n\n给大家几个对标店铺案例作为参考：\n\n搜索下图中店铺名，点击对应头像进入店铺，就可以看到对标店铺卖的比较好的产品都有哪些。\n\n# 第二步：看想要和浏览数据\n\n打开闲鱼，在搜索框输入你想卖的品关键词，比如“工作总结PPT”，如果搜出来的商品普遍【想要数：浏览数 ≥ 1:10】，初步判断这个品市场需求比较大。我们继续往下看。\n\n# 第三步：看同行动态\n\n「同行动态」显示这个产品近期出售情况如何，也就是转化数据怎么样，近期越多，自然越好，选品的时候，更为重要。\n\n判别市场是否可以，一般同行「多天不间断出单＞3天」，相对来说都算不错，自然这块越多越；\n\n而具体判别是否可以，需要查看第二个判断标准-「不间断出单」，如果10天内有-5天出单≥1单，这个产品就可以进行一个选择。\n\n同行动态不可见时，如何判断？\n\n如下图所示，有些想要数高的店铺，设置了动态不可见，如何评定？\n\n这种情况，可以根据店铺提供的其他数据进行一个补充评定，一般顺序如下：\n\n1）开通了鱼小铺：鱼小铺等级为商家出售产品用户给到好评量，进行的评定，所以可以作为第一个小的参考。\n\n当然有一些暂时没有鱼小铺，但是后面几个评定也不错，也可以作为一个市场近期出售好的产品选择。\n\n2）下方留言时间：代表着这个产品近期市场需求咨询如何。 7天内如果有2条以上新的产品咨询也表示近期不错。\n\n3）回复率90%以上：回复率越高，也代表着店铺整体盈利情况不错，值得花心思时间进行，所以一般90%以上的回复率也可以作为一个参考。低于80%一般可以跳过。\n\n4）卖出产品数：卖出产品数自然越高越好，如果只有个位数，且多家都是这个情况，说明这个品可能没什么市场，当然也不排除新上就爆单的情况，这个时候需要结合上面几个数据综合评定。\n\n# 第四步：看多家情况\n\n一般单个案例容易出现偶然性，所以可以结合前面的方法，查看多家想要数都不错的，动态出售情况。\n\n如果有多家都满足上面提到的「同行动态」，2、3 家出售都大于 3 件，那么这个品就可以进行一个选择。\n\n# 3.3 闲鱼选品推荐⭐\n\n下面是比较推荐新手去入门的几个类目，每个类目下面，都有非常多选品供大家挖掘。\n\n# 类目\n\n# 产品\n\n# 适用人群\n\n# 需要注意哪些\n\n素材类\n\nppt模板、Excel表格、word模板、ps素材、淘宝店装修素材\n\n学生、教师、职员\n\nword字体违规\n\n学习资料\n\n各年段学习资料\n\n学生、教师、家长\n\n规避版权问题\n\n合同类\n\n租房合同、出租转让协议、离婚协议\n\n中年人\n\n选择功能性偏弱的合同，减少咨询\n\n其中，比较推荐新手前期主做的品类是【素材类】，测试下来是相对更好出单的。\n\n注意：\n\n航海期间，我不会给大家做详细的选品推荐，因为闲鱼是二手平台，所以热卖产品会经常更换。咱们还是以低客单、杂货铺的方式多去选品，让正反馈和出单的时间变短。\n\n通过跟平台热卖品的方式快速出单和爆单，符合前面提到的选品标准【想要:浏览 ≥1:10】，基本就可以直接上架到店铺。\n\n# 3.4 闲鱼选品避坑（重要）⭐\n\n掌握了选品方法后，先别着急，为了避免大家实操时出现账号违规封号的情况，这里跟大家讲下闲鱼虚拟常见的违禁注意品：\n\n像带有品牌名、logo、涉及K12教育……等强版权的产品一律都不要碰。\n\n一旦被平台发现，一般就是投诉扣分或警告，严重的还会有版权官司要打。\n\n请大家仔细阅读这份【违禁品清单】：关于电商虚拟产品违规案例分析及注意事项\n\n# 3.5 产品上架步骤\n\n闲鱼虚拟资料的项目逻辑是：上架商品链接 - 用户咨询出单 - 再去找对标拍下资料用于发货。所以这里我们先进行商品的上架。\n\n# 3.5.1 编辑上架步骤\n\n上架很简单，找到对标商品链接-参考对标进行二创-即可发布。具体步骤如下：\n\n# 第一步：找对标\n\n在闲鱼首页搜索框，搜索产品名称关键词（比如PPT模板），按前面学到的选品方法来选择对标（关键是满足 想要:浏览≥1:10）。\n\n找到对标后，我们参考对标进行以下修改，就可以发布啦。（修改是为了减少同质化、吸引买家）\n\n# 第二步：写标题\n\n一般只需要参考对标，进行修改即可，下面左图是对标的标题，右图是修改后的标题，大家可以参考。\n\n# 【附】一个好的标题怎么写？\n\n一个能获取较多流量的标题，通常可以通过堆积产品关键词的方法，让用户不论搜索产品任意名称，都尽可能出现，自家店铺产品。\n\n比如：ppt模板\n\n也可以用PPT高端模板、通用模板代替\n\n标题参考：9999套PPT高端模板、通用模板，包含莫兰迪、古风、ins风等（尽可能30个字符占满）\n\n# 第三步：制作主图\n\n主题也是参考对标即可，闲鱼对搬运管控不严，目前直接用对标的图也是没问题的。\n\n# 【附】一个好的主图怎么制作？\n\n一个好的主图，一定能在第一眼就直接抓住闲鱼客户眼球，这类主图的特点：\n\n清晰\n\n干净\n\n体现产品特点，卖点\n\n以“小学资料”为例，可以看到排名靠前的商品主图样式，一般都是产品处于主图正中央，款式和产品细节突出，让人想点击进入。\n\n而一些「想要数」相对来说少点的，可以看到，图片不清晰，给用户的感觉很差，同比下来，肯定优先点击上方的，所以主图尽可能按照上方要求的进行。\n\n至于内容内的其他照片，可以参考动态出售好的，其他图片进行即可，比较简单。\n\n好的主图图片在哪里找？\n\n这里讲一个成本比较低的方法，我们可以直接去电商平台，比如淘宝，1688，拼多多，淘特等搜索产品，从产品介绍，外加用户评价里面找寻满足要求的。\n\n当然这只是一个非常基础的方法，作为一个闲鱼卖家已经够用，如果你想要打造差异化，可以在原图的基础上，进行二次加工，比如加特效、图片拼接等，这些效果可以借用市面上常见的 P 图软件，就能做到，这里就不展开说了。\n\n# 第四步：发布商品链接\n\n找到对标文案和图片后，返回主页，点击卖闲置，按要求进行发布即可。\n\n发布地可以选择一二线人口居多的城市\n\n定价可以参考对标，或比对标低都可以，不建议 0.01 元，容易被判低价引流扣闲气值\n\n发货方式选包邮即可（发货时可再选无需寄件）\n\n# 3.5.2 闲鱼编辑上架的注意事项\n\n1.\n\n标题内容里的品牌词，不要出现，图片也尽量别出现\n\n2.\n\n内容标题内不要出现：无添加，联系，微信等一些引导闲鱼站外词\n\n3.\n\n发布地可以选择一线人口居多城市\n\n4.\n\n上传操作时间最好8点左右，其次晚上8点左右，最不济中午11点半左右\n\n5.\n\n单天发布5个左右链接即可，不要太多，以防被认为营销号\n\n# 3.6 商品日常运营\n\n# 3.6.1 每天擦亮产品\n\n可以晚上凌晨 0 点擦亮，也可以早上起来操作。\n\n操作步骤：闲鱼我的—我发布的—左上角点击一键擦亮\n\n# 3.6.2 及时给买家评价（增加鱼力值）\n\n出单后，记得及时给买家评价，一方面可以提醒对方也给你好评，另一方面可以通过这个动作增加鱼力值，鱼力值越高代表信用水平越好。\n\n操作步骤如下：\n\n# 3.6.3 运营期间注意事项\n\n1. 运营小技巧\n\n按正确方式上架产品，注意产品标题、文案、发布地址、产品标签\n\n每天及时擦亮产品\n\n及时回复用户咨询，尤其前期，消息通知及时打开\n\n卖出产品及时上架产品\n\n拍下 5 分钟内不付款的及时关闭交易订单，按照客服话术以退为进\n\n及时回复评论，及其留言。给其他感兴趣用户一种负责的态度\n\n订单及时处理\n\n少售后，少差评，产品质量及时看着，如果多个差评，及时更换商家，外加售后及时妥协处理\n\n1. 闲鱼违规封号点\n\n以下整理了一些常见的违规封号点，建议大家避开。\n\n选品选择了市场违禁品（详见【3.4 闲鱼选品避坑】）。\n\n同一个手机登陆多个账号，外加单个手机切换账号使用。\n\n客服聊天出现违禁词，以及同一句话多次使用。比如：转账多次，一单一结，皇，微信，联系，加，原味等一些常出现不注意的词）\n\n售后太多，很多纠纷，多次拒绝后，用户直接申请小二介入。\n\n# 四、【实操3/3】询单、出单发货、售后\n\n# 💡\n\n# 章节概要\n\n当有顾客咨询，我们需要及时跟进，避免客户流失，而在出单后也需要尽快安排发货，尽量减少客户的等待时间，有助于提高客户的满意度。\n\n这一章节，将会和大家讲讲如何做好商品售前售后客服的常用回复，以及发货流程：\n\n✅闲鱼客服：及时回复、积极跟进处理售后问题\n\n✅出单发货：及时找到对标下单，保存到自己网盘，然后去发货\n\n具体每个细节怎么做，一起往下看。\n\n# 💡\n\n# 本章航线图\n\n完成本章节的学习和实操，即可完成航线图的第二阶段：选品并上架销售（约 2 小时/天）\n\n1.\n\n上架链接后，记得回复客户信息（碎片化时间）\n\n2.\n\n稳定出单后，设置自动发货（约 10 分钟）\n\n# 4.1 闲鱼客服自动回复话术\n\n# 4.1.1 回复话术\n\n虚拟资料的客服相对其他产品非常简单，因为没有物流问题。基本上都是问还能不能拍或者是产品内容相关问题，所以这里不做过多的描述。\n\n最常见的问题就是：\n\n客户：你好/在吗/还有吗/怎么买？\n\n回复：在的，哥/姐！直接拍就行哦，百度/夸克网盘发货\n\n# 4.1.2 客服经验总结\n\n1.\n\n给钱的是上帝，买家的任何合理的要求都满足。不要跟买家起冲突，没有性价比。\n\n2.\n\n不方便时，找个合理且不好拒绝的理由。比如“在开车”是我经常用的理由。正常买家都愿意等，同行或者难搞的买家会拒绝，所以也没必要给自己找麻烦，不必内耗。\n\n# 4.1.3 常见案例\n\n# 4.2 出单发货步骤\n\n# 4.2.1 出单后，获取虚拟产品货源并发货\n\n# 第一步：获取资料\n\n搜索关键词，找到同行下单\n\n复制网盘链接（以百度网盘为例），打开百度网盘app\n\n转存到自己的网盘\n\n# 第二步：生成自己的网盘链接\n\n一般我们找对标同行拍下的资料，不太会有水印或二维码（除非是别人专门用来引流的资料），所以可以直接保存使用。而且绝大部分资料都没法编辑，如果不小心遇到带水印的资料，建议直接换一家。\n\n# 第三步：完成发货\n\n生成自己的网盘链接\n\n点击去发货\n\n选择无需寄件\n\n把自己的网盘链接发过去\n\n# 4.2.2 出单发货后操作\n\n# 重新上架\n\n出单后第一个动作----重新上架\n\n路径：我的＞我发布的＞右上角已下架宝贝＞重新发布，立马上架你的流量会非常大\n\n注意：开通鱼小铺的卖家不需要手动重新上架。\n\n# 提醒收货\n\n可做可不做，影响不大，早点收货早点落袋为安。\n\n# 4.2.3 稳定出单后，设置自动发货\n\n这里推荐 2 个比较好用的自动发货工具：阿奇索（鱼店长）和闲管家。\n\n1.\n\n阿奇索（鱼店长）\n\n购买界面可以领 7 天试用\n\n操作非常简单，跟着新手向导一步步完成设置即可：\n\n2.\n\n闲管家\n\n（有更多附加的功能，需付费）\n\n使用哪个软件看个人习惯，我个人觉得两者没太大区别，这里就不做推荐了。\n\n# 4.2.4 出单后没有及时找到货源怎么办\n\n我们可能会遇到出单后找不到货源/对标下架了的情况，总之发不出货怎么办？\n\n解决方法：\n\n及时跟买家说明现在无法发货，理由：网盘出了问题、在开车。\n\n# 4.3 差评or仅退款如何应对\n\n差评：\n\n1.\n\n差评需要联系闲鱼官方客服，提供材料证明是恶意差评，才能让官方帮忙删除评价。\n\n2.\n\n避免差评的方法没什么特别的，就是售后能退就退，千万别跟客户起争执，个别差评也不影响店铺。\n\n仅退款：\n\n3.\n\n一般虚拟资料不退货，除非你没及时发货或者资料有问题，直接给退即可。\n\n（话术参考：不好意思哥/姐，我现在给你退款。）\n\n---",
+    "full": true
+  },
+  {
+    "src": "网页",
+    "title": "闲鱼虚拟资料售卖全攻略：手把手教你操作-掘财之道",
+    "host": "juecaizhidao.com",
+    "href": "https://www.juecaizhidao.com/2920",
+    "text": "木薯 项目展示 2025-01-21\n\n...\n\n## （3）项目核心玩法​\n\n1.注册店铺​\n\n2.账号搭建&养号​\n\n3.每天 1 小时看品选品（关键）​\n\n4.每天上新 ≥5 个链接 （关键）​\n\n5.优化链接​\n\n6.售前咨询交流​\n\n7.出单发货&售后​\n\n其中，每天看品选品、上新 ≥5个链接是关键动作。\n\n8.注册店铺环节：\n\n新手建议刚开始开 1 个店即可，后期有精力，可以多店铺操作。​\n\n9.看品选品环节：\n\n建议新手选 1 个自己比较熟悉的赛道，这样对产品价值有认知，对怎么选品和定价更有把握。​\n\n另外，模仿是新手最快的学习方法，先学会模仿再进行微创新。建议新手从红海赛道低客单品（1-2元）开始，先大量的选品和出单，积累网感。先提升对本项目的信心，再不断精进选品能力，选择高客单蓝海赛道（品类）。​\n\n10.每天上新≥5个链接：\n\n新店不用着急想着优化，你先不管三七二十一，坚持上满 50 个品（没有开通鱼小铺的新店最多上 50 个品），再去做优化和上架删除。每天最多建议上架 10 个品，太多也容易违规。\n\n...\n\n# 三，选品和上架运营\n\n## （1）新手选品思路\n\n新手选品思路，记住 2 个点就行：\n\n① 先选红海赛道（低价高销量）；\n\n② 参考对标。​\n\n从红海赛道选品入门，快速出单闭环找找感觉，再做蓝海选品​\n\n建议新手从红海赛道（品类）低客单品（1-2元）开始，先大量的选品和出单，积累网感。先提升对本项目的信心，再不断精进选品能力，选择高客单蓝海赛道（品类）。​\n\n这里补充下红海品、蓝海品的优劣势差异，更好理解：​\n\n红海品​\n\n①.买家基数大，更容易出单，新手更容易拿到正反馈​\n\n②.客单价低，爆款多，选品的选择更多​\n\n③.爆单的概率更高​\n\n㈠.同行竞争更激烈​\n\n㈡.爆单后，客服咨询偏多​\n\n㈢.单品爆单的收益上限低（200-300元）​\n\n蓝海品​\n\n①.客单价高​\n\n②.前期同行竞争小​\n\n㈠.选品难度高，对品类内容等认知要求高​\n\n㈡.爆单后，会出现更多低价的同行​\n\n㈢.客单高，更容易出现仅退款的订单​\n\n低客单选品参考：​\n\n低客单品没有特定的用户画像、特点。按照低价、(想要:浏览)≥(1:10)的标准去选品是效率最高的方法。\n\n高客单选品参考：​\n\n每个赛道都有高客单的品类，需要对品的内容有足够的认知，最简单的方式就是通过关键词搜索，选择竞争少的品。\n\n模仿是新手最快的学习方法，先学会模仿再进行微创新，这是最有效的办法​\n\n模仿的思路很简单：​\n\n第一步：任意找到对标品 A、B、C，分析它们的买家画像，找共性、特性，然后用表格列出来。​\n\n第二步：再忘掉品 A、B、C，分析这些共性和特性跟出单有什么关系，这些因素如果能影响出单，那么哪些品有这些性质/共性。​\n\n第三步：然后再去闲鱼刷品，看想要/浏览，看同一个品不同的店是什么情况。\n\n（2）新手选品方法\n\n选品前可以先建立一个选品库，作为商品素材库：\n\n第一步：找对标，选买家画像丰富的品 ​\n\n找对标店铺的作用是什么？​\n\n①.​选品的时候有参考范本 ​\n\n②.​可以直接跟品​，找对标的思路：​\n\n③.​用逆向思维，卖家思维转换成买家思维，思考你作为买家，你在多个角色下是否有其他的需求或者公共的需求。​\n\n④.​选买家画像丰富的品。​什么是买家画像丰富的品？​\n\n举个例子，像 PPT 素材，它的买家人群有：学生、教师、文员……等；受众广、不同内容的素材需求高。​\n\n第二步：看想要和浏览数据​\n\n打开闲鱼，在搜索框输入你想卖的品关键词，比如“工作总结PPT”，如果搜出来的商品普遍【想要数：浏览数 ≥ 1:10】，初步判断这个品市场需求比较大。我们继续往下看。\n\n第三步：看同行动态​\n\n「同行动态」显示这个产品近期出售情况如何，也就是转化数据怎么样，近期越多，自然越好，选品的时候，更为重要。\n\n判别市场是否可以，一般同行「多天不间断出单＞3天」，相对来说都算不错，自然这块越多越；​\n\n而具体判别是否可以，需要查看第二个判断标准-「不间断出单」，如果10天内有-5天出单≥1单，这个产品就可以进行一个选择。​\n\n同行动态不可见时，如何判断？​\n\n如下图所示，有些想要数高的店铺，设置了动态不可见，如何评定？\n\n这种情况，可以根据店铺提供的其他数据进行一个补充评定，一般顺序如下：​\n\n①，开通了鱼小铺：鱼小铺等级为商家出售产品用户给到好评量，进行的评定，所以可以作为第一个小的参考。​\n\n当然有一些暂时没有鱼小铺，但是后面几个评定也不错，也可以作为一个市场近期出售好的产品选择。​\n\n②，下方留言时间：代表着这个产品近期市场需求咨询如何。 7天内如果有2条以上新的产品咨询也表示近期不错。​\n\n③，回复率90%以上：回复率越高，也代表着店铺整体盈利情况不错，值得花心思时间进行，所以一般90%以上的回复率也可以作为一个参考。低于80%一般可以跳过。​\n\n④，卖出产品数：卖出产品数自然越高越好，如果只有个位数，且多家都是这个情况，说明这个品可能没什么市场，当然也不排除新上就爆单的情况，这个时候需要结合上面几个数据综合评定。\n\n第四步：看多家情况​\n\n一般单个案例容易出现偶然性，所以可以结合前面的方法，查看多家想要数都不错的，动态出售情况。​\n\n如果有多家都满足上面提到的「同行动态」，2、3 家出售都大于 3 件，那么这个品就可以进行一个选择。\n\n## （3）闲鱼选品推荐\n\n下面是比较推荐新手去入门的几个类目，每个类目下面，都有非常多选品供大家挖掘。​\n\n素材类​\n\nppt模板、Excel表格、word模板、ps素材、淘宝店装修素材​\n\n资料类\n\n学习资料​，各年段学习资料​\n\n合同类​\n\n租房合同、出租转让协议、离婚协议​，选择功能性偏弱的合同，减少咨询​。\n\n其中，比较推荐新手前期主做的品类是【素材类】，测试下来是相对更好出单的。\n\n注意：​\n\n因为闲鱼是二手平台，所以热卖产品会经常更换。咱们还是以低客单、杂货铺的方式多去选品，让正反馈和出单的时间变短。​\n\n通过跟平台热卖品的方式快速出单和爆单，符合前面提到的选品标准【想要:浏览 ≥1:10】，基本就可以直接上架到店铺。\n\n## （4）闲鱼选品避坑（重要）\n\n掌握了选品方法后，先别着急，为了避免大家实操时出现账号违规封号的情况，这里跟大家讲下闲鱼虚拟常见的违禁注意品：​\n\n在选择商品时，要根据平台的特点来进行判断。 例如，天猫店铺的商品要特别小心，因为天猫上的商品大部分都有版权和资质，而淘宝C店则相对宽松一些。\n\n此外，带有品牌、商标的商品也是要避开的雷区。 品牌和商标侵权的问题在虚拟商品中非常普遍，尤其是那些恶意打假维权的人，更是以品牌商标为突破口。因此，在选择商品时，要尽量避免带有品牌、商标的商品。\n\n那么，如何判断一个商品是否带有注册商标呢？可以通过一些关键词来进行判断，比如人名、老师的名字、书籍、电子书、游戏的名字、软件的名字等。这些关键词在商品标题、详情页、主图或网盘资料中一旦出现，就要特别小心了。\n\n当然，除了这些明显的雷区外，还有一些其他的注意事项。比如，带有软件名、APP名字的商品也要尽量避免。因为这类商品往往涉及到版权和授权问题，一旦处理不当，很容易引发纠纷。\n\n## （5）产品上架步骤\n\n闲鱼虚拟资料的项目逻辑是：上架商品链接 – 用户咨询出单 – 再去找对标拍下资料用于发货。所以这里我们先进行商品的上架。​\n\n编辑上架步骤​\n\n上架很简单，找到对标商品链接-参考对标进行二创-即可发布。具体步骤如下：​\n\n第一步：找对标​\n\n在闲鱼首页搜索框，搜索产品名称关键词（比如PPT模板），按前面学到的选品方法来选择对标（关键是满足 想要:浏览≥1:10）。​\n\n找到对标后，我们参考对标进行以下修改，就可以发布啦。（修改是为了减少同质化、吸引买家）​\n\n第二步：写标题​\n\n一般只需要参考对标，进行修改即可，下面左图是对标的标题，右图是修改后的标题，大家可以参考。\n\n【附】一个好的标题怎么写？​\n\n一个能获取较多流量的标题，通常可以通过堆积产品关键词的方法，让用户不论搜索产品任意名称，都尽可能出现，自家店铺产品。​\n\n比如：ppt模板​\n\n也可以用PPT高端模板、通用模板代替​\n\n标题参考：9999套PPT高端模板、通用模板，包含莫兰迪、古风、ins风等（尽可能30个字符占满）\n\n第三步：制作主图​\n\n主图也是参考对标即可，闲鱼对搬运管控不严，目前直接用对标的图也是没问题的。​\n\n【附】一个好的主图怎么制作？​\n\n一个好的主图，一定能在第一眼就直接抓住闲鱼客户眼球，这类主图的特点：​清晰​，干净​\n\n体现产品特点，卖点​\n\n以“小学资料”为例，可以看到排名靠前的商品主图样式，一般都是产品处于主图正中央，款式和产品细节突出，让人想点击进入。\n\n而一些「想要数」相对来说少点的，可以看到，图片不清晰，给用户的感觉很差，同比下来，肯定优先点击上方的，所以主图尽可能按照上方要求的进行。\n\n至于内容内的其他照片，可以参考动态出售好的，其他图片进行即可，比较简单。​\n\n好的主图图片在哪里找？​\n\n这里讲一个成本比较低的方法，我们可以直接去电商平台，比如淘宝，1688，拼多多，淘特等搜索产品，从产品介绍，外加用户评价里面找寻满足要求的。\n\n当然这只是一个非常基础的方法，作为一个闲鱼卖家已经够用，如果你想要打造差异化，可以在原图的基础上，进行二次加工，比如加特效、图片拼接等，这些效果可以借用市面上常见的 P 图软件，就能做到，这里就不展开说了。​\n\n第四步：发布商品链接​\n\n找到对标文案和图片后，返回主页，点击卖闲置，按要求进行发布即可。​\n\n发布地可以选择一二线人口居多的城市​\n\n定价可以参考对标，或比对标低都可以，不建议 0.01 元，容易被判低价引流扣闲气值​\n\n发货方式选包邮即可（发货时可再选无需寄件）\n\n ②闲鱼编辑上架的注意事项​\n\n㈠.​标题内容里的品牌词，不要出现，图片也尽量别出现​\n\n㈡.​内容标题内不要出现：无添加，联系，微信等一些引导闲鱼站外词​\n\n㈢.​发布地可以选择一线人口居多城市​\n\n㈣.​上传操作时间最好8点左右，其次晚上8点左右，最不济中午11点半左右​\n\n㈤.​单天发布5个左右链接即可，不要太多，以防被认为营销号\n\n## （6）商品日常运营​\n\n①每天擦亮产品​\n\n可以晚上凌晨 0 点擦亮，也可以早上起来操作。​\n\n操作步骤：闲鱼我的—我发布的—左上角点击一键擦亮\n\n②及时给买家评价（增加鱼力值）​\n\n出单后，记得及时给买家评价，一方面可以提醒对方也给你好评，另一方面可以通过这个动作增加鱼力值，鱼力值越高代表信用水平越好。\n\n③ 运营期间注意事项​\n\n运营小技巧​\n\n按正确方式上架产品，注意产品标题、文案、发布地址、产品标签​\n\n每天及时擦亮产品​\n\n及时回复用户咨询，尤其前期，消息通知及时打开​\n\n卖出产品及时上架产品​\n\n拍下 5 分钟内不付款的及时关闭交易订单，按照客服话术以退为进​\n\n及时回复评论，及其留言。给其他感兴趣用户一种负责的态度​\n\n订单及时处理​\n\n少售后，少差评，产品质量及时看着，如果多个差评，及时更换商家，外加售后及时妥协处理​\n\n闲鱼违规封号点​\n\n以下整理了一些常见的违规封号点，建议大家避开。​\n\n同一个手机登陆多个账号，外加单个手机切换账号使用。​\n\n客服聊天出现违禁词，以及同一句话多次使用。比如：转账多次，一单一结，皇，微信，联系，加，原味等一些常出现不注意的词）​\n\n售后太多，很多纠纷，多次拒绝后，用户直接申请小二介入。\n\n# 四，询单、出单发货、售后\n\n## （1） 闲鱼客服自动回复话术​\n\n①回复话术​\n\n虚拟资料的客服相对其他产品非常简单，因为没有物流问题。基本上都是问还能不能拍或者是产品内容相关问题，所以这里不做过多的描述。​\n\n最常见的问题就是：​\n\n客户：你好/在吗/还有吗/怎么买？​\n\n回复：在的，哥/姐！直接拍就行哦，百度/夸克网盘发货\n\n②客服经验总结​\n\n㈠.​给钱的是上帝，买家的任何合理的要求都满足。不要跟买家起冲突，没有性价比。​\n\n㈡.​不方便时，找个合理且不好拒绝的理由。比如“在开车”是我经常用的理由。正常买家都愿意等，同行或者难搞的买家会拒绝，所以也没必要给自己找麻烦，不必内耗。\n\n③常见案例\n\n## （2）出单发货步骤\n\n①出单后，获取虚拟产品货源并发货​\n\n### 第一步：获取资料​\n\n搜索关键词，找到同行下单​\n\n### 第二步：生成自己的网盘链接​\n\n一般我们找对标同行拍下的资料，不太会有水印或二维码（除非是别人专门用来引流的资料），所以可以直接保存使用。而且绝大部分资料都没法编辑，如果不小心遇到带水印的资料，建议直接换一家。​\n\n### 第三步：完成发货​\n\n生成自己的网盘链接​\n\n点击去发货​\n\n选择无需寄件​\n\n把自己的网盘链接发过去\n\n②出单发货后操作​\n\n重新上架​\n\n出单后第一个动作—-重新上架​\n\n路径：我的＞我发布的＞右上角已下架宝贝＞重新发布，立马上架你的流量会非常大​\n\n注意：开通鱼小铺的卖家不需要手动重新上架。​\n\n提醒收货​\n\n可做可不做，影响不大，早点收货早点落袋为安。\n\n③稳定出单后，设置自动发货​\n\n这里推荐 2 个比较好用的自动发货工具：阿奇索（鱼店长）和闲管家。​\n\n㈠.​阿奇索（鱼店长）​\n\n购买界面可以领 7 天试用，操作非常简单，跟着新手向导一步步完成设置即可。\n\n㈡，闲管家​（有更多附加的功能，需付费）​\n\n使用哪个软件看个人习惯，我个人觉得两者没太大区别，这里就不做推荐了。\n\n④，出单后没有及时找到货源怎么办​\n\n我们可能会遇到出单后找不到货源/对标下架了的情况，总之发不出货怎么办？​\n\n解决方法：​\n\n及时跟买家说明现在无法发货，理由：网盘出了问题、在开车。\n\n## （3）差评or仅退款如何应对\n\n差评：​\n\n​差评需要联系闲鱼官方客服，提供材料证明是恶意差评，才能让官方帮忙删除评价。​\n\n避免差评的方法没什么特别的，就是售后能退就退，千万别跟客户起争执，个别差评也不影响店铺。​\n\n仅退款：​\n\n一般虚拟资料不退货，除非你没及时发货或者资料有问题，直接给退即可。​\n\n（话术参考：不好意思哥/姐，我现在给你退款。）\n\n# 五，复盘优化\n\n对于新店来说，先上满 50 个品再去做优化。​\n\n当店铺有足够的品之后，我们再去针对数据不好的品进行下架删除处理，优先下架删除没有浏览的品，其次是曝光，最后是想要。​\n\n（优化公式：曝光＞浏览＞想要）​\n\n下架路径：我的→我发布的→在卖→管理→下架or删除\n\n（下架之后还可以再点击“上架”重新发布，删除之后不可以。）",
+    "full": true
+  },
+  {
+    "src": "网页",
+    "title": "闲鱼虚拟资料全流程sop｜开悟岛｜开悟岛",
+    "host": "kwd678.com",
+    "href": "https://www.kwd678.com/resources/xianyu-xuni",
+    "text": "闲鱼虚拟资料，就是在闲鱼上出售整理好的 ... 表面上卖的是“资料”，实际卖的是“帮客户省下找资料、整理资料的时间” 你交付的通常是一个资料包：10–500 份文件，按主题打包；用网盘链接或卡密发货；1 分钟内发走；同时获取网盘拉新收益\n\n选品：\n\n找有人搜、竞争小、能合规的品\n\n货源：\n\n原创、整合、授权、采购四条路径，以及各自能做什么、不能做什么。\n\n上架：\n\n标题关键词、主图、价格锚点、多链接测试\n\n交付：\n\n网盘、自动回复，同时赚取网盘拉新收益\n\n流量：\n\n擦亮、鱼塘、评价、关联推荐，不投流也能出单\n\n---",
+    "full": false
+  },
+  {
+    "src": "网页",
+    "title": "闲鱼虚拟电商实战：新手从选品上架到发货售后全流程",
+    "host": "fyaa.net",
+    "href": "https://www.fyaa.net/15675.html",
+    "text": "闲鱼虚拟电商实战：新手从选品上架到发货售后全流程\n\n# 2025闲鱼虚拟电商超详细实战手册，小白日入几张\n\n 2025年5月16日 作者： 小逸 阅读 12 本文共计 424 个字 阅读本文需 3 分钟 \n\n小逸\n\n1年前发布\n\n2025闲鱼虚拟电商超详细实战手册，小白日入几张\n\n...\n\n2025虚拟资料项目，大家应该都知道，入门门槛低，非常适合新手拿正反\n\n...\n\n课程目录： 1.项目介绍 2.项目准备工作 3.蓝海选品和上架运营 4.询单出单发货及售后 5.更多选品方法 6.更多变现方式\n\nQQ联系\n\n---",
+    "full": false
+  },
+  {
+    "src": "网页",
+    "title": "闲鱼咸鱼怎么卖虚拟资料赚钱？虚拟资源项目全流程拆解_店铺_违规_商品",
+    "host": "sohu.com",
+    "href": "https://www.sohu.com/a/898826740_122339137",
+    "text": "把要卖的虚拟资料先存到网盘里，推荐用夸克，方便又稳定，存好后分享出链接备用，这样客户下单后能及时发货，还能拿到网盘的转存收益。上架商品时，在闲鱼主页点击 \"卖闲置\"，选择 \"发闲置\"\n\n...\n\n5. 发货流程与自动发货设置\n\n客户下单后，因为是虚拟产品，选择 \"无需发货\"-\"无需寄件\"，然后把网盘链接发给客户就算发货成功了。等后期订单量大了，可以用 \"闲管家\" 这类自动发货工具，和闲鱼对接后能实时自动发货，能省不少时间。\n\n---",
+    "full": false
+  }
+]
+
+  const mask = document.getElementById('mask')
+  let lastFocus = null
+
+  function escapeHtml(value){
+    return String(value).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  }
+
+  function renderHot(){
+    document.getElementById('hotGrid').innerHTML = HOT.map((h, i) => `
+      <article class="card" data-hot="${i}">
+        <div class="chiprow">
+          <span class="src">${escapeHtml(h.board)}</span>
+          <span class="rank">#${h.rank}</span>
+        </div>
+        <h3 class="ctitle">${escapeHtml(h.title)}</h3>
+        <div class="cmeta">${escapeHtml(h.metric)}</div>
+      </article>
+    `).join('')
+    document.getElementById('hotCount').textContent = HOT.length + ' 个榜'
+  }
+
+  function renderArticles(){
+    document.getElementById('artGrid').innerHTML = ARTICLES.map((r, i) => `
+      <article class="card" data-art="${i}">
+        <div class="chiprow">
+          <span class="src">${escapeHtml(r.src)}</span>
+          <span class="tag ${r.full ? 'full' : 'thin'}">${r.full ? '有全文' : '只有摘要'}</span>
+        </div>
+        <h3 class="ctitle">${escapeHtml(r.title)}</h3>
+        <p class="ctext">${escapeHtml(r.text).slice(0, 140) || '（这条没有正文，只有标题）'}</p>
+        <div class="cmeta">${escapeHtml(r.host)} · ${r.text.length} 字</div>
+      </article>
+    `).join('')
+    const full = ARTICLES.filter((r) => r.full).length
+    document.getElementById('artCount').textContent = ARTICLES.length + ' 条（' + full + ' 条能直接读）'
+  }
+
+  function toggleSection(id){
+    const el = document.getElementById(id)
+    el.dataset.collapsed = el.dataset.collapsed === 'true' ? 'false' : 'true'
+  }
+
+  function openSheet(index){
+    const r = ARTICLES[index]
+    if (!r) return
+    lastFocus = document.activeElement
+
+    document.getElementById('sheetTitle').textContent = r.title
+    document.getElementById('sheetSub').textContent = r.src + ' · ' + r.host
+
+    const tag = document.getElementById('sheetTag')
+    tag.className = 'tag ' + (r.full ? 'full' : 'thin')
+    tag.textContent = r.full ? ('全文 ' + r.text.length + ' 字') : ('只有摘要 ' + r.text.length + ' 字')
+
+    document.getElementById('sheetWarn').innerHTML = r.full ? ''
+      : '<div class="warnline">这个来源只给了摘要，没有正文。想读完整的，点右下角「打开原页面」。</div>'
+
+    document.getElementById('sheetBody').textContent = r.text || '（这条没有正文）'
+    document.getElementById('openOrig').onclick = () => window.open(r.href, '_blank', 'noopener')
+
+    mask.dataset.open = 'true'
+    document.body.style.overflow = 'hidden'
+    document.getElementById('closeBtn').focus()
+  }
+
+  function closeSheet(){
+    mask.dataset.open = 'false'
+    document.body.style.overflow = ''
+    if (lastFocus) lastFocus.focus()
+  }
+
+  document.addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-toggle]')
+    if (toggle) { toggleSection(toggle.dataset.toggle); return }
+    const art = event.target.closest('[data-art]')
+    if (art) { openSheet(Number(art.dataset.art)); return }
+    if (event.target === mask) closeSheet()
+  })
+
+  document.getElementById('closeBtn').addEventListener('click', closeSheet)
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && mask.dataset.open === 'true') closeSheet()
+  })
+
+  document.querySelectorAll('.plat').forEach((el) => {
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.plat').forEach((o) => o.setAttribute('aria-pressed', 'false'))
+      el.setAttribute('aria-pressed', 'true')
+    })
+  })
+
+  document.getElementById('search').addEventListener('click', () => {
+    const btn = document.getElementById('search')
+    btn.disabled = true; btn.textContent = '搜索中…'
+    setTimeout(() => { btn.disabled = false; btn.textContent = '搜索'; renderArticles() }, 900)
+  })
+
+  renderHot()
+  renderArticles()
+</script>
+</body>
+</html>

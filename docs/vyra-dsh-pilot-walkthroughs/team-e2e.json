@@ -1,0 +1,21 @@
+{
+  "name": "agent team: message -> real work -> completion",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "team.op", "args": { "op": "create-team", "body": { "name": "pilot 端到端团队" } }, "capture": "tid=value.teamId", "label": "create a team (writable root required)" },
+
+    { "action": "team.op", "args": { "op": "create-task", "body": { "teamId": "$tid", "subject": "只建任务单，不派活", "description": "这条应该留在 pending：HTTP 建的任务没有 work，派不出去。" } }, "capture": "taskId=value.taskId", "label": "a task ticket carries workId null by contract" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "请用 shell 真的执行一条命令数出 C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins 下的目录数，把数字和用到的命令一起报给我。不要猜。", "idempotencyKey": "e2e-work" } }, "label": "a group message is what creates work and dispatches it" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "同键不同话", "idempotencyKey": "e2e-work" } }, "label": "same key + different text is refused", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "没有键" } }, "label": "a message without a key is refused", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "model-catalog" }, "label": "the model catalog is readable" },
+
+    { "action": "team.op", "args": { "op": "log-tail", "body": { "lines": 30 } }, "label": "the log records delivery and ack" },
+
+    { "action": "team.snapshot", "args": { "teamId": "$tid" }, "label": "snapshot the team" }
+  ]
+}

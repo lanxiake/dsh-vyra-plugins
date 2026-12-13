@@ -9,6 +9,7 @@ import {
   nameKey,
   nameProblem,
   parseMentions,
+  registerAgentIds,
   resolveAudience,
 } from '../lib/mentions.js'
 

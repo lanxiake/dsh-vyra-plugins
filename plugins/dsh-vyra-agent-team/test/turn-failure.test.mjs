@@ -18,7 +18,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { failOpenTasksOf, failedTurnsOf, turnFailureOf } from '../lib/turn-failure.js'
+import { clearMemberBlock, failOpenTasksOf, failedTurnsOf, healthyTurnOf, turnFailureOf } from '../lib/turn-failure.js'
 
 const TEAM = 't_00000001'
 const AGENT = 'a_00000001'
@@ -45,7 +45,7 @@ const payloadOf = (log) => ({ surfaceManager: { log } })
 test('★ 只认 turn/end 且 reason.kind=error；带出 message 与 code', () => {
   const seen = new Map()
   const out = failedTurnsOf(payloadOf([noise(1), turnEnd(2)]), seen, SESSION)
-  assert.deepEqual(out, [{ turn: 1, message: 'agent "x" has no provider/model', code: 'NO_ADAPTER' }])
+  assert.deepEqual(out, [{ turn: 1, message: 'agent "x" has no provider/model', code: 'NO_ADAPTER', stack: null }])
   assert.equal(seen.get(SESSION), 2)
 })
 
@@ -67,7 +67,8 @@ test('★ 同一个快照推两遍：只处理一次（按 seq 去重）', () =>
 
   // 快照里同时有旧的和新的：只交新的。
   const third = failedTurnsOf(payloadOf([turnEnd(5), turnEnd(7, 'error', '第二次失败', 2)]), seen, SESSION)
-  assert.deepEqual(third, [{ turn: 2, message: '第二次失败', code: 'NO_ADAPTER' }])
+  // 第三条 `stack: null`（宿主没给栈）—— 逐字段断言，别把"多了个排查字段"当成行为变化。
+  assert.deepEqual(third, [{ turn: 2, message: '第二次失败', code: 'NO_ADAPTER', stack: null }])
 })
 
 test('★ 去重按会话分开：另一个会话的同一个 seq 仍然要处理', () => {
@@ -133,6 +134,26 @@ function task(id, patch = {}) {
   }
 }
 
+test('★ 没有栈时**不写这个键**（`stack: undefined` 会让宿主的 lossless JSON 校验整条非法）', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  await failOpenTasksOf(rt, { teamId: TEAM, agentId: AGENT, sessionId: SESSION, message: 'x', code: null })
+  const failure = rt.team.tasks.k_a.failure
+  assert.equal('stack' in failure, false, '★ 没有栈时不能出现这个键（真机踩过：undefined 会让整条工具结果非法）')
+})
+
+test('★ 有栈时落进 `failure.stack`（面板与日志都能看到"在哪炸的"）', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  await failOpenTasksOf(rt, {
+    teamId: TEAM, agentId: AGENT, sessionId: SESSION,
+    message: "Cannot read properties of undefined (reading 'kind')", code: null,
+    stack: '    at group (/app/dsh/session.js:120:9)',
+  })
+  assert.match(String(rt.team.tasks.k_a.failure.stack), /session\.js:120/)
+})
+
+/**
+ * ★ 这条会话上的 in_progress / claimed → failed，并结算它那条 work
+ */
 test('★ 这条会话上的 in_progress / claimed → failed，并结算它那条 work', async () => {
   const rt = makeRt({
     k_a: task('k_a'),
@@ -210,7 +231,45 @@ test('★ turnFailureOf：单条 turn/end 事件（宿主 `session/event` 的真
     seq: 42,
     data: { turn: 3, reason: { kind: 'error', error: { message: 'agent "x" has no provider/model', code: 'NO_ADAPTER' } } },
   })
-  assert.deepEqual(failure, { turn: 3, message: 'agent "x" has no provider/model', code: 'NO_ADAPTER' })
+  // `stack: null` = 宿主这一轮没给栈。栈只是排查用的附加信息，不是判据。
+  assert.deepEqual(failure, { turn: 3, message: 'agent "x" has no provider/model', code: 'NO_ADAPTER', stack: null })
+})
+
+/**
+ * ★ 宿主给的栈要留下来（真机 e2e t02 抖动逼出来的）。
+ *
+ * 那一轮 `failure.message` 是 `Cannot read properties of undefined (reading 'kind')`
+ * —— 只知道结果、不知道位置。本插件里所有 `.kind` 读点都有 `isRecord` 护栏，光看代码
+ * 推不出来是谁读的；而宿主的 `reason.error` 里一直带着 `stack`，丢掉它等于把唯一的
+ * 证据扔了。
+ */
+test('★ 宿主给了 stack 就留下来（message 说不了"在哪炸的"，栈能）', () => {
+  const stack = [
+    'TypeError: Cannot read properties of undefined (reading \'kind\')',
+    '    at group (/app/dsh/session.js:120:9)',
+    '    at next (/app/dsh/run.js:44:5)',
+  ].join('\n')
+  const failure = turnFailureOf({
+    type: 'turn/end',
+    seq: 9,
+    data: { turn: 1, reason: { kind: 'error', error: { message: 'boom', code: null, stack } } },
+  })
+  assert.ok(failure !== null)
+  assert.match(String(failure.stack), /session\.js:120/, '★ 调用帧要在（那是唯一能定位的东西）')
+  // 第一行 `Error: message` 不重复留（它已经单独存在 `failure.message` 里）。
+  assert.doesNotMatch(String(failure.stack), /^TypeError:/u, '错误标题行不重复')
+})
+
+test('★ 栈太长只留前几行（不撑大名册、不刷屏日志）', () => {
+  const frames = Array.from({ length: 40 }, (_, i) => `    at f${i} (/app/x.js:${i}:1)`)
+  const failure = turnFailureOf({
+    type: 'turn/end',
+    seq: 9,
+    data: { turn: 1, reason: { kind: 'error', error: { message: 'boom', stack: ['Error: boom', ...frames].join('\n') } } },
+  })
+  const lines = String(failure.stack).split('\n')
+  assert.equal(lines.length, 8, `最多 8 行，实际 ${lines.length}`)
+  assert.match(lines[0], /f0/, '留的是**最早**的帧（最靠近出错点）')
 })
 
 test('★ turnFailureOf：正常结束 / 用户中止 / 别的事件类型都不算失败', () => {
@@ -220,4 +279,96 @@ test('★ turnFailureOf：正常结束 / 用户中止 / 别的事件类型都不
   assert.equal(turnFailureOf({ type: 'step/end', seq: 1, data: {} }), null)
   assert.equal(turnFailureOf({ type: 'turn/end', seq: 1, data: { reason: { kind: 'error' } } })?.message, '模型这一轮报错退出（宿主没有给出原因）')
   for (const bad of [null, undefined, 42, 'x', []]) assert.equal(turnFailureOf(bad), null)
+})
+
+// ---------------------------------------------------------------------------
+// P2 / §12.1 失败分类 → 成员状态
+// ---------------------------------------------------------------------------
+
+test('★ “没配模型”的报错 → 成员被标 blocked（不是死了，是待修）', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  const outcome = await failOpenTasksOf(rt, {
+    teamId: TEAM, agentId: AGENT, sessionId: SESSION,
+    message: 'agent "x" has no provider/model', code: 'NO_ADAPTER',
+  })
+  assert.deepEqual(outcome.failed, ['k_a'])
+  assert.equal(outcome.verdict.class, 'needs-user')
+  assert.equal(outcome.memberBlocked, true, '★ 这类错要标阻塞')
+  const record = rt.team.agents[AGENT]
+  assert.ok(record.blocked !== undefined && record.blocked !== null, '★ blocked 标记要落盘')
+  assert.match(record.blocked.reason, /用户|设置/u, '原因要能告诉人去哪修')
+  assert.equal(rt.team.tasks.k_a.status, 'failed')
+  assert.equal(rt.team.tasks.k_a.failure.code, 'needs-user', '★ 任务上也要带上分类')
+  assert.equal(rt.team.tasks.k_a.failure.failureClass, 'needs-user')
+})
+
+test('★ 限流 / 超时 → 只让这一轮失败，**绝不锁成员**', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  const outcome = await failOpenTasksOf(rt, {
+    teamId: TEAM, agentId: AGENT, sessionId: SESSION,
+    message: 'Rate limit exceeded, please retry', code: '429',
+  })
+  assert.deepEqual(outcome.failed, ['k_a'])
+  assert.equal(outcome.verdict.class, 'transient')
+  assert.equal(outcome.memberBlocked, false, '★ 限流不能把成员锁上')
+  const record = rt.team.agents[AGENT]
+  assert.equal(record.blocked, undefined, '★ 不该有 blocked')
+  assert.equal(rt.team.tasks.k_a.failure.code, 'transient')
+})
+
+test('★ 跑飞（连续错步）→ 标 paused，但**不**阻塞', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  const outcome = await failOpenTasksOf(rt, {
+    teamId: TEAM, agentId: AGENT, sessionId: SESSION,
+    message: 'Maximum number of steps exceeded', code: null,
+  })
+  assert.equal(outcome.verdict.class, 'runaway')
+  assert.equal(outcome.memberPaused, true)
+  assert.equal(outcome.memberBlocked, false)
+  const record = rt.team.agents[AGENT]
+  assert.ok(record.paused !== undefined && record.paused !== null, '★ paused 标记要落盘')
+  assert.equal(record.blocked, undefined, 'paused 不是 blocked：它不是用户没配东西')
+})
+
+test('★ 认不出来的报错 → 什么标记都不加（不该因为认不出就惩罚一个正常成员）', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  const outcome = await failOpenTasksOf(rt, {
+    teamId: TEAM, agentId: AGENT, sessionId: SESSION,
+    message: 'TypeError: cannot read properties of undefined', code: null,
+  })
+  assert.equal(outcome.verdict.class, 'unknown')
+  assert.equal(outcome.memberBlocked, false)
+  assert.equal(outcome.memberPaused, false)
+  const record = rt.team.agents[AGENT]
+  assert.equal(record.blocked, undefined)
+  assert.equal(record.paused, undefined)
+})
+
+test('★ 自愈：一轮正常结束 → blocked / paused 都被清掉', async () => {
+  const rt = makeRt({ k_a: task('k_a', { status: 'completed' }) })
+  rt.team.agents[AGENT] = {
+    id: AGENT,
+    blocked: { reason: '需要填 key', at: 1 },
+    paused: { reason: '跑飞', at: 2 },
+  }
+  const cleared = await clearMemberBlock(rt, { teamId: TEAM, agentId: AGENT })
+  assert.equal(cleared, 'blocked+paused')
+  assert.equal(rt.team.agents[AGENT].blocked, undefined, '★ 修好了就该自己解开')
+  assert.equal(rt.team.agents[AGENT].paused, undefined)
+})
+
+test('clearMemberBlock：没有标记时什么都不做（返 null）', async () => {
+  const rt = makeRt({ k_a: task('k_a') })
+  assert.equal(await clearMemberBlock(rt, { teamId: TEAM, agentId: AGENT }), null)
+  assert.equal(await clearMemberBlock(rt, { teamId: TEAM, agentId: 'a_nobody' }), null)
+  assert.equal(await clearMemberBlock(rt, null), null)
+})
+
+test('★ healthyTurnOf：只有 stop / tool-calls 算“正常跑完”', () => {
+  assert.equal(healthyTurnOf(turnEnd(1, 'stop')), true)
+  assert.equal(healthyTurnOf(turnEnd(1, 'tool-calls')), true)
+  assert.equal(healthyTurnOf(turnEnd(1, 'error')), false, '★ 报错结束不算证据')
+  assert.equal(healthyTurnOf(turnEnd(1, 'aborted')), false, '用户中断不算跑完')
+  assert.equal(healthyTurnOf(null), false)
+  assert.equal(healthyTurnOf({ type: 'turn/end' }), false)
 })

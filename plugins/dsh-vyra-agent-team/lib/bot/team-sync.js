@@ -26,7 +26,7 @@
  *
  * @module dsh-vyra-agent-team/bot/team-sync
  */
-import { __addAgent } from '../state/team.js'
+import { __addAgent, agentFieldsFromBot } from '../state/team.js'
 import { statusFromTasks } from '../tasks.js'
 import { listBots, newBot, writeBot } from './store.js'
 
@@ -64,7 +64,16 @@ export function defaultPersonaFor(name, role = '') {
 }
 
 /**
- * 一个 Bot 记录 → 名册成员字段（只写名册认的那些）。
+ * 一个 Bot 记录 → 名册成员字段。
+ *
+ * ★ 2026-12-11：字段清单**不再从这里维护**，改由 `state/team.js` 的
+ * `AGENT_FIELDS` 单点声明（`agentFieldsFromBot`）。原先这里是第二张表，
+ * `duty` 加进来时就被漏掉了一次 —— 桥接层有一份、构造层有另一份，
+ * 两边不一致的后果是"Bot 上配了、名册里恒为 null"。
+ *
+ * 这里只补两个**只有本函数才知道**的派生值：`id`（新建的 agentId）与
+ * `isLead`（由调用方按 leadId 判）。
+ *
  * @param {object} bot
  * @param {string} agentId
  * @returns {object}
@@ -73,13 +82,9 @@ function agentFieldsOf(bot, agentId) {
   return {
     id: agentId,
     name: String(bot.name),
-    role: typeof bot.role === 'string' ? bot.role : '',
+    ...agentFieldsFromBot(bot),
+    // 人设不能空：`materialize` 会以 `empty-persona` 拒绝没有身份的成员。
     persona: filled(bot.persona) ? bot.persona : defaultPersonaFor(bot.name, bot.role),
-    capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
-    denyTools: Array.isArray(bot.denyTools) ? [...bot.denyTools] : [],
-    skills: Array.isArray(bot.skills) ? [...bot.skills] : [],
-    model: isRecord(bot.model) ? bot.model : null,
-    reasoningEffort: typeof bot.reasoningEffort === 'string' ? bot.reasoningEffort : null,
   }
 }
 
@@ -133,9 +138,27 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
         const added = __addAgent(fresh, { ...fields, isLead: fresh.leadId === agentId || bot.isDefault === true })
         if (added.ok !== true) throw Object.assign(new Error(`名册拒绝新增 ${agentId}：${added.reason}`), { code: added.reason })
       } else if (current.status !== 'removed') {
-        // 只覆盖"用户可编辑"的字段；`sessionId` / `status` / `runtimeSetup` 是运行态，不能碰。
+        /**
+         * 只覆盖"用户可编辑"的字段；`sessionId` / `status` / `runtimeSetup` 是运行态，不能碰。
+         *
+         * ★ 能力 / 技能 / 屏蔽工具也要比（用户 2026-12-05）。
+         *
+         * 以前这里只比 name/role/persona/model —— 用户在面板上勾了「文件读写」，Bot 文件
+         * 改了、名册没改，而 `materialize` 读的是**名册**，于是"勾了也不生效"，而且
+         * `needsRematerialize` 拿名册的旧 `capabilityIds` 比，永远判"没变"，连重建都不触发。
+         *
+         * 比较用集合（排序后拼串）：声明顺序不是定义的一部分，拖一下勾选顺序不该算改动。
+         */
+        const sameList = (left, right) => {
+          const a = [...new Set(Array.isArray(left) ? left : [])].sort()
+          const b = [...new Set(Array.isArray(right) ? right : [])].sort()
+          return a.length === b.length && a.every((item, index) => item === b[index])
+        }
         if (current.name !== fields.name || current.role !== fields.role || current.persona !== fields.persona
-          || current.model !== fields.model || current.reasoningEffort !== fields.reasoningEffort) {
+          || current.model !== fields.model || current.reasoningEffort !== fields.reasoningEffort
+          || !sameList(current.capabilities, fields.capabilities)
+          || !sameList(current.skills, fields.skills)
+          || !sameList(current.denyTools, fields.denyTools)) {
           fresh.agents[agentId] = {
             ...current,
             name: fields.name,
@@ -143,6 +166,9 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
             persona: fields.persona,
             model: fields.model,
             reasoningEffort: fields.reasoningEffort,
+            capabilities: [...fields.capabilities],
+            skills: [...fields.skills],
+            denyTools: [...fields.denyTools],
           }
         }
       } else {
@@ -158,7 +184,19 @@ export async function bridgeBotToTeam(rt, teamId, bot) {
   // Bot 侧补 `teamIds`（双向可查）。失败不拦：团队侧已经写进去了。
   if (!Array.isArray(bot.teamIds) || !bot.teamIds.includes(teamId)) {
     try {
-      await rt.writeBot(botId, { ...bot, teamIds: [...new Set([...(Array.isArray(bot.teamIds) ? bot.teamIds : []), teamId])] })
+      /**
+       * ★ 用**调用方给的那一份**（`bot`）作底，不要用刚读出来的旧记录。
+       *
+       * `bridgeBotToTeam(rt, teamId, bot)` 的第三个参数常常是调用方刚改过、还没落盘的一份
+       * （`e2e-multi-task` / 真机都是"`writeBot` 设完模型与并发上限 → 立刻 bridge"）。
+       * 如果这里用 `readBot` 读到的那份当底，`...bot` 展开的就是旧值，会把刚设好的
+       * `maxConcurrentTasks` 一起盖回去 —— 表现是"上限设了 4，调度器永远按 1 判"，
+       * 第二条活开始全部停在 `pending`。
+       */
+      const latest = await rt.readBot(botId).catch(() => null)
+      const base = latest !== null && typeof latest === 'object' ? latest : bot
+      const merged = { ...base, ...bot, teamIds: [...new Set([...(Array.isArray(bot.teamIds) ? bot.teamIds : []), teamId])] }
+      await rt.writeBot(botId, merged)
     } catch {
       // 归属是方便，不是权威。
     }

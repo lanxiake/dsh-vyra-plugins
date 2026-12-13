@@ -1,8 +1,8 @@
 import { TelegramConfigStore } from '../../../../src/channels/telegram/config-store.mjs';
-import { TelegramHarnessClient } from '../../../../src/channels/telegram/harness-client.mjs';
+import { HarnessClient } from '../../../../src/channels/shared/harness-client.mjs';
 import { TelegramController } from '../../../../src/channels/telegram/telegram-controller.mjs';
 import { TelegramRuntime } from '../../../../src/channels/telegram/telegram-runtime.mjs';
-import { TelegramStateStore } from '../../../../src/channels/telegram/state-store.mjs';
+import { ConversationStateStore } from '../../../../src/channels/shared/conversation-state-store.mjs';
 import { createTelegramVoiceTranscriber } from '../../../../src/channels/telegram/voice.mjs';
 import { createTokenProductionController } from '../shared/production.mjs';
 
@@ -12,8 +12,8 @@ export function createProductionController(ctx, config = {}, internals = {}) {
   return createTokenProductionController(ctx, config, internals, {
     channel: 'telegram',
     ConfigStore: TelegramConfigStore,
-    StateStore: TelegramStateStore,
-    HarnessClient: TelegramHarnessClient,
+    StateStore: ConversationStateStore,
+    HarnessClient: HarnessClient,
     Controller: TelegramController,
     Runtime: TelegramRuntime,
     // The per-group reply rules list chats from the shared group archive.

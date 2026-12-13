@@ -169,7 +169,8 @@ import { readFileSync, rmSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
-import { createGroup } from './lib/group.js'
+import { createGroup, createGroupChannel } from './lib/group.js'
+import { dispatchMentionedInStep } from './lib/mention-dispatch.js'
 import { createRegistry } from './lib/bot/registry.js'
 import { createIdentityResolver, installIdentitySection } from './lib/bot/identity-section.js'
 import { migrateOnStartup } from './lib/bot/migrate.js'
@@ -178,7 +179,12 @@ import { deleteBot, listBots, readBot, writeBot } from './lib/bot/store.js'
 import { listTasks } from './lib/bot/tasks.js'
 import { spawnTaskSession } from './lib/bot/spawn.js'
 import { createScheduler, keysDoNotCollide } from './lib/scheduler.js'
-import { failOpenTasksOf, failedTurnsOf, turnFailureOf } from './lib/turn-failure.js'
+import { clearMemberBlock, failOpenTasksOf, failStalledTasks, failedTurnsOf, healthyTurnOf, stallOf, turnFailureOf, STALL_THRESHOLD_MS } from './lib/turn-failure.js'
+import { createAckHandler } from './lib/ack-delivery.js'
+import { collectIdleCandidates, releaseIdleSessions } from './lib/idle-release.js'
+import { DEFAULT_IDLE_MS, pickReleasable } from './lib/idle-sessions.js'
+import { dueMembers, dutyMessage } from './lib/duty.js'
+import { materialize } from './lib/members/materialize.js'
 import { createAssembleHook } from './lib/session/assemble-hook.js'
 import { createLog, readLogTail } from './lib/log.js'
 import { openDb } from './lib/state/db.js'
@@ -632,6 +638,16 @@ export function apply(ctx, config = {}) {
   /** 最近一次建索引时读到的 Bot / 任务（给快照与身份段用，免二次读盘）。 */
   let sessionIndexBots = []
   let sessionIndexTasks = []
+  /**
+   * 本进程"确定读过/写过"的 Bot 记录（`botId → Bot`）。
+   *
+   * `rt.botOf` 的慢路径：索引是按 TTL 重建的，刚 `writeBot` 完的那一刻它是旧值。
+   * 并发名额（`concurrencyLimitOf`）与派活判断都吃这个值，差一拍就是"上限设了 4，
+   * 实际只跑 1 条"。写时更新比等索引刷新更可靠，而 Bot 记录只可能被我们自己的
+   * `writeBot` 改（别的窗口改会通过 `readBot` 回填）。
+   * @type {Map<string, object>}
+   */
+  const botsKnown = new Map()
   /** 上一次重建 `sessionIndex` 的时间（`rt.now()`）；`NaN` 表示还没建过。 */
   let sessionIndexAt = Number.NaN
   /** 重建的串行队列（见 {@link rebuildSessionIndex}）。 */
@@ -1057,34 +1073,62 @@ export function apply(ctx, config = {}) {
      */
     botsSnapshot: () => ({ bots: sessionIndexBots }),
     /**
-     * ★ M3：「这个成员对应的 Bot 是什么」—— **同步**。
+     * 成员 → Bot 记录（**同步**，锁内调用也不等 IO）。
      *
-     * `group.js` 的补单要在**团队锁内**决定"这一轮最多补几条"，那里不能 `await` 读盘，
-     * 更不能去摸第二个目录（两把锁互相等是最难查的挂死）。所以这里读的是最近一次建索引
-     * 已经读进来的那份 `sessionIndexBots`：代价是慢一拍，换来的是锁内零 IO。
+     * ## 两段来源，缺一不可
      *
-     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种都试 —— 与
-     * `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
+     * 1. **内存索引**（`sessionIndexBots`）：快路径。每次 `locate` 重建索引时刷新，
+     *    TTL 2 秒。锁内零 IO 是这个接口存在的理由。
+     * 2. **这里自己维护的一份"读过的 Bot"缓存**：慢路径。刚 `writeBot` 完（新建 Bot、
+     *    改并发上限）而索引还没重建时，快路径给的是**旧值或空**。
+     *
+     * ## 为什么第 2 段必须存在（真机与 e2e 一起踩到的）
+     *
+     * `rt.botOf` 的消费方拿它当"唯一真相"用：`scheduler.js` 的 `concurrencyLimitOf`
+     * 决定这个成员能并行几条，`lead.js` 的 `team_delegate` 决定"派还是不派"。
+     * 缓存还没刷新时它们一律回落成 1 —— 于是刚把上限调成 4 的 Bot，第 2 条活就被判
+     * "忙"、第三条被判"忙"，全部停在 `pending`，界面表现是"一个 Bot 永远只干一件"。
+     *
+     * `e2e-multi-task` 的红就是这条（3 条任务只有 1 条在跑）。
+     *
+     * 所以 `writeBot` 成功之后把新记录写进这份缓存；`readBot` 成功之后也回填一份。
+     * 它是**写时更新**的（不是 TTL），因为 Bot 记录只可能被我们自己的 `writeBot` 改。
+     *
+     * 名册 id（`a_xxx`）与 Bot id（`b_xxx`）是两套命名，所以两种候选都试 ——
+     * 与 `lib/tools/member.js` 的 `botIdCandidatesOf` 同一个道理。
      *
      * @param {string} teamId
-     * @param {string} agentId - 名册里的成员 id
+     * @param {string} agentId
      * @returns {object | undefined} 找不到就 undefined（调用方按"名额 1"处理）
      */
     botOf: (teamId, agentId) => {
       void teamId
       if (typeof agentId !== 'string' || agentId === '') return undefined
-      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
       const candidates = agentId.startsWith('a_') ? [`b_${agentId.slice(2)}`, agentId] : [agentId]
+      // ① 慢路径优先：这是本进程里最新一次"我们知道的那个 Bot 记录"。
+      for (const botId of candidates) {
+        const known = botsKnown.get(botId)
+        if (known !== undefined) return known
+      }
+      // ② 快路径：索引里那份（可能是 TTL 内的旧值，但至少是盘上真读过的）。
+      const bots = Array.isArray(sessionIndexBots) ? sessionIndexBots : []
       for (const botId of candidates) {
         const bot = bots.find((entry) => entry?.id === botId)
         if (bot !== undefined) return bot
       }
       return undefined
     },
-    readBot: (botId) => readBot(root, botId),
+    readBot: async (botId) => {
+      const bot = await readBot(root, botId)
+      if (bot !== null && typeof bot === 'object' && typeof bot.id === 'string') botsKnown.set(bot.id, bot)
+      return bot
+    },
     writeBot: async (botId, bot) => {
       const result = await writeBot(root, botId, bot)
       invalidateSessionIndex()
+      // ★ 让 `rt.botOf` 立刻看到新值（并发上限就在这条记录里）。不做这一步的话，
+      //   刚把上限调成 4 的 Bot 在索引刷新前仍按 1 判，第 2 条活直接进队列。
+      if (bot !== null && typeof bot === 'object' && typeof bot.id === 'string') botsKnown.set(bot.id, bot)
       // ★ 快照的同步源必须跟着写一起变。`botsSnapshot()` 读的是 `sessionIndexBots`，
       //   而它平时只在 `rebuildSessionIndex`（最多 2 秒 TTL）里刷新 —— 面板建完 Bot
       //   立刻 `bump` 时如果索引还没重建，概览上就少一张卡（真机表现为"新建了不出现"）。
@@ -1414,7 +1458,21 @@ export function apply(ctx, config = {}) {
   // ── ⑤ 模块装配（顺序即依赖方向） ───────────────────────────────────────────────
   let scheduler = null
   try {
+    /**
+     * ★ 把"开任务会话"的接缝交给调度器。
+     *
+     * 不传的话 `dispatchOnce` 一律回落到"复用成员的前台会话"（老装配语义）：一个 Bot
+     * 名下 3 条任务全投进**同一条**会话 —— 宿主要么把它们串成三轮（表现是"只跑了 1 条"），
+     * 要么并发塞进同一个 inbox。这正是 `e2e-multi-task` 长期红的原因：
+     *
+     *   works = [running, queued, queued]  三单都有 work，只有一条在跑
+     *
+     * `rt.spawnTaskSession` 已经在上面定义好了（它就是 receiver 里那一份），这里只是
+     * 把引用交过去。**注意顺序**：调度器创建必须晚于 `rt.spawnTaskSession` 的赋值。
+     */
     scheduler = createScheduler(rt)
+    // 兜底：装配顺序若被后人调换，`createScheduler` 里那份 `input.spawnSession` 是 undefined，
+    // 那就让调度器每次派单时**现取** `rt.spawnTaskSession`（见 scheduler.js 的 openSessionFor）。
     rt.scheduler = scheduler
     // 装配期自检（Task 14 §8-7）：串行通道 key 不能撞团队锁 key。用**真实**的团队 id 与成员
     // id 去试（拿固定的 't_00000000'/'a_00000000' 形状去试是恒真，等于没检）。机制本身要
@@ -1527,6 +1585,43 @@ export function apply(ctx, config = {}) {
 
   // ── ⑥ 事件接线 + 卸载 ─────────────────────────────────────────────────────────
   /**
+   * 闲置会话释放的定时器句柄（P2 / Q1）。
+   *
+   * ⚠️ **必须声明在 `apply` 作用域**，不能挨着它下面的 `onAgentStatus`。
+   * `onAgentStatus` 是**函数体**：写在那里面等于声明了一个局部变量，而真正的
+   * 赋值/清理在 `ctx.effect`（`apply` 作用域）里 —— 那里读到的 `idleTimer` 根本
+   * 不存在，于是插件在 `apply` 阶段直接抛
+   * `ReferenceError: idleTimer is not defined`，整个 agent-team 起不来（真机现象：
+   * 团队面板空、所有 `/api/agent-team/*` 回 401）。2026-12-06 深测踩到。
+   */
+  let idleTimer = null
+  /**
+   * 停滞任务收尾的定时器句柄。
+   *
+   * 与 `idleTimer` 一样**必须声明在 `apply` 作用域**：写在 `ctx.effect` 的回调里会让
+   * 卸载那边读到 `undefined`（`idleTimer` 当初就是这么炸的，见上一段注释）。
+   */
+  let stallTimer = null
+  /**
+   * 常驻岗位心跳的定时器句柄（2026-12-11）。
+   *
+   * 与前两个同理，必须声明在 `apply` 作用域：卸载那边要能读到它。
+   */
+  let dutyTimer = null
+  /** 心跳"只读被拦"的日志节流时刻（避免每分钟一条）。 */
+  let lastDutySkipLogAt = 0
+  /**
+   * 每个成员上一次心跳的时刻（`agentId → 毫秒`）。
+   *
+   * ★ 为什么放在**内存**里、不写名册：
+   *
+   * 它是纯粹的运行期节拍，写盘会带来两个坏处 —— ① 每 5 分钟多一次写，与别的窗口抢写权；
+   * ② 重启后"上次心跳"变成陈旧值，可能让刚起来的成员立刻被叫醒（也可以说等一拍更好，
+   * 但不该由磁盘上的旧时间决定）。宿主重启后内存归零 = 所有岗位立刻到期一次，
+   * 这正好是"起来后先巡一遍"想要的行为。
+   */
+  const lastBeat = new Map()
+  /**
    * 一个 `agent/status` 边。
    *
    * 顺序不可换（Task 15 §9.1，以它为准而不是计划 Task 18 Step 1 第 3 条）：先 `onIdleEdge`
@@ -1590,8 +1685,17 @@ export function apply(ctx, config = {}) {
   let offStatus = () => undefined
   /** `system-prompt/assemble` 监听解绑函数（同上）。 */
   let offAssemble = () => undefined
-  /** `session/event` 监听解绑函数。 */
+  /** `session/event` 监听解绑函数（失败收尾）。 */
   let offSession = () => undefined
+  /** `session/event` 监听解绑函数（入模确认，P2）。 */
+  let offAck = () => undefined
+  /**
+   * `agent/pre-step` 解绑函数（普通会话 `@` 派活）。
+   *
+   * 与上面几个一样**必须先声明再赋值**：`ctx.effect` 的回调可能在注册失败时直接抛，
+   * 那时卸载路径读到的必须是这个安全默认值，而不是 `undefined`（读 `undefined()` 会二次崩）。
+   */
+  let offPreStep = () => undefined
   /**
    * 每个会话已处理到哪个 `seq`。
    *
@@ -1627,6 +1731,22 @@ export function apply(ctx, config = {}) {
     if (disposed) return
     const sessionId = sessionIdOfEvent(session) ?? sessionIdOfEvent(event)
     if (sessionId === null || failingSessions.has(sessionId)) return
+    // ★ P2 / 规格 §12.1 最后一行「用户修好即自愈」：一轮**正常结束**就说明凭据/模型/
+    //   余额至少现在是对的，把之前的 `blocked` / `paused` 标记清掉。
+    //   判据只看"真的跑完了"，不看用户点了什么 —— 按钮可以在没修好的时候被点。
+    const stopped = healthyTurnOf(event)
+    if (stopped) {
+      void (async () => {
+        try {
+          const where = await rt.locate(sessionId)
+          if (where === null) return
+          const cleared = await clearMemberBlock(rt, where)
+          if (cleared !== null) log.log('info', 'turn.recovered', { team: where.teamId, agent: where.agentId, was: cleared })
+        } catch {
+          // 清除失败不影响这一轮；下一次正常结束还会再试。
+        }
+      })()
+    }
     // 现行形状：单条事件。旧形状：整快照。两种都交给 `turnFailureOf` 判。
     const failures = event === undefined
       ? failedTurnsOf(session, seenTurnSeq, sessionId)
@@ -1644,6 +1764,7 @@ export function apply(ctx, config = {}) {
             sessionId,
             message: failure.message,
             code: failure.code,
+            stack: failure.stack ?? null,
           })
           if (outcome.failed.length === 0) continue
           log.log('error', 'turn.failed', {
@@ -1654,9 +1775,17 @@ export function apply(ctx, config = {}) {
             tasks: outcome.failed,
             code: failure.code,
             message: failure.message,
+            failureClass: outcome.verdict?.class ?? null,
+            memberBlocked: outcome.memberBlocked === true,
+            memberPaused: outcome.memberPaused === true,
+            // ★ 栈进日志：`message` 只有一句"读 undefined 的 kind"，没有栈就无从定位。
+            ...(failure.stack === null || failure.stack === undefined ? {} : { stack: failure.stack }),
           })
           // 名额释放了就叫醒一次：可能还有排队任务等着派。
-          kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
+          // ★ 但**被封锁的成员不要叫醒** —— 调度器会拒（`blocked` 闸），叫醒只是空跑。
+          if (outcome.memberBlocked !== true) {
+            kickWithoutAwait(scheduler, where.teamId, where.agentId, kickHook)
+          }
         }
       } catch (error) {
         warn(`处理轮次失败时出错（不影响其它链路）：${String(error?.message ?? error)}`)
@@ -1676,6 +1805,28 @@ export function apply(ctx, config = {}) {
     offAssemble = subscribeAssemble(ctx, createAssembleHook(rt), warn)
     // ★ 轮次失败 → 任务失败（用户 2026-12-04：进行中的任务失败了要自己停止并报错）。
     offSession = subscribeSessionEvent(ctx, onSessionEvent, warn)
+    // ★ 2026-12-08：**普通会话里的 `@Agent` 真的派给团队**。
+    //   以前只在面板群聊输入框里有效；普通会话里 `@` 只是把名字塞进 prompt，
+    //   由当前会话的 Agent 自己答完。这条订阅是唯一的"消息进模型之前"的介入点。
+    offPreStep = subscribePreStep(ctx, rt, warn, log)
+
+    // ★ P2：**入模确认**（`acked_at`）。投递层能证明的最强事实是"宿主接受了"，而
+    //   "模型真的读到了"只有会话日志里的 `user/message` 能证明 —— 两者之间的窗口
+    //   正是重启对账误判的根源（见 `lib/ack-delivery.js` 头部）。
+    //   与上面那条订阅**分开挂**：一条的异常不该让另一条不工作（两条各自 try）。
+    offAck = subscribeSessionEvent(ctx, createAckHandler({
+      db: () => rt.db(),
+      sessionIdOf: (payload) => sessionIdOfEvent(payload),
+      onAcked: (info) => {
+        log.log(info.alreadyAcked === true ? 'debug' : 'info', 'delivery.acked', {
+          work: info.workId,
+          inbox: info.inboxId,
+          session: info.sessionId,
+          seq: info.seq,
+          ...(info.alreadyAcked === true ? { repeat: true } : {}),
+        })
+      },
+    }), warn)
 
     // ★ M1：Bot 身份段。每轮按 `context.agent.id` 现算"我是哪个 Bot"。
     //   与上面那个 assemble 钩子是**两件事**：钩子管"把工具补上"，这一段管"知道自己是谁"。
@@ -1747,6 +1898,148 @@ export function apply(ctx, config = {}) {
     }, retryMs)
     if (timer !== null && typeof timer.unref === 'function') timer.unref()
 
+    /**
+     * ★ P2 / Q1：**闲置任务会话释放**的定时器（与上面那个写权重试**分开**一条）。
+     *
+     * 为什么不搭在上面那条：那条只在"当前只读"时才动，写权在手时它是一个空转的 tick。
+     * 而释放会话恰恰只在**能写**（手里有写权）时才该做 —— 它是写名册的操作。
+     *
+     * 周期比阈值短得多（10 分钟扫一次、30 分钟才够格）：扫描很便宜（只读名册 + 任务目录），
+     * 而"够格"由 `idle-sessions.js` 判。测试可以注入 `config.setInterval` 手摇。
+     */
+    const sweepMs = Number.isFinite(config.sessionSweepMs) && config.sessionSweepMs >= 1000
+      ? config.sessionSweepMs
+      : 10 * 60 * 1000
+    // ★ 用独立的接缝：`config.setInterval` 已经被“写权重试”那条占用，而它的用例假设
+    //   那个替身**只有一个回调**（手摇一次就是一次写权重试）。把闲置扫描塞进同一个
+    //   替身会让那条用例手摇一次跑两件事，它就测不准了。
+    // ⚠️ 默认**不**挂：它是一个低频扫描，而宿主的生命周期里多一个定时器就多一份“
+    //   谁在哪一秒动了什么”的不确定性。所以只有配置里**显式给了**
+    //   `sessionSweepMs` 才挂；没给就完全不跑。这也让既有用例不受影响（它们
+    //   从来不会注入这个键）。
+    if (Number.isFinite(config.sessionSweepMs) && config.sessionSweepMs >= 1000) {
+      const everyIdle = typeof config.sessionSetInterval === 'function' ? config.sessionSetInterval : every
+      idleTimer = everyIdle(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) return
+        // ★ 这里**只**做闲置会话释放：停滞收尾有它自己的定时器（上面那条），不共用。
+        //   把两件事塞进同一个回调会让测试注入的替身"手摇一次跑两件事"，
+        //   而那条写权重试的用例假设替身只有一个回调（真机踩过：它当场红）。
+        void sweepIdleSessions({ rt, config, log }).catch(() => undefined)
+      }, sweepMs)
+      if (idleTimer !== null && typeof idleTimer.unref === 'function') idleTimer.unref()
+    }
+
+    /**
+     * ★ **常驻岗位心跳**（2026-12-11 用户要求：Agent 要"持续运行"，能自己干活、
+     * 主动通过 IM 找他）。
+     *
+     * ## 为什么是定时器而不是"常驻循环"
+     *
+     * 宿主的 Agent 是回合制的：投一条消息 → 跑一个 turn → `idle`。硬造一个
+     * `while(true)` 会跟宿主的 inbox / 租约 / 写权打架。所以诚实的做法是**心跳**：
+     * 每隔一会儿叫醒一次，让它跑一轮巡检，跑完照常歇下。
+     *
+     * 效果上就是"持续在岗"——两轮之间那个空档是"歇一下"，不是"下班了"。
+     *
+     * ## 和那两个定时器的区别
+     *
+     * | 定时器 | 做什么 | 默认 |
+     * |---|---|---|
+     * | 写权重试 | 对方退出后接管写盘 | 挂 |
+     * | 停滞收尾 | 卡死的任务标记失败 | 挂 |
+     * | 闲置释放 | 收掉 N 分钟没动静的任务会话 | **不挂** |
+     * | 岗位心跳 | 叫醒有 `duty` 的成员去巡检 | **看有没有岗位** |
+     *
+     * ★ 这个定时器与上面那几个**不同**：它不是"维护性扫描"，而是**产品功能**。
+     * 所以它的挂载条件是"名册上有没有带 `duty` 的成员"，而不是某个配置键。
+     * 没有岗位时它根本不挂 —— 对你现在的团队就是零开销。
+     */
+    const dutyEveryMs = Number.isFinite(config.dutyTickMs) && config.dutyTickMs >= 5000
+      ? config.dutyTickMs
+      : DUTY_TICK_MS
+    /**
+     * ★ 用**独立的**接缝 `config.dutySetInterval`，不共用 `config.setInterval`。
+     *
+     * 原因与 `sessionSetInterval` 完全相同（见上面那段注释，真机踩过一次）：
+     * 那条写权重试的用例假设替身**只有一个回调**，手摇一次就跑一次重试。
+     * 把心跳塞进同一个替身，它手摇一次会跑两件事，用例当场红。
+     */
+    {
+      const everyDuty = typeof config.dutySetInterval === 'function'
+        ? config.dutySetInterval
+        // ★ 回落用**真实** `setInterval`，不回落到 `every`：`every` 在测试里是
+        //   `config.setInterval` 的替身，共用它会让"手摇一次 = 只跑写权重试"失效。
+        //   测试若想手摇心跳，显式注入 `dutySetInterval`。
+        : setInterval
+      /**
+       * 每拍都重新读名册再决定 —— 不缓存"有没有岗位"。
+       *
+       * 理由：用户随时可能给某个成员加上/去掉岗位，而心跳间隔可能是 5 分钟。
+       * 缓存这个判断会让"刚加上的岗位"最长等一整拍才生效，看起来像没生效。
+       */
+      dutyTimer = everyDuty(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) {
+          // 只读窗口每分钟一拍，不该刷屏；但**一次都不写**会让"心跳没跑"与
+          // "心跳跑了但被只读拦住"在日志上完全无法区分。所以节流记一条。
+          const now = Date.now()
+          if (now - (lastDutySkipLogAt ?? 0) > 30 * 60 * 1000) {
+            lastDutySkipLogAt = now
+            log.log('info', 'duty.skip-tick', { reason: 'read-only' })
+          }
+          return
+        }
+        void beatDuties({ rt, config, log, lastBeat, readOnly: writeState.readOnly === true, now }).catch((error) => {
+          // ★ 以前是 `.catch(() => undefined)`：`beatDuties` 抛出的任何错都被吃掉，
+          //   于是"定时器在跑但每次都炸"和"定时器根本没挂"在日志上完全一样。
+          //   这是我在这个功能上排查最久的一次，代价就是这一行。
+          log.log('warn', 'duty.tick-failed', { reason: String(error?.message ?? error) })
+        })
+      }, dutyEveryMs)
+      if (dutyTimer !== null && typeof dutyTimer.unref === 'function') dutyTimer.unref()
+    }
+
+    /**
+     * ★ 停滞任务收尾的定时器（`turn-failure.js` 的 `stallOf`）。
+     *
+     * 与下面那条"闲置会话释放"**分开**，因为它们的默认行为必须不同：
+     *
+     * | | 闲置会话释放 | 停滞收尾（这条） |
+     * |---|---|---|
+     * | 默认 | **不挂**（省一个定时器） | **要挂** |
+     * | 不挂的后果 | 会话攒着，只是不整洁 | 任务永远 `in_progress`、名额永远被占 |
+     *
+     * 停滞那一档防的是"**永远不会有事件**"：真机现场（2026-12-07）一条任务的信
+     * `deliveredAt`/`ackedAt` 都有，而会话日志只有一行 `session` 头 —— 那一轮从来没开跑，
+     * 连 `turn/end` 都没有。没有事件就没有回调，所以**只能**靠扫描兜住。
+     *
+     * 用户之前明确不喜欢"多一个定时器"，所以这里把代价压到最低：**每 5 分钟一次**，
+     * 每次只读名册与账本（不建会话、不投递），而且 `unref()` 过，不挡进程退出。
+     * 周期可以注入（`config.stallSweepMs`），用例用它手摇。
+     */
+    {
+      /**
+       * ⚠️ **不要**回落到 `every`（那个已经被"写权重试"占用、而且测试注入的替身假设
+       * "只有一个回调"）：拿它来挂停滞扫描会让"手摇一次定时器"跑两件事，那条写权重试的
+       * 用例当场红（`对方退出后定时器必须恢复写权`）。
+       *
+       * 所以这里的回落是**真实的 `setInterval`**，不是 `every`。代价是"没注入时真的挂一个
+       * 定时器"—— 那正是我们想要的（这一档不能是可选功能）。测试要手摇就给
+       * `config.stallSetInterval`，要验扫描本体就用 `rt.sweepStalled()`。
+       */
+      const everyStall = typeof config.stallSetInterval === 'function' ? config.stallSetInterval : setInterval
+      const stallSweepMs = Number.isFinite(config.stallSweepMs) && config.stallSweepMs >= 1000
+        ? config.stallSweepMs
+        : STALL_SWEEP_MS
+      stallTimer = everyStall(() => {
+        if (disposed) return
+        if (writeState.readOnly === true) return
+        void sweepStalledTasks({ rt, config, log, warn }).catch(() => undefined)
+      }, stallSweepMs)
+      if (stallTimer !== null && typeof stallTimer.unref === 'function') stallTimer.unref()
+    }
+
     // 卸载本体是 `releaseHostEntry`（与 `rt.dispose()` 同一个函数，Task 26 A-3）。
     return releaseHostEntry
   }, 'agent-team: host entry')
@@ -1775,6 +2068,33 @@ export function apply(ctx, config = {}) {
     if (timer !== null && typeof timer.clear === 'function') timer.clear()
     else if (timer !== null) clearInterval(timer)
     timer = null
+    if (idleTimer !== null) {
+      try {
+        clearInterval(idleTimer)
+      } catch {
+        // 已经清过了。
+      }
+      idleTimer = null
+    }
+    if (stallTimer !== null) {
+      try {
+        if (typeof stallTimer.clear === 'function') stallTimer.clear()
+        else clearInterval(stallTimer)
+      } catch {
+        // 已经清过了。
+      }
+      stallTimer = null
+    }
+    // 岗位心跳的定时器同理：不清掉它，插件卸载后还在叫醒成员。
+    if (dutyTimer !== null) {
+      try {
+        if (typeof dutyTimer.clear === 'function') dutyTimer.clear()
+        else clearInterval(dutyTimer)
+      } catch {
+        // 已经清过了。
+      }
+      dutyTimer = null
+    }
     // ① 先 dispose 调度器（Task 14 §8-4 的顺序）。
     if (scheduler !== null) {
       try {
@@ -1790,6 +2110,10 @@ export function apply(ctx, config = {}) {
     offAssemble = () => undefined
     offSession()
     offSession = () => undefined
+    offPreStep()
+    offPreStep = () => undefined
+    offAck()
+    offAck = () => undefined
     // ③ 账本：有界等待在途边跑完（最多 `UNLOAD_GRACE_MS`），再等 `openDb` 落定，最后关。
     //    **不** dispose 任何会话（规格 §4.5）：会话的生命周期归宿主。
     return closeLedgerAfterInFlight()
@@ -1808,6 +2132,51 @@ export function apply(ctx, config = {}) {
    * @returns {Promise<void>}
    */
   rt.dispose = () => releaseHostEntry()
+
+  /**
+   * 手动跑一次停滞扫描（**测试接缝 + 运维出口**）。
+   *
+   * 为什么需要它，而不是让用例去手摇定时器：定时器回调的第一道守卫是
+   * `writeState.readOnly === true` 时直接 return（那个守卫是**对的** —— 只读窗口里不该写盘），
+   * 但用例里拿写权要依赖真实锁文件，于是"手摇一次"很容易变成空转：用例看起来测了，
+   * 其实什么都没测。那正是本轮修的那类"断言太松"。
+   *
+   * 这个出口把"扫描本身"与"定时器该不该跑"分开：用例直接验前者，后者由
+   * 「给不给 `stallSweepMs` 就挂不挂」那条覆盖。
+   *
+   * @returns {Promise<{ failed: string[], detail: string }>}
+   */
+  rt.sweepStalled = () => sweepStalledTasks({ rt, config, log, warn })
+
+  /**
+   * 群通道（**一个 rt 一把**，2026-12-08 为"普通会话 `@` 派活"加的）。
+   *
+   * ## 为什么需要它
+   *
+   * `createGroupChannel(rt)` 造出来的通道持有一份"**这是用户说的**"凭据 —— 派活的必填项
+   * （`group.js` 的第二道防线：成员/Agent 不能冒充用户）。面板那一侧由
+   * `web-routes.js` 的私有 `channelOf(rt)` 缓存；普通会话的 `@` 派活要走到同一条路上，
+   * 就得有一个等价的、跨模块可用的入口。
+   *
+   * ## 缓存而不是每次新建
+   *
+   * `group.js` 会为每一次 `createGroupChannel` 记一笔并**告警**（"契约要求只调一次"）：
+   * 多造一把就是多一个能冒充用户的持有者。所以这里自己缓存一把，并且**优先复用**
+   * 路由那边已经造好的（如果它先造过，它会自己往这里登记）。
+   *
+   * @returns {object | null} `{ say, ... }`；造不出来时 `null`（派活会明确失败，不静默）
+   */
+  let groupChannelOnce = null
+  rt.groupChannel = () => {
+    if (groupChannelOnce !== null) return groupChannelOnce
+    try {
+      groupChannelOnce = createGroupChannel(rt)
+      return groupChannelOnce
+    } catch (error) {
+      warn(`造不出群通道（普通会话的 @ 派活不可用，面板那条路不受影响）：${String(error?.message ?? error)}`)
+      return null
+    }
+  }
 
   return rt
 }
@@ -2017,6 +2386,392 @@ async function settle(predicate, ms) {
  * @param {(root: string, teamId: string, agentId: string) => boolean} collide
  * @param {(message: string) => void} warn
  */
+/**
+ * 一轮对名册里的「闲置任务会话释放」（P2 / Q1、R4）。
+ *
+ * ## 为什么是「扫一遍全部团队」，而不是挂在某个事件上
+ *
+ * 因为"闲置"本身不产生事件 —— 没人发消息的那个时刻，任何东西都不会响。所以它只能是一个
+ * **低频扫描**（10 分钟一次，见装配处）。这与规格 §7.1「没有定时器」并不冲突：那一条说的是
+ * **派单调度**（不轮询就能派）；而"一个会话要不要收"本来就没有事件可依。这里只读名册与
+ * 任务目录，不触发任何派单。
+ *
+ * 三道闸都在判据里（`lib/idle-sessions.js`）：只收任务会话、只收没有开放 work 的、
+ * 只收超过阈值的。这里只负责"把结论落地"。
+ *
+ * @returns {Promise<{ released: string[], failed: Array<object>, detail: string }>}
+ */
+/**
+ * 停滞任务扫描的周期（默认 5 分钟）。
+ *
+ * 比判定阈值（`STALL_THRESHOLD_MS` = 10 分钟）短一半：最坏情况是"卡了 10 分钟 + 最多
+ * 5 分钟才被发现"，而不是"卡了 10 分钟 + 一个整周期"。扫描本身只读（名册 + 账本），
+ * 不建会话、不投递，代价远小于一次派单。
+ */
+const STALL_SWEEP_MS = 5 * 60 * 1000
+/**
+ * 判普通对象（模块作用域的扫描函数要用它；`apply` 里另有一份同名局部实现）。
+ *
+ * 为什么模块作用域还要一份：`sweepStalledTasks` / `sweepIdleSessions` 定义在 `apply`
+ * **外面**，看不到 `apply` 里的任何东西 —— 包括这个小工具。同名两份看起来冗余，但
+ * 共用一份就得把 `apply` 的局部实现挪到模块作用域，那会牵动几十个调用点的可见性。
+ */
+const isRecordAtModule = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 扫一遍所有团队，把**停滞**的开放任务收掉（`turn-failure.js` 的 `stallOf`）。
+ *
+ * ## 为什么必须是"扫描"，不能靠事件
+ *
+ * 这一档防的正是"**永远不会有事件**"：真机现场（2026-12-07）一条任务的信
+ * `deliveredAt` / `ackedAt` 都有，`work.status = running`，而会话日志只有一行 `session` 头
+ * —— 那一轮从来没开跑，连 `turn/end` 都没有。没有事件，就没有任何回调会被触发。
+ *
+ * ## 参数显式传进来（不是一个风格选择）
+ *
+ * 这个函数**定义在模块作用域**，而 `rt` / `config` / `log` 都在 `apply` 的闭包里。
+ * 直接引用它们会得到 `ReferenceError`，而调用点有 `.catch(() => undefined)` 兜着 ——
+ * 那会让"扫描从来没跑过"这件事**完全静默**。
+ *
+ * 旁边那个 `sweepIdleSessions` 正是这么坏的：它同样定义在模块作用域、同样直接引用
+ * `rt` / `config` / `log`，于是它自写出来起每一次调用都在抛 `ReferenceError`，被同一个
+ * `catch` 吞掉（`sessions.swept` 那行日志从来没出现过）。所以这里的每个依赖都**显式**
+ * 当参数传，不依赖闭包。
+ *
+ * @param {object} input
+ * @param {object} input.rt
+ * @param {object} input.config
+ * @param {{ log: Function }} input.log
+ * @param {Function} input.warn
+ * @returns {Promise<{ failed: string[], detail: string }>}
+ */
+async function sweepStalledTasks({ rt, config, log, warn }) {
+  const failed = []
+  if (typeof rt.readTeam !== 'function' || typeof rt.listTeams !== 'function') {
+    return { failed, detail: '读不到名册接口，跳过' }
+  }
+  let teams = []
+  try {
+    teams = (await rt.listTeams()).teams
+  } catch (error) {
+    return { failed, detail: `读团队列表失败：${String(error?.message ?? error)}` }
+  }
+  let db = null
+  try {
+    db = typeof rt.db === 'function' ? await rt.db() : rt.db
+  } catch {
+    db = null
+  }
+  if (db === null) return { failed, detail: '账本不可用，跳过' }
+  const thresholdMs = Number.isFinite(config.stallMs) && config.stallMs > 0
+    ? config.stallMs
+    : STALL_THRESHOLD_MS
+  const now = Date.now()
+
+  for (const summary of Array.isArray(teams) ? teams : []) {
+    const teamId = isRecordAtModule(summary) && typeof summary.id === 'string' ? summary.id : ''
+    if (teamId === '') continue
+    let team
+    try {
+      team = await rt.readTeam(teamId)
+    } catch {
+      continue
+    }
+    // 停掉的团队不扫：它的活不会自己跑完，但用户可能正在看那些会话（与闲置会话释放同判据）。
+    if (team?.halted === true || team?.phase === 'halted') continue
+    // 按成员归类要收的任务：`failStalledTasks` 一次处理一个成员（它要回算那个成员的状态）。
+    const byAgent = new Map()
+    for (const task of Object.values(isRecordAtModule(team?.tasks) ? team.tasks : {})) {
+      if (!isRecordAtModule(task) || typeof task.assignee !== 'string' || task.assignee === '') continue
+      const workId = isRecordAtModule(task.outgoing) && typeof task.outgoing.workId === 'string' ? task.outgoing.workId : null
+      if (workId === null) continue
+      let inbox = null
+      try {
+        const rows = typeof db.__inboxRows === 'function' ? db.__inboxRows(workId) : []
+        // 取**最年轻**那封：多条信时以最后一条的投递/确认时刻为准。
+        inbox = Array.isArray(rows) && rows.length > 0
+          ? rows.slice().sort((left, right) => (left.id ?? 0) - (right.id ?? 0)).at(-1)
+          : null
+      } catch {
+        inbox = null
+      }
+      const verdict = stallOf({ task, inbox, now, thresholdMs })
+      if (verdict.stalled !== true) continue
+      const bucket = byAgent.get(task.assignee) ?? { tasks: [], idleMs: 0 }
+      bucket.tasks.push(task)
+      bucket.idleMs = Math.max(bucket.idleMs, Number.isFinite(verdict.idleMs) ? verdict.idleMs : 0)
+      byAgent.set(task.assignee, bucket)
+    }
+    for (const [agentId, bucket] of byAgent) {
+      const outcome = await failStalledTasks(rt, { teamId, agentId, tasks: bucket.tasks, idleMs: bucket.idleMs })
+      if (outcome.failed.length === 0) {
+        if (outcome.skipped !== null) {
+          warn(`收停滞任务失败（${teamId}/${agentId}）：${outcome.skipped}`)
+        }
+        continue
+      }
+      failed.push(...outcome.failed)
+      log.log('error', 'turn.stalled', {
+        team: teamId,
+        agent: agentId,
+        tasks: outcome.failed,
+        idleMs: bucket.idleMs,
+        thresholdMs,
+      })
+    }
+  }
+  const detail = failed.length === 0 ? '' : `收掉 ${failed.length} 条停滞的任务`
+  return { failed, detail }
+}
+
+/**
+ * 岗位心跳的扫描间隔（2026-12-11）。
+ *
+ * ## 为什么是 1 分钟而不是 5 分钟
+ *
+ * 这个数字不是"多久巡检一次"，而是"**多久检查一遍谁该巡检了**"。
+ * 真正的节拍在成员的 `duty.everyMs` 上（默认 5 分钟），这个只是扫描周期。
+ *
+ * 扫描本身极便宜：读一次名册（可能命中缓存）+ 比一下时间，不派活就不烧 token。
+ * 压到 1 分钟是为了让"刚改的 duty.everyMs"在一分钟内生效，而不是等一整拍。
+ */
+const DUTY_TICK_MS = 60 * 1000
+
+/**
+ * 走一拍岗位心跳。
+ *
+ * ## 它做的事，按顺序
+ *
+ * 1. 列出所有团队（`rt.db` 里有没有团队这件事由 `snapshot` 那套决定，这里直接读目录）。
+ * 2. 每个团队读名册 → `dueMembers` 挑出到期的成员。
+ * 3. 对每个成员投一条 `dutyMessage`（走调度器的 `dispatchTo` 语义：**进 work、走 followup**）。
+ * 4. 记下 `lastBeat`。
+ *
+ * ## 为什么走 `dispatchTo` 而不是直接 `agent.followup`
+ *
+ * 直接 followup 会绕开调度器的**并发上限**与**串行队列**：一个成员上限 4，心跳在
+ * 已经有 4 条活时再插一条，就变成 5 条并行 —— 那正是设计 §4.4 要防的。
+ * 走 `dispatchTo` 则与用户派活同一条路，上限、排队、令牌、审计都自动一致。
+ *
+ * 代价：`dispatchTo` 找的是"名下有可派任务"的成员，而心跳**不是任务**。
+ * 所以这里不为心跳建任务卡（那会让面板上多出一堆"巡检"任务），而是直接用
+ * `followup` 投递、并**自己**守住"该成员当前没有在跑"这道闸（`shouldWake` 的
+ * `status === 'idle'` 已经在做了）。
+ *
+ * @param {object} input
+ * @returns {Promise<{ beat: Array<{ teamId: string, agentId: string }>, skipped: number }>}
+ */
+async function beatDuties({ rt, config, log, lastBeat, readOnly, now = Date.now }) {
+  const beat = []
+  let skipped = 0
+  let teams = []
+  try {
+    teams = await listTeamIds(rt)
+  } catch (error) {
+    log.log('warn', 'duty.list-teams-failed', { reason: String(error?.message ?? error) })
+    return { beat, skipped }
+  }
+
+  for (const entry of teams) {
+    const teamId = typeof entry === 'string' ? entry : entry?.id
+    if (typeof teamId !== 'string' || teamId === '') continue
+    let team
+    try {
+      team = await readTeamOf(rt, teamId)
+    } catch (error) {
+      // ★ 以前这里是 `catch { continue }` —— 静默跳过。真机上出现过"心跳一拍都没跑、
+      //   日志里连 duty.skipped 都没有"，而原因恰恰被这一句吃掉了（读名册抛错）。
+      //   一条低频定时器的错误必须留下痕迹，否则排查只能靠改代码加日志。
+      log.log('warn', 'duty.read-team-failed', { team: teamId, reason: String(error?.message ?? error) })
+      continue
+    }
+    if (team === null) continue
+    if (team?.halted === true || team?.phase === 'halted') continue
+    const due = dueMembers({
+      team,
+      now: now(),
+      lastBeat,
+      readOnly: readOnly === true,
+    })
+    if (due.length === 0) continue
+
+    for (const item of due) {
+      const text = dutyMessage(item.duty, { teamName: team.name })
+      try {
+        let delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team })
+        // ★ 会话不在了就重开一次再投。
+        //
+        //   名册里的 `sessionId` 是**持久**记录，而宿主重启后会话表是空的 —— 于是
+        //   名册指着一个"活着的时候真的存在、现在不在"的会话，`agents.get()` 恒 undefined。
+        //   真机症状：每拍一条 `duty.skipped: no-live-agent`，岗位静默停摆。
+        //
+        //   重新物化会复用同一条会话（`materialize` 的既有行为：sessionId 有效就沿用），
+        //   只有真没了才会新建并把新 id 写回名册 —— 这正是"起来后自己接上"要的。
+        //   每拍最多重试一次：连续两拍都失败说明是别的原因，不该在这里转圈。
+        if (delivered.ok !== true && delivered.reason === 'no-live-agent') {
+          const rematerialize = typeof rt.__materialize === 'function' ? rt.__materialize : materialize
+          try {
+            const fresh = await rematerialize(rt, teamId, item.agentId)
+            if (fresh?.ok === true) {
+              log.log('info', 'duty.rematerialized', { team: teamId, agent: item.agentId, session: String(fresh.sessionId ?? '') })
+              delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team: null })
+            }
+          } catch (error) {
+            log.log('warn', 'duty.rematerialize-failed', {
+              team: teamId,
+              agent: item.agentId,
+              reason: String(error?.message ?? error),
+            })
+          }
+        }
+        if (delivered.ok !== true) {
+          skipped += 1
+          log.log('info', 'duty.skipped', {
+            team: teamId,
+            agent: item.agentId,
+            reason: String(delivered.reason ?? 'unknown'),
+          })
+          // ★ 投递失败**不更新** lastBeat：下一拍还要再试（否则一个临时失败
+          //   会让这个岗位静默停摆整整一个 everyMs 周期）。
+          continue
+        }
+        lastBeat.set(item.agentId, now())
+        beat.push({ teamId, agentId: item.agentId })
+        log.log('info', 'duty.beat', { team: teamId, agent: item.agentId, name: item.name })
+      } catch (error) {
+        skipped += 1
+        log.log('warn', 'duty.deliver-failed', { team: teamId, agent: item.agentId, reason: String(error?.message ?? error) })
+      }
+    }
+  }
+
+  return { beat, skipped }
+}
+
+/**
+ * 把一条岗位心跳投给某个成员。
+ *
+ * 走宿主的 `agent.followup`（与 `delivery.js` 同一条车道），因为它要的是
+ * "**这一轮之外**再来一轮"，而不是插进当前这一步。
+ *
+ * ## ★ 注册表的键是 **sessionId**，不是 agentId
+ *
+ * 2026-12-11 的真 bug：第一版写的是 `registry.get(agentId)`，而宿主注册表按**会话 id**
+ * 索引 —— 全仓其它五处（`scheduler.js:1114`、`group.js:1121`、`idle-release.js:175`、
+ * `snapshot.js`）传的都是 `sessionId`。于是每一拍都稳定得到 `no-live-agent`，
+ * 岗位心跳一次都没有真正投递成功过，而日志上只是"跳过"，看不出是键写错了。
+ *
+ * 所以这里分两步：名册给出 `agent.sessionId`，注册表用它取 handle。
+ *
+ * @param {object} rt
+ * @param {{ teamId: string, agentId: string, text: string, team?: object }} input
+ * @returns {Promise<{ ok: boolean, reason?: string }>}
+ */
+async function deliverDuty(rt, { teamId, agentId, text, team }) {
+  // 会话 id 来自名册（`beatDuties` 已经把名册读在手上，这里只在没传时补读一次）。
+  let sessionId = typeof team?.agents?.[agentId]?.sessionId === 'string'
+    ? team.agents[agentId].sessionId
+    : ''
+  if (sessionId === '') {
+    try {
+      const fresh = await readTeamOf(rt, teamId)
+      const candidate = fresh?.agents?.[agentId]?.sessionId
+      if (typeof candidate === 'string') sessionId = candidate
+    } catch {
+      sessionId = ''
+    }
+  }
+  if (sessionId === '') return { ok: false, reason: 'no-session' }
+
+  // ⚠️ 用 `rt.agents`（getter 已经 `hostAgentsView` 包好），**不**是 `hostAgentsView(rt)`：
+  //   那个函数的形参是"注册表本身"，传 `rt` 会把 `rt.get` 当成注册表的 `get` 绑上去，
+  //   于是 `get(sessionId)` 变成 `rt.get(sessionId)`（去问一个叫 s_alice_0001 的服务）→ 恒 undefined。
+  const registry = rt?.agents
+  let target = null
+  if (registry !== null && registry !== undefined && typeof registry.get === 'function') {
+    try {
+      const handle = registry.get(sessionId)
+      if (handle !== null && handle !== undefined) target = handle.agent ?? handle
+    } catch {
+      target = null
+    }
+  }
+  if (target === null || typeof target.followup !== 'function') {
+    return { ok: false, reason: 'no-live-agent' }
+  }
+  try {
+    target.followup({ role: 'user', content: text })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: `followup-failed: ${String(error?.message ?? error)}` }
+  }
+}
+
+/**
+ * 列团队 id 的心跳专用包装。
+ *
+ * ⚠️ `listTeams` 返回的是 `{ teams: [...], skipped: [...] }` **对象**，不是数组。
+ * 第一版写成 `Array.isArray(listed) ? listed : []`，于是永远拿到空列表 ——
+ * 心跳一拍都没跑过，日志里连 `duty.skipped` 都没有。这种"返回空就静默"的
+ * 形状错误，只有按返回值实际打印一次才看得见。
+ */
+async function listTeamIds(rt) {
+  const listed = await listTeams(rt.root)
+  const rows = Array.isArray(listed) ? listed : (Array.isArray(listed?.teams) ? listed.teams : [])
+  return rows.map((row) => (typeof row === 'string' ? row : row?.id)).filter((id) => typeof id === 'string' && id !== '')
+}
+
+/** 读一份名册。**不吞错误** —— 心跳的低频定时器报错必须留痕，否则排查只能靠改代码。 */
+async function readTeamOf(rt, teamId) {
+  return await readTeam(rt.root, teamId)
+}
+
+async function sweepIdleSessions({ rt, config, log }) {
+  const released = []
+  const failed = []
+  if (typeof rt.readTeam !== 'function' || typeof rt.listTeams !== 'function') {
+    return { released, failed, detail: '读不到名册接口，跳过' }
+  }
+  let teams = []
+  try {
+    teams = (await rt.listTeams()).teams
+  } catch (error) {
+    return { released, failed, detail: `读团队列表失败：${String(error?.message ?? error)}` }
+  }
+  for (const summary of Array.isArray(teams) ? teams : []) {
+    const teamId = isRecordAtModule(summary) && typeof summary.id === 'string' ? summary.id : ''
+    if (teamId === '') continue
+    let team
+    try {
+      team = await rt.readTeam(teamId)
+    } catch {
+      continue
+    }
+    // 停掉的团队不扫：它不会再派活，但用户可能正在看那些会话。
+    if (team?.halted === true || team?.phase === 'halted') continue
+    let candidates = []
+    try {
+      candidates = await collectIdleCandidates({ rt, teamId, team, root: rt.root })
+    } catch (error) {
+      failed.push({ teamId, reason: `collect-failed: ${String(error?.message ?? error)}` })
+      continue
+    }
+    const idleMs = Number.isFinite(config.sessionIdleMs) && config.sessionIdleMs > 0
+      ? config.sessionIdleMs
+      : DEFAULT_IDLE_MS
+    const { release } = pickReleasable(candidates, { now: Date.now(), idleMs })
+    if (release.length === 0) continue
+    const outcome = await releaseIdleSessions({ rt, teamId, sessions: release })
+    released.push(...outcome.released)
+    for (const item of outcome.failed) failed.push({ teamId, ...item })
+  }
+  const detail = released.length === 0 && failed.length === 0
+    ? ''
+    : `释放 ${released.length} 条闲置任务会话${failed.length === 0 ? '' : `，${failed.length} 条没能释放`}`
+  if (detail !== '') log.log('info', 'sessions.swept', { released: released.length, failed: failed.length })
+  return { released, failed, detail }
+}
+
 async function selfCheckKeyCollision(rt, collide, warn) {
   try {
     const teams = await rt.teams()
@@ -2139,6 +2894,241 @@ function subscribeStatus(ctx, handler, warn) {
       if (typeof ctx?.off === 'function') ctx.off('agent/status', handler)
     } catch {
       // 同上。
+    }
+  }
+}
+
+/**
+ * 订阅 `agent/pre-step`：**普通会话里的 `@Agent` 派给团队**（2026-12-08 用户报的真问题）。
+ *
+ * ## 为什么必须挂在这里
+ *
+ * 用户在普通会话输入框打 `@Lead 做某事`，`@` 只是宿主的"提及"——它把名字序列化进 prompt
+ * 就照常发出去了。插件原先**没有任何**"消息进模型之前"的介入点（三个订阅全是开跑之后的
+ * 通知），所以那句话由当前会话的 Agent 自己答完，团队完全没收到。
+ *
+ * `agent/pre-step` 是唯一能"在消息进入模型之前看一眼、并决定这一步跑不跑"的位置。
+ *
+ * ## 返回 `reject` 的条件很窄
+ *
+ * 只有"**确认派给了团队**"才拦这一轮。派活失败一律放行 —— 否则用户打了字、屏幕上一个字
+ * 都不出。这个取舍写在 `mention-dispatch.js` 里，这里只负责把两边接起来。
+ *
+ * @param {object} ctx
+ * @param {object} rt
+ * @param {(message: string) => void} warn
+ * @returns {() => void}
+ */
+/**
+ * 订阅 `agent/pre-step`：**普通会话里的 `@Agent` 派给团队**（2026-12-08 用户报的真问题）。
+ *
+ * ## ⚠️ `log` 必须当参数传进来（2026-12-09 真机踩到的坑）
+ *
+ * 这个函数定义在**模块级**，而 `log`（`createLog` 的产物）是 `apply` 的局部变量。
+ * 直接写 `log.log(...)` 会抛 `ReferenceError: log is not defined` —— 而它被自己的
+ * `try/catch` 吞掉，于是**整条诊断链路静默失效**：注册成功、派活正常，但日志里什么都没有。
+ *
+ * 这正是这次排查绕远路的直接原因：我加了诊断日志，却因为作用域错了而看不到它。
+ * 同样的坑在 `sweepIdleSessions` 上踩过一次（那次是 `rt`）。
+ *
+ * @param {object} ctx
+ * @param {object} rt
+ * @param {(message: string) => void} warn - 宿主控制台告警。
+ * @param {object} log - **`apply` 里的那个 logger**，必须显式传入（见上）。
+ * @returns {() => void}
+ */
+function subscribePreStep(ctx, rt, warn, log) {
+  let off = null
+  /**
+   * 诊断出口：**写进插件自己的日志**（`agent-team.log`），不是 `warn`。
+   *
+   * 为什么专门开一个：`warn` 走 `ctx.logger.warn` → 宿主控制台日志，而排障时我们看的是
+   * `~/.dsh/agent-team/logs/agent-team.log`。之前"订阅失败"这条信息落在了另一个文件里，
+   * 于是表现成"插件什么都没说" —— 那正是这次排查绕远路的原因之一。
+   */
+  const note = (message) => {
+    try {
+      log.log('info', 'mention.diag', { message })
+    } catch {
+      // 日志失败不影响订阅。
+    }
+    try {
+      warn(message)
+    } catch {
+      // 告警通道失败也不影响。
+    }
+  }
+  /**
+   * 这条会话是不是团队自己的（成员会话）。
+   *
+   * 成员会话的 id 是**我们起的名字**（`agent-team-task-*`），所以按前缀判就够了 ——
+   * 不需要读盘查名册（那会把这个热路径变成每轮一次 IO）。
+   */
+  const teamOfSession = (sessionId) => (String(sessionId ?? '').startsWith('agent-team-') ? 'team' : null)
+  /**
+   * 挑一个默认团队（`@` 派活的目标）。
+   *
+   * ## 为什么"第一个"就够了
+   *
+   * 用户在日常会话里 `@架构师`，心里只有一个团队 —— 面板里当前那个。多团队并存时
+   * 也没有第二个人能替用户决定"这句话该给哪一支"，所以取**第一支能干活**的团队，
+   * 与面板侧 `pickTeam()` 的既有口径一致。
+   *
+   * ## 为什么必须异步
+   *
+   * 团队目录要读盘（`rt.listTeams()`），而 `agent/pre-step` 的 handler 是异步的 ——
+   * 直接把 `await` 放在 handler 里即可。**绝不能**在这里退回同步读：先前那版正是把
+   * 一个不存在的东西（`pickTeam`）当成同步函数直接调用，`ReferenceError` 被外层 `catch`
+   * 兜成"放行给当前会话"，于是 `@` 永远只在自己会话里说一句、从不派活 ——
+   * 而日志里那句话看起来像是"设计如此"。
+   *
+   * @returns {Promise<string>} 团队 id；一支能干的都没有时回空串。
+   */
+  const pickTeamId = async () => {
+    try {
+      const listed = await rt.listTeams()
+      const teams = Array.isArray(listed?.teams) ? listed.teams : []
+      // 停摆的团队不接活：`halted` 的先跳过，否则派进去也没人跑。
+      const usable = teams.find((team) => String(team?.id ?? '') !== '' && team?.halted !== true)
+      return String(usable?.id ?? '')
+    } catch {
+      // 读不出来就当没有团队：handler 会走"没有团队"的放行分支，不会白拦这一轮。
+      return ''
+    }
+  }
+  /** 派活函数：必须拿"用户凭据"，与面板群输入框完全等价。 */
+  const say = async (teamId, text, options) => {
+    /**
+     * 通道**只造一次**（`group.js` 的契约：每一把通道都是一个"能冒充用户"的持有者）。
+     *
+     * 面板那一侧是 `web-routes.js` 的 `channelOf(rt)` 缓存的；这里不能用它（模块私有），
+     * 所以在 `rt` 上放一个同样语义的入口 —— 装配时**先**由路由造（`createRoutes` 里那次
+     * `channelOf(rt)`），这里拿到的是已经存在的那个；没有路由时（比如纯 CLI 宿主）
+     * 才由这里补造一把。
+     */
+    if (typeof rt.groupChannel !== 'function') return { ok: false, reason: 'no-channel' }
+    const channel = rt.groupChannel()
+    if (channel === null) return { ok: false, reason: 'no-channel' }
+    return channel.say(teamId, text, options)
+  }
+  const handler = async (payload, next) => {
+    /**
+     * ★ 无条件写一条"钩子被调到了"。
+     *
+     * 排查 `@` 不派活时最要紧的问题是"这个监听器到底有没有被调用" —— 而之前的日志只在
+     * **判定之后**写，于是"没调到"和"调到了但跳过了"在日志里长得一样。这条不设条件，
+     * 是区分那两种情况的唯一手段。
+     *
+     * 用 `info` 而不是 `debug`：默认 `logLevel` 是 `info`，`debug` 会被直接丢掉（等于没写）。
+     */
+    try {
+      log.log('info', 'mention.pre-step', {
+        messages: Array.isArray(payload?.messages) ? payload.messages.length : 0,
+        turn: payload?.turn ?? null,
+        step: payload?.step ?? null,
+      })
+    } catch {
+      // 日志失败不影响派活。
+    }
+    try {
+      /**
+       * 传**函数**而不是预算好的值。
+       *
+       * `agent/pre-step` 是每个 step 都跑的热路径（一轮里可能十几次），而挑团队要读盘。
+       * 派活模块只在真的命中 `@` 时才调它 —— 所以"随手说一句话"不再触发目录扫描。
+       *
+       * 早先这里写的是 `pickTeam()`，一个从未存在过的标识符：它抛 `ReferenceError`
+       * 后被下面的 `catch` 兜成"放行给当前会话"，于是 `@` 一直不派活，
+       * 而日志看起来完全正常。
+       */
+      const outcome = await dispatchMentionedInStep({
+        rt,
+        payload,
+        say,
+        teamOfSession,
+        teamId: pickTeamId,
+        /**
+         * 派活路径的诊断日志。
+         *
+         * 事件名按内容分：真派出去是 `mention.dispatched`，其余（跳过 / 拒绝 / 抛错）
+         * 一律 `mention.skipped` —— 混用一个事件名会让"到底有没有派出去"无法从日志回答，
+         * 而这正是本次要排查的问题。
+         */
+        log: (message) => {
+          try {
+            log.log('info', String(message).includes('@ 派活：') ? 'mention.dispatched' : 'mention.skipped', { message })
+          } catch {
+            // 日志失败不影响派活。
+          }
+        },
+      })
+      /**
+       * ★ 只有"真的派出去了"才 `reject`（= 这一轮不跑）。
+       *
+       * 其余所有情况都 `next()`：让当前会话照常回答。这是"宁可多答一次，不可什么都不说"
+       * —— 用户打了一句话，屏幕上至少要有个回应。
+       */
+      if (outcome.handled === true) return { kind: 'reject', reason: 'agent-team-mention' }
+    } catch (error) {
+      note(`@ 派活的前置钩子出错（放行给当前会话）：${String(error?.message ?? error)}`)
+    }
+    // 没有 `next` 时就是宿主默认行为（直接跑）。
+    return typeof next === 'function' ? next() : undefined
+  }
+  try {
+    if (typeof ctx?.on === 'function') {
+      /**
+       * ★ `{ global: true }` 是这条订阅**必须**的（2026-12-09 真机排查）。
+       *
+       * ## 为什么普通 `ctx.on` 收不到
+       *
+       * 宿主的派发（`@deepseek-ai/cordis` 的 `_resolve`）会按 `thisArg` 的 scope filter
+       * 过滤监听器：
+       *
+       * ```js
+       * hook.global || !filter || filter.call(thisArg, hook.ctx)
+       * ```
+       *
+       * 而 `agent/pre-step` 的 `thisArg` 是 `Scoped<Agent>`、payload 里带具体的 `agent`。
+       * **不带 `global` 的监听器会被这个 filter 筛掉** —— 现象就是"注册成功、日志里一条
+       * 都没有"，而这与"根本没注册"在外部表现完全一样（本次排查卡在这里很久）。
+       *
+       * `global: true` 让这个 hook 不参与 scope 过滤，任何 Agent 的 pre-step 都会调到它。
+       *
+       * ## 安全性
+       *
+       * 放开 scope 不意味着会乱派：`dispatchMentionedInStep` 里自己判了
+       * 「不是用户亲手发的 → 不派」「团队自己的会话 → 不派」，那是业务判据，
+       * 与 scope 无关。
+       */
+      const returned = ctx.on('agent/pre-step', handler, { global: true })
+      if (typeof returned === 'function') off = returned
+      /**
+       * 无条件记一条"注册走了哪条路"。
+       *
+       * 三种结果对应三种完全不同的后续动作，而它们在外部**都表现为"日志里没有 mention"**：
+       *
+       * | 这条日志 | 含义 | 下一步 |
+       * |---|---|---|
+       * | `registered` + `hasDisposer: true` | 注册成功 | 若仍无 `mention.pre-step`，是 scope/派发问题 |
+       * | `registered` + `hasDisposer: false` | `ctx.on` 没回解绑函数 | 注册可能无效 |
+       * | 完全没有这条 | 代码没执行到这里 | 查 effect 有没有抛 |
+       */
+      note(`agent/pre-step 已订阅（global=true, hasDisposer=${typeof returned === 'function'}）`)
+    } else {
+      note('ctx.on 不可用，@ 派活无法注册（普通会话里的 @ 不会派给团队）')
+    }
+  } catch (error) {
+    note(`订阅 agent/pre-step 失败（普通会话里的 @ 不会派给团队）：${String(error?.message ?? error)}`)
+  }
+  return () => {
+    if (off !== null) {
+      try {
+        off()
+      } catch {
+        // 已经解绑了。
+      }
+      off = null
     }
   }
 }
@@ -2396,8 +3386,24 @@ async function registerTeamWorkspace(rt, teamId, path) {
   }
   if (entity === null || entity === undefined) return none
   // 标题与团队名保持一致（不改路径、不新建实体）。
+  /**
+   * 标题与团队名保持一致；**并且**把已经坏掉的标题修回来。
+   *
+   * 真机复现（用户 2026-12-05）：工作区列表里有一条标题是 `�ڶ�֧�Ŷ�` —— 那是「第二支团队」
+   * 被以 GBK 发过来、再按 UTF-8 存下来的结果。入口已经拦住了新的（`stringField` 拒绝
+   * U+FFFD），但**已经写进去的**不会自己好：`pruneDuplicateWorkspaces` 只删重复条目，
+   * 不修标题。
+   *
+   * 判据只有一条：标题里含 U+FFFD，或者当前标题与团队名不一致。
+   * - 含 U+FFFD → 一定是坏的，改写；
+   * - 不一致 → 用户改过团队名，跟着改（原来就是这个行为）。
+   */
   if (typeof entity.setTitle === 'function' && typeof entity.title === 'string' && entity.title !== title) {
+    const brokenTitle = entity.title.includes('�')
     void Promise.resolve(entity.setTitle(title)).catch(() => undefined)
+    if (brokenTitle && typeof rt.warn === 'function') {
+      rt.warn(`agent-team: 工作区标题是编码损坏的（${JSON.stringify(entity.title)}），已改写为「${title}」`)
+    }
   }
 
   let attached = 0

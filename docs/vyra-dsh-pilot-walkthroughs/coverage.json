@@ -1,0 +1,91 @@
+{
+  "name": "pilot console + team + jobs coverage",
+  "stopOnFail": false,
+  "steps": [
+    {
+      "action": "pilot.actions",
+      "label": "warm up: let the browser channel attach",
+      "sleepMs": 2000
+    },
+    {
+      "action": "console.map",
+      "label": "console inventory"
+    },
+    {
+      "action": "console.actions",
+      "label": "console action catalog"
+    },
+    {
+      "action": "console.plugin.list",
+      "label": "plugin inventory through the proxy"
+    },
+    {
+      "action": "console.model.list",
+      "label": "model catalog through the proxy"
+    },
+    {
+      "action": "console.settings.list",
+      "label": "settings pages through the proxy"
+    },
+    {
+      "action": "console.appearance.state",
+      "label": "appearance state (ok with a page, unavailable without)"
+    },
+    {
+      "action": "console.ui.state",
+      "label": "browser surface state (ok with a page, unavailable without)"
+    },
+    {
+      "action": "team.op",
+      "args": {
+        "op": "list-teams"
+      },
+      "capture": "tid=value.teams.0.id",
+      "label": "list agent teams"
+    },
+    {
+      "action": "team.snapshot",
+      "args": {
+        "teamId": "$tid"
+      },
+      "label": "snapshot the live team"
+    },
+    {
+      "action": "session.search",
+      "args": {
+        "query": "PILOT-E2E-OK"
+      },
+      "expect": "error",
+      "label": "search is off in this profile (honest error)"
+    },
+    {
+      "action": "session.list",
+      "label": "sessions are listable"
+    },
+    {
+      "action": "session.create",
+      "capture": "sid=sessionId",
+      "label": "create a session for the job scope"
+    },
+    {
+      "action": "jobs.list",
+      "args": {
+        "sessionId": "$sid"
+      },
+      "label": "jobs are session-scoped"
+    },
+    {
+      "action": "sandbox.setMode",
+      "expect": "forbidden",
+      "label": "authority action stays forbidden"
+    },
+    {
+      "action": "console.plugin.remove",
+      "args": {
+        "name": "definitely-not-installed"
+      },
+      "expect": "confirm-required",
+      "label": "a destructive action is gated"
+    }
+  ]
+}

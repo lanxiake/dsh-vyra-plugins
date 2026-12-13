@@ -219,10 +219,22 @@ window.__ModuleLoader__.load({
         return { status: 'ok' }
       },
       'appearance.setLocale': (services, args) => {
+        // Validate BEFORE touching the service. `locale.setLocale(id)` reads
+        // `id.toLowerCase()` internally, so passing `undefined` (what an
+        // external caller sending `{ locale: 'en' }` produces) threw
+        // "Cannot read properties of undefined (reading 'toLowerCase')" OUT of
+        // the page — an internal crash rather than the parameter error the
+        // caller can act on (found by the 2026-12-06 appearance probe).
+        if (typeof args?.id !== 'string' || args.id === '') {
+          return {
+            status: 'error',
+            reason: 'appearance.setLocale needs a locale id string in id, e.g. "en" or "zh"',
+          }
+        }
         const found = reach(services, 'locale', 'setLocale')
         if (found.reason) return { status: 'error', reason: found.reason }
         found.service.setLocale(args.id)
-        return { status: 'ok', value: args.id === undefined ? null : args.id }
+        return { status: 'ok', value: args.id }
       },
     }
 

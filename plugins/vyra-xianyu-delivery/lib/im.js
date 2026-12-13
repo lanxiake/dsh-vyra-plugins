@@ -9,6 +9,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { EventEmitter } from 'node:events'
+import { backoffDelay, classifyFailure, detectStorm, SHORT_CONN_MS, CIRCUIT_OPEN_MS } from './backoff.js'
 
 export function createIm({
   command = 'uv',
@@ -27,6 +28,14 @@ export function createIm({
   const pending = new Map()
 
   let superseded = false
+  // 故障分类计数与短连接风暴记录（法定代表人：backoff.js，纯函数，可单测）。
+  const failures = { auth: 0, network: 0 }
+  let attempt = 0
+  let lastReadyAt = 0
+  const shortDisconnects = []
+  let circuitUntil = 0
+  // 上一次子进程带出来的失败原因（stderr / spawn error），用来区分「登录失效」和「网络抖动」。
+  let lastFailure = ''
 
   function failAll(reason) {
     for (const [, entry] of pending) {
@@ -47,6 +56,8 @@ export function createIm({
       if (frame.event === 'ready') {
         ready = true
         backoff = 500
+        attempt = 0
+        lastReadyAt = Date.now()
         logger(`im ready (unb ${frame.unb || ''})`)
         emitter.emit('ready', frame)
       } else if (frame.event === 'error' && /superseded/i.test(String(frame.message || ''))) {
@@ -93,14 +104,19 @@ export function createIm({
      * recovery; all this has to do is stop the error being fatal.
      */
     child.stdin.on('error', (err) => {
+      lastFailure = String(err?.code || err?.message || err)
       logger(`im stdin: ${err?.code || ''} ${err?.message || err}`)
       ready = false
     })
     child.stderr.on('data', (chunk) => {
       const text = String(chunk || '').trim()
-      if (text) logger(`im stderr: ${text.slice(0, 300)}`)
+      if (text) {
+        lastFailure = text
+        logger(`im stderr: ${text.slice(0, 300)}`)
+      }
     })
     child.on('error', (err) => {
+      lastFailure = String(err?.message || err)
       logger(`im spawn failed: ${err?.message || err}`)
       ready = false
     })
@@ -110,10 +126,40 @@ export function createIm({
       failAll('im process exited')
       emitter.emit('down')
       if (stopped) return
-      // 被别的实例顶替：主人可能随时退出，用 60s 长间隔探测，别每 15s 空转抢连接。
+
+      const nowMs = Date.now()
       const wasSuperseded = superseded
       superseded = false
-      const waited = wasSuperseded ? 60000 : backoff
+
+      // 短命连接：连上不到 30 秒就断。多次连续如此说明通道/账号出了问题，
+      // 继续快速重连只会让情况更糟。
+      if (lastReadyAt && nowMs - lastReadyAt < SHORT_CONN_MS) {
+        shortDisconnects.push(nowMs)
+      }
+      lastReadyAt = 0
+      const { storm } = detectStorm(shortDisconnects, nowMs)
+      if (storm && !circuitUntil) {
+        circuitUntil = nowMs + CIRCUIT_OPEN_MS
+        logger('im: 通道 5 分钟内连续掉线 5 次，暂停重连 15 分钟')
+        emitter.emit('unstable', { recent: shortDisconnects.slice() })
+      }
+
+      attempt += 1
+      const kind = wasSuperseded ? 'network' : classifyFailure(lastFailure || '')
+      if (kind === 'auth' && attempt >= 3) {
+        // 登录失效重连不会自愈：停下来等卖家重新扫码，别把账号撞上风控。
+        logger('im: 连续登录失效，停止自动重连，等待重新登录')
+        emitter.emit('auth-failed', { attempt })
+        return
+      }
+      if (circuitUntil && nowMs < circuitUntil) {
+        const wait = circuitUntil - nowMs
+        retryTimer = setTimeout(() => { retryTimer = null; starting = null; void ensure().catch(() => {}) }, wait)
+        return
+      }
+
+      // 被别的实例顶替：主人可能随时退出，用 60s 长间隔探测，别每 15s 空转抢连接。
+      const waited = wasSuperseded ? 60_000 : backoffDelay({ attempt, kind, cap: wasSuperseded ? 60_000 : null })
       retryTimer = setTimeout(() => {
         retryTimer = null
         starting = null
@@ -121,7 +167,7 @@ export function createIm({
         void ensure().catch(() => {})
       }, waited)
       // 正常退出才累加退避；被顶替是外部原因，不应该把退避越拖越长。
-      if (!wasSuperseded) backoff = Math.min(backoff * 2, 15000)
+      if (!wasSuperseded) backoff = Math.min(backoff * 2, 15_000)
     })
     return new Promise((resolve) => {
       const onReady = () => {
@@ -139,6 +185,9 @@ export function createIm({
 
   function ensure() {
     if (ready) return Promise.resolve()
+    // 判定为「通道不稳定」后停一段时间不再重连：否则每次失败都立刻重试，
+    // 只会把账号往上撞风控，还刷屏通知。
+    if (Date.now() < circuitUntil) return Promise.reject(new Error('IM 通道已熔断，稍后再试'))
     if (!starting) starting = start()
     return starting
   }
@@ -193,6 +242,26 @@ export function createIm({
     onDown(handler) {
       emitter.on('down', handler)
       return () => emitter.off('down', handler)
+    },
+    // 通道短时间反复掉线：自己恢复不了，需要人看一眼。
+    onUnstable(handler) {
+      emitter.on('unstable', handler)
+      return () => emitter.off('unstable', handler)
+    },
+    // 连续登录失效，已停止自动重连：等卖家重新扫码。
+    onAuthFailed(handler) {
+      emitter.on('auth-failed', handler)
+      return () => emitter.off('auth-failed', handler)
+    },
+    // 面板顶部状态条用：看得出现在是在正常、退避还是熔断。
+    get health() {
+      return {
+        ready: Boolean(ready),
+        circuit: Date.now() < circuitUntil,
+        circuitUntil,
+        authFailures: failures.auth,
+        netFailures: failures.network,
+      }
     },
     ensure,
     chats: (limit = 60) => request('chats', { limit }, 30000),

@@ -46,6 +46,47 @@ export async function modelDomain(ctx, { action, args }) {
       }
       const { service, missing } = requireService(ctx, 'agentDefaultModel', action)
       if (missing) return missing
+
+      // A typo must not be PERSISTED as the profile's default model.
+      //
+      // `saveSelection` writes whatever it is given — it has no catalog to
+      // check against — so an unknown provider or model used to be stored and
+      // reported back as the new `current` with status ok. The profile then
+      // pointed at a route that cannot answer, and the failure surfaced much
+      // later as "the agent does not respond" rather than here (found by the
+      // 2026-12-06 console write test).
+      //
+      // The catalog is `llm.listProviders()`. When no `llm` service is mounted
+      // there is nothing to validate against, so the write proceeds — the
+      // previous behaviour — instead of refusing every selection.
+      const llm = ctx.get('llm')
+      if (llm && typeof llm.listProviders === 'function') {
+        const providers = llm.listProviders() ?? []
+        const provider = providers.find((entry) => entry?.id === args.provider)
+        if (provider === undefined) {
+          return {
+            status: 'error',
+            action,
+            reason: `no provider "${args.provider}"; known providers: ${providers.map((entry) => entry?.id).filter(Boolean).join(', ') || '(none)'}`,
+            known: providers.map((entry) => entry?.id).filter(Boolean),
+          }
+        }
+        // A provider entry may expose its models inline (`models: [{id}]`);
+        // one that does not cannot be checked, so it is accepted.
+        const models = Array.isArray(provider.models) ? provider.models : null
+        if (models !== null && models.length > 0) {
+          const ids = models.map((entry) => (typeof entry === 'string' ? entry : entry?.id)).filter(Boolean)
+          if (ids.length > 0 && !ids.includes(args.model)) {
+            return {
+              status: 'error',
+              action,
+              reason: `provider "${args.provider}" has no model "${args.model}"; known models: ${ids.join(', ')}`,
+              known: ids,
+            }
+          }
+        }
+      }
+
       const next = present({
         provider: args.provider,
         model: args.model,

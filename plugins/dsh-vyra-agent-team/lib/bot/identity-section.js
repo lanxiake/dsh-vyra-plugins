@@ -69,12 +69,40 @@ export function createIdentityResolver({ registry, bots, tasks }) {
       // 前台会话：把它的"主对话"任务交给身份段（有就说明这是主对话，没有就是普通前台会话）
       : allTasks.find((item) => item.kind === 'chat' && item.botId === owner.botId && ACTIVE_STATUSES.has(item.status))
 
-    const busyTasks = allTasks.filter((item) =>
-      item.botId === owner.botId
-      && ACTIVE_STATUSES.has(item.status)
-      && item.id !== task?.id)
+    const busyTasks = allTasks
+      .filter((item) => item.botId === owner.botId
+        && ACTIVE_STATUSES.has(item.status)
+        && item.id !== task?.id)
+      /**
+       * ★ 补两样（P2 / M2）：派活人的**名字**、最近一次更新的时间。
+       *
+       * `task.dispatchedBy` 是 agent id（`a_xxx`），模型看到 id 不知道是谁；这里换成名字
+       * （名册里找不到时保留 id，**不编**）。`updatedAt` 原样带过去，由 `identityFor`
+       * 决定怎么显示。
+       */
+      .map((item) => ({
+        ...item,
+        dispatchedBy: botNameOf(item.dispatchedBy) ?? item.dispatchedBy ?? null,
+      }))
 
     return identityFor({ bot, task, busyTasks, isDefault: bot.isDefault === true })
+  }
+
+  /**
+   * agent id → 显示名。用 Bot 列表按 id 对齐（`a_xxx` ↔ `b_xxx` 是同一号的两套前缀）。
+   * 对不上就 `null` —— 调用方退回 id，不编一个名字。
+   * @param {unknown} agentId
+   * @returns {string | null}
+   */
+  function botNameOf(agentId) {
+    if (!filled(agentId)) return null
+    const all = bots()
+    const candidates = agentId.startsWith('a_') ? [`b_${agentId.slice(2)}`, agentId] : [agentId, `b_${agentId}`]
+    for (const id of candidates) {
+      const hit = all.find((item) => item.id === id)
+      if (hit !== undefined && filled(hit.name)) return hit.name
+    }
+    return null
   }
 }
 

@@ -1,0 +1,31 @@
+{
+  "name": "team: multi-agent, cancel, halt/resume, bots",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "team.op", "args": { "op": "create-team", "body": { "name": "并发实测团队" } }, "capture": "tid=value.teamId", "label": "create team" },
+
+    { "action": "team.op", "args": { "op": "save-agent", "body": { "teamId": "$tid", "name": "统计员", "role": "analyst", "persona": "你只做统计类任务，回答必须给数字。" } }, "capture": "agent2=value.agentId", "label": "add a second agent" },
+
+    { "action": "team.snapshot", "args": { "teamId": "$tid" }, "label": "snapshot: two agents?" },
+
+    { "action": "team.op", "args": { "op": "create-bot", "body": { "name": "pilot 测试 Bot", "role": "helper" } }, "label": "a bot name that already exists is refused (bots are profile-level and persist)", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "请用 shell 真跑命令，报出 C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins 下以 vyra- 开头的目录有几个。", "idempotencyKey": "multi-1" } }, "label": "dispatch work to the team" },
+
+    { "action": "team.snapshot", "args": { "teamId": "$tid" }, "label": "snapshot right after dispatch" },
+
+    { "action": "team.op", "args": { "op": "halt", "body": { "teamId": "$tid", "reason": "并发测试暂停" } }, "label": "halt mid-flight" },
+
+    { "action": "team.op", "args": { "op": "resume", "body": { "teamId": "$tid" } }, "label": "resume the team" },
+
+    { "action": "team.op", "args": { "op": "halt", "body": { "teamId": "$tid" } }, "label": "halt again (idempotent)", "expect": "ok" },
+
+    { "action": "team.op", "args": { "op": "resume", "body": { "teamId": "$tid" } }, "label": "resume a running team is fine" },
+
+    { "action": "team.op", "args": { "op": "cancel-task", "body": { "teamId": "$tid", "taskId": "k_nonexistent" } }, "label": "cancel an ill-formed task id", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "snapshot", "body": { "teamId": "t_00000000" } }, "label": "snapshot a team that does not exist", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "team-workspace", "body": { "teamId": "$tid" } }, "label": "team workspace listing" }
+  ]
+}

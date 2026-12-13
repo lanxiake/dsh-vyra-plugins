@@ -40,8 +40,9 @@ window.__ModuleLoader__.load({
       desktop: L('整个桌面', 'Entire desktop'),
       monitors: L('显示器', 'Displays'),
       windows: L('窗口', 'Windows'),
-      custom: L('自定义区域…', 'Custom region…'),
-      customHint: L('在屏幕上框选要录制的区域', 'Box the area to record on screen'),
+      custom: L('整个桌面（可框选区域）…', 'Entire desktop (or box a region)…'),
+      boxRegion: L('框选', 'Box a region'),
+      customHint: L('默认录整块屏幕；想只录一块就直接框', 'Records the whole screen; box a part if you only want that'),
       customHintShot: L('在屏幕上框选要截图的区域', 'Box the area to capture on screen'),
       shotPickerTitle: L('选择要截图的内容', 'Choose what to capture'),
       shotPickerHint: L('整个桌面 / 显示器 / 窗口直接截；自定义区域在屏幕上拖框', 'Desktop, display and window capture straight away; a custom region is boxed on screen'),
@@ -98,12 +99,22 @@ window.__ModuleLoader__.load({
       videoDir: '',
       shotDir: '',
       format: 'mp4',
-      fps: 8,
+      fps: 24,
+      outputFps: 30,
       quality: 65,
       maxEdge: 1920,
       maxSeconds: 600,
       includeSystemAudio: true,
       includeMic: true,
+      includeCursor: true,
+      effects: {
+        cursor: 'on',
+        cursorScale: 1,
+        clickRipple: 'single',
+        clickSound: true,
+        autoZoom: 'click',
+        zoomStrength: 1,
+      },
       // 截图不再提供「隐藏 DSH 界面」开关：截图浮层本身会遮住界面，
       // 需要截取全屏就按快捷键直接抓，界面上再挂一个开关只会增加困惑。
       shortcuts: {
@@ -329,7 +340,11 @@ window.__ModuleLoader__.load({
     let timerHandle = null
     let pollHandle = null
     let finishing = false
+    // 正在收尾（已经把画面交给编码器）：再点停止不该重复走一遍。
+    let stopping = false
     let agentRun = null
+    // 用户已经点了 Agent 录制那条浮条的停止：别再重复请求。
+    let agentStopping = false
     let agentPollTimer = null
     // 截图/选源都必须先抓屏、后出界面：抓屏期间屏幕上不能出现任何本插件 UI，
     // 否则 GDI 会把加载提示、弹窗一起拍进图里，也拖慢到不像原生截图。
@@ -511,6 +526,11 @@ window.__ModuleLoader__.load({
           toast(L('系统声音不可用，已录制无声视频', 'System audio unavailable; recording without sound'), { kind: 'error' })
         }
         try { localStorage.setItem('vsr.lastSource', JSON.stringify(choice)) } catch { /* ignore */ }
+        // 录制区域在屏幕上的矩形 + 抓帧区域的左上角：两者相减，才知道计时条
+        // 落在成片画面的哪个像素上。抓帧（wgcrec / GDI）拍的就是这块区域，
+        // 编码时按同一坐标系把计时条那几块抹掉。
+        // pillBox 留到下一帧再量：这一刻浮条刚挂上去，布局还没落定。
+        const captureRef = { source: choice, dpr: window.devicePixelRatio || 1, monitor: result.capture || null }
         setState({
           phase: 'recording',
           progress: null,
@@ -519,8 +539,19 @@ window.__ModuleLoader__.load({
             startedAt: result.startedAt || Date.now(),
             hasAudio: result.hasAudio,
             mic,
+            capture: captureRef,
           },
         })
+        // 等浮条真正画出来再量它的位置，写回同一个 capture 对象。
+        const measureLater = () => {
+          const box = samplePillBox()
+          if (box) captureRef.pillBox = box
+          else setTimeout(() => {
+            const again = samplePillBox()
+            if (again) captureRef.pillBox = again
+          }, 300)
+        }
+        setTimeout(measureLater, 120)
         startPolling()
       } catch (error) {
         await stopMic(mic)
@@ -530,7 +561,12 @@ window.__ModuleLoader__.load({
     }
 
     async function stopRecording() {
+      // 只拦"已经不在录"的重复点击；从按下到真正开始收尾之间会重入一次
+      // （轮询先看到 recording=false 也会调这里），那一轮必须放行，否则
+      // 用户会看到停止按钮点了没反应、画面一直停在录制态。
       if (state.phase !== 'recording') return
+      if (stopping) return
+      stopping = true
       const recording = state.recording
       stopTimers()
       setState({ phase: 'encoding', progress: { stage: L('正在生成视频…', 'Encoding video…'), ratio: 0.02 } })
@@ -559,7 +595,29 @@ window.__ModuleLoader__.load({
         toast(L('录屏失败：', 'Recording failed: ') + friendly(error), { kind: 'error' })
         await fetch(PREFIX + '/record/discard', { method: 'POST' }).catch(() => {})
       } finally {
+        stopping = false
         setState({ phase: 'idle', recording: null, progress: null })
+      }
+    }
+
+    /**
+     * Stop an agent recording early, from the pill the user can see.
+     *
+     * The Host already has this path (`/agent/stop`); what was missing was a
+     * button: an agent take could only end by its own timer, so a person
+     * watching it had no way to say "that's enough".
+     */
+    async function stopAgentRecording(id) {
+      if (agentStopping) return
+      agentStopping = true
+      try {
+        const query = id ? '?id=' + encodeURIComponent(id) : ''
+        await apiJson('/agent/stop' + query, { method: 'POST' })
+        toast(L('正在结束 Agent 录制并保存…', 'Finishing the agent recording…'), { kind: 'success' })
+      } catch (error) {
+        toast(L('无法停止 Agent 录制：', 'Could not stop the agent recording: ') + friendly(error), { kind: 'error' })
+      } finally {
+        agentStopping = false
       }
     }
 
@@ -578,8 +636,16 @@ window.__ModuleLoader__.load({
       if (job.status === 'recording') {
         if (agentRun === null || agentRun.id !== job.id) {
           if (agentRun) await stopMic(agentRun.mic)
-          agentRun = { id: job.id, mic: null, micStartedAt: Date.now(), encoding: false, startingMic: true }
+          agentRun = { id: job.id, mic: null, micStartedAt: Date.now(), encoding: false, startingMic: true, rect: job.captureRect || null, dpr: window.devicePixelRatio || 1 }
           setState({ agentRecording: { id: job.id, startedAt: job.startedAt || Date.now(), silent: job.silent === true } })
+          // 和本地录制一样：趁浮条还在屏幕上，把它的位置记下来，编码时据此抹掉。
+          const measureAgentPill = (attempt) => {
+            if (agentRun === null || agentRun.id !== job.id) return
+            const box = samplePillBox()
+            if (box) { agentRun.pillBox = box; return }
+            if (attempt < 3) setTimeout(() => measureAgentPill(attempt + 1), 250)
+          }
+          setTimeout(() => measureAgentPill(0), 150)
           const mic = job.includeMic === false ? null : await startMic()
           if (agentRun !== null && agentRun.id === job.id) {
             agentRun.mic = mic
@@ -600,7 +666,14 @@ window.__ModuleLoader__.load({
         setState({ agentRecording: null, phase: 'encoding', progress: { stage: L('Agent 录屏编码中…', 'Encoding agent recording…'), ratio: 0.05 } })
         const micBlob = await stopMic(agentRun.mic)
         try {
-          const encoded = await encodeRecording(job.manifest, micBlob, { mic: { startedAt: agentRun.micStartedAt } }, job.format || 'mp4')
+          const encoded = await encodeRecording(job.manifest, micBlob, {
+            mic: { startedAt: agentRun.micStartedAt },
+            settings: job.effects ? { effects: job.effects } : null,
+            // Agent 录制同样是抓屏幕像素：把它的录制源带上，编码时才抹得掉
+            // 计时条（非 silent 时它会画出来）。少了这一段，agent 录出来的
+            // 视频就会带着那条浮条。
+            capture: { rect: agentRun.rect, dpr: agentRun.dpr || 1, pillBox: agentRun.pillBox || null },
+          }, job.format || 'mp4')
           const response = await fetch(PREFIX + '/agent/save?id=' + encodeURIComponent(job.id) + '&format=' + encodeURIComponent(encoded.format), { method: 'POST', body: encoded.blob })
           const text = await response.text()
           let data = {}
@@ -738,13 +811,20 @@ window.__ModuleLoader__.load({
      */
     async function prepareRecording(picker, choice, thumbnailRect, options) {
       const virtual = (picker && picker.sources && picker.sources.virtual) || null
-      // 每个源对应的初始选区：整屏、那块显示器、那个窗口（窗口可能只露出
-      // 一部分，裁到屏幕范围内）。
+      // 「整个桌面」和截图一样：选了就录，不再停下来让人再框一次——那一步
+      // 以前对每个源都要走，用户看到的就是"整屏和自定义区域没区别"。
       let preset = null
       if (choice && choice.type === 'window' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-      } else if (choice && choice.type !== 'desktop' && thumbnailRect) {
+      } else if (choice && choice.type === 'monitor' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+      } else if (choice && choice.type === 'desktop' && virtual) {
+        // 整屏：直接以虚拟桌面为录制区域开录，不必再框。
+        await startRecording(
+          { type: 'region', x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
+          options,
+        )
+        return
       } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
       }
@@ -849,10 +929,11 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    async function mixAudio(manifest, micBlob, recording) {
+    async function mixAudio(manifest, micBlob, recording, options = {}) {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext
       if (!AudioContextClass) return null
       const durationMs = Math.max(200, manifest.durationMs || 0)
+      const clicks = Array.isArray(options.clicks) ? options.clicks : []
       let systemBuffer = null
       let micBuffer = null
       const context = new AudioContextClass()
@@ -875,7 +956,7 @@ window.__ModuleLoader__.load({
       } finally {
         try { await context.close() } catch { /* ignore */ }
       }
-      if (systemBuffer === null && micBuffer === null) return null
+      if (systemBuffer === null && micBuffer === null && clicks.length === 0) return null
       const sampleRate = 48000
       const frames = Math.max(1, Math.ceil((durationMs / 1000) * sampleRate))
       const offline = new OfflineAudioContext(2, frames, sampleRate)
@@ -887,9 +968,687 @@ window.__ModuleLoader__.load({
         const when = Math.max(0, offsetMs / 1000)
         source.start(when, skip)
       }
+      // 点击音在离线渲染里直接对齐视频时间轴，不需要另开一条音轨。
+      // samples 走的是 manifest.durationMs 同一条 t，和光标位置一致。
+      if (clicks.length > 0) {
+        const clickBuffer = synthClickSoundInto(offline)
+        if (clickBuffer) {
+          for (const click of clicks) {
+            const source = offline.createBufferSource()
+            source.buffer = clickBuffer
+            source.connect(offline.destination)
+            source.start(Math.max(0, click.startMs / 1000))
+          }
+        }
+      }
       if (systemBuffer) addSource(systemBuffer, manifest.audioOffsetMs || 0)
       if (micBuffer) addSource(micBuffer, (recording && recording.mic ? recording.mic.startedAt : manifest.startedAt) - manifest.startedAt)
       try { return await offline.startRendering() } catch { return null }
+    }
+
+    // ------------------------------------------------------------ 画面效果
+    // 移植自 OpenScreen（MIT, https://github.com/siddharthvaddem/openscreen），
+    // 涟漪聚类参考 Beam（MPL-2.0，仅借鉴算法常量，未复制其代码）。
+    // 全部是纯函数、只依赖传入的时间 t：同一时刻渲染几次结果都一样，
+    // 这是导出与预览一致的前提。
+
+    const ZOOM_DEPTH_SCALES = [1.25, 1.5, 1.8, 2.2]
+    const ZOOM_OUT_MS = 1015.05
+    const ZOOM_IN_MS = ZOOM_OUT_MS * 1.5
+    const ZOOM_IN_OVERLAP_MS = 500
+    const CHAINED_ZOOM_PAN_GAP_MS = 1500
+    const CONNECTED_ZOOM_PAN_DURATION_MS = 1000
+    const ZOOM_SPRING = { stiffness: 320, damping: 40, mass: 0.92 }
+
+    function clamp(value, min, max) { return value < min ? min : value > max ? max : value }
+    function clamp01(value) { return clamp(value, 0, 1) }
+    function lerp(a, b, t) { return a + (b - a) * t }
+
+    function sampleCubicBezier(a1, a2, t) {
+      const oneMinusT = 1 - t
+      return 3 * a1 * oneMinusT * oneMinusT * t + 3 * a2 * oneMinusT * t * t + t * t * t
+    }
+
+    function sampleCubicBezierDerivative(a1, a2, t) {
+      const oneMinusT = 1 - t
+      return 3 * a1 * oneMinusT * oneMinusT + 6 * (a2 - a1) * oneMinusT * t + 3 * (1 - a2) * t * t
+    }
+
+    /** 三次贝塞尔求值：牛顿迭代 + 二分兜底（同 OpenScreen mathUtils.cubicBezier）。 */
+    function cubicBezier(x1, y1, x2, y2, t) {
+      const targetX = clamp01(t)
+      let solvedT = targetX
+      for (let i = 0; i < 8; i += 1) {
+        const currentX = sampleCubicBezier(x1, x2, solvedT) - targetX
+        const currentDerivative = sampleCubicBezierDerivative(x1, x2, solvedT)
+        if (Math.abs(currentX) < 1e-6 || Math.abs(currentDerivative) < 1e-6) break
+        solvedT -= currentX / currentDerivative
+      }
+      let lower = 0
+      let upper = 1
+      solvedT = clamp01(solvedT)
+      for (let i = 0; i < 10; i += 1) {
+        const currentX = sampleCubicBezier(x1, x2, solvedT)
+        if (Math.abs(currentX - targetX) < 1e-6) break
+        if (currentX < targetX) lower = solvedT
+        else upper = solvedT
+        solvedT = (lower + upper) / 2
+      }
+      return sampleCubicBezier(y1, y2, solvedT)
+    }
+
+    function easeOutStudio(t) { return cubicBezier(0.16, 1, 0.3, 1, t) }
+    function easeOutCubic(t) { return 1 - Math.pow(1 - clamp01(t), 3) }
+
+    /** 二分找最后一个 timeMs <= t 的样本下标；没有则 -1。 */
+    function sampleIndexAtOrBefore(samples, timeMs) {
+      let low = 0
+      let high = samples.length - 1
+      let result = -1
+      while (low <= high) {
+        const middle = low + ((high - low) >> 1)
+        if (samples[middle].t <= timeMs) {
+          result = middle
+          low = middle + 1
+        } else {
+          high = middle - 1
+        }
+      }
+      return result
+    }
+
+    /**
+     * 时间轴换算：遥测时刻（相对 t0Wall）= t + t0Wall；再减 firstWallMs 就是视频时间。
+     * 结果可能为负——那是录制开始前的样本，用不到。
+     */
+    function shiftCursorTrack(mouse, firstWallMs) {
+      if (!mouse || !mouse.available || !Array.isArray(mouse.samples) || mouse.samples.length === 0) return null
+      const offset = (Number.isFinite(mouse.t0Wall) && Number.isFinite(firstWallMs) && firstWallMs > 0)
+        ? firstWallMs - mouse.t0Wall
+        : 0
+      const samples = mouse.samples.map(sample => ({ ...sample, t: sample.t - offset }))
+      return samples
+    }
+
+    /** 光标位置在 t 时刻的线性插值；负时间或超出末尾时钳到两端。 */
+    function cursorAtAt(samples, t) {
+      if (!samples || samples.length === 0) return null
+      if (t <= samples[0].t) return { cx: samples[0].cx, cy: samples[0].cy }
+      const last = samples[samples.length - 1]
+      if (t >= last.t) return { cx: last.cx, cy: last.cy }
+      const index = sampleIndexAtOrBefore(samples, t)
+      if (index < 0) return { cx: samples[0].cx, cy: samples[0].cy }
+      const a = samples[index]
+      const b = samples[index + 1] || a
+      const span = b.t - a.t
+      if (span <= 0) return { cx: a.cx, cy: a.cy }
+      const ratio = (t - a.t) / span
+      return { cx: lerp(a.cx, b.cx, ratio), cy: lerp(a.cy, b.cy, ratio) }
+    }
+
+    /**
+     * 遥测 → 点击动作。
+     *
+     * 一次 down..up 是一个动作；没有 up（sidecar 被截断）就按下时刻算。
+     * 按住超过 dragHoldMs 且位移超过 dragMoveRatio 视为拖拽，不产生缩放/涟漪，
+     * 否则拖着窗口滚一遍会刷出一屏涟漪。
+     */
+    function clickActions(samples, options = {}) {
+      const dragHoldMs = options.dragHoldMs || 400
+      const dragMoveRatio = options.dragMoveRatio || 0.01
+      const actions = []
+      let pending = null
+      for (const sample of samples || []) {
+        if (sample.k === 'down' && sample.b === 'left') {
+          if (pending) actions.push(pending)
+          pending = {
+            startMs: sample.t,
+            endMs: sample.t,
+            cx: sample.cx,
+            cy: sample.cy,
+            box: { left: sample.cx, right: sample.cx, top: sample.cy, bottom: sample.cy },
+            double: sample.dbl === true,
+            dragged: false,
+          }
+        } else if (pending && sample.k === 'up' && sample.b === 'left') {
+          pending.endMs = sample.t
+          pending.box = mergeBox(pending.box, { left: sample.cx, right: sample.cx, top: sample.cy, bottom: sample.cy })
+          const span = pending.endMs - pending.startMs
+          const moved = Math.hypot(pending.box.right - pending.box.left, pending.box.bottom - pending.box.top)
+          if (span > dragHoldMs && moved > dragMoveRatio) pending.dragged = true
+          // 拖拽的点取起点，缩放焦点才不会跑到屏幕另一头。
+          pending.cx = (pending.box.left + pending.box.right) / 2
+          pending.cy = (pending.box.top + pending.box.bottom) / 2
+          actions.push(pending)
+          pending = null
+        }
+      }
+      if (pending) actions.push(pending)
+      return actions
+    }
+
+    function mergeBox(a, b) {
+      return {
+        left: Math.min(a.left, b.left),
+        right: Math.max(a.right, b.right),
+        top: Math.min(a.top, b.top),
+        bottom: Math.max(a.bottom, b.bottom),
+      }
+    }
+
+    /** 按动作包围盒选缩放档位：范围越大档位越浅。 */
+    function fittedDepth(box, margin = 0.12) {
+      const extent = Math.max(box.right - box.left, box.bottom - box.top) + margin * 2
+      for (let index = 0; index < ZOOM_DEPTH_SCALES.length; index += 1) {
+        if (extent * ZOOM_DEPTH_SCALES[index] <= 1) return index
+      }
+      return ZOOM_DEPTH_SCALES.length - 1
+    }
+
+    /**
+     * 点击动作 → 缩放镜头。
+     *
+     * 相邻点击间隔 <= mergeGapMs 且一组跨度 <= actionWindowMs 时并成一个镜头，
+     * 否则连点会疯狂推拉。每个镜头至少保持 minHoldMs，前后各留 500ms 余量。
+     */
+    function planZoomShots(actions, durationMs, options = {}) {
+      const mergeGapMs = options.mergeGapMs || 2500
+      const actionWindowMs = options.actionWindowMs || 8000
+      const minHoldMs = options.minHoldMs || 1000
+      const ready = (actions || []).filter(action => !action.dragged)
+      if (ready.length === 0) return []
+      const groups = []
+      for (const action of ready) {
+        const previous = groups[groups.length - 1]
+        if (previous) {
+          const gap = action.startMs - previous.actions[previous.actions.length - 1].endMs
+          const span = action.startMs - previous.actions[0].startMs
+          const merged = mergeBox(previous.box, action.box)
+          const depth = fittedDepth(merged)
+          if (gap <= mergeGapMs && span <= actionWindowMs && (depth >= 1 || gap < 500)) {
+            previous.actions.push(action)
+            previous.box = merged
+            continue
+          }
+        }
+        groups.push({ actions: [action], box: { ...action.box } })
+      }
+      const shots = []
+      for (const group of groups) {
+        const first = group.actions[0].startMs
+        const last = group.actions[group.actions.length - 1].endMs
+        const startMs = Math.max(0, Math.min(first - 500, durationMs - minHoldMs))
+        const endMs = Math.min(durationMs, Math.max(last + 500, startMs + minHoldMs))
+        if (endMs - startMs < minHoldMs) continue
+        const depth = fittedDepth(group.box)
+        const focus = { cx: group.actions[0].cx, cy: group.actions[0].cy }
+        // 焦点取动作包围盒中心，比第一个点击位置更稳。
+        focus.cx = (group.box.left + group.box.right) / 2
+        focus.cy = (group.box.top + group.box.bottom) / 2
+        shots.push({ startMs, endMs, focus, depth, scale: ZOOM_DEPTH_SCALES[depth], clicks: group.actions.length })
+      }
+      return shots
+    }
+
+    /** 镜头强度曲线：进入 1522ms、完全保持，退出 1015ms。 */
+    function zoomStrengthAt(shot, t) {
+      const zoomInEnd = shot.startMs + ZOOM_IN_OVERLAP_MS
+      const leadInStart = zoomInEnd - ZOOM_IN_MS
+      const leadOutEnd = shot.endMs + ZOOM_OUT_MS
+      if (t < leadInStart || t > leadOutEnd) return 0
+      if (t < zoomInEnd) return easeOutStudio((t - leadInStart) / ZOOM_IN_MS)
+      if (t <= shot.endMs) return 1
+      return 1 - easeOutStudio((t - shot.endMs) / ZOOM_OUT_MS)
+    }
+
+    /** 视野钳制：放大后焦点不能越出画面，边缘留 12% 做软过渡。 */
+    function focusBounds(scale, ratioX, ratioY) {
+      return {
+        minX: Math.min(0.5, ratioX / (2 * scale)),
+        maxX: 1 - Math.min(0.5, ratioX / (2 * scale)),
+        minY: Math.min(0.5, ratioY / (2 * scale)),
+        maxY: 1 - Math.min(0.5, ratioY / (2 * scale)),
+      }
+    }
+
+    function easeIntoBoundary(t) {
+      const clamped = clamp01(t)
+      return -clamped * clamped * clamped + 2 * clamped * clamped
+    }
+
+    function softClamp(value, min, max, softness) {
+      const clamped = clamp(value, min, max)
+      if (softness <= 0 || max <= min) return clamped
+      if (clamped < min + softness) return min + softness * easeIntoBoundary((clamped - min) / softness)
+      if (clamped > max - softness) return max - softness * easeIntoBoundary((max - clamped) / softness)
+      return clamped
+    }
+
+    function softenFocus(focus, scale, ratioX, ratioY) {
+      const bounds = focusBounds(scale, ratioX, ratioY)
+      const softnessX = Math.min(0.12, (bounds.maxX - bounds.minX) * 0.35)
+      const softnessY = Math.min(0.12, (bounds.maxY - bounds.minY) * 0.35)
+      return {
+        cx: softClamp(focus.cx, bounds.minX, bounds.maxX, softnessX),
+        cy: softClamp(focus.cy, bounds.minY, bounds.maxY, softnessY),
+      }
+    }
+
+    /**
+     * 当前时刻的相机目标。
+     *
+     * 多镜头相邻（间隔 <= 1500ms）时做一个 1000ms 的平移衔接：不是"缩回去再推近"，
+     * 而是直接把焦点和倍数一起过渡，避免顿挫。
+     */
+    function cameraTargetAt(shots, t, ratioX, ratioY) {
+      if (!shots || shots.length === 0) return { scale: 1, focus: { cx: 0.5, cy: 0.5 } }
+      let best = null
+      for (let index = 0; index < shots.length; index += 1) {
+        const shot = shots[index]
+        const strength = zoomStrengthAt(shot, t)
+        if (strength > 0 && (best === null || strength > best.strength)) {
+          best = { shot, strength, index }
+        }
+      }
+      if (best === null) return { scale: 1, focus: { cx: 0.5, cy: 0.5 } }
+      const shot = best.shot
+      // 衔接：上一镜头的结束与这一镜头的开始间隔很小时，把两者插值。
+      const next = shots[best.index + 1]
+      const previousShot = shots[best.index - 1]
+      let focus = shot.focus
+      let scale = shot.scale
+      if (previousShot) {
+        const gap = shot.startMs - previousShot.endMs
+        if (gap >= 0 && gap <= CHAINED_ZOOM_PAN_GAP_MS) {
+          const transitionStart = previousShot.endMs
+          const transitionEnd = transitionStart + CONNECTED_ZOOM_PAN_DURATION_MS
+          if (t >= transitionStart && t <= transitionEnd && t < shot.startMs) {
+            const progress = cubicBezier(0.1, 0, 0.2, 1, clamp01((t - transitionStart) / CONNECTED_ZOOM_PAN_DURATION_MS))
+            focus = {
+              cx: lerp(previousShot.focus.cx, shot.focus.cx, progress),
+              cy: lerp(previousShot.focus.cy, shot.focus.cy, progress),
+            }
+            scale = lerp(previousShot.scale, shot.scale, progress)
+            return { scale, focus: softenFocus(focus, scale, ratioX, ratioY) }
+          }
+        }
+      }
+      void next
+      const eased = lerp(1, scale, best.strength)
+      return { scale: eased, focus: softenFocus(focus, eased, ratioX, ratioY) }
+    }
+
+    /** 焦点 + 倍数 → 画布变换（画面以焦点为中心放大）。 */
+    function cameraTransform(focus, scale, width, height) {
+      return {
+        scale,
+        x: width / 2 - focus.cx * width * scale,
+        y: height / 2 - focus.cy * height * scale,
+      }
+    }
+
+    function createSpringAxis(value) { return { value, velocity: 0, initialized: true } }
+
+    /** 解析式临界阻尼弹簧：走得更快、不会过冲（同 Beam stepCritical）。 */
+    function stepSpringAxis(axis, target, dtMs) {
+      const dt = Math.min(0.08, Math.max(0.001, dtMs / 1000))
+      const omega = ZOOM_SPRING.stiffness / ZOOM_SPRING.damping
+      const displacement = axis.value - target
+      const decay = Math.exp(-omega * dt)
+      const nextDisplacement = (displacement + (axis.velocity + omega * displacement) * dt) * decay
+      axis.value = target + nextDisplacement
+      axis.velocity = (axis.velocity - omega * (axis.velocity + omega * displacement) * dt) * decay
+      return axis.value
+    }
+
+    function stepCamera(camera, target, dtMs) {
+      const scale = stepSpringAxis(camera.scale, target.scale, dtMs)
+      const x = stepSpringAxis(camera.x, target.focus.cx, dtMs)
+      const y = stepSpringAxis(camera.y, target.focus.cy, dtMs)
+      return { scale, focus: { cx: x, cy: y } }
+    }
+
+    /** 直接把相机放到目标位置（首帧用，避免开头从 1 倍飞过去）。 */
+    function snapCamera(camera, target) {
+      for (const [axis, value] of [[camera.scale, target.scale], [camera.x, target.focus.cx], [camera.y, target.focus.cy]]) {
+        axis.value = value
+        axis.velocity = 0
+      }
+      return { scale: target.scale, focus: target.focus }
+    }
+
+    /** 点击涟漪：0.5s 生命期，半径按 ease-out cubic 扩散。 */
+    function rippleLayersAt(ageMs, size, style) {
+      if (style === 'none' || style === 'off' || style === 'water') return []
+      const duration = 500
+      if (!(ageMs >= 0) || ageMs > duration) return []
+      const progress = Math.min(1, ageMs / duration)
+      const easeOut = 1 - Math.pow(1 - progress, 3)
+      const baseRadius = 2 + Math.max(0, size) * easeOut
+      const baseOpacity = Math.max(0, 1 - progress)
+      if (style === 'double') {
+        const rings = [{ radius: baseRadius, opacity: baseOpacity }]
+        const delay = duration * 0.18
+        if (ageMs >= delay) {
+          const p2 = Math.min(1, (ageMs - delay) / (duration - delay))
+          rings.push({ radius: 2 + Math.max(0, size * 0.72) * (1 - Math.pow(1 - p2, 3)), opacity: Math.max(0, (1 - p2) * 0.85) })
+        }
+        return rings
+      }
+      if (style === 'solid') {
+        const rings = [{ radius: baseRadius, opacity: baseOpacity }]
+        const coreProgress = Math.min(1, ageMs / (duration * 0.64))
+        const coreRadius = Math.max(0, size * 0.45 * (1 - coreProgress * 0.4))
+        const coreOpacity = Math.max(0, (1 - coreProgress) * 0.55)
+        if (coreRadius > 0 && coreOpacity > 0) rings.push({ radius: coreRadius, opacity: coreOpacity })
+        return rings
+      }
+      return [{ radius: baseRadius, opacity: baseOpacity }]
+    }
+
+    // 光标造型：引自 OpenScreen（MIT, Copyright (c) 2025 Siddharth Vaddem），
+    // 逐字拷贝，见 THIRD_PARTY_NOTICES.md。内联而不是运行时读文件：
+    // client.js 必须是自包含的，宿主不为了光标多开一条路由。
+    const CURSOR_SVGS = {
+      "default": `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M16.501 13.8601L24.884 22.2611C25.937 23.3171 25.19 25.1191 23.699 25.1191L22.475 25.119L23.6908 28.0067C23.9038 28.5127 23.9068 29.0727 23.6998 29.5817C23.4918 30.0917 23.0978 30.4897 22.5898 30.7027C22.3338 30.8097 22.0658 30.8637 21.7918 30.8637C20.9608 30.8637 20.2158 30.3687 19.8938 29.6027L18.616 26.565L17.784 27.3031C16.703 28.2591 15 27.4921 15 26.0481V14.4811C15 13.6971 15.947 13.3051 16.501 13.8601Z" fill="white" style="fill:white;fill-opacity:1;"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M15.9995 15.1292C15.9995 14.9982 16.1585 14.9322 16.2505 15.0252L24.1585 22.9502C24.5895 23.3822 24.2835 24.1192 23.6735 24.1192L20.9695 24.1177L22.7691 28.3936C22.9961 28.9336 22.7421 29.5546 22.2031 29.7806C21.6621 30.0076 21.0421 29.7546 20.8161 29.2156L18.9985 24.8917L17.1385 26.5392C16.7225 26.9072 16.0806 26.6507 16.0065 26.1274L15.9995 26.0262V15.1292Z" fill="black" style="fill:black;fill-opacity:1;"/>
+</svg>`,
+      "text-cursor": `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M20.315 7.5046C20.315 8.2486 19.759 8.8886 19.023 8.9936C18.431 9.0786 17.984 9.5956 17.984 10.1956V20.4256C17.984 21.0266 18.43 21.5436 19.021 21.6286C19.756 21.7326 20.312 22.3736 20.312 23.1176C20.309 23.5606 20.118 23.9736 19.787 24.2566C19.458 24.5396 19.021 24.6676 18.59 24.6036C17.807 24.4916 17.078 24.1606 16.481 23.6586C15.883 24.1606 15.154 24.4916 14.367 24.6046C13.94 24.6676 13.504 24.5406 13.173 24.2566C12.842 23.9696 12.653 23.5576 12.65 23.1246C12.65 22.3736 13.206 21.7326 13.942 21.6276C14.536 21.5426 14.984 21.0256 14.984 20.4256V10.1956C14.984 9.5956 14.537 9.0786 13.944 8.9936C13.209 8.8886 12.654 8.2486 12.654 7.5046C12.655 7.0646 12.846 6.6506 13.177 6.3656C13.447 6.1326 13.796 6.0016 14.158 6.0016H14.239L14.39 6.0206C15.164 6.1316 15.889 6.4616 16.484 6.9636C17.083 6.4616 17.812 6.1296 18.598 6.0176C19.013 5.9506 19.455 6.0766 19.792 6.3656C20.123 6.6526 20.312 7.0646 20.315 7.4976V7.5016V7.5046Z" fill="white" style="fill:white;fill-opacity:1;"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M14.087 8.00285C15.169 8.15785 15.985 9.10085 15.985 10.1949V20.4249C15.985 21.5189 15.167 22.4619 14.083 22.6169C13.836 22.6519 13.65 22.8669 13.65 23.1169C13.651 23.2629 13.714 23.4009 13.824 23.4969C13.935 23.5909 14.08 23.6349 14.226 23.6139C15.148 23.4819 15.978 22.9429 16.481 22.1599C16.985 22.9429 17.814 23.4819 18.737 23.6139C18.879 23.6349 19.027 23.5909 19.137 23.4959C19.248 23.4009 19.311 23.2629 19.312 23.1169C19.312 22.8669 19.126 22.6519 18.879 22.6169C17.799 22.4619 16.985 21.5199 16.985 20.4249V10.1949C16.985 9.10085 17.801 8.15785 18.883 8.00285C19.13 7.96785 19.316 7.75285 19.316 7.50285C19.315 7.35785 19.251 7.21885 19.141 7.12285C19.03 7.02885 18.885 6.98285 18.74 7.00585C17.818 7.13885 16.988 7.67685 16.484 8.45985C15.98 7.67685 15.151 7.13885 14.229 7.00585C14.206 7.00285 14.182 7.00085 14.158 7.00085C14.038 7.00085 13.921 7.04385 13.829 7.12285C13.718 7.21885 13.655 7.35685 13.654 7.50385C13.654 7.75285 13.84 7.96785 14.087 8.00285Z" fill="black" style="fill:black;fill-opacity:1;"/>
+</svg>`,
+      "cross": `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M16.5 9C17.328 9 18 9.672 18 10.5V15H22.5C23.2793 15 23.9204 15.5953 23.9931 16.3556L24 16.5C24 17.328 23.328 18 22.5 18H18V22.5C18 23.2793 17.4047 23.9204 16.6444 23.9931L16.5 24C15.672 24 15 23.328 15 22.5V18H10.5C9.72071 18 9.0796 17.4047 9.00687 16.6444L9 16.5C9 15.672 9.672 15 10.5 15H15V10.5C15 9.72071 15.5953 9.0796 16.3556 9.00687L16.5 9Z" fill="white" style="fill:white;fill-opacity:1;"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M16.5 10C16.776 10 17 10.224 17 10.5V16H22.5C22.7453 16 22.9496 16.177 22.9919 16.4102L23 16.5C23 16.776 22.776 17 22.5 17H17V22.5C17 22.7453 16.823 22.9496 16.5898 22.9919L16.5 23C16.224 23 16 22.776 16 22.5V17H10.5C10.2547 17 10.0504 16.823 10.0081 16.5898L10 16.5C10 16.224 10.224 16 10.5 16H16V10.5C16 10.2547 16.177 10.0504 16.4102 10.0081L16.5 10Z" fill="#232020" style="fill:#232020;fill:color(display-p3 0.1373 0.1255 0.1255);fill-opacity:1;"/>
+</svg>`,
+      "hand-(pointing)": `<svg width="32" height="33" viewBox="0 0 32 33" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M19.301 31.942C20.359 31.942 21.279 31.722 22.059 31.281C22.841 30.84 23.445 30.195 23.87 29.343C24.296 28.491 24.509 27.449 24.509 26.214V24.564C24.509 23.797 24.389 23.208 24.149 22.794C23.909 22.381 23.563 22.174 23.114 22.174V23.268C23.114 23.42 23.063 23.542 22.963 23.633C22.862 23.724 22.749 23.769 22.621 23.769C22.487 23.769 22.37 23.724 22.27 23.633C22.169 23.542 22.119 23.42 22.119 23.268V21.909C22.119 21.636 22.049 21.424 21.91 21.275C21.769 21.126 21.572 21.052 21.316 21.052C21.116 21.052 20.918 21.095 20.724 21.18V22.913C20.724 23.071 20.673 23.195 20.573 23.287C20.472 23.378 20.359 23.423 20.231 23.423C20.097 23.423 19.98 23.378 19.88 23.287C19.779 23.195 19.729 23.071 19.729 22.913V20.906C19.729 20.639 19.658 20.427 19.515 20.272C19.372 20.117 19.179 20.039 18.936 20.039C18.729 20.039 18.528 20.085 18.334 20.176V22.566C18.334 22.706 18.287 22.825 18.192 22.922C18.098 23.019 17.978 23.068 17.832 23.068C17.692 23.068 17.575 23.019 17.481 22.922C17.387 22.825 17.339 22.706 17.339 22.566V15.981C17.339 15.756 17.277 15.575 17.152 15.438C17.028 15.301 16.859 15.233 16.646 15.233C16.433 15.233 16.262 15.301 16.131 15.438C16 15.575 15.935 15.756 15.935 15.981V25.257C15.935 25.452 15.877 25.611 15.762 25.736C15.646 25.86 15.5 25.922 15.324 25.922C15.165 25.922 15.024 25.883 14.9 25.804C14.775 25.725 14.67 25.579 14.585 25.366L13.363 22.575C13.211 22.21 12.982 22.028 12.679 22.028C12.484 22.028 12.326 22.09 12.204 22.215C12.082 22.339 12.022 22.49 12.022 22.666C12.022 22.812 12.049 22.958 12.104 23.104L13.737 27.701C14.271 29.191 15.014 30.269 15.962 30.939C16.911 31.608 18.024 31.942 19.301 31.942ZM19.265 33C17.707 33 16.383 32.583 15.292 31.751C14.2 30.918 13.366 29.68 12.788 28.038L11.155 23.432C11.106 23.287 11.069 23.135 11.041 22.976C11.014 22.818 11 22.675 11 22.548C11 22.073 11.158 21.706 11.475 21.444C11.79 21.183 12.162 21.052 12.587 21.052C12.898 21.052 13.177 21.142 13.427 21.321C13.676 21.5 13.876 21.77 14.029 22.128L14.749 23.907C14.767 23.949 14.795 23.97 14.831 23.97C14.88 23.97 14.904 23.943 14.904 23.889V16.044C14.904 15.491 15.068 15.052 15.397 14.726C15.725 14.401 16.141 14.238 16.646 14.238C17.145 14.238 17.557 14.401 17.882 14.726C18.207 15.052 18.37 15.491 18.37 16.044V19.155C18.607 19.088 18.838 19.054 19.064 19.054C19.453 19.054 19.784 19.156 20.058 19.36C20.331 19.564 20.523 19.842 20.633 20.195C20.912 20.098 21.186 20.049 21.454 20.049C21.83 20.049 22.148 20.144 22.406 20.336C22.665 20.527 22.843 20.787 22.94 21.116C23.766 21.122 24.407 21.414 24.86 21.991C25.313 22.569 25.54 23.381 25.54 24.426V26.333C25.54 27.743 25.275 28.946 24.746 29.94C24.217 30.935 23.481 31.692 22.539 32.216C21.596 32.739 20.505 33 19.265 33Z" fill="black" style="fill:black;fill-opacity:1;"/>
+<path fill-rule="evenodd" clip-rule="evenodd" d="M19.301 31.942C20.359 31.942 21.279 31.722 22.059 31.281C22.841 30.84 23.445 30.195 23.87 29.343C24.296 28.491 24.509 27.449 24.509 26.214V24.564C24.509 23.797 24.389 23.208 24.149 22.794C23.909 22.381 23.563 22.174 23.114 22.174V23.268C23.114 23.42 23.063 23.542 22.963 23.633C22.862 23.724 22.749 23.769 22.621 23.769C22.487 23.769 22.37 23.724 22.27 23.633C22.169 23.542 22.119 23.42 22.119 23.268V21.909C22.119 21.636 22.049 21.424 21.91 21.275C21.769 21.126 21.572 21.052 21.316 21.052C21.116 21.052 20.918 21.095 20.724 21.18V22.913C20.724 23.071 20.673 23.195 20.573 23.287C20.472 23.378 20.359 23.423 20.231 23.423C20.097 23.423 19.98 23.378 19.88 23.287C19.779 23.195 19.729 23.071 19.729 22.913V20.906C19.729 20.639 19.658 20.427 19.515 20.272C19.372 20.117 19.179 20.039 18.936 20.039C18.729 20.039 18.528 20.085 18.334 20.176V22.566C18.334 22.706 18.287 22.825 18.192 22.922C18.098 23.019 17.978 23.068 17.832 23.068C17.692 23.068 17.575 23.019 17.481 22.922C17.387 22.825 17.339 22.706 17.339 22.566V15.981C17.339 15.756 17.277 15.575 17.152 15.438C17.028 15.301 16.859 15.233 16.646 15.233C16.433 15.233 16.262 15.301 16.131 15.438C16 15.575 15.935 15.756 15.935 15.981V25.257C15.935 25.452 15.877 25.611 15.762 25.736C15.646 25.86 15.5 25.922 15.324 25.922C15.165 25.922 15.024 25.883 14.9 25.804C14.775 25.725 14.67 25.579 14.585 25.366L13.363 22.575C13.211 22.21 12.982 22.028 12.679 22.028C12.484 22.028 12.326 22.09 12.204 22.215C12.082 22.339 12.022 22.49 12.022 22.666C12.022 22.812 12.049 22.958 12.104 23.104L13.737 27.701C14.271 29.191 15.014 30.269 15.962 30.939C16.911 31.608 18.024 31.942 19.301 31.942Z" fill="white" style="fill:white;fill-opacity:1;"/>
+</svg>`,
+    }
+
+    /** 光标按压回弹：先压 24% 再弹 16%，共 260ms。 */
+    function clickBounce(ageMs, intensity) {
+      const duration = 260
+      if (!(ageMs >= 0) || ageMs > duration || !(intensity > 0)) return 1
+      const normalized = clamp(intensity, 0, 5) / 5
+      const elapsed = ageMs / duration
+      if (elapsed < 0.38) {
+        const press = Math.sin((elapsed / 0.38) * Math.PI)
+        return 1 - press * normalized * 0.24
+      }
+      const rebound = Math.sin(((elapsed - 0.38) / 0.62) * Math.PI)
+      return 1 + rebound * normalized * 0.16
+    }
+
+    // ------------------------------------------------------- 光标与涟漪合成
+    // 光标按固定逻辑尺寸画：相机放大时只移动位置、不放大指针本身。
+
+    const CURSOR_BASE_PX = 32
+
+    async function loadCursorImage(name) {
+      const svg = CURSOR_SVGS[name] || CURSOR_SVGS.default
+      const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+      try {
+        const image = new Image()
+        image.src = url
+        if (typeof image.decode === 'function') await image.decode()
+        else await new Promise((resolve, reject) => {
+          image.onload = resolve
+          image.onerror = reject
+        })
+        return image
+      } catch {
+        return null
+      }
+    }
+
+    /**
+     * 最近一次「按下且尚未抬起」的时刻与位置；没有则 null。
+     * 从后往前扫，遇到 up 说明那一下已经结束，不必再往回看。
+     */
+    function lastPressAt(cursorSamples, t) {
+      const index = sampleIndexAtOrBefore(cursorSamples, t)
+      for (let i = index; i >= 0; i -= 1) {
+        const sample = cursorSamples[i]
+        if (sample.k === 'up' && sample.b === 'left') return null
+        if (sample.k === 'down' && sample.b === 'left') return sample
+      }
+      return null
+    }
+
+    /**
+     * 光标与涟漪。
+     *
+     * 位置跟随相机（同一套 scale/x/y），尺寸不跟：这是"放大时光标不变大"的实现点。
+     * 涟漪按输出像素画，同样不受相机倍数影响。
+     */
+    function drawCursorFrame(ctx, image, cursorSamples, t, view, rippleClicks, rippleStyle, cursorScale, width, height) {
+      const point = cursorAtAt(cursorSamples, t)
+      if (point === null) return
+      // 录制区域之外的光标不画：区域录制时鼠标常常停在框外，把半截光标
+      // 贴在画面边缘比不画更怪。
+      if (point.cx * width < -CURSOR_BASE_PX * cursorScale || point.cy * height < -CURSOR_BASE_PX * cursorScale
+        || point.cx * width > width + CURSOR_BASE_PX * cursorScale
+        || point.cy * height > height + CURSOR_BASE_PX * cursorScale) return
+      const x = point.cx * width * view.scale + view.x
+      const y = point.cy * height * view.scale + view.y
+
+      // 涟漪：每个点击在 0.5s 内画出扩散环。
+      if (rippleStyle !== 'none') {
+        for (const click of rippleClicks) {
+          const age = t - click.startMs
+          if (age < 0 || age > 500) continue
+          const cx = click.cx * width * view.scale + view.x
+          const cy = click.cy * height * view.scale + view.y
+          const layers = rippleLayersAt(age, 54, rippleStyle)
+          for (const layer of layers) {
+            ctx.beginPath()
+            ctx.arc(cx, cy, layer.radius, 0, Math.PI * 2)
+            ctx.strokeStyle = 'rgba(255,255,255,' + layer.opacity.toFixed(3) + ')'
+            ctx.lineWidth = 2
+            ctx.stroke()
+            if (rippleStyle === 'solid' && layer.radius < 20) {
+              ctx.fillStyle = 'rgba(255,255,255,' + (layer.opacity * 0.5).toFixed(3) + ')'
+              ctx.fill()
+            }
+          }
+        }
+      }
+
+      if (image === null) return
+      const press = lastPressAt(cursorSamples, t)
+      const bounce = press !== null ? clickBounce(t - press.t, 3) : 1
+      const size = CURSOR_BASE_PX * cursorScale * bounce
+      ctx.save()
+      ctx.shadowColor = 'rgba(0,0,0,0.35)'
+      ctx.shadowBlur = 3
+      ctx.shadowOffsetY = 2
+      // 热点在箭头尖端：左上角对齐鼠标位置。
+      ctx.drawImage(image, x, y, size, size)
+      ctx.restore()
+    }
+
+    /**
+     * 记下计时条现在在屏幕上的位置（CSS 像素矩形）。
+     *
+     * 录制一开始就叫一次：那时浮条已经挂上去了。编码阶段浮条已经卸载，
+     * 所以这个快照是唯一能知道"它当时在哪"的途径。
+     *
+     * @returns {{left:number,top:number,width:number,height:number}|null}
+     */
+    function samplePillBox() {
+      try {
+        const pill = typeof document !== 'undefined' ? document.querySelector('.vsr-rec-pill-floating') : null
+        if (!pill || typeof pill.getBoundingClientRect !== 'function') return null
+        const box = pill.getBoundingClientRect()
+        if (!box || box.width < 2 || box.height < 2) return null
+        return { left: box.left, top: box.top, width: box.width, height: box.height }
+      } catch { return null }
+    }
+
+    /**
+     * 录制计时条在成片画面里的矩形（画面像素坐标）。
+     *
+     * 抓帧拍的是屏幕上一块矩形（录制区域），画面尺寸是 manifest 的
+     * width/height；两者一比就是「屏幕像素 → 画面像素」的比例。计时条在屏幕
+     * 上的位置从 DOM 量出来，减掉录制区域的左上角，再乘这个比例。
+     *
+     * 量不到（元素不在、还没渲染、坐标退化）就返回空数组：抹除是锦上添花，
+     * 不能因为它把一次正常的录制搞失败。
+     *
+     * @returns {{x:number,y:number,w:number,h:number}[]}
+     */
+    function pillRectsFor(recording, manifest, width, height) {
+      const capture = (recording && recording.capture) || {}
+      // Agent 路径带来的是解析好的 captureRect（desktop 源自己不带 w/h）；
+      // 本地录制路径直接用源对象。两者形状相同，合并即可。都没有时按整屏
+      // 处理——抓帧拍的就是整块屏幕，这仍然能算出计时条的位置。
+      const source = capture.rect || capture.source || { type: 'desktop' }
+      // 计时条在录制期间的位置，录制开始时量好了。编码时它已经不在页面上
+      // （phase 变成 encoding，浮层被卸载），这里只能用快照。
+      const recorded = capture.pillBox
+      const pill = typeof document !== 'undefined' ? document.querySelector('.vsr-rec-pill-floating') : null
+      const box = recorded || (pill && typeof pill.getBoundingClientRect === 'function'
+        ? pill.getBoundingClientRect()
+        : null)
+      if (!box || box.width < 2 || box.height < 2) return []
+      // 录制区域：区域/显示器源带自己的矩形；`desktop` 源（包括 agent 录整屏）
+// 没有矩形，此时抓帧拍的就是整块屏幕，按「画面 = 屏幕」处理，比例取 1。
+      // 坐标算不出来时宁可少抹，也不要抹错地方。
+      const hasRect = Number.isFinite(source.w) && source.w > 0 && Number.isFinite(source.h) && source.h > 0
+      const originX = hasRect && Number.isFinite(source.x) ? source.x : 0
+      const originY = hasRect && Number.isFinite(source.y) ? source.y : 0
+      const dpr = Number.isFinite(capture.dpr) && capture.dpr > 0 ? capture.dpr : 1
+      // 没有矩形（整屏）：DOM 的 CSS 像素 × dpr 就是屏幕物理像素，画面尺寸
+      // 就是这块屏幕，所以比例直接用画面宽高除以它。
+      const screenW = hasRect ? source.w : (typeof window !== 'undefined' ? window.screen?.width * dpr : width)
+      const screenH = hasRect ? source.h : (typeof window !== 'undefined' ? window.screen?.height * dpr : height)
+      const scaleX = screenW > 0 ? width / screenW : 1
+      const scaleY = screenH > 0 ? height / screenH : 1
+      if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return []
+      const x = (box.left * dpr - originX) * scaleX
+      const y = (box.top * dpr - originY) * scaleY
+      const w = box.width * dpr * scaleX
+      const h = box.height * dpr * scaleY
+      // 计时条自己带 box-shadow + backdrop-filter：阴影和虚化会溢出元素边界
+      // 十几个像素，getBoundingClientRect 量不到它们。抹除范围必须外扩，
+      // 否则成片里会留下它四周那一圈淡淡的影子。
+      const pad = Math.max(14, Math.round(10 * dpr))
+      const px = x - pad
+      const py = y - pad
+      const pw = w + pad * 2
+      const ph = h + pad * 2
+      if (!Number.isFinite(px) || !Number.isFinite(py) || pw < 2 || ph < 2) return []
+      // 完全落在画面外就不用抹。
+      if (px + pw <= 0 || py + ph <= 0 || px >= width || py >= height) return []
+      return [{ x: px, y: py, w: pw, h: ph }]
+    }
+
+    /**
+     * 把画面里的若干矩形抹掉：从矩形正上方逐行取样，把那一行横向铺满盖住。
+     *
+     * 为什么不是填一块纯色：计时条浮在各种界面之上，背后可能是白色面板、
+     * 深色编辑器或者一张图，填纯色反而比留着它更显眼。
+     *
+     * 也不用「上方一行铺满」：顶端那一行常常正好是界面的白色标题栏，铺下来
+     * 就是一块刺眼的白斑。这里改成按行取样——第 i 行取矩形上方第 i 行、
+     * 紧贴矩形左边缘的那一段像素，横向拉平——背景是纯色时和原图一致，
+     * 是渐变时也跟着变，不会突然出现一块异色。
+     */
+    function eraseRegions(ctx, rects, bitmap, width, height) {
+      for (const rect of rects) {
+        const x = Math.max(0, Math.floor(rect.x))
+        const y = Math.max(0, Math.floor(rect.y))
+        const w = Math.min(width - x, Math.ceil(rect.w))
+        const h = Math.min(height - y, Math.ceil(rect.h))
+        if (w <= 0 || h <= 0) continue
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.imageSmoothingEnabled = false
+        try {
+          // 用矩形周围的"底色"整块填平，而不是逐行拉平：计时条自带
+          // box-shadow + backdrop-filter，会在它四周留下渐变，逐行取样会把
+          // 渐变也复制进去，反而画出新的痕迹。这里沿矩形四条边取一圈像素，
+          // 取出现次数最多的颜色作为底色——顶栏/内容区基本都是纯色，这一招
+          // 能把它抹得看不出接口。
+          // 只读矩形外扩一圈的小块，不整帧读——整帧 readback 会让编码慢一个数量级。
+          const gap = 6
+          const sx = Math.max(0, Math.floor(x - gap))
+          const sy = Math.max(0, Math.floor(y - gap))
+          const sw = Math.min(width - sx, Math.ceil(w + gap * 2))
+          const sh = Math.min(height - sy, Math.ceil(h + gap * 2))
+          const patch = ctx.getImageData?.(sx, sy, sw, sh)
+          // dominantAround 收到的是相对小块的原点，把矩形换算到小块坐标。
+          const fill = dominantAround(patch, Math.floor(x) - sx, Math.floor(y) - sy, w, h, sw, sh)
+          ctx.fillStyle = fill
+          ctx.fillRect(x, y, w, h)
+        } catch {
+          ctx.fillStyle = 'rgba(0,0,0,0.85)'
+          ctx.fillRect(x, y, w, h)
+        }
+        ctx.restore()
+      }
+    }
+
+    /**
+     * 取一个矩形四周最常见的颜色，用来填平它。
+     *
+     * 沿矩形四条边（各外扩几像素）采样，把颜色量化到 8 级一档再统计众数：
+     * 界面底色绝大多数是纯色，轻微的抗锯齿/阴影不会改变统计结果，但能让
+     * 填充色贴近真实背景，而不是硬编码的白或黑。
+     *
+     * @returns {string} CSS 颜色；取不到时退回半透明黑。
+     */
+    function dominantAround(patch, x, y, w, h, width, height) {
+      if (!patch || !patch.data) return 'rgba(0,0,0,0.85)'
+      const data = patch.data
+      const counts = new Map()
+      const step = 3
+      const add = (px, py) => {
+        if (px < 0 || py < 0 || px >= width || py >= height) return
+        const i = (py * width + px) * 4
+        // 量化到 8 一档，避免抗锯齿带来的零散值。
+        const r = data[i] & 0xf8
+        const g = data[i + 1] & 0xf8
+        const b = data[i + 2] & 0xf8
+        const key = r + ',' + g + ',' + b
+        counts.set(key, (counts.get(key) || 0) + 1)
+      }
+      // 上边和下边各取一条，左右两边各取一条；外扩 6px 躲开阴影本身。
+      const gap = 6
+      for (let cx = x; cx < x + w; cx += step) {
+        add(cx, y - gap)
+        add(cx, y + h + gap)
+      }
+      for (let cy = y; cy < y + h; cy += step) {
+        add(x - gap, cy)
+        add(x + w + gap, cy)
+      }
+      let best = null
+      let bestCount = -1
+      for (const [key, count] of counts) {
+        if (count > bestCount) { bestCount = count; best = key }
+      }
+      if (best === null) return 'rgba(0,0,0,0.85)'
+      const [r, g, b] = best.split(',').map(Number)
+      return 'rgb(' + r + ',' + g + ',' + b + ')'
+    }
+
+    /** 点击音：880→440Hz 短扫频，40ms。用一个 generic AudioBuffer 生成，不依赖实时 AudioContext。 */
+    function synthClickSoundInto(context) {
+      const sampleRate = context.sampleRate || 48000
+      const length = Math.max(1, Math.round(sampleRate * 0.04))
+      const buffer = context.createBuffer(1, length, sampleRate)
+      const data = buffer.getChannelData(0)
+      for (let i = 0; i < length; i += 1) {
+        const progress = i / length
+        const frequency = 880 - 440 * progress
+        const envelope = Math.pow(1 - progress, 2)
+        data[i] = Math.sin((2 * Math.PI * frequency * i) / sampleRate) * envelope * 0.06
+      }
+      return buffer
     }
 
     async function encodeRecording(manifest, micBlob, recording, format) {
@@ -897,10 +1656,58 @@ window.__ModuleLoader__.load({
       if (frames.length === 0) throw new Error(S.noFrames)
       const width = manifest.width || 1280
       const height = manifest.height || 720
-      const fps = manifest.fps || 8
+      const captureFps = manifest.fps || 8
+      const baseSettings = state.settings || DEFAULT_SETTINGS
+      // Agent/CLI 可以带自己的效果配置；普通录制沿用设置页。
+      const override = recording && recording.settings ? recording.settings : null
+      const settings = override
+        ? { ...baseSettings, ...override, effects: { ...(baseSettings.effects || {}), ...(override.effects || {}) } }
+        : baseSettings
+      const effects = settings.effects || {}
+      const cursorEnabled = effects.cursor !== 'off'
+      const zoomEnabled = effects.autoZoom !== 'off'
+      const rippleStyle = effects.clickRipple || 'none'
+      const cursorScale = clamp(Number(effects.cursorScale) || 1, 0.5, 2)
+      const clickSound = effects.clickSound !== false
+      const zoomStrengthSetting = clamp(Number(effects.zoomStrength) || 1, 0.5, 1.5)
+      // 输出帧率与采集帧率分离：镜头运动需要 30fps 才顺滑，但不开缩放时不付这份成本。
+      const fps = (zoomEnabled || cursorEnabled || rippleStyle !== 'none')
+        ? clamp(Number(settings.outputFps) || 30, 4, 30)
+        : captureFps
+
+      const cursorSamples = cursorEnabled ? shiftCursorTrack(manifest.mouse, manifest.firstWallMs) : null
+      const hasCursor = cursorSamples !== null
+      const actions = hasCursor ? clickActions(cursorSamples) : []
+      const shots = zoomEnabled && hasCursor
+        ? planZoomShots(actions, manifest.durationMs || 0, {})
+        : []
+      if (zoomStrengthSetting !== 1) {
+        for (const shot of shots) {
+          shot.scale = clamp(shot.scale * zoomStrengthSetting, 1.1, 2.4)
+        }
+      }
+      const ratioX = 1
+      const ratioY = 1
+      const camera = {
+        scale: createSpringAxis(1),
+        x: createSpringAxis(0.5),
+        y: createSpringAxis(0.5),
+      }
+      const cursorImage = hasCursor ? await loadCursorImage('default') : null
+
+      // 录制计时条在成片里的位置（画面像素）。算不出来就退化成"不抹"，
+      // 绝不能让一条装饰性的浮条把整次录制弄失败。
+      let pillRects = []
+      try {
+        pillRects = pillRectsFor(recording, manifest, width, height)
+      } catch { pillRects = [] }
+
       const requested = format === 'webm' ? 'webm' : 'mp4'
       setState({ progress: { stage: L('正在混音…', 'Mixing audio…'), ratio: 0.05 } })
-      const mixed = await mixAudio(manifest, micBlob, recording)
+      const mixed = await mixAudio(manifest, micBlob, recording, {
+        clicks: clickSound && hasCursor ? actions.filter(action => !action.dragged) : [],
+        durationMs: manifest.durationMs || 0,
+      })
       let videoCodec = await pickVideoCodec(width, height, fps, requested)
       let audioCodec = mixed ? await pickAudioCodec(videoCodec.container) : null
       let fallback = ''
@@ -945,30 +1752,64 @@ window.__ModuleLoader__.load({
       const canvas = new OffscreenCanvas(width, height)
       const ctx = canvas.getContext('2d', { alpha: false })
       const keyEvery = Math.max(1, Math.round(fps * 2))
+      const durationMs = manifest.durationMs || 0
+      const outFrames = Math.max(1, Math.round((durationMs / 1000) * fps))
+      const rippleClicks = hasCursor ? actions.filter(action => !action.dragged) : []
+      let frameIndex = 0
+      let currentBitmap = null
+      let currentFile = ''
       try {
-        for (let index = 0; index < frames.length; index++) {
+        // 输出时间轴逐帧推进；采集帧只在越过它自己的 t 时才换一次。
+        for (let index = 0; index < outFrames; index++) {
           if (videoError) throw videoError
-          const row = frames[index]
-          const url = PREFIX + '/record/frame?session=' + encodeURIComponent(manifest.sessionId) + '&file=' + encodeURIComponent(row.file)
-          let response
-          try { response = await fetch(url, { cache: 'no-store' }) } catch { throw new Error(S.noRoute) }
-          if (!response.ok) throw new Error(L('读取第 ', 'Failed to read frame ') + (index + 1) + L(' 帧失败', ''))
-          const bitmap = await createImageBitmap(await response.blob())
-          ctx.drawImage(bitmap, 0, 0, width, height)
-          bitmap.close()
-          const timestamp = Math.max(0, Math.round(row.t * 1000))
-          const next = index + 1 < frames.length ? frames[index + 1].t : manifest.durationMs
-          const duration = Math.max(1000, Math.round((next - row.t) * 1000))
-          const frame = new VideoFrame(canvas, { timestamp, duration })
+          const tOut = (index * 1000) / fps
+          while (frameIndex + 1 < frames.length && frames[frameIndex + 1].t <= tOut) frameIndex += 1
+          const row = frames[frameIndex]
+          if (currentBitmap === null || currentFile !== row.file) {
+            if (currentBitmap !== null) { try { currentBitmap.close() } catch { /* ignore */ } currentBitmap = null }
+            const url = PREFIX + '/record/frame?session=' + encodeURIComponent(manifest.sessionId) + '&file=' + encodeURIComponent(row.file)
+            let response
+            try { response = await fetch(url, { cache: 'no-store' }) } catch { throw new Error(S.noRoute) }
+            if (!response.ok) throw new Error(L('读取第 ', 'Failed to read frame ') + (frameIndex + 1) + L(' 帧失败', ''))
+            currentBitmap = await createImageBitmap(await response.blob())
+            currentFile = row.file
+          }
+          // 第一帧直接落到目标位置：否则镜头会从 1 倍"飞"过去。
+          const target = cameraTargetAt(shots, tOut, ratioX, ratioY)
+          const smoothed = index === 0
+            ? snapCamera(camera, target)
+            : stepCamera(camera, target, 1000 / fps)
+          const view = cameraTransform(smoothed.focus, smoothed.scale, width, height)
+
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.fillStyle = '#000'
+          ctx.fillRect(0, 0, width, height)
+          ctx.setTransform(view.scale, 0, 0, view.scale, view.x, view.y)
+          ctx.drawImage(currentBitmap, 0, 0, width, height)
+          // 计时条是画在页面里的 DOM，抓帧拍的是屏幕像素，所以它一定会被拍进去。
+          // 它又不能藏：用户要靠那一条点「停止」。折中办法是在成片里把它抹掉——
+          // 按它在画面上的位置，用画面里紧挨着的像素把它盖住，画面上就干净了。
+          if (pillRects.length > 0) {
+            eraseRegions(ctx, pillRects, currentBitmap, width, height)
+          }
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+
+          if (hasCursor && cursorImage !== null) {
+            drawCursorFrame(ctx, cursorImage, cursorSamples, tOut, view, rippleClicks, rippleStyle, cursorScale, width, height)
+          }
+
+          const timestamp = Math.max(0, Math.round(tOut * 1000))
+          const frame = new VideoFrame(canvas, { timestamp, duration: Math.round(1e6 / fps) })
           videoEncoder.encode(frame, { keyFrame: index % keyEvery === 0 })
           frame.close()
           if (videoEncoder.encodeQueueSize > 8) await new Promise(resolve => setTimeout(resolve, 10))
           if (index % 5 === 0) {
-            setState({ progress: { stage: L('正在编码画面…', 'Encoding video…'), ratio: 0.1 + (index / frames.length) * 0.72 } })
+            setState({ progress: { stage: L('正在编码画面…', 'Encoding video…'), ratio: 0.1 + (index / outFrames) * 0.72 } })
           }
         }
         await videoEncoder.flush()
       } finally {
+        if (currentBitmap !== null) { try { currentBitmap.close() } catch { /* ignore */ } }
         try { videoEncoder.close() } catch { /* ignore */ }
       }
       if (videoError) throw videoError
@@ -1455,7 +2296,12 @@ window.__ModuleLoader__.load({
             field(L('帧率', 'Frame rate'), h('select', {
               className: 'vsr-select', value: String(draft.fps),
               onChange: event => setDraft({ ...draft, fps: Number(event.target.value) }),
-            }, ...[5, 8, 10, 12].map(value => h('option', { key: value, value: String(value) }, value + ' fps')))),
+            }, ...[12, 15, 20, 24, 30].map(value => h('option', { key: value, value: String(value) }, value + ' fps')))),
+            field(L('导出帧率', 'Export frame rate'), h('select', {
+              className: 'vsr-select', value: String(draft.outputFps),
+              onChange: event => setDraft({ ...draft, outputFps: Number(event.target.value) }),
+            }, ...[24, 30].map(value => h('option', { key: value, value: String(value) }, value + ' fps'))),
+              L('开效果时镜头按这个帧率出片；采集跟不上会自动沿用上一帧。', 'Used when effects are on; the last captured frame is reused if capture is slower.')),
             field(L('JPEG 质量', 'JPEG quality'), h('input', {
               className: 'vsr-input', type: 'number', min: 40, max: 90, value: draft.quality,
               onChange: event => setDraft({ ...draft, quality: Number(event.target.value) }),
@@ -1477,6 +2323,49 @@ window.__ModuleLoader__.load({
               type: 'checkbox', checked: draft.includeMic,
               onChange: event => setDraft({ ...draft, includeMic: event.target.checked }),
             }), L('默认录麦克风', 'Microphone by default')))),
+        card(
+          h('h3', null, L('画面效果', 'Visual effects')),
+          h('div', { className: 'vsr-grid' },
+            field(L('光标', 'Cursor'), h('select', {
+              className: 'vsr-select',
+              value: draft.effects.cursor,
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, cursor: event.target.value } }),
+            },
+            h('option', { value: 'on' }, L('显示（导出时合成）', 'Show (composited on export)')),
+            h('option', { value: 'off' }, L('不显示', 'Hide'))),
+            L('录制的画面本身不带鼠标；关闭就没有光标。', 'Frames are captured without the pointer; off means no cursor.')),
+            field(L('光标大小', 'Cursor size'), h('select', {
+              className: 'vsr-select',
+              value: String(draft.effects.cursorScale),
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, cursorScale: Number(event.target.value) } }),
+            }, ...[0.5, 1, 1.5, 2].map(value => h('option', { key: value, value: String(value) }, value + '×')))),
+            field(L('自动缩放', 'Auto zoom'), h('select', {
+              className: 'vsr-select',
+              value: draft.effects.autoZoom,
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, autoZoom: event.target.value } }),
+            },
+            h('option', { value: 'click' }, L('跟随点击推近', 'Zoom on clicks')),
+            h('option', { value: 'off' }, L('关闭', 'Off')))),
+            field(L('缩放强度', 'Zoom strength'), h('select', {
+              className: 'vsr-select',
+              value: String(draft.effects.zoomStrength),
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, zoomStrength: Number(event.target.value) } }),
+            }, ...[0.5, 1, 1.5].map(value => h('option', { key: value, value: String(value) }, value + '×')))),
+            field(L('点击涟漪', 'Click ripple'), h('select', {
+              className: 'vsr-select',
+              value: draft.effects.clickRipple,
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, clickRipple: event.target.value } }),
+            },
+            h('option', { value: 'single' }, L('单环', 'Single ring')),
+            h('option', { value: 'double' }, L('双环', 'Double ring')),
+            h('option', { value: 'solid' }, L('实心', 'Solid')),
+            h('option', { value: 'none' }, L('关闭', 'Off'))))),
+          h('div', { className: 'vsr-checks' },
+            h('label', { className: 'vsr-check' }, h('input', {
+              type: 'checkbox', checked: draft.effects.clickSound,
+              onChange: event => setDraft({ ...draft, effects: { ...draft.effects, clickSound: event.target.checked } }),
+            }), L('点击时加一声短提示音（合成，无素材）', 'A short synthesized click sound'))),
+          h('div', { className: 'vsr-muted' }, L('效果在停止后编码时烘焙进视频，录制期间不增加负担。', 'Effects are baked during encode after you stop.'))),
         card(
           h('h3', null, L('快捷键', 'Shortcuts')),
           h('div', { className: 'vsr-grid' },
@@ -1679,19 +2568,38 @@ window.__ModuleLoader__.load({
         }
         void prepareRecording(picker, choice, thumbnailRect, options)
       }
-      const row = (key, choice, name, detail, thumbnailRect) => {
+      const row = (key, choice, name, detail, thumbnailRect, extra) => {
         const selected = key === lastKey
-        return h('button', {
+        const body = [
+          h(Thumb, { image, virtual, rect: thumbnailRect }),
+          h('span', { className: 'vsr-row-text' },
+            h('span', { className: 'vsr-row-name' }, name),
+            h('span', { className: 'vsr-row-detail' }, detail)),
+          // 次操作放在这一行自己的末尾：仍然是一个按钮（整行可点、键盘可达），
+          // 但视觉上它属于这一行，而不是下面另起一行。
+          extra || null,
+        ]
+        // 这一行本身用 div + role=button：行末还要放一个「框选」按钮，而
+// <button> 里再嵌 <button> 是非法 HTML，浏览器会把结构拆开。
+        return h('div', {
           key: key,
           ref: selected ? lastRef : null,
-          type: 'button',
+          role: 'button',
+          tabIndex: 0,
           className: 'vsr-row' + (selected ? ' vsr-row-last' : ''),
-          onClick: () => chooseSource(choice, thumbnailRect),
-        },
-        h(Thumb, { image, virtual, rect: thumbnailRect }),
-        h('span', { className: 'vsr-row-text' },
-          h('span', { className: 'vsr-row-name' }, name),
-          h('span', { className: 'vsr-row-detail' }, detail)))
+          onClick: event => {
+            // 点的是行末的「框选」次操作时，不要顺带把整屏开录了。
+            if (event && event.target && typeof event.target.closest === 'function'
+              && event.target.closest('.vsr-row-pick')) return
+            chooseSource(choice, thumbnailRect)
+          },
+          onKeyDown: event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              chooseSource(choice, thumbnailRect)
+            }
+          },
+        }, body)
       }
 
       const desktopChoice = { type: 'desktop' }
@@ -1701,7 +2609,16 @@ window.__ModuleLoader__.load({
             h('strong', null, isShot ? S.shotPickerTitle : S.pickerTitle),
             h('button', { type: 'button', className: 'vsr-x', onClick: closePicker, 'aria-label': S.close }, '×')),
           h('div', { className: 'vsr-scroll' },
-            row('desktop', desktopChoice, S.desktop, virtual.w + ' × ' + virtual.h, { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }),
+            row('desktop', desktopChoice, S.desktop, virtual.w + ' × ' + virtual.h, { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
+              h('button', {
+                type: 'button',
+                className: 'vsr-row-pick',
+                title: isShot ? S.customHintShot : S.customHint,
+                onClick: event => {
+                  event.stopPropagation()
+                  void openRegionCapture(picker, isShot ? 'shot' : 'region', options)
+                },
+              }, h('span', { className: 'vsr-custom-icon' }, '⌗'), S.boxRegion)),
             picker.sources.monitors.length > 0 ? h('div', { className: 'vsr-section' }, S.monitors) : null,
             ...picker.sources.monitors.map(monitor => row(
               'monitor:' + (monitor.name || monitor.x + ',' + monitor.y),
@@ -1721,15 +2638,10 @@ window.__ModuleLoader__.load({
               (win.process ? win.process + ' · ' : '') + win.w + ' × ' + win.h,
               win,
             )) : null,
-            h('button', {
-              type: 'button',
-              className: 'vsr-row vsr-row-custom',
-              onClick: () => { void openRegionCapture(picker, isShot ? 'shot' : 'region', options) },
-            },
-            h('span', { className: 'vsr-custom-icon' }, '⌗'),
-            h('span', { className: 'vsr-row-text' },
-              h('span', { className: 'vsr-row-name' }, S.custom),
-              h('span', { className: 'vsr-row-detail' }, isShot ? S.customHintShot : S.customHint)))),
+            // 不再单列一行「自定义区域」：它和「整个桌面」本来就是同一块屏幕，
+            // 并列摆着只会让人以为要先点这里才会进框选。框选改成整屏那一行上
+            // 的次操作，录屏时点「整个桌面」就直接开录。
+            null),
           h('div', { className: 'vsr-modal-foot vsr-picker-foot' },
             // 截图不需要音频开关，隐藏它们，只留提示。
             isShot
@@ -1977,7 +2889,11 @@ window.__ModuleLoader__.load({
         // 先用四条边压暗选区外面，再把选区抠亮——选区和外面一眼就能分开，
         // 也不用逐像素画整屏遮罩。必须画在最底层：先铺遮罩再画标注，
         // 否则标注会被遮罩压暗。
-        if (sel && !isRegion) {
+        //
+        // 录屏稿（isRegion）同样要压暗：以前这里排除了它，整个屏幕连选区
+        // 一起蒙上一层，用户根本看不出框到的是哪一块。现在两种模式同一条
+        // 规则——框里面是原色，框外面压暗。
+        if (sel) {
           ctx.save()
           ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'
           ctx.fillRect(0, 0, sel.x, disp.h)
@@ -1996,7 +2912,8 @@ window.__ModuleLoader__.load({
           ctx.restore()
         }
         // 选区的边框：选区阶段用高亮虚线，确定后换成实线（表示已经可以编辑）。
-        if (sel && !isRegion) {
+        // 录屏稿也要这条边——它和压暗一起才说得清"框住的到底是哪块"。
+        if (sel) {
           ctx.save()
           ctx.strokeStyle = phase === 'select' ? 'rgba(74,163,255,.95)' : 'rgba(74,163,255,.95)'
           ctx.lineWidth = 1
@@ -2600,9 +3517,19 @@ window.__ModuleLoader__.load({
     function AgentPill(props) {
       const now = useNow(true)
       const seconds = Math.max(0, Math.floor((now - props.agent.startedAt) / 1000))
-      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating' },
+      return h('div', { className: 'vsr-rec-pill vsr-rec-pill-floating', role: 'status' },
         h('span', { className: 'vsr-dot' }),
-        h('span', null, L('Agent 正在录屏 ', 'Agent recording ') + formatDuration(seconds)))
+        h('span', { className: 'vsr-rec-pill-time' }, L('Agent 正在录屏 ', 'Agent recording ') + formatDuration(seconds)),
+        h('button', {
+          type: 'button',
+          className: 'vsr-rec-stop',
+          title: S.stop,
+          'aria-label': S.stop,
+          onMouseDown: event => { event.preventDefault(); event.stopPropagation() },
+          onClick: event => { event.stopPropagation(); void stopAgentRecording(props.agent.id) },
+        },
+          h('span', { className: 'vsr-rec-stop-icon', 'aria-hidden': 'true' }),
+          S.stopLabel))
     }
 
     function ProgressCard(props) {
@@ -2629,9 +3556,13 @@ window.__ModuleLoader__.load({
         const shortcuts = (snapshot.settings || DEFAULT_SETTINGS).shortcuts || DEFAULT_SETTINGS.shortcuts
         children.push(h(RecordingPill, { key: 'rec', recording: snapshot.recording, shortcut: shortcuts.record }))
       }
-      // A silent recording draws no pill: this overlay is in the page, and a
-      // screen-reading capture would put it in the video.
-      if (snapshot.agentRecording && snapshot.agentRecording.silent !== true) children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
+      // Agent 录制也画一条带「停止」的浮条：以前它只在非 silent 时画一条不
+// 能点的提示，用户看得见却停不下来。现在能不能在成片里看见它由编码端负责
+// （pillRectsFor + eraseRegions 会把它抹掉），所以这一条可以放心画出来，
+// 而且必须能点——人总得有办法把正在跑的一路录制停下来。
+      if (snapshot.agentRecording) {
+        children.push(h(AgentPill, { key: 'agent', agent: snapshot.agentRecording }))
+      }
       // starting 阶段不出任何浮层：启动抓帧和截图都不能把本插件的提示拍进画面。
       if (snapshot.phase === 'encoding' && snapshot.progress) children.push(h(ProgressCard, { key: 'enc', stage: snapshot.progress.stage, ratio: snapshot.progress.ratio }))
       if (snapshot.picker) children.push(h(Picker, { key: 'picker', picker: snapshot.picker }))
@@ -2695,10 +3626,14 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-section { display: block; width: 100%; padding: 10px 6px 6px; font-size: 11px; letter-spacing: .04em; color: var(--dsw-alias-label-secondary, #8a8f98); text-align: left; background: transparent; border: 0; }
 .vsr-section-toggle { cursor: pointer; }
 .vsr-chevron { display: inline-block; width: 12px; font-size: 10px; }
-.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; box-sizing: border-box; }
+.vsr-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #1677ff); outline-offset: -2px; }
 .vsr-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05)); }
 .vsr-row-last { border-color: var(--dsw-alias-brand-primary, #1677ff); background: color-mix(in srgb, var(--dsw-alias-brand-primary, #1677ff) 8%, transparent); }
 .vsr-row-custom { margin-top: 4px; }
+.vsr-row-pick { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.18)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #6b7280); font: inherit; font-size: 12px; cursor: pointer; }
+.vsr-row-pick:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111827); border-color: var(--dsw-alias-brand-primary, #1677ff); }
+.vsr-row-pick .vsr-custom-icon { width: auto; height: auto; border: 0; font-size: 13px; }
 .vsr-thumb { width: 72px; height: 44px; border-radius: 6px; background: #111; flex: none; }
 .vsr-custom-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; flex: none; border-radius: 6px; border: 1px dashed var(--dsw-alias-border-l1, rgba(0,0,0,.25)); font-size: 20px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .vsr-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -2926,6 +3861,16 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
       getState, setState, attachFile, findComposerFileInput,
       // 框选浮层的几何：命中判断与缩放换算（测试直接调用，避免只断言源码文本）。
       hitSelection, resizeSelection, handleRect, HANDLES,
+      // 画面效果：全部纯函数，测试直接喂时间轴断言结果。
+      cubicBezier, easeOutStudio, clamp01,
+      shiftCursorTrack, cursorAtAt,
+      clickActions, planZoomShots, zoomStrengthAt,
+      focusBounds, softenFocus, cameraTargetAt, cameraTransform,
+      createSpringAxis, stepSpringAxis, stepCamera, snapCamera,
+      rippleLayersAt, clickBounce,
+      ZOOM_DEPTH_SCALES, ZOOM_OUT_MS, ZOOM_IN_MS, ZOOM_IN_OVERLAP_MS,
+      // 导出主循环：沙箱里用假的 canvas / encoder 跑一遍，验证帧数、相机与光标合成。
+      encodeRecording,
     }
     return module.exports
   },

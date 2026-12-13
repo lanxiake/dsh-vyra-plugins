@@ -1,0 +1,139 @@
+{
+    "ok":  true,
+    "data":  {
+                 "rules":  [
+                               {
+                                   "id":  "w-xhs-density",
+                                   "subjectId":  "kw-xhs",
+                                   "metric":  "wantDensity",
+                                   "op":  "\u003e=",
+                                   "threshold":  90,
+                                   "channels":  [
+                                                    "panel",
+                                                    "im"
+                                                ],
+                                   "note":  "需求密度破 90 就提醒",
+                                   "enabled":  true,
+                                   "lastFiredAt":  ""
+                               },
+                               {
+                                   "id":  "w-seller-want",
+                                   "subjectId":  "seller-zhiqu",
+                                   "metric":  "wantTotal",
+                                   "op":  "\u003e=",
+                                   "threshold":  200,
+                                   "channels":  [
+                                                    "panel"
+                                                ],
+                                   "note":  "这个卖家单品想要破 200",
+                                   "enabled":  true,
+                                   "lastFiredAt":  ""
+                               }
+                           ],
+                 "alerts":  [
+                                {
+                                    "id":  "alert-w-xhs-density-1796799683329-0",
+                                    "watchId":  "w-xhs-density",
+                                    "subjectId":  "kw-xhs",
+                                    "level":  "warn",
+                                    "title":  "kw-xhs｜想要密度 98.12 \u003e= 90",
+                                    "detail":  "最新 2026-12-09；样本 30 条；供给量 5818、价格中位 1.88、想要总数 2551、机会分 67；环比 供给 +6.5%、价格 -3.1%、想要密度 +45.2%",
+                                    "channels":  [
+                                                     "panel",
+                                                     "im"
+                                                 ],
+                                    "firedAt":  "2026-12-09T07:01:23.329Z",
+                                    "readAt":  null,
+                                    "subjectName":  "kw-xhs",
+                                    "metric":  "wantDensity",
+                                    "label":  "想要密度",
+                                    "value":  98.12,
+                                    "op":  "\u003e=",
+                                    "threshold":  90,
+                                    "lastFiredAt":  "2026-12-09T07:01:23.329Z"
+                                },
+                                {
+                                    "id":  "alert-w-xhs-density-1796799702513-0",
+                                    "watchId":  "w-xhs-density",
+                                    "subjectId":  "kw-xhs",
+                                    "level":  "warn",
+                                    "title":  "kw-xhs｜想要密度 98.12 \u003e= 90",
+                                    "detail":  "最新 2026-12-09；样本 30 条；供给量 5818、价格中位 1.88、想要总数 2551、机会分 67；环比 供给 +6.5%、价格 -3.1%、想要密度 +45.2%",
+                                    "channels":  [
+                                                     "panel",
+                                                     "im"
+                                                 ],
+                                    "firedAt":  "2026-12-09T07:01:42.513Z",
+                                    "readAt":  null,
+                                    "subjectName":  "kw-xhs",
+                                    "metric":  "wantDensity",
+                                    "label":  "想要密度",
+                                    "value":  98.12,
+                                    "op":  "\u003e=",
+                                    "threshold":  90,
+                                    "lastFiredAt":  "2026-12-09T07:01:42.513Z"
+                                },
+                                {
+                                    "id":  "alert-w-seller-want-1796799702513-1",
+                                    "watchId":  "w-seller-want",
+                                    "subjectId":  "seller-zhiqu",
+                                    "level":  "warn",
+                                    "title":  "seller-zhiqu｜想要总数 490 \u003e= 200",
+                                    "detail":  "最新 2026-12-09；样本 2 条；价格中位 1、想要密度 245、机会分 88；环比 价格 0%、想要密度 0%；提示 趋势不足、样本偏少",
+                                    "channels":  [
+                                                     "panel"
+                                                 ],
+                                    "firedAt":  "2026-12-09T07:01:42.513Z",
+                                    "readAt":  null,
+                                    "subjectName":  "seller-zhiqu",
+                                    "metric":  "wantTotal",
+                                    "label":  "想要总数",
+                                    "value":  490,
+                                    "op":  "\u003e=",
+                                    "threshold":  200,
+                                    "lastFiredAt":  "2026-12-09T07:01:42.513Z"
+                                },
+                                {
+                                    "id":  "alert-w-xhs-density-1796800405571-0",
+                                    "watchId":  "w-xhs-density",
+                                    "subjectId":  "kw-xhs",
+                                    "level":  "warn",
+                                    "title":  "kw-xhs｜想要密度 98.12 \u003e= 90",
+                                    "detail":  "最新 2026-12-09；样本 30 条；供给量 5818、价格中位 1.88、想要总数 2551、机会分 67；环比 供给 +6.5%、价格 -3.1%、想要密度 +45.2%",
+                                    "channels":  [
+                                                     "panel",
+                                                     "im"
+                                                 ],
+                                    "firedAt":  "2026-12-09T07:13:25.571Z",
+                                    "readAt":  null,
+                                    "subjectName":  "kw-xhs",
+                                    "metric":  "wantDensity",
+                                    "label":  "想要密度",
+                                    "value":  98.12,
+                                    "op":  "\u003e=",
+                                    "threshold":  90,
+                                    "lastFiredAt":  "2026-12-09T07:13:25.571Z"
+                                },
+                                {
+                                    "id":  "alert-w-seller-want-1796800405571-1",
+                                    "watchId":  "w-seller-want",
+                                    "subjectId":  "seller-zhiqu",
+                                    "level":  "warn",
+                                    "title":  "seller-zhiqu｜想要总数 490 \u003e= 200",
+                                    "detail":  "最新 2026-12-09；样本 2 条；价格中位 1、想要密度 245、机会分 88；环比 价格 0%、想要密度 0%；提示 趋势不足、样本偏少",
+                                    "channels":  [
+                                                     "panel"
+                                                 ],
+                                    "firedAt":  "2026-12-09T07:13:25.571Z",
+                                    "readAt":  null,
+                                    "subjectName":  "seller-zhiqu",
+                                    "metric":  "wantTotal",
+                                    "label":  "想要总数",
+                                    "value":  490,
+                                    "op":  "\u003e=",
+                                    "threshold":  200,
+                                    "lastFiredAt":  "2026-12-09T07:13:25.571Z"
+                                }
+                            ]
+             }
+}

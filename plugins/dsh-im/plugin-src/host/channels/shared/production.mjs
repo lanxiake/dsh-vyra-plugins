@@ -137,6 +137,11 @@ export async function createTokenProductionController(ctx, config, internals, de
   });
   const harness = new ResolvedHarness({
     ...connection,
+    // 各渠道原本各写一个 HarnessClient 子类，只为传这两个前缀；
+    // 前缀由 channel 名推导即可（wecom-app → rpc「wecomapp」/ log「dsh-wecom-app」），
+    // 子类已删除。显式传入的 rpcIdPrefix / logPrefix 仍然优先，测试可覆盖。
+    rpcIdPrefix: channel.replace(/-/g, ''),
+    logPrefix: `dsh-${channel}`,
     workspace: defaultWorkspace,
     ungroupedWorkspace,
     autostart: false,

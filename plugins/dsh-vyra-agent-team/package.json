@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-agent-team",
-  "version": "0.1.0",
+  "version": "0.3.4",
   "type": "module",
   "description": "一个 Lead + N 个常驻成员的 Agent 团队：@ 指挥、并行派活，面板上看得到真实运行状态。",
   "exports": {
@@ -44,9 +44,10 @@
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
     "check:installable": "node ../../scripts/check-installable.mjs",
+    "check:profiles": "node scripts/check-profiles.mjs",
     "test:unit": "node --test test/*.test.mjs",
     "test:e2e": "node scripts/run-e2e.mjs",
-    "test:all": "npm test && npm run test:e2e",
-    "test": "npm run check:installable && npm run check:client && npm run test:unit"
+    "test:all": "npm run test && npm run test:e2e",
+    "test": "npm run check:installable && npm run check:client && npm run check:profiles && npm run test:unit && npm run test:e2e"
   }
 }

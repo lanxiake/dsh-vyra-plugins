@@ -1,0 +1,33 @@
+{
+  "name": "sessions: concurrency, fork-then-chat, cancel mid-turn",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "session.create", "capture": "s1=sessionId", "label": "session A" },
+    { "action": "session.create", "capture": "s2=sessionId", "label": "session B" },
+
+    { "action": "session.prompt", "args": { "sessionId": "$s1", "content": "Reply with exactly: ALPHA" }, "label": "prompt A" },
+    { "action": "session.prompt", "args": { "sessionId": "$s2", "content": "Reply with exactly: BETA" }, "label": "prompt B (concurrent)" },
+
+    { "action": "session.wait", "args": { "sessionId": "$s1", "timeoutMs": 120000 }, "label": "wait A" },
+    { "action": "session.wait", "args": { "sessionId": "$s2", "timeoutMs": 120000 }, "label": "wait B" },
+
+    { "action": "session.rename", "args": { "sessionId": "$s1", "title": "并发A" }, "label": "rename A" },
+    { "action": "session.rename", "args": { "sessionId": "$s1", "title": "" }, "label": "empty title refused", "expect": "error" },
+
+    { "action": "session.fork", "args": { "sessionId": "$s1" }, "capture": "f1=sessionId", "label": "fork A after a completed turn" },
+    { "action": "session.prompt", "args": { "sessionId": "$f1", "content": "Reply with exactly: FORKED" }, "label": "continue the fork" },
+    { "action": "session.wait", "args": { "sessionId": "$f1", "timeoutMs": 120000 }, "label": "wait the fork" },
+    { "action": "session.state", "args": { "sessionId": "$f1" }, "label": "fork state" },
+
+    { "action": "session.events", "args": { "sessionId": "$s1", "maxMessages": 2 }, "label": "events page limited to 2" },
+
+    { "action": "session.prompt", "args": { "sessionId": "$s2", "content": "Write a very long detailed essay about the history of computing, at least 2000 words." }, "label": "start a long turn" },
+    { "action": "session.cancel", "args": { "sessionId": "$s2" }, "label": "cancel it" },
+    { "action": "session.state", "args": { "sessionId": "$s2" }, "label": "cancelled state" },
+
+    { "action": "session.cancel", "args": { "sessionId": "$s2" }, "label": "cancel an idle session is harmless" },
+
+    { "action": "session.state", "args": { "sessionId": "session-00000000-0000-0000-0000-000000000000" }, "label": "state of a session that does not exist", "expect": "error" },
+    { "action": "session.list", "label": "all sessions still listable" }
+  ]
+}

@@ -18,7 +18,8 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 if ($Fps -lt 4) { $Fps = 4 }
-if ($Fps -gt 15) { $Fps = 15 }
+# 15 封顶时镜头运动必然顿；30 是「足够顺滑、磁盘能接受」的折中。
+if ($Fps -gt 30) { $Fps = 30 }
 if ($Quality -lt 30) { $Quality = 30 }
 if ($Quality -gt 90) { $Quality = 90 }
 if ($MaxSeconds -lt 2) { $MaxSeconds = 2 }
@@ -65,6 +66,9 @@ $meta = [ordered]@{
   hwnd = $Hwnd
   region = @($rect[0], $rect[1], $rect[2], $rect[3])
   startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  # 首帧落盘的墙钟时刻。光标遥测有自己独立的 t0Wall，两者相减才能对齐到同一条
+  # 视频时间轴；用进程启动时刻会差 1-2 秒（PowerShell 冷启动 + 编译 C#）。
+  firstWallMs = 0
 }
 [System.IO.File]::WriteAllText((Join-Path $OutDir 'meta.json'), ($meta | ConvertTo-Json -Compress), $utf8)
 
@@ -100,9 +104,14 @@ try {
     $file = 'f{0:d6}.jpg' -f $index
     $full = Join-Path $OutDir $file
     try {
-      [ScreenCapture]::CaptureToJpeg($current[0], $current[1], $current[2], $current[3], $outW, $outH, $Quality, $full, $true) | Out-Null
+      [ScreenCapture]::CaptureToJpeg($current[0], $current[1], $current[2], $current[3], $outW, $outH, $Quality, $full, $false) | Out-Null
       if ($baseT -lt 0) { $baseT = $stopwatch.ElapsedMilliseconds }
       $frameT = $stopwatch.ElapsedMilliseconds - $baseT
+      if ($index -eq 0) {
+        # 光标不烤进帧：导出时按遥测单独合成，这样缩放时光标不会被一起放大。
+        $meta.firstWallMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        [System.IO.File]::WriteAllText((Join-Path $OutDir 'meta.json'), ($meta | ConvertTo-Json -Compress), $utf8)
+      }
       $line = '{"i":' + $index + ',"t":' + $frameT + ',"file":"' + $file + '"}'
       $writer.WriteLine($line)
       $failures = 0

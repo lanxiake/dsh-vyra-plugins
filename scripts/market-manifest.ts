@@ -141,6 +141,9 @@ export const manifest: MarketManifest = {
       'appearance': { title: { en: 'Appearance', zh: '界面外观' } },
       'media': { title: { en: 'Media', zh: '媒体处理' } },
       'model': { title: { en: 'Model access', zh: '模型接入' } },
+      // 2026-12-10：xianyu-delivery / xianyu-hunter 用了这个 id 却没在这里声明，
+      // verify-index 一直报 "references undeclared id business"（既有的红，不是新引入的）。
+      'business': { title: { en: 'Business', zh: '生意经营' } },
     },
   },
   plugins: [
@@ -375,6 +378,15 @@ export const manifest: MarketManifest = {
       },
       icon: SKILL_MCP_ICON,
       versions: {
+        '1.5.1': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-skill-mcp-manager',
+          },
+        },
         '1.5.0': {
           publishTimestamp: 1796004039,
           source: {
@@ -878,6 +890,15 @@ export const manifest: MarketManifest = {
       },
       icon: FREE_THEME_ICON,
       versions: {
+        '0.2.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
         // 0.1.2 adds tests for the art recipe branches, the CLI surface and the
         // colour presets that shipped without coverage.
         '0.1.2': {
@@ -1243,6 +1264,15 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        '0.11.11': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 0.11.10 stops two independent causes of "scanned the QR code and it
         // still says the login expired": a stale worker no longer writes
         // cookies.json over a newer login (_persist_cookies compares (unb,
@@ -2702,6 +2732,15 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        '0.5.1': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1795910400,
           source: {
@@ -3110,6 +3149,15 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0' },
       versions: {
+        '2.14.3': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/dsh-expert-orchestrator',
+          },
+        },
         '2.14.2': {
           publishTimestamp: 1795337600,
           source: {
@@ -3189,6 +3237,15 @@ export const manifest: MarketManifest = {
       },
       icon: FILE_MANAGER_ICON,
       versions: {
+        '0.5.2': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-file-manager',
+          },
+        },
         // 0.5.1 carries three features that landed after 0.5.0 was cut without a
         // version bump, so no install could reach them: media thumbnails in the
         // timeline grid, filtering the timeline by file type, and a draggable
@@ -3449,6 +3506,72 @@ export const manifest: MarketManifest = {
         aliases: ['vyra-media-studio', 'dsh-vyra-media-studio'],
       },
     },
+
+    {
+      name: 'dsh-vyra-media-studio',
+      title: {
+        en: 'Media Studio',
+        zh: '内容工作室',
+      },
+      description: {
+        en: 'A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution, all sourced from one account profile. Audience, angle, hook and series accumulate as four kinds of reusable assets instead of being re-invented per post, so the next topic starts from what already worked.',
+        zh: '面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产，而不是每篇重想一遍——下一个选题从"已经验证过的"开始。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/vyra-media-studio',
+      },
+      versions: {
+        '0.2.2': {
+          // 2026-12-10 00:00 UTC —— Agent Reach 桥接重做 + 起草助手面板。
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1143e310d738771b00833d98b7bbc7b36369ed38',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+        '0.2.1': {
+          // 2026-12-09 00:00 UTC —— 起草助手入口的鉴权栅栏与路由参数校验。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '420b49d451375c096ae7a0cca3ae24ddb01b2d9b',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+        '0.2.0': {
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7ccd1a85e07e5227724ec86c9ee09790b4e1e224',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+        '0.1.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+      },
+      metadata: {
+        category: 'content',
+        keywords: ['media', 'content', 'topic', 'publishing', 'attribution', '内容', '选题', '创作'],
+      },
+      // 与 `plugins/vyra-media-studio/package.json` 的 `engines.dsh` 逐字一致：
+      // 索引声明的范围必须等于被 pin 的 commit 自己声明的范围，否则用户在两者之间
+      // 会看到互相矛盾的兼容性要求（校验器 `verify-index` 会拦）。
+      engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
+    },
     {
       name: 'dsh-vyra-dsh-console',
       title: {
@@ -3467,6 +3590,15 @@ export const manifest: MarketManifest = {
       },
       icon: DSH_CONSOLE_ICON,
       versions: {
+        '0.4.2': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/vyra-dsh-console',
+          },
+        },
         // 0.4.1 reworks the console client action list and confirmations and
         // refreshes the zh/en wording; the bridge and client suites cover the
         // new paths.
@@ -3804,6 +3936,135 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-agent-team',
       },
       versions: {
+        '0.3.4': {
+          // 2026-12-17 00:00 UTC —— 岗位心跳在会话缺失时重新物化再投（不只是接线错）。
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '23ec8159a71e1f55f3945aac795a3781347ef6ec',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.3.3': {
+          // 2026-12-16 00:00 UTC —— 岗位心跳三处接线错误（作用域 / 会话键 / 注册表包装）。
+          publishTimestamp: 1797379200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'ee79df5ff83c61329575d8ed23888013ed5c1a51',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.3.2': {
+          // 2026-12-15 00:00 UTC —— 成员也能往下派活，深度上限 2 层（Lead 不占层）。
+          publishTimestamp: 1797292800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '769958e5744c560603de065576c4056cca10c0ab',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.3.1': {
+          // 2026-12-14 00:00 UTC —— 重构：合并四张字段表 + 删 22 个一次性脚本。
+          publishTimestamp: 1797206400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '620bcad98a1ea2b6ea231ff0799b670b122ceb58',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.3.0': {
+          // 2026-12-13 00:00 UTC —— 群聊 Markdown 渲染。
+          publishTimestamp: 1797120000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '213d7ed6959aaafe4fce0d0497c77bce6bf89a0e',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.7': {
+          // 2026-12-12 00:00 UTC —— attempt_id 进 required（第三个根因：模型生成不出该字段）。
+          publishTimestamp: 1797033600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd8a6daba8ebcba3365c82fb64b8c2a555be15c65',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.6': {
+          // 2026-12-11 00:00 UTC —— 面板派活路径解 tool-loop 熔断 + 派活正文自带可照抄参数。
+          publishTimestamp: 1796947200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '2b52a0deba146aefbb7c509db708a7318d7e7561',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.5': {
+          // 2026-12-10 00:00 UTC —— blocked 自锁修复（tool-loop 熔断后永久接不到活）。
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'db67d7f05387546e1cfb6220e2ab33bc81ba1c81',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.4': {
+          // 2026-12-09 00:00 UTC —— @ 派活"只是排队"时不再拦掉整个 turn（白屏修复）。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1fd26d8f185aaf5a9d23c4b44e7f285eb2a7d2ff',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.3': {
+          // 2026-12-09 00:00 UTC —— team_update 的 anyOf 约束失效 + 群聊 hook 顺序白屏。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'f73538d080efc4da0c2e4737041f3988be609de4',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.2': {
+          // 2026-12-09 00:00 UTC —— 修复 @ 派活从未生效（pickTeam 未定义）。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1a134b83a106209611c5dfe1954b6a1a68b6a4c1',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.1': {
+          // 2026-12-09 00:00 UTC —— 任务详情抽屉 / 用户消息定位 / 对话窗口化。
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7ccd1a85e07e5227724ec86c9ee09790b4e1e224',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
+        '0.2.0': {
+          publishTimestamp: 1796688000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
+            path: 'plugins/dsh-vyra-agent-team',
+          },
+        },
         '0.1.0': {
           publishTimestamp: 1796454000,
           source: {
@@ -3817,6 +4078,160 @@ export const manifest: MarketManifest = {
       metadata: {
         category: 'agent-runtime',
         keywords: ['agent', 'team', 'multi-agent', 'bot', 'lead', 'member'],
+      },
+    },
+    {
+      name: 'dsh-vyra-dsh-pilot',
+      title: {
+        en: 'DSH Pilot',
+        zh: 'DSH 遥控领航员',
+      },
+      description: {
+        en: 'Drive a real, running DeepSeek Harness from outside the window: a vyra-pilot CLI plus a dsh_pilot tool that create and prompt sessions, operate the console surface, call agent teams, inspect jobs, and replay asserted walkthroughs. Ships an agent skill so the model discovers the capability on its own, and applies the host auth fence rather than trusting loopback alone.',
+        zh: '从外部驱动真实运行的 DeepSeek Harness：vyra-pilot 命令行加 dsh_pilot 工具，可建会话并对话、操作整机控制台、调用 Agent 团队、查看后台任务，并把一串操作写成可回放的断言脚本。自带 Agent 技能，模型能自己发现这套能力；端点走宿主鉴权栅栏，而不是只凭「本机就是可信」。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/vyra-dsh-pilot',
+      },
+      versions: {
+        '0.1.0': {
+          publishTimestamp: 1796637600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'c336d9f580316c95d82184b6d03472168836e211',
+            path: 'plugins/vyra-dsh-pilot',
+          },
+        },
+      },
+      metadata: {
+        category: 'agent-runtime',
+        keywords: ['pilot', 'cli', 'rpc', 'automation', 'session', 'walkthrough', 'skill', '遥控', '自动化', '测试'],
+      },
+    },
+    {
+      name: 'dsh-vyra-xianyu-hunter',
+      title: {
+        en: 'Xianyu Hunter',
+        zh: '闲鱼猎手',
+      },
+      description: {
+        en: 'A seller-side intelligence panel for Xianyu: split a requirement into usable search terms, filter results by real relevance, then draft your listing by imitating what the high-demand listings in that niche actually write. Read-only research — it never publishes, reprices or delists for you.',
+        zh: '卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，用相关性把不相干的剔掉，再照着同类高想要商品的真实写法仿写标题和介绍。全程只读研究，不替你发布、改价或下架。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/dsh-vyra-xianyu-hunter',
+      },
+      versions: {
+        '0.4.0': {
+          // 2026-12-11 02:45 UTC —— 方案改为从真实高想要商品仿写；
+          // 采集器补抓详情页完整描述；AI 拆词加预览勾选。
+          publishTimestamp: 1796966700,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '3b73824c089c9dfc0686e1149cd63f79aed2bcb6',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+        '0.3.1': {
+          // 2026-12-10 09:00 UTC —— main 指向真实入口 lib/index.js。
+          publishTimestamp: 1796902800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '7f8ecd1a1bfd19679a85296d02bc354cb17c42f1',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+        '0.3.0': {
+          // 2026-12-10 08:00 UTC —— 首次收录：AI 拆词搜索、相关性筛选、机会洞察与上架方案。
+          publishTimestamp: 1796899200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b3d6d313c11c6bce706f34465b17cb482015aed6',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+      },
+      metadata: {
+        category: 'business',
+        keywords: ['xianyu', 'goofish', 'market-research', 'intel', '闲鱼', '选品'],
+      },
+    },
+    {
+      name: 'dsh-whale-room',
+      title: {
+        en: 'Whale Room',
+        zh: '鲸屋',
+      },
+      description: {
+        en: 'An immersive room theme that turns the DSH home page into a walkable sci-fi room: every sidebar item becomes a physical object in the room and the main agent lives there.',
+        zh: '鲸屋：把 DSH 主界面变成可以走进去的虚拟房间，侧栏功能变成房间里的实物，主 Agent 大肥鱼住在里面。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-whale-room#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/dsh-whale-room',
+      },
+      versions: {
+        '0.1.0': {
+          // 2026-12-10：补录 11-30 已入库的插件；publishTimestamp 取本次收录时间。
+          publishTimestamp: 1796879015,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0ccebb581d791e515f51995250c2915dd666dfb3',
+            path: 'plugins/dsh-whale-room',
+          },
+        },
+      },
+      metadata: {
+        category: 'business',
+        keywords: ['xianyu', 'goofish', 'market-research', 'intel', '闲鱼', '选品'],
+        category: 'appearance',
+        keywords: ['theme', 'immersive', 'room', 'threejs', 'virtual-space', 'agent-character', '主题', '房间', '虚拟空间', '鲸屋'],
+      },
+    },
+    {
+      name: 'dsh-vyra-workbench',
+      title: {
+        en: 'Workbench Host',
+        zh: '工作台 Host',
+      },
+      description: {
+        en: 'Host side of the Workbench service: stores user workbench definitions under ~/.dsh/workbench-suites/ with atomic writes, schema validation, credential stripping, snapshots and undo.',
+        zh: '工作台（Workbench）服务的 Host 半边：把用户的工作台定义存在 ~/.dsh/workbench-suites/，提供原子写、schema 校验、凭据剥离、快照与撤销。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-vyra-workbench#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/dsh-vyra-workbench',
+      },
+      versions: {
+        '0.1.0': {
+          // 2026-12-10：补录 12-02 已入库的插件；author 在 package.json 中缺失，此处按仓库归属补为 lanxiake。
+          publishTimestamp: 1796879015,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0ccebb581d791e515f51995250c2915dd666dfb3',
+            path: 'plugins/dsh-vyra-workbench',
+          },
+        },
+      },
+      metadata: {
+        category: 'agent-runtime',
+        keywords: ['workbench', 'workspace', 'skill', 'host', '工作台', '工作区'],
       },
     },
 

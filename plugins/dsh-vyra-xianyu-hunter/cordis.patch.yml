@@ -1,0 +1,24 @@
+# 闲鱼猎手。数据目录与采集脚本相对插件自身定位，
+# 不写死任何本机绝对路径——别人装上就能用。
+#
+# 数据默认落在 <DSH 数据目录>/xianyu-hunter/ 下：
+#   dataDir / snapshotDir 指向同一个目录（快照与状态文件同放）
+#   collectScript 指向本包自带的 collector/collect.py
+#
+# 想改成自己的路径，在插件设置里覆盖这几项即可。
+- insert:
+    - id: dsh-vyra-xianyu-hunter
+      name: 'dsh-vyra-xianyu-hunter'
+      config:
+        # 采集器脚本：随插件一起分发的 Python 脚本（相对包根目录）
+        collectScript: 'collector/collect.py'
+        collectCommand: 'uv'
+        # 采集约束（改动前想清楚风控代价）
+        perKeywordLimit: 30
+        scanCooldownMinutes: 30
+        scanTimeoutMs: 180000
+        maxSubjects: 30
+        # 告警：同一规则最短提醒间隔（分钟）
+        alertThrottleMinutes: 360
+        # 素材与许可（可选）：指向你自己的 inventory.json；不配则跳过库存匹配
+        licenseWhitelist: ['MIT', 'Apache-2.0', 'Apache', 'BSD', 'BSD-3-Clause']

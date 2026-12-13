@@ -65,7 +65,13 @@ import { createTeamClient } from './data.js'
 import { botCard } from './bot-card.js'
 import { managerCards, previewModel, renderBotManager, renderBotPreview } from './bot-manager.js'
 import { groupCards, overviewCards } from './overview.js'
-import { IconChat, IconPhone, IconPlus, IconTeam } from './icons.js'
+import { renderGraph } from './graph-view.js'
+import { archiveView, archivabilityOf } from './archive-view.js'
+import { planView } from './plan-view.js'
+import { overlayModel } from './overlay-model.js'
+import { renderOverlay } from './overlay-view.js'
+import { agentCandidates, agentPickOutcome, agentReferenceCodec, MENTION_SOURCE } from './mention-source.js'
+import { IconArrowDown, IconChat, IconPhone, IconPlus, IconSearch, IconTeam } from './icons.js'
 import { renderPanel } from './panel.js'
 import { LOCALE_KEYS, badgeClass } from './panel.js'
 import {
@@ -87,12 +93,15 @@ import {
   messageVisibleIn,
   directMessageText,
   insertMention,
-  renderBotHome,
   resolveConcurrentLimits,
-  taskGroups,
   taskLayout,
   viewEntries,
 } from './bot-first.js'
+import { capabilityField, skillField, toolField } from './editor-fields.js'
+import { DEFAULT_GRAPH_VIEW } from './graph-view-mode.js'
+import { CHAT_WINDOW, chatWindowOf, isNearBottom, locatorEntries, moreChatWindow } from './chat-window.js'
+import { renderTaskDetail, taskDetailOf } from './task-detail.js'
+import { renderMarkdown } from './markdown-view.js'
 import { LOCALES, NS, dictionaryOf, normalizeLocale, translator } from './locales.js'
 import { botModelChoices, defaultDraftOf, renderModelSettings } from './model-settings.js'
 import { installStyles } from './styles.js'
@@ -101,6 +110,16 @@ import { CAPABILITY_IDS } from '../members/capabilities.js'
 /** 挂载点常量（`client.js` 与用例都从这里取，避免两处写字面量）。 */
 export const SLOT_SIDEBAR = 'sidebar.panellist'
 export const SLOT_MAIN = 'main'
+/**
+ * 宿主根作用域的浮动层（设计 §10.1）。**挂根作用域、不随路由重挂** —— 所以它天然能被
+ * 任何页面看到，也正因为如此必须按 owner session 门控（见 `overlay-model.js`）。
+ */
+export const SLOT_OVERLAY = 'shell.overlay'
+/**
+ * 浮层那一格的 id。**必须是我们自己的**：`shell.overlay` 是 additive seat，复用一个已存在
+ * 的 id 会把别人那一格**替换掉**（宿主 catalog 原话）。
+ */
+export const OVERLAY_ID = 'agent-team.activity'
 export const PANEL_ID = 'agent-team'
 export const PANEL_KEY = 'agent-team'
 
@@ -112,7 +131,29 @@ if (PANEL_KEY !== PANEL_ID) {
   throw new Error(`agent-team client: PANEL_KEY (${PANEL_KEY}) must equal PANEL_ID (${PANEL_ID}) — the host opens the main panel by the sidebar row's id`)
 }
 
-/** 宿主需要先解析的服务。`slots` 与 `locale` 缺了面板就不该装。 */
+/**
+ * 宿主需要先解析的服务。`slots` 与 `locale` 缺了面板就不该装。
+ *
+ * ## 为什么 `inputTriggers` **不能**写进这里（2026-12-07 第三次踩到）
+ *
+ * 我试过把它加进 `inject` 让 cordis 等它就绪。结果是**整个插件失效**：
+ *
+ * ```
+ * client bundle apply() failed: inputTriggers 服务不可用（registerSource 缺失）
+ * ```
+ *
+ * 也就是说，在真实宿主装配里这个服务**根本不存在** —— 它是 `ui-conversation` 内部
+ * 自己 `new` 出来的 cordis Service（`super(ctx, 'inputTriggers')`），**没有** 用
+ * `ctx.provide()` 暴露到插件可见的服务面上。客户端 Service 目录里也确实没有它
+ * （只有 layout / locale / sessions / slots / theme / timer / uiWorkspace / workspaces）。
+ *
+ * 所以：**它是 `conversation` 的内部件，不是契约面。** 硬 inject 会让插件装不上；
+ * 静默跳过会让 `@` 里永远没有 agent —— 两条路都不对。
+ *
+ * 正确做法见下方 `registerMentionSource`：**尽力而为 + 如实记日志**，
+ * 并且明确告诉用户这条路径当前不可用。
+ * @type {ReadonlyArray<string>}
+ */
 export const inject = Object.freeze(['slots', 'locale'])
 
 /** 多久重新列一次团队（新建 / 删除 / 改名都能在这里看到）。 */
@@ -647,6 +688,17 @@ export function apply(ctx, options) {
     if (source === null) source = createTeamSource({ fetchImpl, setTimer: options.setTimer, clearTimer: options.clearTimer, teamId: options.teamId })
     return source
   }
+  /**
+   * `@` 候选的 Bot 列表缓存（见 `collectBots`）。
+   *
+   * `candidates()` 每次按键都会调，所以必须有缓存 + 在途去重，否则一个 4 字查询会打出
+   * 8 个 HTTP 请求，宿主菜单还会闪。
+   */
+  let mentionBotsCache = null
+  let mentionBotsAt = 0
+  let mentionBotsInFlight = null
+  /** 缓存多久（毫秒）。`@` 是交互动作，1.5 秒足够掩盖连续按键，又不至于让新建的 Bot 迟迟不出现。 */
+  const MENTION_CACHE_MS = 1500
 
   /**
    * 侧栏与主面板**共享**的界面状态：当前选中哪个 Bot、当前看哪个视图。
@@ -979,12 +1031,32 @@ export function apply(ctx, options) {
    * @param {{ view?: string, botId?: string | null }} state
    * @returns {{ bots: unknown[], limits: object, view: string, botId: string | null }}
    */
+  /**
+   * 空目录：快照里没有 `catalog` 时（老服务端 / 读失败）用它。
+   *
+   * 三组选择器据此显示"暂时读不到"，而不是渲染一片空白让人以为"这台机器上什么都没有"。
+   */
+  const EMPTY_CATALOG = Object.freeze({
+    capabilities: [],
+    tools: [],
+    skills: [],
+    mcpServers: [],
+    unavailable: { tools: true, skills: true },
+  })
+
   const botInputsOf = (snap, state) => {
     const body = snap !== null && typeof snap === 'object' ? snap : {}
     const bots = Array.isArray(body.bots) ? body.bots : []
     return {
       bots,
       limits: resolveConcurrentLimits(body.limits),
+      /**
+       * ★ 可配置目录（2026-12-08）：编辑器里"工具 / 技能 / MCP"三组的选择来源。
+       *
+       * 服务端在快照里给（`lib/catalog.js` 读宿主服务）。拿不到时给一份**空目录**而不是
+       * `undefined`：三组选择器据此显示"暂时读不到"，而不是让渲染层到处判空。
+       */
+      catalog: body.catalog !== null && typeof body.catalog === 'object' ? body.catalog : EMPTY_CATALOG,
       view: typeof state?.view === 'string' ? state.view : 'home',
       botId: typeof state?.botId === 'string' && state.botId !== '' ? state.botId : null,
       chatBotId: typeof state?.chatBotId === 'string' && state.chatBotId !== '' ? state.chatBotId : null,
@@ -1141,6 +1213,17 @@ export function apply(ctx, options) {
     // 设置抽屉的草稿与提交中标记（`ui.editor` 只管开不开，内容在本地 —— 敲字不该惊动侧栏）
     const [editorDraft, setEditorDraft] = options.useState(() => null)
     const [editorBusy, setEditorBusy] = options.useState(() => false)
+    /**
+     * 编辑器里四个选择器的折起状态（2026-12-08）。
+     *
+     * 默认**全折起**：全局工具几十个、技能十几二十个，全铺开会把编辑器变成一面墙，
+     * 用户找不到"名字 / 人设"这些每次都要改的字段。折起时那一行写「已选 3 / 共 12」，
+     * 信息量足够判断"要不要点开"。
+     *
+     * 状态放在这里（而不是每个字段自己 `useState`）：一是四个要能各自独立展开，二是
+     * 关掉编辑器再打开时应当回到折起态（不在 `close` 里保留，避免"上次点开过就一直开着"）。
+     */
+    const [chooserOpen, setChooserOpen] = options.useState(() => ({}))
     // 模型目录、默认模型草稿与保存状态（「跟随宿主」的页面）。目录**按需拉取**：
     // 只有打开编辑器或设置页才读一次，正常看概览/群聊不多付一次请求。
     const [modelCatalog, setModelCatalog] = options.useState(() => null)
@@ -1172,8 +1255,32 @@ export function apply(ctx, options) {
     const [cardExpanded, setCardExpanded] = options.useState(() => ({}))
     // 概览里每张卡的当前页码（botId → page）。翻一张卡不影响其他卡。
     const [cardPage, setCardPage] = options.useState(() => ({}))
+    /**
+     * 当前打开的任务详情抽屉（`null` = 没开）。
+     *
+     * 存 **taskId** 而不是任务对象：快照每秒都在刷新，存对象会拿到一份过期拷贝，
+     * 抽屉里的状态就不跟着更新了。存 id 则每次都从最新快照里查。
+     */
+    const [taskDetailId, setTaskDetailId] = options.useState(() => null)
+    /**
+     * 对话列表的窗口化与消息定位所需的 state（用户 2026-12-09）。
+     *
+     * ⚠️ **必须声明在组件顶层，不能放进下面群聊视图的那个 IIFE 里**。
+     *
+     * 这些是 React hooks，数量和顺序必须在每次渲染之间保持稳定。放在
+     * `ui.view === 'chat' ? (() => { const [x] = options.useState(...) })() : null`
+     * 里时，切到群聊多出 3 个 hook、切走又少 3 个 —— React 直接抛
+     * "Rendered more/fewer hooks than during the previous render"，
+     * 整个面板白掉。真机实测：点「群聊」后主区域整块变空（面板内容全消失）。
+     */
+    const [chatLimit, setChatLimit] = options.useState(() => CHAT_WINDOW)
+    const [locatorOpen, setLocatorOpen] = options.useState(() => false)
+    const chatListRef = options.useRef ? options.useRef(null) : { current: null }
     // 清空聊天历史的进行中状态（防连点）。
     const [clearingChat, setClearingChat] = options.useState(() => false)
+    // 计划审阅卡的提交中标记与一行确认文案（批准 / 要改 / 放弃各走一条 op）。
+    const [planBusy, setPlanBusy] = options.useState(() => false)
+    const [planNote, setPlanNote] = options.useState(() => '')
     // 服务端有没有 `clear-chat`：`list-teams` 的 capabilities 里出现它才显示按钮。
     // 这样后端一上线 op，按钮**自动出现**，前端不用改动。
     const canClearChat = Array.isArray(snapshot.snap?.capabilities)
@@ -1237,6 +1344,17 @@ export function apply(ctx, options) {
      * 用户看到的是"点了没反应"。
      */
     const readOnly = snapshot.writable === false
+    /**
+     * 当前这支团队在 `list-teams` 里的那一行（归档判据要用它的 `phase` / `openTaskCount` /
+     * `archivedAt`）。找不到就是 `null`：那时归档按钮**不出现**，而不是拿一份猜出来的对象
+     * 去判"能不能归档"。
+     */
+    const currentTeam = (() => {
+      const id = snapshot.teamId
+      if (typeof id !== 'string' || id === '') return null
+      const listed = Array.isArray(snapshot.teams) ? snapshot.teams : []
+      return listed.find((team) => team?.id === id) ?? null
+    })()
     // 选中的 Bot：点了用点的那一个，没点过用第一个（侧栏第一行与主面板一致）。
     const selected = options.useMemo(
       () => inputs.bots.find((bot) => bot?.id === inputs.botId) ?? inputs.bots[0] ?? null,
@@ -1429,6 +1547,39 @@ export function apply(ctx, options) {
       })()
     }
 
+    /**
+     * 任务详情抽屉的节点（用户 2026-12-09）。
+     *
+     * 每次渲染都按 `taskDetailId` 从**最新**快照里重新查一遍任务：抽屉开着的时候
+     * 任务状态每秒都在变（`pending → claimed → in_progress → delivered`），
+     * 若缓存打开那一刻的对象，用户看到的就是一张静止的旧照片。
+     *
+     * 任务已经不在了（被清理 / 换了团队）就自动收起，而不是显示一个空抽屉。
+     */
+    const taskDetailVnode = (() => {
+      if (typeof taskDetailId !== 'string' || taskDetailId === '') return null
+      const tasks = Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : []
+      const task = tasks.find((row) => row?.id === taskDetailId)
+      if (task === undefined || task === null) return null
+      const detail = taskDetailOf({
+        task,
+        agents: Array.isArray(snapshot.snap?.agents) ? snapshot.snap.agents : [],
+        t,
+      })
+      const sessionId = typeof task.sessionId === 'string' ? task.sessionId : ''
+      return renderTaskDetail(h, {
+        detail,
+        t,
+        onOpenSession: sessionId === '' || typeof data.openSession !== 'function'
+          ? undefined
+          : () => {
+            void data.openSession(sessionId)
+            setTaskDetailId(null)
+          },
+        onClose: () => setTaskDetailId(null),
+      })
+    })()
+
     const managerVnode = ui.view === 'bots'
       ? renderBotManager(h, managerCards(inputs.bots, { locale: language, h }), {
         t,
@@ -1443,6 +1594,239 @@ export function apply(ctx, options) {
         onDelete: removeBot,
       })
       : null
+
+    /**
+     * 关系图的**视角**与**折叠**（2026-12-08 用户要求）。
+     *
+     * 两者都只活在客户端：视角是"这次想看哪一部分"，折叠是"这次想收哪一层"——
+     * 都不该写进名册（那是团队配置），也不该跨会话记忆（换个人看可能是另一种关注点）。
+     */
+    /**
+     * 关系图默认**收起成员层**（用户 2026-12-08："关系图默认收起"）。
+     *
+     * 折成员会连带折任务（图上本来就成立），所以默认看到的是"Lead + 在跑的活"这样
+     * 最精简的骨架 —— 第一眼就有用，需要点开才铺全。
+     *
+     * 默认视角是 `live`（只留没结束的），见 `graph-view-mode.js`。
+     */
+    const [graphViewId, setGraphViewId] = options.useState(() => DEFAULT_GRAPH_VIEW)
+    const [graphCollapsed, setGraphCollapsed] = options.useState(() => ({ member: true, task: true }))
+    /**
+     * 当前选中的图节点（2026-12-08）。
+     *
+     * 点卡片 = 选中它、把相关连线高亮（其余淡出）；点空白 = 取消。
+     * 跳转是卡片右上角那个小箭头，走 `onOpenSession` / `onOpenAgent`。
+     */
+    const [graphSelected, setGraphSelected] = options.useState(() => null)
+
+    /**
+     * 关系图（P1 / §10.2）。独立一个视图，与概览并列。
+     *
+     * 只读快照：名册在 `snapshot.snap.agents`，任务在 `snapshot.snap.tasks`（两者都已经由
+     * 服务端算好 `badge` / `depth`）。发不发请求、排不排序都不归它管。
+     */
+    const graphVnode = ui.view === 'graph'
+      ? renderGraph(h, {
+        team: {
+          // ⚠️ 快照里的成员列表字段叫 **`agents`**（`lib/snapshot.js` 的 `agents: members`）。
+          //    这里曾经读 `snapshot.snap.members` —— 而 `members` 只存在于 `plan` 里，
+          //    于是 `agents` 恒为 `[]`：真机上关系图**一个成员节点都画不出来**。
+          //    图布局的用例全绿（它们直接喂 `renderGraph`），链路是断的。
+          //    这类"字段名猜错、静默降级"的 bug 只有从快照这一层写用例才抓得到。
+          leadId: typeof snapshot.snap?.team?.leadId === 'string' ? snapshot.snap.team.leadId : null,
+          agents: Array.isArray(snapshot.snap?.agents) ? snapshot.snap.agents : [],
+          tasks: Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : [],
+        },
+        t,
+        viewId: graphViewId,
+        collapsed: graphCollapsed,
+        selectedNodeId: graphSelected,
+        onView: (id) => setGraphViewId(id),
+        onSelectNode: (nodeId) => setGraphSelected(nodeId),
+        onToggleCollapse: (kind) => setGraphCollapsed((current) => {
+          const next = { ...(current ?? {}) }
+          if (next[kind] === true) delete next[kind]
+          else next[kind] = true
+          // ★ 折成员必然折任务（图那边也这么判）：把状态同步过来，两个开关的视觉才不会
+          //   出现"成员收着、任务还开着"这种图上已经不成立的状态。
+          if (kind === 'member' && next.member === true) next.task = true
+          if (kind === 'task' && next.task !== true && next.member === true) delete next.member
+          return next
+        }),
+        // 点节点上的 ↗ → 去那条会话（有会话时）。
+        onOpenSession: (sessionId) => {
+          if (typeof sessionId !== 'string' || sessionId === '') return
+          uiSelect({ view: 'chat' })
+          void data.openSession?.(sessionId)
+        },
+        // 没有会话的任务节点 → 去 Agent 详情（把这条任务所在的 Bot 打开）。
+        onOpenAgent: (taskId) => {
+          const task = (Array.isArray(snapshot.snap?.tasks) ? snapshot.snap.tasks : [])
+            .find((row) => row?.id === taskId)
+          const botId = typeof task?.assignee === 'string' ? task.assignee : null
+          if (botId === null) return
+          uiSelect({ view: 'bots', botId })
+          openPreview(botId)
+        },
+      })
+      : null
+
+    /**
+     * 历史团队（P1 / §11.3）。与关系图同一类：一个只读视图 + 两类动作。
+     *
+     * 动作只有两个，都走 `data.client.call` 再 `bump`：
+     * - 「归档」在**概览侧**（`archive.action`），需要先过 `archivabilityOf` 的判据；
+     * - 「拉回主列表」在这里（`archive.restore`），服务端幂等。
+     *
+     * 归档**不删数据**，所以这里连一句"确认删除"都没有 —— 唯一的确认是那句
+     * `archive.hint`：从主列表挪走，随时拉回来。
+     */
+    const archiveVnode = ui.view === 'archive'
+      ? (() => {
+        const model = archiveView(Array.isArray(snapshot.teams) ? snapshot.teams : [], { t })
+        return h('div', { key: 'archive', className: 'at-archive' }, [
+          h('div', { key: 'h', className: 'at-archivehead' }, [
+            h('h3', { key: 't', className: 'at-archivetitle' }, model.title),
+            h('span', { key: 'n', className: 'at-archivecount' }, String(model.rows.length)),
+          ]),
+          h('p', { key: 'hint', className: 'at-archivehint' }, model.hint),
+          model.empty
+            ? h('p', { key: 'empty', className: 'at-body', 'data-testid': 'at-archive-empty' }, model.emptyText)
+            : h('div', { key: 'rows', className: 'at-archiverows' }, model.rows.map((row) => h('div', {
+              key: row.id,
+              className: 'at-archiverow',
+              'data-testid': 'at-archive-row-' + row.id,
+            }, [
+              h('div', { key: 'b', className: 'at-archiverowbody' }, [
+                h('span', { key: 'n', className: 'at-archiverowname' }, row.name),
+                row.whenText === '' ? null : h('span', { key: 'w', className: 'at-archiverowwhen' }, row.whenText),
+              ].filter((part) => part !== null)),
+              readOnly
+                ? null
+                : h('button', {
+                  key: 'r',
+                  type: 'button',
+                  className: 'at-btn at-btn--sm',
+                  'data-testid': 'at-archive-restore-' + row.id,
+                  onClick: () => {
+                    void (async () => {
+                      const result = await data.client.call('unarchive-team', { teamId: row.id })
+                      if (result.ok !== true) {
+                        data.reportError?.(result.error ?? { message: t('error.network') })
+                        return
+                      }
+                      // 拉回来的那支就是用户此刻关心的：顺手切过去。
+                      await data.refreshTeams()
+                      await data.setTeam(row.id)
+                    })()
+                  },
+                }, row.restoreLabel),
+            ].filter((part) => part !== null)))),
+        ])
+      })()
+      : null
+
+    /**
+     * 「计划审阅」卡片（P1 staging / §10.5）。
+     *
+     * **只在有 `plan` 时出现**，而且出现在**概览页顶部**（`ui.view === 'home'`）：团队停在
+     * `staged` 时用户打开面板看到的第一个东西应该是它 —— 这就是他不该干等的那一步。
+     *
+     * 三个按钮各走一条 op：
+     * - 批准 → `approve-plan`（服务端自己判"用户说过话没有"，被拒就把原话报出来）；
+     * - 要改 → 也是一条 op，把请求记进计划、把团队留在 `staged`；
+     * - 放弃 → `discard-plan`。
+     *
+     * 判"能不能点"只读 `planView()` 的 `canApprove` / `canFeedback`，**不在这里另写判据**
+     * （服务端 `canApprove` 才是权威，两份判据分叉的后果是"点了却被 409"）。
+     */
+    const planVnode = (() => {
+      const model = planView(snapshot.snap?.plan, { t, now })
+      if (model.visible !== true) return null
+      const act = (op, body) => {
+        const teamId = snapshot.teamId
+        if (typeof teamId !== 'string' || teamId === '') return
+        setPlanBusy(true)
+        void (async () => {
+          const result = await data.client.call(op, { teamId, ...body })
+          setPlanBusy(false)
+          if (result.ok !== true) {
+            data.reportError?.(result.error ?? { message: t('error.network') })
+            return
+          }
+          // 要改 / 放弃都要记一条给用户看的确认；批准本身由 `plan.state` 变成 approved 体现。
+          setPlanNote(op === 'approve-plan' ? '' : t('plan.feedback.sent'))
+          await data.client.bump(teamId)
+        })()
+      }
+      return h('div', { key: 'plan', className: 'at-plan', 'data-testid': 'at-plan-card' }, [
+        h('div', { key: 'h', className: 'at-planhead' }, [
+          h('span', { key: 't', className: 'at-plantitle' }, model.title),
+          h('span', { key: 's', className: 'at-planstate at-planstate--' + String(model.state) }, model.state),
+          model.waitedText === '' ? null : h('span', { key: 'w', className: 'at-planwaited' }, model.waitedText),
+        ].filter((part) => part !== null)),
+        model.summary === '' ? null : h('p', { key: 'sum', className: 'at-plansum' }, model.summary),
+        h('div', { key: 'cols', className: 'at-plancols' }, [
+          h('div', { key: 'm', className: 'at-plancol' }, [
+            h('h4', { key: 'h', className: 'at-plancoltitle' }, t('plan.members', { n: model.memberCount })),
+            model.members.length === 0
+              ? h('p', { key: 'e', className: 'at-plannone' }, '—')
+              : h('ul', { key: 'l', className: 'at-planlist' }, model.members.map((member, index) => h('li', {
+                key: member.name + '-' + String(index),
+              }, [
+                h('b', { key: 'n' }, member.name),
+                member.role === '' ? null : h('span', { key: 'r', className: 'at-plannone' }, ' · ' + member.role),
+              ].filter((part) => part !== null)))),
+          ]),
+          h('div', { key: 't', className: 'at-plancol' }, [
+            h('h4', { key: 'h', className: 'at-plancoltitle' }, t('plan.tasks', { n: model.taskCount })),
+            model.tasks.length === 0
+              ? h('p', { key: 'e', className: 'at-plannone' }, '—')
+              : h('ul', { key: 'l', className: 'at-planlist' }, model.tasks.map((task, index) => h('li', {
+                key: task.subject + '-' + String(index),
+              }, [
+                h('span', { key: 's' }, task.subject),
+                task.assignee === '' ? null : h('span', { key: 'a', className: 'at-planwho' }, ' → ' + task.assignee),
+              ].filter((part) => part !== null)))),
+          ]),
+        ]),
+        h('p', { key: 'note', className: 'at-plannote' }, planNote === '' ? model.footNote : planNote),
+        readOnly
+          ? null
+          : h('div', { key: 'a', className: 'at-planactions' }, [
+            model.canFeedback
+              ? h('button', {
+                key: 'f',
+                type: 'button',
+                className: 'at-btn at-btn--sm at-btn--ghost',
+                'data-testid': 'at-plan-feedback',
+                disabled: planBusy === true,
+                onClick: () => act('request-plan-feedback', {}),
+              }, model.feedbackLabel)
+              : null,
+            model.canApprove
+              ? h('button', {
+                key: 'p',
+                type: 'button',
+                className: 'at-btn at-btn--sm at-btn--primary',
+                'data-testid': 'at-plan-approve',
+                disabled: planBusy === true,
+                onClick: () => act('approve-plan', {}),
+              }, planBusy === true ? t('plan.approving') : model.approveLabel)
+              : null,
+            model.canApprove
+              ? h('button', {
+                key: 'd',
+                type: 'button',
+                className: 'at-btn at-btn--sm at-btn--ghost',
+                'data-testid': 'at-plan-discard',
+                disabled: planBusy === true,
+                onClick: () => act('discard-plan', {}),
+              }, model.discardLabel)
+              : null,
+          ].filter((part) => part !== null)),
+      ])
+    })()
 
     const previewVnode = (() => {
       const id = ui.previewBotId
@@ -1539,6 +1923,12 @@ export function apply(ctx, options) {
       const field = concurrentLimitField(draft.limitInput, inputs.limits, { locale: language })
       const canSave = Object.keys(errors).length === 0 && editorBusy !== true
       const setDraft = (patch) => setEditorDraft({ ...draft, ...patch })
+      /**
+       * 展开 / 收起一个选择器（四个各自独立）。
+       *
+       * 用函数式更新：用户可能在同一个 tick 里点两下（连续展开两个），直接传对象会丢掉前一次。
+       */
+      const patchChooser = (patch) => setChooserOpen((current) => ({ ...(current ?? {}), ...patch }))
       const close = () => {
         setEditorDraft(null)
         setEditorBusy(false)
@@ -1618,6 +2008,28 @@ export function apply(ctx, options) {
               }),
             ]),
             h('p', { key: 'instructionsHint', className: 'at-field-label' }, t('bots.editor.instructionsHint')),
+            /**
+             * ★ 能力（用户 2026-12-05）：勾选式，id 来自能力目录。
+             *
+             * 不给 Bot 配能力，它跑起来只有三个 `team_*` 工具 —— 和别的 Bot 没有任何区别。
+             * 这里列的是**服务端认的**那套 id（`catalog.capabilities`，服务端读的就是
+             * `CAPABILITY_IDS`），打错一个就会被 `save-bot` 拒（报 `unknown`），所以不用手打。
+             */
+            ...capabilityField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
+            /**
+             * ★ 技能（2026-12-08）：从**真实技能目录**里勾选，不再手打名字。
+             *
+             * 手打的问题是打错了不报错：名册照样保存，到了那一轮模型才发现没这个技能。
+             */
+            ...skillField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
+            /**
+             * ★ 工具 / MCP（2026-12-08）：对齐 `vyra-agent-manager` 的两组。
+             *
+             * 名册里只有 `denyTools` 一个字段，所以：
+             * - 普通工具：勾上 = 可用，取消 = 进 `denyTools`；
+             * - MCP：一台服务 = 它名下所有工具，整组开关（`toggleMcp`）。
+             */
+            ...toolField(h, { draft, setDraft, catalog: inputs.catalog, language, t, open: chooserOpen, setOpen: patchChooser }),
             h('label', { key: 'model', className: 'at-field' }, [
               h('span', { key: 'l', className: 'at-field-label' }, t('bots.editor.model')),
               h('select', {
@@ -1744,6 +2156,9 @@ export function apply(ctx, options) {
         h('p', { key: 'rule', className: 'at-guide-rule' }, t('bots.guide.rule')),
       ])
         : null,
+      // ★ 计划审阅（P1 staging / §10.5）：团队停在 staged 时，这是用户第一眼该看到的东西 ——
+      //   排在最上面，不塞进下面的卡片区。没有计划时它整块是 `null`（不占位）。
+      ui.view === 'home' ? planVnode : null,
       // ★ 概览 = **每个 Bot 一张卡**（用户 2026-12-03 要求，任务页已合并进来）。
       //
       //   原来的「概览（只看选中 Bot）+ 任务（跨 Bot 分组）」两页内容大部分重复，
@@ -1758,6 +2173,44 @@ export function apply(ctx, options) {
             'data-testid': 'at-new-bot',
             onClick: () => uiSelect({ editor: 'new', editorBotId: null }),
           }, [h('span', { key: 'i', 'aria-hidden': 'true', className: 'at-btnicon' }, IconPlus(h, { size: '13px' })), h('span', { key: 'l' }, t('bots.add'))]),
+          /**
+           * 归档当前这支团队（P1 / §11.3）。
+           *
+           * ⚠️ 判据来自 `archivabilityOf`，**不在这里另写一套**：还有没完成的任务 / 停在计划
+           * 审阅 / 已经归档过 —— 三种都只让服务端与 `archive-view.js` 说，按钮只读结果。
+           *
+           * 不允许时不隐藏按钮，而是 `disabled` + 说明原因：用户需要知道"为什么不能归档"，
+           * 一个凭空消失的按钮只会让人以为功能没做。
+           */
+          readOnly || currentTeam === null
+            ? null
+            : (() => {
+              const verdict = archivabilityOf(currentTeam)
+              return h('button', {
+                key: 'archive',
+                type: 'button',
+                className: 'at-btn at-btn--ghost at-btn--sm',
+                'data-testid': 'at-archive-team',
+                disabled: verdict.canArchive !== true,
+                title: verdict.canArchive === true ? t('archive.hint') : verdict.blockedDetail,
+                onClick: () => {
+                  if (verdict.canArchive !== true) return
+                  const teamId = snapshot.teamId
+                  if (typeof teamId !== 'string' || teamId === '') return
+                  void (async () => {
+                    const result = await data.client.call('archive-team', { teamId })
+                    if (result.ok !== true) {
+                      data.reportError?.(result.error ?? { message: t('error.network') })
+                      return
+                    }
+                    await data.refreshTeams()
+                    // 归档之后这支团队不该继续占着主面板：把视线交给列表里的下一支。
+                    const next = (snapshot.teams ?? []).find((team) => team?.id !== teamId && (team?.archivedAt === null || team?.archivedAt === undefined))
+                    await data.setTeam(typeof next?.id === 'string' ? next.id : null)
+                  })()
+                },
+              }, t('archive.action'))
+            })(),
         ])
         : null,
       ui.view === 'home'
@@ -1775,15 +2228,53 @@ export function apply(ctx, options) {
             // 概览卡上的「正在处理」：点一下直接进这个 Bot 的私聊看它做到哪一步。
             onActivity: (botId) => uiSelect({ view: 'chat', chatBotId: botId, botId }),
             onStop: (taskId) => run('cancel-task', { taskId }),
+            /**
+             * 「我处理好了」：清掉这个 Bot 身上的 blocked / paused（P2 §12.1）。
+             *
+             * 自动路径是"下一轮健康 turn/end"，但被 blocked 的成员恰恰跑不起来 ——
+             * 它永远等不到那一轮。所以这里给用户一个按钮，否则那道标记就是永久的。
+             *
+             * `botId` 在 `bots/` 里是 `b_<hex>`，在名册里是 `a_<hex>`：同一个身份两种前缀。
+             * 服务端按名册（`agents`）查，所以转成 `a_` 再发 —— 规则与
+             * `lib/bot/team-sync.js` 的 `agentIdOfBot` **逐字相同**（那边没有 `b_` 时也会
+             * 补 `a_`，所以这里要跟着补，不能只做替换）。
+             */
+            onClearBlock: (botId) => {
+              const teamId = snapshot.teamId
+              if (typeof teamId !== 'string' || teamId === '') return
+              if (typeof botId !== 'string' || botId === '') return
+              const agentId = botId.startsWith('b_') ? 'a_' + botId.slice(2) : 'a_' + botId
+              void (async () => {
+                const result = await data.client.call('clear-member-block', { teamId, agentId })
+                if (result.ok !== true) {
+                  data.reportError?.(result.error ?? { message: t('error.network') })
+                  return
+                }
+                // 清完立刻刷一次快照：横幅要当场消失，而不是等下一次轮询。
+                await data.client.bump(teamId)
+              })()
+            },
             onGoChat: () => uiSelect({ view: 'chat' }),
             onEdit: openEditor,
             onPreview: openPreview,
+            /**
+             * 点任务行 → **这条任务的详情**（用户 2026-12-09）。
+             *
+             * 以前这里没有这个回调，任务行上的 click 一路冒泡到整张卡，打开的是
+             * Bot 预览 —— 点任务却看到"这个人是谁"，答非所问。现在任务行自己
+             * `stopPropagation` 并走这里，卡片点击仍然是卡片预览。
+             */
+            onOpenTask: (taskId) => setTaskDetailId(taskId),
           }))),
         ])))
         : null,
       // 诊断：直接渲染运行日志尾部。用户报"发了没回复"时，这是唯一能自己看的地方
       // （控制台日志在宿主里看不到，文件日志要人去翻盘）。
       ui.view === 'diag' ? diagVnode : null,
+      // 关系图（P1 / §10.2）：与概览并列的独立视图。
+      graphVnode,
+      // 历史团队（P1 / §11.3）：已归档的那几支。归档是"挪走"，不是删除。
+      archiveVnode,
       // ★ Bot 管理：创建 / 编辑 / 预览 / 删除 / 单聊。与概览分开，因为"看状态"与"改配置"
         //   挤在一页里，按钮会把任务看板挤得没地方。
       managerVnode,
@@ -1886,6 +2377,88 @@ export function apply(ctx, options) {
           const all = chatMessages(snapshot.snap?.chat, { bots: inputs.bots, h })
           // 单聊只留这个 Bot 说的 + 系统行；群聊全都要。
           const messages = all.filter((message) => messageVisibleIn(message, chatTarget))
+    /**
+     * 对话列表的窗口化（用户 2026-12-09 要求）。
+     *
+     * 默认只画最近 {@link CHAT_WINDOW} 条：一个跑过几十轮的团队有几百个气泡，全量渲染会让
+     * 面板打开就卡，而用户第一眼想看的是"刚才说了什么"。
+     *
+     * `chatLimit` 是"现在允许显示多少条"，往上翻一次 +40；一旦贴底就收回 40 ——
+     * 否则翻过几百条之后那几百条会一直挂着，等于没分页。
+     *
+     * 状态本身声明在组件顶层（见那里关于 hook 顺序的说明）。
+     */
+    const chatWin = chatWindowOf({ messages, limit: chatLimit })
+    /**
+     * 消息定位组件：列出**用户自己说过的**消息，点一条滚到它。
+     *
+     * 只收用户消息 —— 用户想回去看的是"我当时说的那句话"，不是模型的几百个字。
+     * 把每条 Bot 消息也做成锚点，这个列表会变成另一份聊天记录，反而更难找。
+     */
+    const locatorList = locatorEntries(messages)
+    /**
+     * 跳到某条消息（用户 2026-12-09）。
+     *
+     * ## 为什么要先把窗口撑开
+     *
+     * 目标消息可能在窗口之外（默认只有最近 40 条）。如果直接 `querySelector`，
+     * 那一条**根本没渲染**，`scrollIntoView` 会静默什么都不做 —— 用户点了一下，
+     * 界面纹丝不动，最像一个坏掉的按钮。
+     *
+     * 所以：先把 `chatLimit` 撑到能覆盖这条消息的条数，等下一帧 DOM 里出现它了再滚。
+     * 用两帧（`requestAnimationFrame` 再嵌一层）是因为 React 的提交发生在下一个
+     * 微/宏任务边界上，单帧在真实浏览器里偶尔还是拿到旧的 DOM。
+     */
+    const revealMessage = (id) => {
+      const at = messages.findIndex((message) => String(message.id) === String(id))
+      if (at < 0) return
+      // 从末尾数它排第几 —— 窗口是从尾部切片的，所以这个数就是必须显示的最小条数。
+      const fromEnd = messages.length - at
+      if (fromEnd > chatLimit) setChatLimit(fromEnd)
+      const scroll = () => {
+        const root = chatListRef.current
+        if (root === null || root === undefined || typeof root.querySelector !== 'function') return
+        const node = root.querySelector('[data-msg-id="' + String(id).replace(/"/g, '\\"') + '"]')
+        if (node === null || node === undefined || typeof node.scrollIntoView !== 'function') return
+        node.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        // 闪一下：长列表里滚过去之后，用户需要一眼确认"就是这一条"。
+        if (node.classList?.add !== undefined) {
+          node.classList.add('at-msg--flash')
+          setTimeout(() => node.classList?.remove?.('at-msg--flash'), 1200)
+        }
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(scroll))
+      } else {
+        setTimeout(scroll, 0)
+      }
+    }
+    /**
+     * 一键回到最新（用户 2026-12-09）。
+     *
+     * 两件事缺一不可：把窗口收回默认 40 条（否则翻了 300 条之后一直挂着 300 条），
+     * 然后滚到底。顺序不能反 —— 先收窗口会让内容变短、滚动位置被浏览器重置，
+     * 再滚到底才落得准。
+     */
+    const backToLatest = () => {
+      setLocatorOpen(false)
+      setChatLimit(CHAT_WINDOW)
+      const scroll = () => {
+        const root = chatListRef.current
+        if (root === null || root === undefined) return
+        if (typeof root.scrollTo === 'function') {
+          root.scrollTo({ top: root.scrollHeight, behavior: 'smooth' })
+        } else {
+          root.scrollTop = root.scrollHeight
+        }
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(scroll))
+      } else {
+        setTimeout(scroll, 0)
+      }
+    }
+
           /**
            * 「谁正在处理」状态条（用户 2026-12-04：像 DSH 子 Agent 对话一样，在对话里看到
            * Agent 的处理状态）。数据来自快照里开放的 `chat` 任务 —— 也就是"我这句话还没答完"。
@@ -1941,6 +2514,75 @@ export function apply(ctx, options) {
                 h('span', { key: 't' }, chatBot === null
                   ? t('bots.chat.groupName')
                   : t('bots.chat.directTitle', { name: String(chatBot.name ?? '') })),
+                /**
+                 * 消息定位（用户 2026-12-09：和 DSH 会话里一样的用户消息定位组件）。
+                 *
+                 * DSH 会话右上角有一个"跳到我问过的某句话"的入口 —— 长对话里靠它回看
+                 * 自己当时的原话。这里给群聊/私聊做同一个东西：
+                 * 点按钮 → 列出**我发过的**消息 → 点一条滚过去并高亮。
+                 *
+                 * 只收用户消息的理由见 `locatorEntries`：把 Bot 的几百字也列进来，
+                 * 这个列表就变成第二份聊天记录，反而更难找。
+                 */
+                locatorList.length === 0
+                  ? null
+                  : h('div', { key: 'loc', className: 'at-chatloc' }, [
+                    h('button', {
+                      key: 'btn',
+                      type: 'button',
+                      className: 'at-btn at-btn--ghost at-btn--sm at-chatlocbtn'
+                        + (locatorOpen === true ? ' at-chatlocbtn--on' : ''),
+                      'data-testid': 'at-chat-locator',
+                      'aria-expanded': locatorOpen === true ? 'true' : 'false',
+                      title: t('chat.locate'),
+                      onClick: () => setLocatorOpen((open) => open !== true),
+                    }, [
+                      h('span', { key: 'i', 'aria-hidden': 'true' }, IconSearch(h, { size: '13px' })),
+                      h('span', { key: 'l' }, t('chat.locate')),
+                      h('span', { key: 'n', className: 'at-chatloccount' }, String(locatorList.length)),
+                    ]),
+                    locatorOpen === true
+                      ? h('div', { key: 'pop', className: 'at-chatlocpop', 'data-testid': 'at-chat-locator-list' }, [
+                        h('div', { key: 'h', className: 'at-chatlocpophead' }, t('chat.locateHead')),
+                        ...locatorList.map((entry) => h('button', {
+                          key: entry.id,
+                          type: 'button',
+                          className: 'at-chatlocitem',
+                          'data-testid': 'at-chat-locator-' + entry.id,
+                          title: entry.text,
+                          onClick: () => {
+                            setLocatorOpen(false)
+                            revealMessage(entry.id)
+                          },
+                        }, [
+                          h('span', { key: 'w', className: 'at-chatlocwho' }, entry.who === '' ? t('bots.chat.meShort') : entry.who),
+                          h('span', { key: 's', className: 'at-chatlocshort' }, entry.short),
+                        ])),
+                      ].filter((part) => part !== null))
+                      : null,
+                  ].filter((part) => part !== null)),
+                /**
+                 * 一键回到最新（用户 2026-12-09）。
+                 *
+                 * 它做两件事，缺一不可：
+                 * 1. 把窗口收回默认 40 条（否则翻了 300 条之后列表一直是 300 条）；
+                 * 2. 滚到底。
+                 *
+                 * 只在"离开了最新位置"时出现 —— 一直在底部还挂个按钮是噪音。
+                 */
+                chatWin.hasMore === true || locatorOpen === true
+                  ? h('button', {
+                    key: 'latest',
+                    type: 'button',
+                    className: 'at-btn at-btn--ghost at-btn--sm at-chatlatest',
+                    'data-testid': 'at-chat-latest',
+                    title: t('chat.toLatest'),
+                    onClick: () => backToLatest(),
+                  }, [
+                    h('span', { key: 'i', 'aria-hidden': 'true' }, IconArrowDown(h, { size: '13px' })),
+                    h('span', { key: 'l' }, t('chat.toLatest')),
+                  ])
+                  : null,
                 // ★ 清空历史（用户要求：群聊中删除历史会话）。
                 //
                 //   ⚠️ 服务端 `clear-chat` op 尚未实现（后端由别的 Agent 接手）。
@@ -1957,6 +2599,25 @@ export function apply(ctx, options) {
                   }, clearingChat === true ? t('bots.chat.clearing') : t('bots.chat.clear'))
                   : null,
               ].filter((part) => part !== null)),
+              // ★ @ 候选列表放在**顶部**（用户 2026-12-05：@ 时把 Agent 列表放在上面）。
+              //
+              //   以前它在输入框正上方，长对话时会被消息列表挤到很下面、还要往下找。
+              //   用户要的是"一打 @，候选就在上面看得到"。所以渲染在标题下面 —— 那是
+              //   `chatmain` 里最靠顶的位置，且**不覆盖**消息列表（它是流内元素，不是浮层，
+              //   所以不会挡住正在看的消息）。
+              mentionOpen
+                ? h('div', { key: 'mention', className: 'at-mentionpop at-mentionpop--top' }, [
+                  ...mention.items.map((item, index) => h('button', {
+                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
+                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
+                    onMouseEnter: () => setMentionIndex(index),
+                    key: item.id,
+                    type: 'button',
+                    onClick: () => applyMention(item),
+                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
+                  h('p', { className: 'at-mentionhint' }, mention.hint),
+                ])
+                : null,
               messages.length === 0
                 ? h('div', { key: 'empty', className: 'at-chatguide' }, [
                   h('div', { key: 't', className: 'at-chatguide-title' }, t('bots.chat.guideTitle')),
@@ -1981,54 +2642,67 @@ export function apply(ctx, options) {
                     },
                   }, t('bots.chat.try' + n))))),
                 ])
-                : h('div', { key: 'list', className: 'at-chatlist' }, messages.map((message) => (
-                  message.kind === 'system'
-                    ? h('p', { key: message.id, className: 'at-chatsys' }, message.text)
-                    // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
-                    //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
-                    : h('div', {
-                      key: message.id,
-                      className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
-                    }, [
-                      h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
-                        ? h('span', { key: 'me', className: 'at-msgme' }, t('bots.chat.meShort'))
-                        : h('span', { key: 'face', className: 'at-cardface' }, message.face)),
-                      h('div', { key: 'b', className: 'at-msgbody' }, [
-                        // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
-                        // 两次（真机渲染实测）。只留头像。
-                        message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
-                        h('div', { key: 't', className: 'at-msgbubble' }, message.text),
-                      ]),
-                    ])
-                )).concat(activityRows.map((row) => h('div', {
-                  // 状态条不是消息：它不占「谁说了什么」，只在对话尾部说明"还在处理"。
-                  key: 'activity-' + row.id,
-                  className: 'at-activity at-activity--' + String(row.state ?? 'running'),
-                  'data-testid': 'at-chat-activity-' + row.id,
+                : h('div', {
+                  key: 'list',
+                  className: 'at-chatlist',
                 }, [
-                  // 顺序（用户 2026-12-04）：头像 → 名字/状态 → 计时 → **转圈图标最后**。
-                  h('span', { key: 'name', className: 'at-activityname' }, row.face),
-                  h('span', { key: 't', className: 'at-activitytext' }, row.text),
-                  row.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, row.detail),
-                  row.state === 'error' || row.state === 'done'
-                    ? null
-                    : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
-                      h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
-                    ]),
-                ].filter((part) => part !== null))))),
-              mentionOpen
-                ? h('div', { key: 'mention', className: 'at-mentionpop' }, [
-                  ...mention.items.map((item, index) => h('button', {
-                    // 高亮与键盘共用一个来源（mention.active），"看到的"就是"回车会选的"。
-                    className: 'at-mentionitem' + (index === mention.active ? ' at-mentionitem--on' : ''),
-                    onMouseEnter: () => setMentionIndex(index),
-                    key: item.id,
-                    type: 'button',
-                    onClick: () => applyMention(item),
-                  }, [item.face, h('span', {}, item.name), h('span', { className: 'at-badge' }, item.badge)])),
-                  h('p', { className: 'at-mentionhint' }, mention.hint),
-                ])
-                : null,
+                  // 「往上翻」入口：只在还有更早的消息时出现，写清还剩多少条。
+                  chatWin.hasMore
+                    ? h('button', {
+                      key: 'more',
+                      type: 'button',
+                      className: 'at-chatmore',
+                      'data-testid': 'at-chat-more',
+                      onClick: () => setChatLimit((current) => moreChatWindow(current)),
+                    }, t('chat.more', { n: chatWin.hidden }))
+                    : null,
+                  ...chatWin.visible.map((message) => (
+                    message.kind === 'system'
+                      ? h('p', {
+                        key: message.id,
+                        className: 'at-chatsys',
+                        // 锚点：定位组件据此滚动到这一条。
+                        'data-msg-id': message.id,
+                      }, renderMarkdown(h, message.text))
+                      // ★ 左右分边（用户 2026-12-03 要求）：**Bot 在左，用户在右**。
+                      //   `.at-msg--own` 负责镜像：grid 列顺序反过来 + 气泡自己那侧收角。
+                      : h('div', {
+                        key: message.id,
+                        className: 'at-msg' + (message.own === true ? ' at-msg--own' : ''),
+                        // 锚点（2026-12-09）：用户消息定位组件滚到这里。
+                        'data-msg-id': message.id,
+                      }, [
+                        h('div', { key: 'a', className: 'at-msgavatar' }, message.own === true
+                          ? h('span', { key: 'me', className: 'at-msgme' }, t('bots.chat.meShort'))
+                          : h('span', { key: 'face', className: 'at-cardface' }, message.face)),
+                        h('div', { key: 'b', className: 'at-msgbody' }, [
+                          // 自己的消息：头像上已经写了「我」，再挂一行「我」就是同一个字并排出现
+                          // 两次（真机渲染实测）。只留头像。
+                          message.own === true ? null : h('div', { key: 'w', className: 'at-msgwho' }, message.who),
+                          // ★ Markdown 渲染（2026-12-10 用户要求：「AGENT群聊中也需要
+                          //   支持MD格式数据的友好渲染」）。模型的原生输出就是 Markdown，
+                          //   以前直接当纯文本塞进去，井号与星号原样露在气泡里。
+                          h('div', { key: 't', className: 'at-msgbubble' }, renderMarkdown(h, message.text)),
+                        ]),
+                      ])
+                  )),
+                  // 状态条不是消息：它不占「谁说了什么」，只在对话尾部说明"还在处理"。
+                  ...activityRows.map((row) => h('div', {
+                    key: 'activity-' + row.id,
+                    className: 'at-activity at-activity--' + String(row.state ?? 'running'),
+                    'data-testid': 'at-chat-activity-' + row.id,
+                  }, [
+                    // 顺序（用户 2026-12-04）：头像 → 名字/状态 → 计时 → **转圈图标最后**。
+                    h('span', { key: 'name', className: 'at-activityname' }, row.face),
+                    h('span', { key: 't', className: 'at-activitytext' }, row.text),
+                    row.detail === '' ? null : h('span', { key: 'd', className: 'at-activitytime' }, row.detail),
+                    row.state === 'error' || row.state === 'done'
+                      ? null
+                      : h('span', { key: 'dots', className: 'at-activitydots', 'aria-hidden': 'true' }, [
+                        h('i', { key: '1' }), h('i', { key: '2' }), h('i', { key: '3' }),
+                      ]),
+                  ].filter((part) => part !== null))),
+                ].filter((part) => part !== null)),
               h('div', { key: 'compose', className: 'at-chatcompose' }, [
                 h('input', {
                   key: 'input',
@@ -2078,6 +2752,17 @@ export function apply(ctx, options) {
       // 弹窗与内容叠在同一个 grid 格子里（`at-scrim`），所以它放最外层、与内容共存。
       editorVnode,
       previewVnode,
+      /**
+       * 任务详情抽屉（用户 2026-12-09）。
+       *
+       * 与 `editorVnode` / `previewVnode` 同级放在 `.at-panel--bots` 的**直接子级**：
+       * 那个面板是 `display:grid` + `grid-template-areas:"stack"` 的单格叠放，
+       * 只有直接子级才拿得到 `grid-area:stack`，从而叠在内容上而不把卡片推走。
+       *
+       * 放这里还带来一个好处：切视图（概览↔群聊↔设置）时它不会被拆掉重建，
+       * 抽屉里的内容跟着快照刷新，而不是停在打开那一刻的旧值。
+       */
+      taskDetailVnode,
     ])
   }
 
@@ -2090,6 +2775,248 @@ export function apply(ctx, options) {
    * 语言绑定：与 `vyra-agent-manager` 的 `t = ctx.locale.bind(NS)` 同一个写法。宿主按 ns 缓存
    * 同一个 `t`，而 `label` 在宿主解析时才调用它，所以语言一变侧栏标题就跟着变。
    */
+  /**
+   * 活动面板（P1 / 设计 §10.1 的 `shell.overlay`）。
+   *
+   * ## 为什么它必须按 owner session 门控
+   *
+   * `shell.overlay` 挂在**根作用域、不随路由重挂**（设计 §10.1 明文记了这条"必抄的坑"）。
+   * 不做门控，用户在 A 会话里就会看到 B 会话的团队在跑，点它还会跳走当前工作。
+   *
+   * 判据、三形态、药丸文案全在 `overlay-model.js`（纯函数，`node --test` 直接驱动）；
+   * 这里只做三件事：拿"当前会话"、记用户的形态偏好、把回调接上。
+   *
+   * ## "当前会话"从哪来
+   *
+   * 宿主在 slot 的标准 props 里给 `useSessions`（`SessionListState`）。判据与
+   * `dsh-agent-teams` 的 `session-navigation.js` 同一条：
+   * 新布局用 `retainedBy.mainView`，老布局用 `list.current`。
+   *
+   * **拿不到就说拿不到**（回 `null`）—— 那时浮层不显示，而不是显示一个猜出来的团队的。
+   */
+  const OverlayPanel = function AgentTeamOverlay(props) {
+    const [language, setOverlayLanguage] = options.useState(() => languageOf(ctx.locale))
+    const [snapshot, setOverlaySnapshot] = options.useState(() => sourceOf().state())
+    // 用户的形态偏好（收起 / 拖过 / 选的形态）持久在 storage 里：刷新页面不该忘。
+    const [collapsed, setCollapsed] = options.useState(() => overlayPref('collapsed') === '1')
+    const [moved, setOverlayMoved] = options.useState(() => overlayPref('moved') === '1')
+    const [prefForm] = options.useState(() => overlayPref('form'))
+    const aliveOverlay = options.useRef ? options.useRef(null) : { current: null }
+
+    options.useEffect(() => {
+      aliveOverlay.current = true
+      const unsubscribe = sourceOf().subscribe((next) => {
+        if (aliveOverlay.current === true) setOverlaySnapshot(next)
+      })
+      return () => {
+        aliveOverlay.current = false
+        unsubscribe()
+      }
+    }, [])
+
+    options.useEffect(() => {
+      if (typeof ctx.locale?.subscribe !== 'function') return undefined
+      return ctx.locale.subscribe(() => {
+        if (aliveOverlay.current === true) setOverlayLanguage(languageOf(ctx.locale))
+      })
+    }, [])
+
+    const overlayT = options.useMemo(() => translator(normalizeLocale(language), LOCALES), [language])
+    const overlay = options.useMemo(
+      () => overlayModel({
+        snapshot: snapshot.snap,
+        // ★ 门控的输入：此刻打开的会话。
+        currentSessionId: currentSessionOf(props),
+        archived: false,
+        collapsed,
+        moved,
+        prefForm,
+        position: readOverlayPosition(),
+        t: overlayT,
+      }),
+      [snapshot.snap, collapsed, moved, prefForm, language, props?.useSessions],
+    )
+
+    if (overlay.visible !== true) return null
+    return renderOverlay(h, overlay, {
+      t: overlayT,
+      onExpand: () => {
+        setCollapsed(false)
+        overlayPrefSet('collapsed', '0')
+      },
+      onCollapse: () => {
+        setCollapsed(true)
+        overlayPrefSet('collapsed', '1')
+      },
+      // 「打开」= 去主面板。面板是宿主的 `main` 槽，用 layout 切过去。
+      onOpenPanel: () => {
+        try {
+          ctx.layout?.selectPanel?.(PANEL_ID)
+        } catch {
+          // 宿主没有 layout（老版本 / 测试装配）：什么都不做，比抛错好。
+        }
+      },
+      // 点某个成员：进群聊视图并选中它（浮层不负责跳会话 —— 那会换掉用户当前上下文）。
+      onOpenMember: (memberId) => {
+        uiSelect({ view: 'chat', chatBotId: null, botId: memberId })
+        try {
+          ctx.layout?.selectPanel?.(PANEL_ID)
+        } catch {
+          // 同上。
+        }
+      },
+    })
+  }
+
+  /**
+   * 普通会话输入框的 `@` **agent 类目**（用户 2026-12-07）。
+   *
+   * ## 第一版做错了
+   *
+   * 我挂了一个自己的浮层（`conversation.input.overlay`）去画下拉框。用户实测：
+   * 「输入 @ 只看到文件与文件夹和对话的列表，没有看到 agent 分类的列表数据。」
+   *
+   * 宿主的 `@` **本来就是一套成熟的触发词系统**（`inputTriggers`），文件 / 文件夹 / 对话
+   * 都是它的 source。它负责扫描 `@token`、分组、键盘导航、以及插入引用 chip。
+   * 正确的做法是**往那套系统里加一组**，而不是在旁边再画一层。
+   *
+   * ## 为什么放在 `apply()` 里、用 `ctx.effect`
+   *
+   * `registerSource` 返回 dispose，必须挂在 effect 上 —— 与宿主自己的
+   * `ui-commands` 注册 `/` source 完全同一种写法（`ctx.effect(() => inputTriggers.registerSource(…))`）。
+   *
+   * ## 拿不到 `inputTriggers` 怎么办
+   *
+   * 老实报一句日志然后**跳过**，不抛。它是可选的增强：宿主版本没有这个服务时，
+   * 面板、活动浮层都不该跟着消失。
+   */
+  /**
+   * 自己取"所有团队的 Bot 列表"（给 `@` 用）。
+   *
+   * ## 为什么不能读面板的快照
+   *
+   * 用户是在**普通会话**里打 `@`，那时团队面板没打开、轮询没启动、快照是空的。
+   * 读那份快照等于"只有打开面板时 @ 才有东西" —— 那正是上一版的 bug。
+   *
+   * ## 为什么带缓存
+   *
+   * `candidates()` 在**每次按键**都会调一次。每按一个字符就打两个 HTTP op 是不可接受的：
+   * 一个 4 字的查询会打出 8 个请求，还会让宿主菜单闪。
+   *
+   * 所以缓存 {@link MENTION_CACHE_MS}，并做**在途去重**（连打三个字只发一轮）。
+   *
+   * ## 失败就回上一份
+   *
+   * 网络抖动 / 面板正在切团队时 op 可能失败。那时回**上一次成功的列表**，
+   * 而不是空数组 —— 空数组会让菜单里的 agent 组突然消失。
+   *
+   * @returns {Promise<Array<object>>} Bot 列表（可能为空）
+   */
+  const collectBots = async () => {
+    const now = Date.now()
+    if (mentionBotsCache !== null && now - mentionBotsAt < MENTION_CACHE_MS) return mentionBotsCache
+    if (mentionBotsInFlight !== null) return mentionBotsInFlight
+    mentionBotsInFlight = (async () => {
+      try {
+        const client = sourceOf().client ?? sourceOf()
+        const listed = await client.call('list-teams', {})
+        if (listed?.ok !== true) return mentionBotsCache ?? []
+        const teams = Array.isArray(listed.value?.teams) ? listed.value.teams : []
+        // 只取**没归档**的团队（归档的就是"挪走"，不该再出现在 @ 里）。
+        const live = teams.filter((team) => team?.archivedAt === null || team?.archivedAt === undefined)
+        const collected = []
+        for (const team of live) {
+          if (typeof team?.id !== 'string' || team.id === '') continue
+          const snap = await client.call('snapshot', { teamId: team.id })
+          if (snap?.ok !== true) continue
+          const bots = Array.isArray(snap.value?.bots) ? snap.value.bots : []
+          collected.push(...bots)
+        }
+        // 去重（同一个 Bot 可能挂了多个团队）；保留先出现的那个。
+        const seen = new Set()
+        const unique = []
+        for (const bot of collected) {
+          const id = typeof bot?.id === 'string' ? bot.id : ''
+          if (id === '' || seen.has(id)) continue
+          seen.add(id)
+          unique.push(bot)
+        }
+        mentionBotsCache = unique
+        mentionBotsAt = Date.now()
+        return unique
+      } catch {
+        return mentionBotsCache ?? []
+      } finally {
+        mentionBotsInFlight = null
+      }
+    })()
+    return mentionBotsInFlight
+  }
+
+  const registerMentionSource = (scoped) => {
+    // 从**可选作用域**上取（`ctx.inject` 保证了它此刻就绪）。
+    const inputTriggers = scoped?.inputTriggers ?? (typeof scoped?.get === 'function' ? scoped.get('inputTriggers') : undefined)
+    if (inputTriggers === undefined || typeof inputTriggers.registerSource !== 'function') {
+      logClient('warn', '@ agent 类目未注册：inputTriggers 作用域里没有 registerSource')
+      return undefined
+    }
+    const source = {
+      ...MENTION_SOURCE,
+      /**
+       * ★ 引用 chip 的编解码器（宿主 `ReferenceCodec`）。
+       *
+       * 缺了它，用户**一按发送**就会报：
+       *
+       * ```
+       * slash: no serializer for reference source "agent-team"
+       * ```
+       *
+       * 宿主的 `serializeReference` 先按 `s.name === source` 找 owner，再要它的 `codec`；
+       * 两个都不对就会拒发。所以这里必须同时满足：`insert.source === MENTION_SOURCE.name`
+       *（见 `mention-source.js` 的 `MENTION_REF_SOURCE`）**且** 本字段存在。
+       *
+       * 契约（`ReferenceCodec`）只有两个方法，`serialize` 失败会**阻断发送**，
+       * 所以我们的 `serialize` 永远 resolve。
+       */
+      codec: agentReferenceCodec,
+      /**
+       * 宿主的每个 `@` 命中都会问一次候选。
+       *
+       * ## ★ 必须**自己**取数据（2026-12-07 第四个坑）
+       *
+       * 第一版读的是 `sourceOf().state().snap` —— 那是**团队面板自己轮询**出来的快照。
+       * 但用户是在**普通会话**里打 `@`，那时团队面板根本没打开、轮询没启动，
+       * 那份快照永远是初始空值 → 这里回 `[]` → **宿主不渲染这一组**。
+       *
+       * 症状与"没注册"完全一样（`@` 里没有 agent），所以前三次我都往注册方向查，
+       * 而真正的问题是**数据源挂在了另一个组件的生命周期上**。
+       *
+       * 现在直接调 `list-teams` + `snapshot` 两个 op 自己取 —— 与面板是否打开无关。
+       *
+       * **不抛错**：宿主的 `reference` source 会 `throw`（它需要 retained session），
+       * 但我们这一组是**附加信息** —— 抛错会让整次 `@` 菜单变成一条错误，连文件都选不了。
+       */
+      async candidates(_session, req) {
+        const query = typeof req?.query === 'string' ? req.query : ''
+        const bots = await collectBots()
+        const list = agentCandidates(bots, query, { t })
+        logClient('debug', `@ agent 候选 query=${JSON.stringify(query)} → ${list.length} 个（名册 ${bots.length} 个 Bot）`)
+        return list
+      },
+      onPick(pick) {
+        const outcome = agentPickOutcome(pick)
+        logClient('debug', `@ agent 选中 ${JSON.stringify(pick?.candidate?.name ?? null)} → ${outcome === undefined ? '未插入' : '插入引用'}`)
+        return outcome
+      },
+    }
+    logClient(
+      'info',
+      `@ agent 类目已注册（trigger=${MENTION_SOURCE.trigger} name=${MENTION_SOURCE.name} order=${MENTION_SOURCE.order}）`,
+    )
+    // `registerSource` 自己返回 dispose；`ctx.effect` 把它当卸载函数收起来。
+    return inputTriggers.registerSource(source)
+  }
+
   const t = ctx.locale.bind(NS)
   /**
    * 注册**一组** slot 组件。用哪一组由 `viewMode()` 决定：一次 `apply()` 只能注册一组，因为
@@ -2128,6 +3055,64 @@ export function apply(ctx, options) {
       name: SLOT_MAIN,
       key: PANEL_KEY,
     }, MainPanel))
+    /**
+     * 活动面板挂到 `shell.overlay`（P1 / §10.1）。
+     *
+     * **id 用我们自己的前缀**（`agent-team.activity`）：宿主的 `shell.overlay` 是
+     * "additive seat" —— 复用一个已经存在的 id 会**替换掉**别人的那一格（catalog 原话：
+     * reusing a shipped id puts you in THAT cell and replaces it）。
+     *
+     * `order: 70`：排在 experts-panel（60）之后、录屏（90）之前 —— 不与它们抢位置。
+     *
+     * 单独一个 `inject`（不是塞进上面那个）：浮层挂了不该带走主面板，反之亦然。
+     */
+    ctx.slots.inject(SLOT_OVERLAY, () => ctx.slots.register({
+      name: SLOT_OVERLAY,
+      id: OVERLAY_ID,
+      order: 70,
+      label: () => t('overlay.title'),
+    }, OverlayPanel))
+    /**
+     * 普通会话输入框的 `@` **agent 类目**（用户 2026-12-07）。
+     *
+     * ⚠️ 它**不是** slot —— 是宿主 `inputTriggers` 服务的一个 source。所以这里没有
+     * `slots.inject`，注册发生在 `registerMentionSource()`（见函数注释：第一版错把它做成了浮层）。
+     */
+  }
+  /**
+   * `@` agent 类目：用 **cordis 的可选服务作用域**注册。
+   *
+   * ## 为什么必须是 `ctx.inject([...], cb)` 而不是 `ctx.get(...)`
+   *
+   * 这是第三次尝试，前两次都错在**探测方式**上：
+   *
+   * | 写法 | 真机结果 |
+   * |---|---|
+   * | `ctx.get('inputTriggers')` 在 `apply()` 里判断 | 返回 `undefined` 就静默跳过 → `@` 里永远没有 agent，日志也没有 |
+   * | 写进 `inject: [...]` | 服务不可用时**整个插件停在 pending**（面板一起消失） |
+   *
+   * `ctx.inject([deps], callback)` 才是对的那个：它建立一个**可选**依赖作用域 ——
+   * 服务就绪时调用 callback（返回值是卸载函数），服务缺席时 callback 永不执行，
+   * 而**插件其余部分照常工作**。`plugins/dsh-agent-teams` 就是用这个写法挂
+   * `sidebarRight` 的（同一套宿主）。
+   *
+   * 于是三种结局都是安全的：服务在 → 注册；服务不在 → 只少一组候选；服务后来出现 → 自动注册。
+   */
+  const declareMention = () => {
+    if (typeof ctx.inject !== 'function') {
+      logClient('warn', '@ agent 类目未注册：ctx.inject 不可用（宿主 cordis 版本过旧）')
+      return undefined
+    }
+    // ★ 这条 info 是**给用户看的**，不走 debug：它是"@ 里为什么没有 agent"的第一个答案。
+    //   两种结局各有明确措辞，用户只要看控制台搜 `[dsh-vyra-agent-team]` 就能判断。
+    logClient('info', '@ agent 类目：正在通过 ctx.inject([\'inputTriggers\']) 建立可选作用域…')
+    return ctx.inject(['inputTriggers'], (scoped) => {
+      logClient('info', '@ agent 类目：inputTriggers 作用域已建立，开始注册 source')
+      // `registerSource` 返回它自己的 dispose —— **必须原样交回去**，否则插件卸载时
+      // source 留在宿主里，重装就会出现两组同名 source（宿主直接 throw）。
+      const disposeSource = registerMentionSource(scoped)
+      return typeof disposeSource === 'function' ? disposeSource : () => {}
+    })
   }
 
   // 语义同 agent-manager 的 `ctx.effect(() => ctx.locale.register(...), …)`：声明生命周期里
@@ -2142,7 +3127,33 @@ export function apply(ctx, options) {
   // 两层防：① 先问宿主快照里有没有这个 ns，有就跳过；② 真注册时只吞"已经存在"这一种错误，
   // 其它（例如宿主接口变了）照抛 —— 别把真故障静默吞掉。
   ensureDictionaries(ctx)
+  /**
+   * 日志通道：`logClient` 的宿主出口。
+   *
+   * ⚠️ **不能直接读 `ctx.log`**：cordis 的 ctx 是受限代理，访问未 `inject` 的服务会抛
+   * `cannot get property "log" without inject`。我第一版就是这么写的 —— 真机装配测试
+   * （test-30 的 `real host loader activates the entry`）立刻炸了。
+   *
+   * 正确做法：用 `ctx.get('log')`（那个方法是**允许**的探测），拿不到就算了。
+   * 日志是可选增强，没有宿主日志也能跑，只是少一路输出。
+   */
+  let hostLog = null
+  try {
+    const logService = typeof ctx.get === 'function' ? ctx.get('log') : undefined
+    if (logService !== null && typeof logService === 'object') {
+      hostLog = {
+        log: typeof logService.info === 'function' ? logService.info.bind(logService) : undefined,
+        warn: typeof logService.warn === 'function' ? logService.warn.bind(logService) : undefined,
+      }
+    }
+  } catch {
+    hostLog = null
+  }
+  CLIENT_HOST_LOG = hostLog
+  // 浮层的形态偏好存这里（`overlayPref` 在 useState 初始化里读，那时拿不到 options）。
+  OVERLAY_STORAGE = options.storage ?? null
   ctx.effect(() => declare(), 'agent-team: slots')
+  ctx.effect(() => declareMention(), 'agent-team: @ agent source')
 
   /**
    * 样式（task 28）：**必须**自己注入 —— 宿主不会替客户端插件加载任何样式表。
@@ -2211,7 +3222,162 @@ export function ensureDictionaries(ctx) {
   }
 }
 
-/** 面板导出的杂项（用例用；宿主不用）。 */
+/**
+ * 客户端日志（用户 2026-12-07 第 2 条：「需要尽量打印运行日志，好进行排查和判断」）。
+ *
+ * ## 为什么需要它
+ *
+ * 这一轮排查里最难的一段是"改了却什么都没变"和"@ 里没有 agent 类目"—— 两件事都
+ * **不报错**，只是行为不对。没有日志时唯一的线索是我去读源码猜；有日志时一行就能定位
+ *（"profile 里是旧拷贝" / "宿主没有 inputTriggers 服务"）。
+ *
+ * ## 三条纪律
+ *
+ * 1. **全部带前缀** `[dsh-vyra-agent-team]`：宿主控制台里混着上百个插件，没前缀的日志
+ *    等于噪音。`test/client-bundle.test.mjs` 有一条用例钉这一点。
+ * 2. **分级，且默认只出 info 以上**：`debug` 用 `window.__DSH_AT_DEBUG__ = true` 打开。
+ *    理由：`@` 候选在每次按键时都会算一遍，`debug` 默认打开会把控制台刷爆 ——
+ *    那反而让人不想看日志。
+ * 3. **绝不让日志本身抛错**：`console` 可能被宿主替换成奇怪的东西；日志失败绝不能
+ *    影响功能。
+ *
+ * @param {'debug' | 'info' | 'warn' | 'error'} level
+ * @param {string} message
+ * @param {unknown} [detail] - 可选的结构化细节（不会被 JSON 化，原样给控制台）
+ */
+export function logClient(level, message, detail) {
+  const line = CLIENT_LOG_PREFIX + ' ' + message
+  let debugOn = false
+  try {
+    debugOn = typeof globalThis === 'object' && globalThis !== null && globalThis.__DSH_AT_DEBUG__ === true
+  } catch {
+    debugOn = false
+  }
+  if (level === 'debug' && debugOn !== true) return
+
+  // ① 先走宿主的日志通道（`ctx.log` / `ctx.warn`）—— 那是用户能在**宿主日志里**看到的
+  //    唯一一路。控制台会被刷新清掉，宿主日志不会。谁有就往谁那儿写。
+  const host = CLIENT_HOST_LOG
+  if (host !== null) {
+    try {
+      const sink = level === 'warn' || level === 'error' ? host.warn : host.log
+      if (typeof sink === 'function') sink(line)
+    } catch {
+      // 继续走控制台。
+    }
+  }
+
+  // ② 再走控制台（开发者用）。
+  const out = typeof console === 'object' && console !== null ? console : null
+  if (out === null) return
+  try {
+    const method = level === 'error' ? 'error' : level === 'warn' ? 'warn' : 'log'
+    if (typeof out[method] === 'function') {
+      if (detail === undefined) out[method](line)
+      else out[method](line, detail)
+    }
+  } catch {
+    // 日志失败绝不冒泡：它是一个观察工具，不是功能的一部分。
+  }
+}
+
+/**
+ * 宿主日志通道（`apply()` 时从 `ctx` 上取下来存这儿）。
+ *
+ * 为什么要一个模块级变量：`logClient` 在 `registerSource` 的回调里被调用，那些回调**不在**
+ * `apply()` 的作用域里（宿主持有它们）。没有这个引用就只能写控制台。
+ *
+ * @type {{ log?: Function, warn?: Function } | null}
+ */
+let CLIENT_HOST_LOG = null
+
+/** 日志前缀（与 `client.js` 顶层的 `PREFIX` 同值；这里独立一份，避免跨层依赖）。 */
+export const CLIENT_LOG_PREFIX = '[dsh-vyra-agent-team]'
+
+/**
+ * 用户此刻打开的会话 id（`shell.overlay` 的 owner-gate 输入）。
+ *
+ * 宿主在 slot 的标准 props 里给 `useSessions`（`SessionListState`）。两种布局都要认 ——
+ * 与 `dsh-agent-teams/lib/client/session-navigation.js` 同一条判据：
+ *
+ * - 新布局：`byId[x].retainedBy.mainView > 0`（会话保留给了主视图）；
+ * - 老布局：`list.current`。
+ *
+ * **读不出来回 `null`**，调用方据此不显示浮层 —— 猜一个会话 id 会让浮层出现在不相干的地方。
+ *
+ * ⚠️ `useSessions` 是**宿主的 hook**，只能在组件体内调用；这里是普通函数，所以由调用方
+ * 把 `props.useSessions` 传进来（测试里可以直接给一个假的）。
+ *
+ * @param {object} props - slot 的标准 props（可能缺）。
+ * @returns {string | null}
+ */
+export function currentSessionOf(props) {
+  const useSessions = props?.useSessions
+  if (typeof useSessions !== 'function') return null
+  let state
+  try {
+    state = useSessions()
+  } catch {
+    return null
+  }
+  if (state === null || typeof state !== 'object') return null
+  if (typeof state.current === 'string' && state.current !== '') return state.current
+  const byId = state.byId
+  if (byId !== null && typeof byId === 'object') {
+    for (const row of Object.values(byId)) {
+      if (row === null || typeof row !== 'object') continue
+      const retained = row.retainedBy
+      if (retained !== null && typeof retained === 'object' && (retained.mainView ?? 0) > 0) {
+        return typeof row.id === 'string' ? row.id : null
+      }
+    }
+  }
+  return null
+}
+
+/** 浮层的形态偏好：读写走宿主的 storage（没有就当成"没设置过"）。 */
+export function overlayPref(key) {
+  try {
+    return OVERLAY_STORAGE?.getItem?.(`at-overlay-${key}`) ?? null
+  } catch {
+    return null
+  }
+}
+
+export function overlayPrefSet(key, value) {
+  try {
+    OVERLAY_STORAGE?.setItem?.(`at-overlay-${key}`, String(value))
+  } catch {
+    // 隐私模式 / 没有 storage：偏好记不住，但功能照常。
+  }
+}
+
+/** 浮动形态的位置（用户拖动过才有）。半截坐标一律当没有。 */
+export function readOverlayPosition() {
+  try {
+    const raw = OVERLAY_STORAGE?.getItem?.('at-overlay-position')
+    if (typeof raw !== 'string' || raw === '') return null
+    const parsed = JSON.parse(raw)
+    if (parsed === null || typeof parsed !== 'object') return null
+    const x = Number(parsed.x)
+    const y = Number(parsed.y)
+    return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 装配时绑定的那个 storage（浏览器里是 `localStorage`）。
+ *
+ * 用模块级变量而不是参数传递：`overlayPref` 在组件里被 `useState` 的**初始化函数**调用，
+ * 那时拿不到 `options`。Node（用例）里它是 `null`，所有读写退化成"没设置过"。
+ * @type {{ getItem?: Function, setItem?: Function } | null}
+ */
+let OVERLAY_STORAGE = null
+
+/**
+ * 面板导出的杂项（用例用；宿主不用）。 */
 export const __internal = Object.freeze({
   SLOT_SIDEBAR,
   SLOT_MAIN,

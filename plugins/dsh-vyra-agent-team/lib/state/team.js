@@ -50,6 +50,8 @@ import { createKeyedQueue } from '../keyed-queue.js'
 import { backupBroken, readJsonOr, writeFileAtomic } from './atomic.js'
 import { isHeld } from './lock.js'
 import { teamPath } from './paths.js'
+// `duty.js` 不 import 本模块，所以这里的依赖是单向的，不成环。
+import { normalizeDuty } from '../duty.js'
 
 /**
  * 当前名册格式的版本号（规格 §3.2 `schemaVersion`）。
@@ -283,7 +285,36 @@ export function migrateTeam(raw) {
     version += 1
   }
   migrated.schemaVersion = version
-  return fillMissingTaskFields(migrated)
+  return fillMissingTaskFields(fillMissingAgentFields(migrated))
+}
+
+/**
+ * 给老名册里的每个成员补上 `duty: null`（2026-12-11）。
+ *
+ * ## 为什么必须有这一步
+ *
+ * `duty` 进了 `AGENT_KEYS` 之后，`assertTeamShape` 会要求每个成员都有这个键。
+ * 而 0.3.0 之前落盘的名册**没有**它 —— 不补的话，老团队一写盘就撞
+ * `团队数据形状不合法：agents[xxx]: 缺 duty`，用户看到的是"我的团队打不开了"。
+ *
+ * 取值是 `null`（被动待命），语义上就是"这个成员本来就没有岗位"，不改任何行为。
+ *
+ * @param {object} team
+ * @returns {object} 同一个对象（就地补键，与 `fillMissingTaskFields` 一致）。
+ */
+function fillMissingAgentFields(team) {
+  const agents = isRecord(team?.agents) ? team.agents : null
+  if (agents === null) return team
+  for (const record of Object.values(agents)) {
+    if (!isRecord(record)) continue
+    // 老名册缺哪些"Bot → 名册"字段就补哪些 —— 判据同样来自 `AGENT_FIELDS`，
+    // 所以下一次加字段不必再记得改这里（`duty` 当初就是漏在这一步）。
+    for (const field of AGENT_FIELDS) {
+      if (field.from !== 'bot') continue
+      if (record[field.key] === undefined) record[field.key] = field.def()
+    }
+  }
+  return team
 }
 
 /** 规格 §3.2 的 Team 顶层字段。缺任何一个，落盘的名册就不再是这份格式。 */
@@ -315,6 +346,21 @@ const AGENT_KEYS = Object.freeze([
   'capabilities',
   'denyTools',
   'skills',
+  /**
+   * ⚠️ `duty` **故意不在这里**（2026-12-11）。
+   *
+   * `AGENT_KEYS` 是 `assertTeamShape` 的**必需**清单：在里面的键"缺了就报非法"。
+   * 而 `duty` 是**可选**能力 —— 老名册没有它、测试里手工拼的名册也没有它，
+   * 把它们全判成非法，等于"加一个可选功能把人家的团队锁死"。
+   *
+   * 真机踩过：`duty` 加进这份清单后有 6 条用例报
+   * `团队数据形状不合法：agents[x]: 缺 duty`。
+   *
+   * 所以职责这样分：
+   *   - `migrateTeam` → `fillMissingAgentFields` 负责**补齐** `duty: null`（旧数据变新形状）
+   *   - `newAgent` 负责**构造**时带上它（新成员天生就有）
+   *   - `assertTeamShape` **不**要求它存在（可选字段不该成为硬约束）
+   */
   'status',
   'stopping',
   'spawnError',
@@ -466,6 +512,87 @@ export function emptyTeam({ id, name, leadId, workspaceId, createdAt = Date.now(
 }
 
 /**
+ * **成员的唯一字段表**（2026-12-11 重构）。
+ *
+ * ## 为什么要有它
+ *
+ * 加 `duty` 这一个字段，我踩了四处坑，返工三个 commit：
+ *
+ * | 表 | 漏的症状 |
+ * |---|---|
+ * | `newAgent` 的硬编码字段 | 名册里恒为 `duty: null`，心跳永远扫不到 |
+ * | `agentFieldsOf` 的桥接 | Bot 上配了岗位，名册里没有 |
+ * | `opCreateBot` 的字段分支 | 建 Bot 时带的 duty 静默丢失 |
+ * | `opSaveBot` 的字段分支 | 改 Bot 时设的 duty 存不进 |
+ *
+ * 四次都是**同一类错误**：新增一个"从 Bot 流进名册"的字段，要记得改四个地方。
+ * 这张表把"改四个地方"变成"加一行"。
+ *
+ * ## 三种字段，三个含义
+ *
+ * - `copy`：从 Bot 直接抄进名册，`null` 也照抄（`duty` 撤岗位必须能覆盖旧值）
+ * - `array`：抄成新数组（成员不该共享 Bot 的数组引用）
+ * - `def`：名册侧的默认值（`status` / `sessionId` 这些只属于名册，Bot 上没有）
+ *
+ * @type {ReadonlyArray<{ key: string, from: 'bot' | 'local', shape?: 'copy' | 'array', def: () => unknown }>}
+ */
+const AGENT_FIELDS = Object.freeze([
+  { key: 'id', from: 'local' },
+  { key: 'name', from: 'local' },
+  { key: 'role', from: 'bot', shape: 'copy', def: () => '' },
+  { key: 'isLead', from: 'local' },
+  { key: 'persona', from: 'bot', shape: 'copy', def: () => '' },
+  { key: 'model', from: 'bot', shape: 'copy', def: () => null },
+  { key: 'reasoningEffort', from: 'bot', shape: 'copy', def: () => null },
+  { key: 'capabilities', from: 'bot', shape: 'array', def: () => [] },
+  { key: 'denyTools', from: 'bot', shape: 'array', def: () => [] },
+  { key: 'skills', from: 'bot', shape: 'array', def: () => [] },
+  // 常驻岗位：`null` 也是有效值，撤销岗位靠它覆盖旧值。存进名册前必须归一
+  // （`"检查闲鱼"` 这种字符串形态也要成立），否则心跳那边读不出 `everyMs`。
+  { key: 'duty', from: 'bot', shape: 'copy', def: () => null, normalize: (value) => normalizeDuty(value) },
+  { key: 'status', from: 'local' },
+  { key: 'stopping', from: 'local' },
+  { key: 'spawnError', from: 'local' },
+  { key: 'sessionId', from: 'local' },
+  { key: 'segments', from: 'local' },
+  { key: 'runtimeSetup', from: 'local' },
+  { key: 'createdAt', from: 'local' },
+])
+
+/** 从 Bot 抄进名册的那些字段名（`bridgeBotToTeam` 用）。 */
+const AGENT_KEYS_FROM_BOT = Object.freeze(
+  AGENT_FIELDS.filter((field) => field.from === 'bot').map((field) => field.key),
+)
+
+/**
+ * 把 Bot 记录里的字段抄成名册字段。
+ *
+ * 只抄 `AGENT_FIELDS` 里 `from: 'bot'` 的那些 —— **这是唯一的事实来源**。
+ * 新增一个"Bot → 名册"的字段只需在上面加一行，这里自动跟进。
+ *
+ * `null` 也照抄（`duty` 撤销岗位必须能覆盖旧值）；`undefined` 用默认值。
+ *
+ * @param {object} bot
+ * @returns {Record<string, unknown>}
+ */
+export function agentFieldsFromBot(bot) {
+  const out = {}
+  for (const field of AGENT_FIELDS) {
+    if (field.from !== 'bot') continue
+    const raw = bot?.[field.key]
+    if (field.shape === 'array') {
+      out[field.key] = Array.isArray(raw) ? [...raw] : []
+      continue
+    }
+    const picked = raw === undefined ? field.def() : raw
+    out[field.key] = typeof field.normalize === 'function' ? field.normalize(picked) : picked
+  }
+  return out
+}
+
+export { AGENT_KEYS_FROM_BOT }
+
+/**
  * 一条新的 Agent 记录（规格 §3.2 的 `agents[*]`）。
  *
  * 默认值是「刚加进名册、还没物化」：`status: 'idle'`、`sessionId: null`、
@@ -487,17 +614,12 @@ export function emptyTeam({ id, name, leadId, workspaceId, createdAt = Date.now(
  * @returns {Record<string, unknown>} Agent 记录。
  */
 export function newAgent(init) {
+  // 名册侧字段（`from: 'bot'` 的由 `agentFieldsFromBot` 统一抄，见这张表的注释）
   return {
     id: init.id,
     name: init.name,
-    role: init.role ?? '',
     isLead: init.isLead === true,
-    persona: init.persona ?? '',
-    model: init.model ?? null,
-    reasoningEffort: init.reasoningEffort ?? null,
-    capabilities: [...(init.capabilities ?? [])],
-    denyTools: [...(init.denyTools ?? [])],
-    skills: [...(init.skills ?? [])],
+    ...agentFieldsFromBot(init),
     status: 'idle',
     stopping: false,
     spawnError: null,
@@ -733,6 +855,28 @@ export async function mutateTeam(root, teamId, fn) {
  * }>}
  *   目录不存在时 `{ teams: [], skipped: [] }`。
  */
+/** 一个"普通的对象"（不是数组、不是 null）。本文件里判 JSON 记录只用它一处。 */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/**
+ * 这支团队还有几条**真任务**没完成（主对话不算活）。
+ *
+ * 归档看的是“还有没有人要干的活”。把 `chat` 算进来会让每个聊过天的团队都归不了档。
+ *
+ * @param {object} team
+ * @returns {number}
+ */
+function openTaskCountOf(team) {
+  const tasks = isRecord(team?.tasks) ? team.tasks : {}
+  let count = 0
+  for (const task of Object.values(tasks)) {
+    if (!isRecord(task)) continue
+    if (task.kind === 'chat') continue
+    if (task.status === 'pending' || task.status === 'claimed' || task.status === 'in_progress') count += 1
+  }
+  return count
+}
+
 export async function listTeams(root) {
   const dir = join(root, 'teams')
   let names
@@ -770,7 +914,16 @@ export async function listTeams(root) {
     }
     try {
       const team = migrateTeam(raw)
-      teams.push({ ...summary, phase: typeof team.phase === 'string' ? team.phase : null, readOnly: false, reason: null })
+      teams.push({
+        ...summary,
+        phase: typeof team.phase === 'string' ? team.phase : null,
+        // P1：已归档的团队仍在列表里（面板要能把它拉回来），但带上时间戳。
+        archivedAt: Number.isFinite(team.archivedAt) ? team.archivedAt : null,
+        // P1：归档判据要用它。只数**真任务**（主对话不算活）。
+        openTaskCount: openTaskCountOf(team),
+        readOnly: false,
+        reason: null,
+      })
     } catch (error) {
       const reason = error?.code === SCHEMA_TOO_NEW ? SCHEMA_TOO_NEW : INVALID_TEAM
       // 更高版本写的团队是一个**可识别的**团队：留在列表里，标只读。

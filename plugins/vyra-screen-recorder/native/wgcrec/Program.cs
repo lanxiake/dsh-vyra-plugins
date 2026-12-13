@@ -76,36 +76,126 @@ internal static class Program
     static readonly Guid IID_GraphicsCaptureItem = new Guid("79c3f95b-31f7-4ec2-a464-632ef5d30760");
     static readonly Guid IID_IWgcItemInterop = new Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356");
 
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromRect(ref RECT rect, uint flags);
+
+    const uint MONITOR_DEFAULTTONEAREST = 2;
+
     static int Main(string[] args)
     {
-        if (args.Length < 7)
+        // Two forms:
+        //   wgcrec <hwnd> <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>
+        //   wgcrec region <x> <y> <w> <h> <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>
+        //
+        // The second captures the MONITOR that contains the rectangle and crops to
+        // it. GDI blits the desktop 1440p in ~39 ms, which caps the whole pipeline
+        // under 26 fps; a monitor's composited surface arrives already on the GPU.
+        bool monitorMode = args.Length >= 11 && args[0] == "region";
+        string outDir;
+        int fps, quality, maxEdge, maxSeconds;
+        string stopFile;
+        Rectangle crop = Rectangle.Empty;
+        IntPtr target = IntPtr.Zero;
+
+        if (args.Length > 0 && args[0] == "desktop")
         {
-            Console.Error.WriteLine("usage: wgcrec <hwnd> <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>");
-            return 2;
+            // The virtual desktop as one item: only possible when every monitor is
+            // one rectangle (a single display). Otherwise exit 4 and let GDI stitch.
+            if (args.Length < 7)
+            {
+                Console.Error.WriteLine("usage: wgcrec desktop <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>");
+                return 2;
+            }
+            outDir = args[1];
+            fps = Math.Clamp(ParseInt(args[2], 8), 1, 60);
+            quality = Math.Clamp(ParseInt(args[3], 65), 30, 95);
+            maxEdge = Math.Max(ParseInt(args[4], 1920), 0);
+            maxSeconds = Math.Clamp(ParseInt(args[5], 600), 2, 3600);
+            stopFile = args[6];
+
+            int vx = GetSystemMetrics(76), vy = GetSystemMetrics(77);
+            int vw = GetSystemMetrics(78), vh = GetSystemMetrics(79);
+            if (vw <= 0 || vh <= 0)
+            {
+                Console.Error.WriteLine("virtual desktop is empty");
+                return 4;
+            }
+            int rectX = vx, rectY = vy, rectW = vw, rectH = vh;
+            target = ResolveMonitor(rectX, rectY, rectW, rectH, out crop);
+            if (target == IntPtr.Zero) return 4;
+            monitorMode = true;
         }
-        if (!long.TryParse(args[0], out long hwndValue) || hwndValue == 0)
+        else if (monitorMode)
         {
-            Console.Error.WriteLine("hwnd must be a non-zero decimal window handle");
-            return 2;
+            outDir = args[5];
+            fps = Math.Clamp(ParseInt(args[6], 8), 1, 60);
+            quality = Math.Clamp(ParseInt(args[7], 65), 30, 95);
+            maxEdge = Math.Max(ParseInt(args[8], 1920), 0);
+            maxSeconds = Math.Clamp(ParseInt(args[9], 600), 2, 3600);
+            stopFile = args[10];
+
+            int x = ParseInt(args[1], 0), y = ParseInt(args[2], 0);
+            int w = ParseInt(args[3], 0), h = ParseInt(args[4], 0);
+            if (w <= 0 || h <= 0)
+            {
+                Console.Error.WriteLine("region must be non-empty");
+                return 2;
+            }
+
+            RECT probe = new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+            target = MonitorFromRect(ref probe, MONITOR_DEFAULTTONEAREST);
+            if (target == IntPtr.Zero)
+            {
+                Console.Error.WriteLine("no monitor contains that rectangle");
+                return 4;
+            }
+            // Crop coordinates are relative to the monitor's top-left corner; the
+            // caller only gets here when the region fits inside one monitor.
+            MonitorRect(target, out RECT monitor);
+            int left = Math.Max(x, monitor.Left);
+            int top = Math.Max(y, monitor.Top);
+            int right = Math.Min(x + w, monitor.Right);
+            int bottom = Math.Min(y + h, monitor.Bottom);
+            if (right - left != w || bottom - top != h)
+            {
+                Console.Error.WriteLine("region spans more than one monitor");
+                return 4;
+            }
+            crop = new Rectangle(left - monitor.Left, top - monitor.Top, w, h);
         }
-        string outDir = args[1];
-        int fps = Math.Clamp(ParseInt(args[2], 8), 1, 60);
-        int quality = Math.Clamp(ParseInt(args[3], 65), 30, 95);
-        int maxEdge = Math.Max(ParseInt(args[4], 1920), 0);
-        int maxSeconds = Math.Clamp(ParseInt(args[5], 600), 2, 3600);
-        string stopFile = args[6];
+        else
+        {
+            if (args.Length < 7)
+            {
+                Console.Error.WriteLine("usage: wgcrec <hwnd> <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>");
+                Console.Error.WriteLine("       wgcrec region <x> <y> <w> <h> <outDir> <fps> <quality> <maxEdge> <maxSeconds> <stopFile>");
+                return 2;
+            }
+            if (!long.TryParse(args[0], out long hwndValue) || hwndValue == 0)
+            {
+                Console.Error.WriteLine("hwnd must be a non-zero decimal window handle");
+                return 2;
+            }
+            outDir = args[1];
+            fps = Math.Clamp(ParseInt(args[2], 8), 1, 60);
+            quality = Math.Clamp(ParseInt(args[3], 65), 30, 95);
+            maxEdge = Math.Max(ParseInt(args[4], 1920), 0);
+            maxSeconds = Math.Clamp(ParseInt(args[5], 600), 2, 3600);
+            stopFile = args[6];
+
+            target = new IntPtr(hwndValue);
+            if (!IsWindow(target))
+            {
+                Console.Error.WriteLine("not a window handle: " + hwndValue);
+                return 3;
+            }
+        }
 
         Directory.CreateDirectory(outDir);
-        var hwnd = new IntPtr(hwndValue);
-        if (!IsWindow(hwnd))
-        {
-            Console.Error.WriteLine("not a window handle: " + hwndValue);
-            return 3;
-        }
 
         try
         {
-            return Record(hwnd, outDir, fps, quality, maxEdge, maxSeconds, stopFile);
+            return Record(target, monitorMode, crop, outDir, fps, quality, maxEdge, maxSeconds, stopFile);
         }
         catch (Exception ex)
         {
@@ -115,6 +205,50 @@ internal static class Program
         }
     }
 
+    [DllImport("user32.dll")]
+    static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int index);
+
+    /// <summary>
+    /// The monitor that fully contains the rectangle; returns null-ish (IntPtr.Zero)
+    /// when it does not fit inside one monitor. Only then is WGC usable for it.
+    /// </summary>
+    static IntPtr ResolveMonitor(int x, int y, int w, int h, out Rectangle crop)
+    {
+        crop = Rectangle.Empty;
+        RECT probe = new RECT { Left = x, Top = y, Right = x + w, Bottom = y + h };
+        IntPtr monitor = MonitorFromRect(ref probe, MONITOR_DEFAULTTONEAREST);
+        if (monitor == IntPtr.Zero) return IntPtr.Zero;
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+        if (!GetMonitorInfo(monitor, ref info)) return IntPtr.Zero;
+        RECT m = info.rcMonitor;
+        if (x < m.Left || y < m.Top || x + w > m.Right || y + h > m.Bottom)
+        {
+            Console.Error.WriteLine("rectangle spans more than one monitor");
+            return IntPtr.Zero;
+        }
+        crop = new Rectangle(x - m.Left, y - m.Top, w, h);
+        return monitor;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MONITORINFO
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
+    static void MonitorRect(IntPtr monitor, out RECT rect)
+    {
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+        if (GetMonitorInfo(monitor, ref info)) { rect = info.rcMonitor; return; }
+        rect = new RECT();
+    }
+
     static int ParseInt(string text, int fallback) =>
         int.TryParse(text, out int value) ? value : fallback;
 
@@ -122,7 +256,7 @@ internal static class Program
     /// The recording loop. One D3D11 device and one frame pool for the whole run;
     /// everything expensive happens once.
     /// </summary>
-    static int Record(IntPtr hwnd, string outDir, int fps, int quality, int maxEdge, int maxSeconds, string stopFile)
+    static int Record(IntPtr target, bool monitorMode, Rectangle crop, string outDir, int fps, int quality, int maxEdge, int maxSeconds, string stopFile)
     {
         RoInitialize(1);
 
@@ -149,12 +283,19 @@ internal static class Program
         var interop = (IWgcItemInterop)Marshal.GetObjectForIUnknown(factoryPtr);
 
         Guid itemIid = IID_GraphicsCaptureItem;
-        hr = interop.CreateForWindow(hwnd, ref itemIid, out IntPtr itemPtr);
-        if (hr != 0 || itemPtr == IntPtr.Zero) throw new InvalidOperationException(string.Format("CreateForWindow 0x{0:X8}", hr));
+        IntPtr itemPtr;
+        hr = monitorMode
+            ? interop.CreateForMonitor(target, ref itemIid, out itemPtr)
+            : interop.CreateForWindow(target, ref itemIid, out itemPtr);
+        if (hr != 0 || itemPtr == IntPtr.Zero)
+            throw new InvalidOperationException(string.Format(monitorMode ? "CreateForMonitor 0x{0:X8}" : "CreateForWindow 0x{0:X8}", hr));
         var item = MarshalInspectable<GraphicsCaptureItem>.FromAbi(itemPtr);
 
-        int sourceWidth = item.Size.Width;
-        int sourceHeight = item.Size.Height;
+        // A window is captured whole; a monitor capture may be cropped to the
+        // region the user picked. Both keep the source in monitor/window space.
+        if (crop.IsEmpty) crop = new Rectangle(0, 0, item.Size.Width, item.Size.Height);
+        int sourceWidth = crop.Width;
+        int sourceHeight = crop.Height;
         int outWidth = sourceWidth, outHeight = sourceHeight;
         if (maxEdge > 0)
         {
@@ -166,8 +307,9 @@ internal static class Program
         outWidth -= outWidth % 2;
         outHeight -= outHeight % 2;
 
-        WriteMeta(outDir, outWidth, outHeight, sourceWidth, sourceHeight, fps, hwnd.ToInt64());
+        WriteMeta(outDir, outWidth, outHeight, sourceWidth, sourceHeight, fps, monitorMode ? 0 : target.ToInt64());
 
+        using var sink = new JpegSink(item.Size.Width, item.Size.Height, crop, outWidth, outHeight, quality);
         var framesPath = Path.Combine(outDir, "frames.jsonl");
         var stopwatch = Stopwatch.StartNew();
         int index = 0;
@@ -213,7 +355,7 @@ internal static class Program
                 {
                     if (lastBytes == null) continue;
                     string repeat = string.Format("f{0:d6}.jpg", index);
-                    SaveJpeg(lastBytes, Path.Combine(outDir, repeat), sourceWidth, sourceHeight, outWidth, outHeight, quality);
+                    sink.Save(lastBytes, Path.Combine(outDir, repeat));
                     if (baseTicks < 0) baseTicks = stopwatch.ElapsedMilliseconds;
                     long repeatTicks = stopwatch.ElapsedMilliseconds - baseTicks;
                     writer.WriteLine("{\"i\":" + index + ",\"t\":" + repeatTicks + ",\"file\":\"" + repeat + "\"}");
@@ -226,9 +368,17 @@ internal static class Program
                     var bitmap = SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface).AsTask().GetAwaiter().GetResult();
                     var converted = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
                     string file = string.Format("f{0:d6}.jpg", index);
-                    lastBytes = ReadPixels(converted, sourceWidth, sourceHeight);
-                    SaveJpeg(lastBytes, Path.Combine(outDir, file), sourceWidth, sourceHeight, outWidth, outHeight, quality);
-                    if (baseTicks < 0) baseTicks = stopwatch.ElapsedMilliseconds;
+                    // The frame is the whole monitor/window; the crop is applied
+                    // when writing JPEG so a region capture costs only its own pixels.
+                    lastBytes = ReadPixels(converted, item.Size.Width, item.Size.Height);
+                    sink.Save(lastBytes, Path.Combine(outDir, file));
+                    if (baseTicks < 0)
+                    {
+                        baseTicks = stopwatch.ElapsedMilliseconds;
+                        // The first frame defines t=0 of the video timeline. Pin the wall
+                        // clock here so the cursor telemetry sidecar lines up with it.
+                        PatchFirstFrameWallClock(outDir, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    }
                     long frameTicks = stopwatch.ElapsedMilliseconds - baseTicks;
                     writer.WriteLine("{\"i\":" + index + ",\"t\":" + frameTicks + ",\"file\":\"" + file + "\"}");
                     index++;
@@ -300,53 +450,99 @@ internal static class Program
     }
 
     /// <summary>Write one frame to disk, scaling when asked.</summary>
-    static void SaveJpeg(byte[] bytes, string path, int sourceWidth, int sourceHeight, int width, int height, int quality)
+    /// <summary>
+    /// Turns raw BGRA frames into JPEGs, reusing its bitmaps.
+    ///
+    /// A fresh 1440p Bitmap per frame costs ~8 ms just in allocation, plus the
+    /// encoder target; at 30 fps that is a quarter of the frame budget. The
+    /// sizes are fixed for a whole recording, so allocate the buffers once.
+    /// </summary>
+    sealed class JpegSink : IDisposable
     {
-        using var full = new Bitmap(sourceWidth, sourceHeight, PixelFormat.Format32bppArgb);
-        var data = full.LockBits(new Rectangle(0, 0, sourceWidth, sourceHeight), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            Marshal.Copy(bytes, 0, data.Scan0, bytes.Length);
-        }
-        finally
-        {
-            full.UnlockBits(data);
-        }
+        readonly Bitmap full;
+        readonly Bitmap target;
+        readonly Graphics graphics;
+        readonly Rectangle crop;
+        readonly int width, height;
+        readonly bool draws;
+        readonly EncoderParameters parameters;
+        readonly ImageCodecInfo codec;
 
-        Bitmap source = full;
-        Bitmap scaled = null;
-        if (width != sourceWidth || height != sourceHeight)
+        public JpegSink(int sourceWidth, int sourceHeight, Rectangle crop, int width, int height, int quality)
         {
-            scaled = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(scaled))
+            this.crop = crop;
+            this.width = width;
+            this.height = height;
+            full = new Bitmap(sourceWidth, sourceHeight, PixelFormat.Format32bppArgb);
+            draws = crop.X != 0 || crop.Y != 0 || crop.Width != sourceWidth || crop.Height != sourceHeight
+                || width != sourceWidth || height != sourceHeight;
+            if (draws)
             {
-                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                target = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+                graphics = Graphics.FromImage(target);
+                graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
                 graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                graphics.DrawImage(full, 0, 0, width, height);
             }
-            source = scaled;
+            foreach (var candidate in ImageCodecInfo.GetImageEncoders())
+            {
+                if (candidate.MimeType == "image/jpeg") { codec = candidate; break; }
+            }
+            parameters = new EncoderParameters(1);
+            parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)quality);
         }
 
-        var codec = ImageCodecInfo.GetImageEncoders();
-        ImageCodecInfo jpeg = null;
-        foreach (var candidate in codec)
+        public void Save(byte[] bytes, string path)
         {
-            if (candidate.MimeType == "image/jpeg") { jpeg = candidate; break; }
+            var data = full.LockBits(new Rectangle(0, 0, full.Width, full.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                Marshal.Copy(bytes, 0, data.Scan0, Math.Min(bytes.Length, data.Stride * full.Height));
+            }
+            finally
+            {
+                full.UnlockBits(data);
+            }
+
+            if (draws)
+            {
+                graphics.DrawImage(full, new Rectangle(0, 0, width, height), crop, GraphicsUnit.Pixel);
+                target.Save(path, codec, parameters);
+            }
+            else
+            {
+                full.Save(path, codec, parameters);
+            }
         }
-        using var parameters = new EncoderParameters(1);
-        parameters.Param[0] = new EncoderParameter(Encoder.Quality, (long)quality);
-        try { source.Save(path, jpeg, parameters); }
-        finally { scaled?.Dispose(); }
+
+        public void Dispose()
+        {
+            graphics?.Dispose();
+            target?.Dispose();
+            full.Dispose();
+            parameters.Dispose();
+        }
     }
 
     static void WriteMeta(string outDir, int width, int height, int sourceWidth, int sourceHeight, int fps, long hwnd)
     {
+        // firstWallMs 由第一帧落盘时再补写：它钉的是视频时间轴的原点，
+        // 光标遥测有自己的 t0Wall，两者相减才对得上。
         string json = "{\"width\":" + width + ",\"height\":" + height
             + ",\"sourceWidth\":" + sourceWidth + ",\"sourceHeight\":" + sourceHeight
             + ",\"fps\":" + fps + ",\"hwnd\":" + hwnd
             + ",\"source\":\"wgc\""
-            + ",\"startedAt\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}";
+            + ",\"startedAt\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            + ",\"firstWallMs\":0}";
         File.WriteAllText(Path.Combine(outDir, "meta.json"), json);
+    }
+
+    /// <summary>Rewrite meta.json with the wall-clock instant of the first frame.</summary>
+    static void PatchFirstFrameWallClock(string outDir, long firstWallMs)
+    {
+        string path = Path.Combine(outDir, "meta.json");
+        string json = File.ReadAllText(path);
+        json = json.Replace("\"firstWallMs\":0", "\"firstWallMs\":" + firstWallMs);
+        File.WriteAllText(path, json);
     }
 
     static void WriteDone(string outDir, int frames, long elapsedMs, string error)

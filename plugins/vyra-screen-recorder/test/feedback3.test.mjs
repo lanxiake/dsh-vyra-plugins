@@ -33,8 +33,9 @@ test('选区之外压暗，选区本身保持原亮度', () => {
   // 标注要在遮罩之后画，否则笔画会被压暗。
   const strokeAt = source.indexOf('for (const stroke of strokes) drawStroke(ctx, stroke)')
   assert.ok(strokeAt > dimAt, '标注必须在遮罩之后绘制')
-  // 标注阶段也要保持压暗。
-  assert.match(source, /if \(sel && !isRegion\) \{[\s\S]{0,160}DIM_ALPHA/, '标注阶段不再压暗')
+  // 标注阶段也要保持压暗；录屏稿（isRegion）同样要压暗——它以前被排除在
+  // 外，结果框选时整块屏幕都被蒙上一层，用户看不出框的是哪一块。
+  assert.match(source, /if \(sel\) \{[\s\S]{0,200}DIM_ALPHA/, '选区外没有压暗')
 })
 
 test('设置页渲染出各张卡片', () => {

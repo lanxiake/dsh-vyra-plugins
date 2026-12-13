@@ -381,6 +381,54 @@ test('model.select persists the selection and reports the stored value', async (
   assert.equal(result.current.model, 'm')
 })
 
+test('model.select refuses a provider the catalog does not have', async () => {
+  // Regression for the 2026-12-06 console write test: saveSelection persists
+  // whatever it is given, so a typo used to be STORED as the profile default
+  // and reported back as the new current — the profile then pointed at a route
+  // that cannot answer. The failure surfaced later as "the agent does not
+  // respond", far from the call that caused it.
+  const saved = []
+  const ctx = ctxWith({
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'good', model: 'm1' }),
+      saveSelection: async (next) => { saved.push(next) },
+    },
+    llm: {
+      listProviders: () => [
+        { id: 'good', name: 'Good', models: [{ id: 'm1' }, { id: 'm2' }] },
+        { id: 'other', name: 'Other', models: [] },
+      ],
+    },
+  })
+  const console_ = createConsole(ctx, { model: modelDomain })
+
+  const badProvider = await console_.dispatch('model.select', { provider: 'nope', model: 'm1' })
+  assert.equal(badProvider.status, 'error')
+  assert.match(badProvider.reason, /no provider "nope"/)
+  assert.deepEqual(badProvider.known, ['good', 'other'])
+  assert.deepEqual(saved, [], 'nothing may be persisted for an unknown provider')
+
+  const badModel = await console_.dispatch('model.select', { provider: 'good', model: 'nope' })
+  assert.equal(badModel.status, 'error')
+  assert.match(badModel.reason, /has no model "nope"/)
+  assert.deepEqual(badModel.known, ['m1', 'm2'])
+  assert.deepEqual(saved, [], 'nothing may be persisted for an unknown model')
+
+  // A provider with no inline model list cannot be checked and is accepted.
+  const unchecked = await console_.dispatch('model.select', { provider: 'other', model: 'anything' })
+  assert.equal(unchecked.status, 'ok')
+  assert.deepEqual(saved, [{ provider: 'other', model: 'anything' }])
+
+  // With no `llm` service at all there is no catalog: the write proceeds.
+  const noCatalog = createConsole(ctxWith({
+    agentDefaultModel: {
+      currentSelection: () => ({ provider: 'x', model: 'y' }),
+      saveSelection: async (next) => { saved.push(next) },
+    },
+  }), { model: modelDomain })
+  assert.equal((await noCatalog.dispatch('model.select', { provider: 'x', model: 'y' })).status, 'ok')
+})
+
 test('settings.set rejects a patch that is not an object', async () => {
   const console_ = createConsole(bareCtx(), { settings: settingsDomain })
   const result = await console_.dispatch('settings.set', { ns: 'x', patch: 'nope' })
@@ -576,6 +624,74 @@ test('settings.set refuses a namespace whose descriptor carries secrets', async 
   // And the guard demonstrably asked for the field it decides on.
   assert.ok(calls.some((options) => options?.redactSecrets === true),
     'the authority guard must describe with redactSecrets: true, or `secrets` is never present')
+})
+
+test('a namespace whose secrets list is EMPTY may be written', async () => {
+  // Regression for the 2026-12-06 settings write test. The host ALWAYS attaches
+  // `secrets` when `describe({ redactSecrets: true })` is used — it is an empty
+  // ARRAY for a namespace with no `role('secret')` field. Testing mere presence
+  // refused every namespace, so no setting could be written at all: a no-op
+  // patch to the plain UI namespace `ui-conversation` came back "holds
+  // credential material".
+  const writes = []
+  const { service } = describeHonouringRedaction([
+    { ns: 'ui-conversation', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] },
+    { ns: 'llm-deepseek', autoGenerate: true, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [{ path: ['apiKey'], set: true }] },
+  ])
+  const ctx = ctxWith({
+    settings: { describe: service.describe, update: async (ns, patch) => { writes.push([ns, patch]) } },
+    pluginManager: {
+      listPlugins: async () => [
+        { entryId: 'ui-conversation', moduleName: '@deepseek-ai/dsh-client-ui-conversation' },
+        { entryId: 'llm-deepseek', moduleName: '@deepseek-ai/dsh-llm-deepseek' },
+      ],
+      listBundles: async () => [],
+    },
+  })
+  const console_ = createConsole(ctx, { settings: settingsDomain })
+
+  const plain = await console_.dispatch('settings.set', { ns: 'ui-conversation', patch: { busyEnter: 'steer' } })
+  assert.equal(plain.status, 'ok', 'an empty secrets list must not block the write')
+  assert.deepEqual(writes, [['ui-conversation', { busyEnter: 'steer' }]])
+
+  // The one that DOES hold a secret is still refused.
+  const secret = await console_.dispatch('settings.set', { ns: 'llm-deepseek', patch: { apiKey: 'x' } })
+  assert.equal(secret.status, 'forbidden')
+  assert.deepEqual(writes, [['ui-conversation', { busyEnter: 'steer' }]], 'the secret write never happened')
+})
+
+test('a namespace is matched under its include-prefixed entry id', async () => {
+  // Regression for the 2026-12-06 settings write test. Two id spaces meet here:
+  // `settings.describe()` reports the entry's OWN id (`agent-loop`) while
+  // `pluginManager.listPlugins()` reports it namespaced under the including
+  // entry (`include:agent-loop`). Comparing them literally never matched, so
+  // every host namespace was refused as "belongs to an entry this profile does
+  // not report" and nothing could be written.
+  const writes = []
+  const { service } = describeHonouringRedaction([
+    { ns: 'agent-loop', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] },
+  ])
+  const ctx = ctxWith({
+    settings: { describe: service.describe, update: async (ns, patch) => { writes.push([ns, patch]) } },
+    pluginManager: {
+      // The host's real shape: the entry is mounted BY `include`.
+      listPlugins: async () => [{ entryId: 'include:agent-loop', moduleName: '@deepseek-ai/dsh-agent-loop' }],
+      listBundles: async () => [],
+    },
+  })
+  const console_ = createConsole(ctx, { settings: settingsDomain })
+  const result = await console_.dispatch('settings.set', { ns: 'agent-loop', patch: { maxSteps: 5 } })
+  assert.equal(result.status, 'ok', 'the bare ns must match its prefixed entry id')
+  assert.deepEqual(writes, [['agent-loop', { maxSteps: 5 }]])
+
+  // A namespace no entry reports is STILL refused — the relaxation is about
+  // spelling, not about trusting unknown entries.
+  const unknown = createConsole(ctxWith({
+    settings: { describe: () => [{ ns: 'mystery', autoGenerate: false, schema: {}, value: {}, revision: 0, applies: 'live', secrets: [] }], update: async () => { writes.push(['mystery', {}]) } },
+    pluginManager: { listPlugins: async () => [{ entryId: 'include:agent-loop', moduleName: '@deepseek-ai/dsh-agent-loop' }], listBundles: async () => [] },
+  }), { settings: settingsDomain })
+  assert.equal((await unknown.dispatch('settings.set', { ns: 'mystery', patch: {} })).status, 'forbidden')
+  assert.deepEqual(writes, [['agent-loop', { maxSteps: 5 }]], 'the unknown write never happened')
 })
 
 test('the guard reads secrets, which a bare describe() never returns', async () => {
@@ -870,6 +986,48 @@ test('plugin.setEnabled rejects a call that names both an entry and a bundle', a
   assert.equal(result.status, 'error')
   assert.match(result.reason, /both|ambiguous/i)
   assert.deepEqual(calls, [], 'an ambiguous call must not reach either setter')
+})
+
+test('plugin.setEnabled reports a refusal as an error, not as ok', async () => {
+  // Regression for the 2026-12-06 console write test: `change()` reports a
+  // REFUSAL and a success the same way (`changed: false` plus an `error`), so
+  // wrapping every result in `status: 'ok'` claimed success for operations
+  // that never happened. A call with an unknown entryId answered ok while its
+  // payload said `application: 'failed', error.code: 'unknown-plugin'`.
+  const ctx = ctxWith({ pluginManager: {
+    setPluginEnabled: async () => ({
+      changed: false,
+      application: 'failed',
+      stage: 'enable',
+      target: 'no-such-entry',
+      error: { code: 'unknown-plugin', message: 'no such plugin' },
+    }),
+  } })
+  const console_ = createConsole(ctx, { plugin: pluginDomain })
+  const result = await console_.dispatch('plugin.setEnabled', { id: 'no-such-entry', enabled: true })
+  assert.equal(result.status, 'error', 'a refused change must not be reported as ok')
+  assert.equal(result.code, 'unknown-plugin')
+  assert.match(result.reason, /unknown-plugin|no such plugin/)
+  assert.equal(result.changed, false)
+
+  // A REAL change stays ok and carries its warnings through untouched.
+  const warned = createConsole(ctxWith({ pluginManager: {
+    setPluginEnabled: async () => changeResult({
+      application: 'restart-required',
+      warnings: ['a restart is needed'],
+      error: undefined,
+    }),
+  } }), { plugin: pluginDomain })
+  const changed = await warned.dispatch('plugin.setEnabled', { id: 'e1', enabled: false })
+  assert.equal(changed.status, 'ok')
+  assert.deepEqual(changed.warnings, ['a restart is needed'])
+  assert.equal(changed.restartReason, undefined, 'an absent field is omitted, never undefined')
+
+  // A genuine no-op (nothing to change, no error) is still a success.
+  const noop = createConsole(ctxWith({ pluginManager: {
+    setPluginEnabled: async () => ({ changed: false, application: 'noop', stage: 'enable', target: 'e1' }),
+  } }), { plugin: pluginDomain })
+  assert.equal((await noop.dispatch('plugin.setEnabled', { id: 'e1', enabled: true })).status, 'ok')
 })
 
 test('plugin.install requires a spec and forwards it', async () => {

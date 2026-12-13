@@ -1,0 +1,15 @@
+{
+  "name": "appearance probes",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "console.appearance.state", "label": "state" },
+    { "action": "console.appearance.setTheme", "args": { "id": "dark" }, "label": "setTheme id=dark" },
+    { "action": "console.appearance.setTheme", "args": { "id": "no-such-theme" }, "label": "unknown theme refused", "expect": "error" },
+    { "action": "console.appearance.toggleSidebar", "label": "toggle sidebar" },
+    { "action": "console.appearance.setLocale", "args": { "id": "en" }, "label": "set locale to en" },
+    { "action": "console.appearance.setLocale", "args": {}, "label": "a missing locale id is refused, not a crash", "expect": "error" },
+    { "action": "console.appearance.setLocale", "args": { "locale": "en" }, "label": "the wrong field name is refused too", "expect": "error" },
+    { "action": "console.appearance.setLocale", "args": { "id": "zz" }, "label": "an unregistered locale is refused by the page", "expect": "error" },
+    { "action": "console.appearance.setLocale", "args": { "id": "zh" }, "label": "back to zh" }
+  ]
+}

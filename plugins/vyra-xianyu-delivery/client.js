@@ -158,7 +158,29 @@ window.__ModuleLoader__.load({
 
     function OrdersTab(props) {
       const { orders, localOrders, onRefresh, loading, onDetail, pager, onPage } = props
-      const list = orders.length ? orders : localOrders
+      // 以**本地库**为准，远端列表只用来补平台状态（status / 平台侧字段）。
+      //
+      // 以前是 `orders.length ? orders : localOrders`——远端只要返回几条，
+      // 就直接顶掉库里的全量，于是「先显示部分、刷新才出全部」。
+      // 远端接口本身也只给最近一页，它从来不是完整集合。
+      const byNo = new Map()
+      for (const o of (localOrders || [])) {
+        const k = String(o.order_no || o.id || '')
+        if (k) byNo.set(k, { ...o })
+      }
+      for (const o of (orders || [])) {
+        const k = String(o.order_no || o.id || '')
+        if (!k) continue
+        const base = byNo.get(k)
+        // 远端字段覆盖同名项（拿它的平台状态），但本地独有的字段（local_state、
+        // fail_reason、delivered…）必须保住。
+        byNo.set(k, base ? { ...base, ...o, local_state: base.local_state || o.local_state } : o)
+      }
+      const list = [...byNo.values()].sort((a, b) => {
+        const ta = Date.parse(String(a.updated_at || a.created_at || '').replace(' ', 'T')) || 0
+        const tb = Date.parse(String(b.updated_at || b.created_at || '').replace(' ', 'T')) || 0
+        return tb - ta
+      })
       const when = (o) => o.updated_at || o.created_at || ''
 
       // 平台已发货 / 交易成功，或插件已完成的订单，不再显示历史失败原因。
@@ -180,15 +202,36 @@ window.__ModuleLoader__.load({
           return h('span', { style: S.tag('completed') },
             `${platform}${local && local !== 'completed' ? ` · 插件 ${local}` : ''}`)
         }
+        // 插件侧状态的中文说法。done/closed 是「平台同步来的、不需要插件发货」的
+// 终态，直接显示英文会让人以为还在排队。
+        const LOCAL_LABEL = {
+          pending: '待发货',
+          processing: '发货中',
+          completed: '已发货',
+          blocked: '发货受阻',
+          send_failed: '发送失败',
+          done: '无需发货',
+          closed: '已关闭',
+        }
+        const localLabelOf = (s) => LOCAL_LABEL[String(s || '')] || String(s || '')
+
         if (local) {
-          return h('span', { style: S.tag(local) }, `${local}${o.delivered ? ` ${o.delivered}张` : ''}`)
+          // done / closed 表示这条订单不需要插件再处理，用中性色；
+          // 其余（待发货/发货中/受阻）才用彩色强调。
+          const quiet = local === 'done' || local === 'closed'
+          return h('span', { style: S.tag(quiet ? '' : local) },
+            `${localLabelOf(local)}${o.delivered ? ` ${o.delivered}张` : ''}`)
         }
         return h('span', { style: S.tag(platform) }, platform || '未处理')
       }
 
       return h('div', null,
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' } },
-          h('span', { style: S.muted }, orders.length ? `闲鱼订单 ${list.length} 单` : '本地发货订单'),
+          h('span', { style: S.muted },
+            // 说清楚数字从哪来：本地记录立刻有，平台订单要等接口回来。
+            // 否则用户只看到「先是几条、过一会儿变多」，以为是缓存没刷。
+            `订单 ${list.length} 条`
+            + (loading ? ' · 正在同步平台订单…' : (orders.length ? '（含平台订单）' : '（本地记录）'))),
           h('button', { style: S.btn, onClick: onRefresh, disabled: loading }, loading ? '读取中…' : '刷新')),
         (!loading && list.length === 0)
           ? h('div', { style: S.empty }, '暂无订单')
@@ -468,55 +511,692 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ItemsTab(props) {
-      const { items, shopItems, services = [], onDetail, onConfigure, loading } = props
-      const linked = new Map(items.map((it) => [it.item_id, it]))
-      // 商品当页页: 在售商品当页页每页12个
-      const ITEM_PAGE_SIZE = 12
-      const [itemPage, setItemPage] = useState(1)
-      const itemTotal = (shopItems || []).length
-      const itemMaxPage = Math.max(Math.ceil(itemTotal / ITEM_PAGE_SIZE), 1)
-      const safeItemPage = Math.min(itemPage, itemMaxPage)
-      const pagedItems = (shopItems || []).slice(
-        (safeItemPage - 1) * ITEM_PAGE_SIZE,
-        safeItemPage * ITEM_PAGE_SIZE,
-      )
+    // 商品页：一条记录三件事——平台是什么样、本地配齐没有、要不要处理。
+    // 以前是「在售商品网格 + 内存 join」：孤儿商品（本地有平台没有）静默消失，
+    // 草稿看不见，缺配置看不见，分页写死 12 个。
+    function ProductsTab({ onOpen }) {
+      const [state, setState] = useState({ loading: true, error: '', items: [], counts: {}, platformError: '' })
+      const [filter, setFilter] = useState('all')
+      const [query, setQuery] = useState('')
+      const PAGE = 20
+      const [page, setPage] = useState(1)
+
+      // refresh=true 才去拉平台（2-5 秒）；平时吃服务端 60 秒缓存，切页签秒开。
+      const load = (refresh) => {
+        setState((s) => ({ ...s, loading: true, error: '' }))
+        rpc({ op: 'products', refresh: Boolean(refresh) }, 90000)
+          .then((d) => setState({
+            loading: false, error: '', items: d.items || [], counts: d.counts || {}, platformError: d.platformError || '',
+          }))
+          .catch((err) => setState({ loading: false, error: String(err.message || err), items: [], counts: {}, platformError: '' }))
+      }
+      useEffect(() => { load(false) }, [])
+
+      const c = state.counts || {}
+      const chips = [
+        { key: 'all', label: '全部', n: c.all },
+        { key: 'online', label: '在售', n: c.online },
+        { key: 'risk', label: '有风险', n: c.risk },
+        { key: 'offline', label: '已下架', n: c.offline },
+        { key: 'draft', label: '草稿', n: c.draft },
+        { key: 'failed', label: '发布失败', n: c.failed },
+      ]
+      const q = query.trim().toLowerCase()
+      const rows = state.items.filter((r) => {
+        if (q && !String(r.title || '').toLowerCase().includes(q) && !String(r.itemId || '').includes(q)) return false
+        switch (filter) {
+          case 'online': return r.kind === 'item' && !r.orphan && r.statusCode === '0'
+          case 'risk': return r.health && r.health.level !== 'g'
+          case 'offline': return r.kind === 'item' && (r.orphan || r.statusCode === '1')
+          case 'draft': return r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)
+          case 'failed': return r.kind === 'draft' && r.status === 'failed'
+          default: return true
+        }
+      })
+      const maxPage = Math.max(Math.ceil(rows.length / PAGE), 1)
+      const safePage = Math.min(page, maxPage)
+      const paged = rows.slice((safePage - 1) * PAGE, safePage * PAGE)
+
+      const healthTag = (r) => {
+        if (r.kind === 'draft') {
+          const tone = r.status === 'failed' ? 'bad' : (r.status === 'submitted' ? 'ok' : '')
+          return h('span', { style: S.tag(tone) }, r.statusText)
+        }
+        if (r.orphan) return h('span', { style: S.tag() }, '平台上已找不到')
+        if (!r.health) return null
+        const miss = Array.isArray(r.health.missing) ? r.health.missing : []
+        const text = r.health.level === 'g' ? '齐全' : ('缺 ' + miss.length + ' 项')
+        return h('span', {
+          title: miss.length ? miss.map((m) => m.label || m.code).join('、') : '',
+          style: S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
+        }, text)
+      }
+
       return h('div', null,
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' } },
-          h('span', { style: S.muted }, `在售商品 ${itemTotal} 个`),
-          loading ? h('span', { style: S.muted }, '读取中…') : null),
-        itemTotal === 0
-          ? h('div', { style: S.empty }, '暂无在售商品')
+        h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' } },
+          chips.map((x) => h('button', {
+            key: x.key,
+            style: {
+              ...S.btn,
+              padding: '4px 12px',
+              fontSize: '12.5px',
+              borderRadius: '999px',
+              ...(filter === x.key ? { background: 'rgba(15,157,110,.14)', borderColor: 'rgba(15,157,110,.5)', color: '#0f9d6e', fontWeight: 600 } : {}),
+            },
+            onClick: () => { setFilter(x.key); setPage(1) },
+          }, x.n === undefined ? x.label : (x.label + ' ' + x.n))),
+          h('span', { style: { flex: 1 } }),
+          h('input', {
+            style: { ...S.input, width: '180px', flex: 'none' },
+            placeholder: '搜标题 / 商品 ID',
+            value: query,
+            onChange: (e) => { setQuery(e.target.value); setPage(1) },
+          }),
+          h('button', { style: S.btn, disabled: state.loading, onClick: () => load(true) }, state.loading ? '读取中…' : '同步平台'),
+          h('button', {
+            style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+            onClick: () => onOpen({ kind: 'new' }),
+          }, '+ 发布新商品')),
+
+        state.platformError
+          ? h('div', { style: { ...S.muted, marginBottom: '8px', color: '#d97706' } }, ('平台商品读取失败：' + state.platformError + '（下面只显示本地记录与草稿）'))
+          : null,
+        state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px', marginBottom: '8px' } }, state.error) : null,
+
+        rows.length === 0
+          ? h('div', { style: S.empty }, state.loading ? '读取中…' : '没有匹配的商品')
           : h('div', null,
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' } },
-              pagedItems.map((it) => {
-                const cfg = linked.get(it.item_id)
-                const svc = cfg && cfg.service_id ? services.find((x) => x.id === cfg.service_id) : null
-                return h('div', {
-                  key: it.item_id,
-                  style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', background: 'rgba(127,127,127,.04)', cursor: 'pointer' },
-                  onClick: () => onDetail(it),
+              paged.map((r) => h('div', {
+                key: r.key || r.itemId,
+                style: {
+                  border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden',
+                  background: 'rgba(127,127,127,.04)', cursor: 'pointer', display: 'flex', flexDirection: 'column',
                 },
-                  h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden' } },
-                    it.image_url
-                      ? h('img', { src: it.image_url, alt: it.title, loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block' } })
-                      : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4 } }, '无图')),
-                  h('div', { style: { padding: '10px 12px' } },
-                    h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, it.title || '(无标题)'),
-                    h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '8px' } },
-                      h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px' } }, it.price || ''),
-                      h('span', { style: { fontSize: '12px', opacity: 0.6 } }, it.status || '')),
-                    h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', alignItems: 'center' } },
-                      h('span', { style: S.tag(svc && svc.enabled ? 'completed' : '') },
-                svc ? svc.name : '未绑客服'),
-                      h('button', {
-                        style: { marginLeft: 'auto', ...S.btn, padding: '3px 10px', fontSize: '12px' },
-                        onClick: (e) => { e.stopPropagation(); onConfigure(it) },
-                      }, '绑定客服'))))
-              })),
-            itemMaxPage > 1
-              ? h(Pager, { page: safeItemPage, maxPage: itemMaxPage, total: itemTotal, unit: '个', onChange: setItemPage })
-              : null)
+                onClick: () => onOpen(r),
+              },
+                h('div', { style: { aspectRatio: '1 / 1', background: 'rgba(127,127,127,.12)', overflow: 'hidden', position: 'relative' } },
+                  r.image
+                    ? h('img', { src: r.image, alt: r.title || '', loading: 'lazy', style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block', opacity: r.kind === 'draft' ? 0.75 : 1 } })
+                    : h('div', { style: { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.35, fontSize: '22px' } },
+                      r.kind === 'draft' ? '稿' : '无图'),
+                  r.kind === 'draft'
+                    ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag(r.status === 'failed' ? 'bad' : (r.status === 'submitted' ? 'ok' : '')), background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff' } }, r.statusText)
+                    : null,
+                  r.orphan
+                    ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag('warn'), background: 'rgba(0,0,0,.6)', border: 'none', color: '#fff' } }, '平台上已找不到')
+                    : (r.health
+                      ? h('span', {
+                        title: (r.health.missing || []).map((m) => m.label || m.code).join('、'),
+                        style: {
+                          position: 'absolute', right: '8px', top: '8px',
+                          ...S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
+                          background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff', maxWidth: '62%',
+                          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                        },
+                      },
+                        r.health.level === 'g'
+                          ? '配置齐全'
+                          : ((r.health.missing || [])[0]?.label || ('缺 ' + (r.health.missing || []).length + ' 项')))
+                      : null)),
+                h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', flex: 1 } },
+                  h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, r.title || '(无标题)'),
+                  h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '8px' } },
+                    h('span', { style: { color: '#ff5000', fontWeight: 700, fontSize: '15px', fontVariantNumeric: 'tabular-nums' } }, r.price ? ('¥' + r.price) : '面议'),
+                    h('span', { style: { fontSize: '11.5px', opacity: 0.55, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '55%' } },
+                      r.kind === 'draft'
+                        ? (r.error ? '失败' : (r.meta ? '编辑于 ' + String(r.meta).slice(5, 16) : '草稿'))
+                        : (r.tags && r.tags.length ? r.tags[0] : (r.statusText || '')))),
+                  r.kind === 'draft'
+                    ? h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
+                      h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布'))
+                    : h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
+                      r.orphan
+                        ? h('span', { key: 'o', style: S.tag('warn') }, '本地还有配置，平台上没了')
+                        : (r.health && r.health.level !== 'g'
+                          ? (r.health.missing || []).slice(0, 2).map((m) => h('span', { key: m.code, style: S.tag('warn') }, m.label || m.code))
+                          : h('span', { key: 'ok', style: S.tag('ok') }, '客服 · 底线 · 卡券 都配好了')))))),
+            maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null)))
+    }
+
+    // 商品详情：四段式，一段一个职责。
+    //  ① 平台只读（多图 + 完整描述 + 写操作）  ② 本地可改  ③ 缺什么  ④ 关联
+    function ProductDialog({ row, services, onClose, onChanged, onNotice }) {
+      const itemId = row.itemId || ''
+      const [state, setState] = useState({ loading: true, error: '', data: null })
+      const [cfg, setCfg] = useState({ serviceId: 0, minPrice: '', maxDiscount: '', knowledge: '', skills: '', aiEnabled: true })
+      const [busy, setBusy] = useState('')
+      const [priceEdit, setPriceEdit] = useState('')
+      const [activeImg, setActiveImg] = useState(0)
+      const [descOpen, setDescOpen] = useState(false)
+      const [descEditing, setDescEditing] = useState(false)
+      const [descEdit, setDescEdit] = useState('')
+      const [descEditH, setDescEditH] = useState('220px')
+      const [zoom, setZoom] = useState('')
+
+      const load = (refresh) => {
+        if (!itemId) return
+        setState((s) => ({ ...s, loading: true, error: '' }))
+        rpc({ op: 'productDetail', itemId, refresh: Boolean(refresh) }, 60000)
+          .then((d) => {
+            setState({ loading: false, error: d.ok === false ? String(d.error || '读取失败') : '', data: d })
+            const c = d.config || {}
+            setCfg({
+              serviceId: Number(c.service_id) || 0,
+              minPrice: c.min_price ? String(c.min_price) : '',
+              maxDiscount: c.max_discount ? String(c.max_discount) : '',
+              knowledge: String(c.knowledge || ''),
+              skills: String(c.skills || ''),
+              aiEnabled: c.ai_enabled !== 0,
+              version: Number(c.version) || 0,
+            })
+          })
+          .catch((err) => setState({ loading: false, error: String(err.message || err), data: null }))
+      }
+      useEffect(() => { load(false) }, [itemId])
+
+      const save = async () => {
+        setBusy('save')
+        try {
+          await rpc({
+            op: 'updateItem',
+            itemId,
+            expectVersion: cfg.version,
+            patch: {
+              serviceId: Number(cfg.serviceId) || 0,
+              minPrice: cfg.minPrice === '' ? 0 : Number(cfg.minPrice),
+              maxDiscount: cfg.maxDiscount === '' ? 0 : Number(cfg.maxDiscount),
+              knowledge: cfg.knowledge,
+              aiEnabled: cfg.aiEnabled ? 1 : 0,
+            },
+          })
+          onNotice && onNotice('商品配置已保存')
+          onChanged && onChanged()
+          load(false)
+        } catch (err) {
+          const msg = String(err.message || err)
+          onNotice && onNotice(msg.includes('VERSION_CONFLICT') || msg.includes('重新加载') ? '别人先改了，已重新加载' : msg)
+          if (msg.includes('重新加载')) load(false)
+        } finally { setBusy('') }
+      }
+
+      const platform = state.data && state.data.detail
+      const health = (state.data && state.data.health) || {}
+      const missing = health.missing || []
+      const missingLabels = (health.missing || []).map((m) => (typeof m === 'string' ? m : (m.label || m.code)))
+      // 健康检查三项：卡券 / 客服 / 底线。网盘是可选的，不算缺。
+      const card = { border: '1px solid rgba(127,127,127,.16)', borderRadius: '12px', marginBottom: '12px', overflow: 'hidden' }
+      const head = (n, title, hint, right) => h('div', {
+        style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '9px 14px', background: 'rgba(127,127,127,.05)' },
+      },
+        h('span', { style: { width: '18px', height: '18px', borderRadius: '50%', background: 'rgba(127,127,127,.4)', color: '#fff', fontSize: '11px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' } }, String(n)),
+        h('span', { style: { fontSize: '13px', fontWeight: 700 } }, title),
+        h('span', { style: { fontSize: '11.5px', opacity: 0.5 } }, hint || ''),
+        h('span', { style: { flex: 1 } }),
+        right || null)
+
+      // 平台数据区：多图轮播（大图 + 缩略图）、完整描述、真实写操作。
+      const platformBody = (p) => {
+        const imgs = (p.images || []).filter(Boolean)
+        const big = imgs.length ? imgs[Math.min(activeImg, imgs.length - 1)] : ''
+        return [
+          h('div', { key: 'head', style: { display: 'flex', gap: '14px' } },
+            imgs.length
+              ? h('div', { style: { width: '200px', flex: 'none' } },
+                h('img', {
+                  src: big, alt: '', onClick: () => setZoom(big),
+                  style: { width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '10px', display: 'block', cursor: 'zoom-in' },
+                }),
+                h('div', { style: { fontSize: '11px', opacity: 0.45, marginTop: '4px', textAlign: 'center' } },
+                  ('第 ' + (Math.min(activeImg, imgs.length - 1) + 1) + ' / ' + imgs.length + ' 张 · 点图放大')))
+              : h('div', {
+                style: {
+                  width: '200px', aspectRatio: '1 / 1', borderRadius: '10px', background: 'rgba(127,127,127,.12)',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0.4, flex: 'none',
+                },
+              }, '无图'),
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { display: 'flex', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' } },
+                h('span', { style: { color: '#ff5000', fontSize: '20px', fontWeight: 700 } }, p.price ? ('¥' + p.price) : '面议'),
+                h('span', { style: S.tag(p.statusCode === '0' ? 'ok' : '') }, p.status || '未知状态'),
+                p.categoryName ? h('span', { style: S.tag() }, p.categoryName) : null),
+              h('div', { style: { display: 'flex', gap: '18px', marginTop: '8px', fontSize: '12px' } },
+                [['浏览', p.browseCount], ['想要', p.wantCount], ['库存', p.quantity], ['收藏', p.collectCount]]
+                  .map(([k, v]) => h('div', { key: k },
+                    h('div', { style: { fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, String(v ?? 0)),
+                    h('div', { style: { opacity: 0.5, fontSize: '11px' } }, k)))),
+              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
+                [p.sellerNick, p.sellerCity, p.itemId ? ('ID ' + p.itemId) : ''].filter(Boolean).join(' · ')))),
+          h('div', { key: 'desc', style: { marginTop: '12px' } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' } },
+              h('span', { style: { fontSize: '11.5px', opacity: 0.5 } },
+                descEditing ? ('编辑描述 · ' + descEdit.length + ' / 5000') : '商品描述'),
+              h('span', { style: { flex: 1 } }),
+              descEditing
+                ? [
+                  h('button', { key: 'c', style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' }, onClick: () => { setDescEditing(false); setDescEdit(String(p.description || '')) } }, '取消'),
+                  h('button', {
+                    key: 's',
+                    style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', background: '#0f9d6e', color: '#fff', border: 'none' },
+                    disabled: busy === 'desc',
+                    onClick: async () => {
+                      if (descEdit === String(p.description || '')) { setDescEditing(false); return }
+                      if (!window.confirm('确认修改商品描述？这是真实写操作，买家会立刻看到新描述。')) return
+                      setBusy('desc')
+                      try {
+                        await rpc({ op: 'itemUpdate', itemId, patch: { desc: descEdit } }, 60000)
+                        onNotice && onNotice('描述已更新')
+                        setDescEditing(false)
+                        load(true)
+                      } catch (err) { onNotice && onNotice('改描述失败：' + String(err.message || err)) } finally { setBusy('') }
+                    },
+                  }, busy === 'desc' ? '保存中…' : '保存描述'),
+                ]
+                : h('button', {
+                  key: 'e',
+                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                  disabled: p.statusCode !== '0',
+                  title: p.statusCode !== '0' ? '只有在售商品能改' : '',
+                  onClick: () => { setDescEdit(String(p.description || '')); setDescEditing(true) },
+                }, '编辑描述')),
+            descEditing
+              ? h('div', null,
+                h('textarea', {
+                  style: {
+                    ...S.area,
+                    minHeight: '220px',
+                    height: descEditH,
+                    resize: 'vertical',
+                    lineHeight: 1.65,
+                    fontSize: '13px',
+                  },
+                  value: descEdit,
+                  onChange: (e) => setDescEdit(e.target.value),
+                }),
+                h('div', { style: { display: 'flex', gap: '8px', marginTop: '4px', alignItems: 'center' } },
+                  h('button', {
+                    style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                    onClick: () => setDescEditH(descEditH === '220px' ? '65vh' : '220px'),
+                  }, descEditH === '220px' ? '放大编辑' : '缩小'),
+                  h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '也可以直接拖右下角调高度')))
+              : h('div', {
+                style: {
+                  fontSize: '13px', lineHeight: 1.7, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+                  maxHeight: descOpen ? 'none' : '7.2em', overflow: 'hidden',
+                  padding: '8px 10px', borderRadius: '8px', background: 'rgba(127,127,127,.06)',
+                },
+              }, String(p.description || '（平台没有描述）')),
+            !descEditing && String(p.description || '').length > 120
+              ? h('button', {
+                style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px', marginTop: '4px' },
+                onClick: () => setDescOpen(!descOpen),
+              }, descOpen ? '收起' : '展开全部')
+              : null),
+          imgs.length > 1
+            ? h('div', { key: 'gal', style: { marginTop: '12px' } },
+              h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginBottom: '4px' } }, ('全部图片（' + imgs.length + ' 张）')),
+              h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap' } },
+                imgs.map((u, i) => h('img', {
+                  key: u + i, src: u, alt: '', onClick: () => setActiveImg(i),
+                  style: {
+                    width: '56px', height: '56px', objectFit: 'cover', borderRadius: '6px', cursor: 'pointer',
+                    border: i === Math.min(activeImg, imgs.length - 1) ? '2px solid #0f9d6e' : '2px solid rgba(127,127,127,.25)',
+                    opacity: i === Math.min(activeImg, imgs.length - 1) ? 1 : 0.7,
+                  },
+                }))))
+            : null,
+          h('div', { key: 'ops', style: { display: 'flex', gap: '8px', marginTop: '12px', flexWrap: 'wrap' } },
+            h('input', {
+              style: { ...S.input, width: '100px', flex: 'none' },
+              placeholder: '新价格',
+              value: priceEdit,
+              onChange: (e) => setPriceEdit(e.target.value.replace(/[^0-9.]/g, '')),
+            }),
+            h('button', {
+              style: S.btn,
+              disabled: !priceEdit || busy === 'price' || p.statusCode !== '0',
+              title: p.statusCode !== '0' ? '只有在售商品能改价' : '',
+              onClick: async () => {
+                if (!window.confirm('确认把价格改成 ¥' + priceEdit + '？这是真实写操作。')) return
+                setBusy('price')
+                try {
+                  await rpc({ op: 'itemUpdate', itemId, patch: { price: Number(priceEdit) } }, 60000)
+                  setPriceEdit('')
+                  onNotice && onNotice('价格已更新')
+                  load(true)
+                } catch (err) { onNotice && onNotice('改价失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '改价格'),
+            h('button', {
+              style: S.btn,
+              disabled: busy === 'polish' || p.statusCode !== '0',
+              onClick: async () => {
+                setBusy('polish')
+                try {
+                  await rpc({ op: 'itemPolish', itemId }, 60000)
+                  onNotice && onNotice('已擦亮')
+                } catch (err) { onNotice && onNotice('擦亮失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '擦亮'),
+            h('button', {
+              style: { ...S.btn, color: '#dc2626' },
+              disabled: busy === 'delist' || p.statusCode !== '0',
+              onClick: async () => {
+                if (!window.confirm('确认下架这个商品？下架后要上架得去闲鱼 App 操作。')) return
+                setBusy('delist')
+                try {
+                  await rpc({ op: 'itemDelist', itemId }, 60000)
+                  onNotice && onNotice('已下架')
+                  load(true)
+                } catch (err) { onNotice && onNotice('下架失败：' + String(err.message || err)) } finally { setBusy('') }
+              },
+            }, '下架')),
+          h('div', { key: 'tip', style: { fontSize: '11.5px', opacity: 0.5, marginTop: '8px' } },
+            '编辑走闲鱼接口，都是真实写操作。已下架商品不能改——编辑会把它在平台上静默重新上架。'),
+        ]
+      }
+
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(780px, 94vw)', maxHeight: '88vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
+            h('h3', { style: { ...S.title, fontSize: '16px', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              ('商品详情 · ' + (row.title || itemId))),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+
+          h('div', { style: { overflow: 'auto', flex: 1 } },
+            state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
+              : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
+                : [
+                  h('div', { key: 'p', style: card },
+                    head(1, '平台数据', '只读' + (state.data && state.data.detailSource === 'cache' ? ' · 缓存' : ''),
+                      h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, disabled: state.loading, onClick: () => load(true) }, '刷新')),
+                    h('div', { style: { padding: '14px' } },
+                      platform ? platformBody(platform) : h('div', { style: { ...S.muted } }, '平台数据读取失败，只剩本地配置'))),
+                  h('div', { key: 'c', style: card },
+                    head(2, '本地配置', '一次提交所有字段'),
+                    h('div', { style: { padding: '14px' } },
+                      h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px' } },
+                        h('div', null,
+                          h('label', { style: S.label }, '绑定客服'),
+                          h('select', {
+                            style: S.input,
+                            value: String(cfg.serviceId || 0),
+                            onChange: (e) => setCfg({ ...cfg, serviceId: Number(e.target.value) }),
+                          },
+                            h('option', { value: '0' }, '不绑定（不自动回复）'),
+                            (services || []).map((s) => h('option', { key: s.id, value: String(s.id) }, s.name)))),
+                        h('div', null,
+                          h('label', { style: S.label }, 'AI 自动回复'),
+                          h('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', paddingTop: '8px' } },
+                            h('input', { type: 'checkbox', checked: cfg.aiEnabled, onChange: (e) => setCfg({ ...cfg, aiEnabled: e.target.checked }) }),
+                            '为该商品开启'))),
+                      h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: '12px' } },
+                        h('div', null,
+                          h('label', { style: S.label }, '议价底线（分）'),
+                          h('input', {
+                            style: S.input, placeholder: '留空 = 不设底线', value: cfg.minPrice,
+                            onChange: (e) => setCfg({ ...cfg, minPrice: e.target.value.replace(/[^0-9]/g, '') }),
+                          }),
+                          h('div', { style: { fontSize: '11px', opacity: 0.5, marginTop: '3px' } }, '留空 AI 会直接按买家说的价降')),
+                        h('div', null,
+                          h('label', { style: S.label }, '最大让价（分）'),
+                          h('input', {
+                            style: S.input, placeholder: '可留空', value: cfg.maxDiscount,
+                            onChange: (e) => setCfg({ ...cfg, maxDiscount: e.target.value.replace(/[^0-9]/g, '') }),
+                          }))),
+                      h('label', { style: { ...S.label, marginTop: '12px' } }, '商品资料（AI 回答买家的核心）'),
+                      h('textarea', {
+                        style: { ...S.input, minHeight: '90px', resize: 'vertical', lineHeight: 1.6 },
+                        value: cfg.knowledge,
+                        onChange: (e) => setCfg({ ...cfg, knowledge: e.target.value }),
+                      }),
+                      h('div', { style: { display: 'flex', justifyContent: 'flex-end', marginTop: '10px' } },
+                        h('button', {
+                          style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                          disabled: busy === 'save',
+                          onClick: save,
+                        }, busy === 'save' ? '保存中…' : '保存配置')))),
+                  h('div', { key: 'h', style: card },
+                    head(3, '健康检查', '缺的项直接告诉你怎么办'),
+                    h('div', { style: { padding: '10px 14px' } },
+                      (() => {
+                        const checks = health.checks || {}
+                        const rows = [
+                          { key: 'cards', ok: Boolean(checks.cards), label: '有可用卡券（下单能自动发货）', fix: '去「卡券」页给这个商品加一张' },
+                          { key: 'service', ok: Boolean(checks.service), label: '已绑客服（买家问话有人回）', fix: '在上面「本地配置」里选一个客服' },
+                          { key: 'floorPrice', ok: Boolean(checks.floorPrice), label: '已设议价底线（AI 不会无限降价）', fix: '在上面「本地配置」填议价底线' },
+                          { key: 'netdisk', ok: Boolean(checks.netdisk), label: '有网盘来源（可选）', fix: '', optional: true },
+                        ]
+                        if (!state.data) return h('div', { style: { fontSize: '12.5px', opacity: 0.5 } }, '读取中…')
+                        return rows.map((row) => h('div', {
+                          key: row.key,
+                          style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '5px 0', fontSize: '13px' },
+                        },
+                          h('span', {
+                            style: {
+                              width: '7px', height: '7px', borderRadius: '50%', flex: 'none',
+                              background: row.ok ? '#0f9d6e' : (row.optional ? 'rgba(127,127,127,.5)' : '#dc2626'),
+                            },
+                          }),
+                          h('span', { style: { flex: 1 } }, row.label),
+                          row.ok
+                            ? h('span', { style: { fontSize: '11px', color: '#0f9d6e' } }, '✓')
+                            : (row.fix
+                              ? h('span', { style: { fontSize: '11.5px', color: '#d97706' } }, row.fix)
+                              : h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '可选'))))
+                      })())),
+                  h('div', { key: 'r', style: card },
+                    head(4, '关联', ''),
+                    h('div', { style: { padding: '12px 14px', display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '12.5px' } },
+                      h('span', { style: S.tag() }, ('发布记录 ' + ((state.data && state.data.drafts && state.data.drafts.length) || 0))),
+                      h('span', { style: S.tag() }, ('商品 ID ' + itemId)))),
+                ],
+          zoom
+            ? h('div', {
+              style: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2147483000, cursor: 'zoom-out' },
+              onClick: (e) => { e.stopPropagation(); setZoom('') },
+            }, h('img', { src: zoom, alt: '', style: { maxWidth: '92vw', maxHeight: '92vh', borderRadius: '8px' } }))
+            : null))
+      )
+    }
+
+    // 发布新商品。核心两条：自动存草稿（关掉再回来还在）+ 预检随打随算。
+    function PublishDialog({ onClose, onPublished, onNotice }) {
+      const [id, setId] = useState(0)
+      const [f, setF] = useState({
+        title: '', desc: '', images: [], price: '', original_price: '',
+        delivery: '无需邮寄', post_price: '', cat_id: '', cat_name: '', channel_cat_id: '', tb_cat_id: '',
+      })
+      const [cat, setCat] = useState({ busy: false, error: '', confidence: null })
+      const [pre, setPre] = useState({ ok: false, blocking: [], warning: [] })
+      const [busy, setBusy] = useState('')
+      const set = (k, v) => setF((cur) => ({ ...cur, [k]: v }))
+
+      const recompute = (current, draftId) => {
+        if (!draftId) {
+          setPre({ ok: false, blocking: [{ code: 'title.empty', message: '先填标题和描述' }], warning: [] })
+          return
+        }
+        rpc({ op: 'draftPreflight', id: draftId })
+          .then((r) => setPre(r || { ok: false, blocking: [], warning: [] }))
+          .catch(() => setPre({ ok: false, blocking: [], warning: [] }))
+      }
+
+      // 自动存草稿：800ms 防抖，首次保存拿到 id 之后原地更新。
+      const saveRef = useRef({ id: 0, timer: null })
+      const scheduleSave = (next) => {
+        if (saveRef.current.timer) clearTimeout(saveRef.current.timer)
+        saveRef.current.timer = setTimeout(async () => {
+          try {
+            const r = await rpc({ op: 'draftSave', id: saveRef.current.id, fields: next })
+            if (r && r.id) {
+              saveRef.current.id = r.id
+              setId((cur) => cur || r.id)
+              recompute(next, r.id)
+            }
+          } catch { /* 自动保存失败不打断输入 */ }
+        }, 800)
+      }
+      const change = (k, v) => {
+        const next = { ...f, [k]: v }
+        setF(next)
+        scheduleSave(next)
+      }
+
+      const detectCategory = async () => {
+        if (!f.title.trim()) { setCat({ busy: false, error: '先填标题', confidence: null }); return }
+        setCat({ busy: true, error: '', confidence: null })
+        try {
+          const r = await rpc({ op: 'categoryRecommend', title: f.title }, 60000)
+          if (!r || !r.catId) { setCat({ busy: false, error: '接口没有返回可用分类', confidence: null }); return }
+          const next = {
+            ...f, cat_id: r.catId, cat_name: r.catName,
+            channel_cat_id: r.channelCatId, tb_cat_id: r.tbCatId || '',
+          }
+          setF(next)
+          setCat({ busy: false, error: '', confidence: r.confidence })
+          scheduleSave(next)
+        } catch (err) {
+          setCat({ busy: false, error: String(err.message || err), confidence: null })
+        }
+      }
+
+      // 选图：浏览器里 File 没有 path（那是 Electron 的扩展属性），
+      // 直接用 file.path 会永远 undefined，选完什么都不发生。这里读成 dataURL 交给后端落盘。
+      const addImages = async (e) => {
+        const files = Array.from((e.target && e.target.files) || [])
+        if (!files.length) return
+        const readOne = (file) => new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve({ name: file.name, dataUrl: String(reader.result || '') })
+          reader.onerror = () => reject(reader.error || new Error('读取失败'))
+          reader.readAsDataURL(file)
+        })
+        try {
+          const picked = await Promise.all(files.map(readOne))
+          const incoming = []
+          for (const it of picked) {
+            if (!it.dataUrl.startsWith('data:image/')) { onNotice && onNotice(`${it.name} 不是图片`); continue }
+            // 后端把 dataURL 落盘后返回本地路径；存路径才能被 worker 上传。
+            const saved = await rpc({ op: 'saveImage', name: it.name, dataUrl: it.dataUrl }, 60000)
+            if (saved && saved.path) incoming.push(saved.path)
+          }
+          if (!incoming.length) return
+          const next = { ...f, images: [...f.images, ...incoming].slice(0, 9) }
+          setF(next)
+          scheduleSave(next)
+        } catch (err) {
+          onNotice && onNotice('选图失败：' + String(err.message || err))
+        } finally {
+          // 允许重复选同一张
+          if (e.target) e.target.value = ''
+        }
+      }
+
+      const doPublish = async (confirmWarnings) => {
+        if (!saveRef.current.id) { onNotice && onNotice('先填点内容'); return }
+        setBusy('publish')
+        try {
+          const r = await rpc({ op: 'draftPublish', id: saveRef.current.id, confirmWarnings: Boolean(confirmWarnings) }, 180000)
+          if (r.ok) {
+            onNotice && onNotice('已提交到闲鱼，待平台审核')
+            onPublished && onPublished(r.itemId)
+            onClose()
+            return
+          }
+          if (r.needsConfirm) {
+            const lines = (r.warning || []).map((w) => '· ' + w.message).join(NL)
+            if (window.confirm('还有 ' + r.warning.length + ' 项没配好：' + NL + lines + NL + NL + '仍然要发布吗？')) {
+              await doPublish(true)
+              return
+            }
+          } else {
+            const msg = (r.blocking || []).map((b) => '· ' + b.message).join(NL)
+            setPre({ ok: false, blocking: r.blocking || [], warning: r.warning || [] })
+            if (r.status === 'unknown') {
+              window.alert('结果未知：请求超时，商品可能已经发出去了。' + NL + '请先到闲鱼 App 确认，不要直接重试。')
+            } else if (msg) {
+              onNotice && onNotice('还不能发布：' + ((r.blocking || [])[0] || {}).message)
+            }
+          }
+        } catch (err) {
+          onNotice && onNotice('发布出错：' + String(err.message || err))
+        } finally { setBusy('') }
+      }
+
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(720px, 94vw)', maxHeight: '90vh', display: 'flex', flexDirection: 'column', textAlign: 'left', padding: '16px 18px' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
+            h('h3', { style: { ...S.title, fontSize: '16px', flex: 1 } }, '发布新商品'),
+            h('span', { style: S.tag(id ? 'ok' : '') }, id ? '草稿已保存' : '草稿'),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+          h('div', { style: { overflow: 'auto', flex: 1 } },
+            h('label', { style: S.label }, '标题'),
+            h('input', { style: S.input, value: f.title, onChange: (e) => change('title', e.target.value), placeholder: '商品标题' }),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '描述'),
+            h('textarea', {
+              style: { ...S.input, minHeight: '110px', resize: 'vertical', lineHeight: 1.6 },
+              value: f.desc, placeholder: '描述一下宝贝的品牌型号、货品来源…',
+              onChange: (e) => change('desc', e.target.value),
+            }),
+            h('div', { style: { fontSize: '11.5px', opacity: 0.5, textAlign: 'right' } }, (f.desc.length + ' / 1500')),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, ('图片（' + f.images.length + ' / 9，第一张是首图）')),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+              f.images.map((p, i) => h('div', {
+                key: p + i,
+                style: { width: '64px', height: '64px', borderRadius: '8px', background: 'rgba(127,127,127,.12)', position: 'relative', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+                title: p,
+              }, i + 1),
+              f.images.length < 9 ? h('label', {
+                style: { width: '64px', height: '64px', borderRadius: '8px', border: '1.5px dashed rgba(127,127,127,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '20px', opacity: 0.6 },
+              }, '+', h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: addImages })) : null),
+            h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 14px', marginTop: '12px' } },
+              h('div', null,
+                h('label', { style: S.label }, '售价（元）'),
+                h('input', { style: S.input, value: f.price, onChange: (e) => change('price', e.target.value.replace(/[^0-9.]/g, '')) })),
+              h('div', null,
+                h('label', { style: S.label }, '原价（可选，须 ≥ 售价）'),
+                h('input', { style: S.input, value: f.original_price, onChange: (e) => change('original_price', e.target.value.replace(/[^0-9.]/g, '')) }))),
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '发货方式'),
+            h('select', { style: S.input, value: f.delivery, onChange: (e) => change('delivery', e.target.value) },
+              ['无需邮寄', '包邮', '一口价', '按距离计费', '运费模板'].map((x) => h('option', { key: x, value: x }, x))),
+            f.delivery === '一口价'
+              ? h('input', { style: { ...S.input, marginTop: '8px', width: '120px' }, placeholder: '运费（元）', value: f.post_price, onChange: (e) => change('post_price', e.target.value.replace(/[^0-9.]/g, '')) })
+              : null,
+            h('label', { style: { ...S.label, marginTop: '12px' } }, '分类'),
+            h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center' } },
+              h('div', {
+                style: { flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid rgba(127,127,127,.25)', fontSize: '13px' },
+              }, f.cat_name || '还没确定（发布前必须确定，不会自动兜底）',
+                cat.confidence !== null ? h('span', { style: { fontSize: '11px', opacity: 0.5, marginLeft: '8px' } }, ('置信度 ' + cat.confidence)) : null),
+              h('button', { style: S.btn, disabled: cat.busy, onClick: detectCategory }, cat.busy ? '识别中…' : '自动识别')),
+            cat.error ? h('div', { style: { fontSize: '12px', color: '#d97706', marginTop: '4px' } }, cat.error) : null,
+            h('div', { style: { fontSize: '11.5px', opacity: 0.5, marginTop: '4px' } }, '只传标题给平台，不上传图片；不会每打一个字就重传一遍。'),
+            // 预检
+            h('div', { style: { marginTop: '14px', border: '1px solid rgba(127,127,127,.16)', borderRadius: '10px', padding: '10px 12px' } },
+              h('div', { style: { fontSize: '12.5px', fontWeight: 700, marginBottom: '6px' } }, '预检'),
+              pre.blocking.length === 0 && pre.warning.length === 0
+                ? h('div', { style: { fontSize: '12.5px', opacity: 0.5 } }, '填了内容会实时检查')
+                : [
+                  pre.blocking.map((b, i) => h('div', { key: 'b' + i, style: { fontSize: '12.5px', color: '#dc2626', padding: '2px 0' } }, ('✕ ' + b.message))),
+                  pre.warning.map((w, i) => h('div', { key: 'w' + i, style: { fontSize: '12.5px', color: '#d97706', padding: '2px 0' } }, ('! ' + w.message))),
+                ])),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' } },
+            h('span', { style: { fontSize: '11.5px', opacity: 0.5 } },
+              (pre.warning.length ? (pre.warning.length + ' 项未配置') : '预检通过')),
+            h('span', { style: { flex: 1 } }),
+            h('button', { style: S.btn, onClick: onClose }, '存草稿并关闭'),
+            h('button', {
+              style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+              disabled: busy === 'publish' || !pre.ok,
+              onClick: () => doPublish(false),
+            }, busy === 'publish' ? '发布中…' : '发布'))))
       )
     }
 
@@ -633,13 +1313,16 @@ window.__ModuleLoader__.load({
     }
     function OrderDetailDialog({ orderId, onClose }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
-      useEffect(() => {
+      const load = (refresh) => {
         let alive = true
-        rpc({ op: 'orderDetail', orderId }, 60000)
+        setState((s) => ({ loading: true, error: '', data: s.data }))
+        rpc({ op: 'orderDetail', orderId, refresh: Boolean(refresh) }, 60000)
           .then((data) => { if (alive) setState({ loading: false, error: '', data }) })
           .catch((err) => { if (alive) setState({ loading: false, error: String(err.message || err), data: null }) })
         return () => { alive = false }
-      }, [orderId])
+      }
+      // 和后端一致：先读库秒开；库里没有才去拉平台（后端会自动回写缓存）。
+      useEffect(() => load(false), [orderId])
 
       const d = state.data || {}
       const comps = d.components || []
@@ -664,9 +1347,11 @@ window.__ModuleLoader__.load({
         },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' } },
             h('h3', { style: { ...S.title, fontSize: '16px', flex: 1 } }, '订单详情'),
+            // 平时显示的是库里的缓存；这个按钮才是「重新拉平台」。
+            h('button', { style: S.btn, disabled: state.loading, onClick: () => load(true) }, '刷新平台数据'),
             h('button', { style: S.btn, onClick: onClose }, '关闭')),
           h('div', { style: { overflow: 'auto', flex: 1 } },
-            state.loading ? h('div', { style: S.empty }, '读取中…')
+            state.loading && !state.data ? h('div', { style: S.empty }, '读取中…')
               : state.error ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
                 : [
                   card(h('div', { style: { display: 'flex', gap: '16px', alignItems: 'center' } },
@@ -731,7 +1416,7 @@ window.__ModuleLoader__.load({
     }
 
     function ServicesTab(props) {
-      const { services, items, onEdit, onCreate, onDelete } = props
+      const { services, items, onEdit, onCreate, onDelete, onViewChats } = props
       const countOf = (id) => items.filter((it) => it.service_id === id).length
       return h('div', null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' } },
@@ -753,9 +1438,220 @@ window.__ModuleLoader__.load({
               h('div', { style: { ...S.muted, marginTop: '8px' } },
                 `技能 ${String(s.skills || '').split(/[,，\s]+/).filter(Boolean).length} · 商品 ${countOf(s.id)} · ${s.auto_deliver ? '自动发货' : '不自动发货'}`),
               h('div', { style: { display: 'flex', gap: '6px', marginTop: '12px' } },
+                // 点开看这个客服处理过的全部买家对话。
+                h('button', {
+                  style: { ...S.btn, color: '#0f9d6e', borderColor: 'rgba(15,157,110,.45)', fontWeight: 600 },
+                  onClick: () => props.onViewChats(s),
+                }, '对话记录'),
+                // 试问答效果：只看回复质量，不发消息。
+                h('button', {
+                  style: { ...S.btn, color: '#2563eb', borderColor: 'rgba(37,99,235,.45)', fontWeight: 600 },
+                  onClick: () => props.onTest(s),
+                }, '测试'),
                 h('button', { style: S.btn, onClick: () => onEdit(s) }, '编辑'),
                 h('button', { style: { ...S.btn, color: '#dc2626', borderColor: 'rgba(220,38,38,.35)' }, onClick: () => onDelete(s) }, '删除')))))
       )
+    }
+
+    /**
+     * 某个客服的对话记录：左边列出它处理过的买家会话，右边看完整对话。
+     * 数据来自插件库（不依赖 DSH 会话），因为 agent 循环被拦截后 DSH 那边是空的。
+     */
+    function ServiceChatsDialog({ service, onClose }) {
+      const [data, setData] = useState(null)
+      const [active, setActive] = useState(null)
+      const [messages, setMessages] = useState([])
+      const [loading, setLoading] = useState(true)
+      const [err, setErr] = useState('')
+      const bodyRef = useRef(null)
+
+      useEffect(() => {
+        let alive = true
+        ;(async () => {
+          try {
+            const out = await rpc({ op: 'serviceChats', serviceId: service.id }, 60000)
+            if (!alive) return
+            setData(out)
+            if (out.chats && out.chats.length) setActive(out.chats[0])
+          } catch (e) {
+            if (alive) setErr(String(e.message || e))
+          } finally {
+            if (alive) setLoading(false)
+          }
+        })()
+        return () => { alive = false }
+      }, [service.id])
+
+      useEffect(() => {
+        if (!active) return
+        let alive = true
+        setMessages([])
+        ;(async () => {
+          try {
+            const out = await rpc({ op: 'serviceChatMessages', cid: active.session_id }, 60000)
+            if (alive) setMessages(out.messages || [])
+          } catch (e) {
+            if (alive) setErr(String(e.message || e))
+          }
+        })()
+        return () => { alive = false }
+      }, [active && active.session_id])
+
+      useEffect(() => {
+        const el = bodyRef.current
+        if (el) el.scrollTop = el.scrollHeight
+      }, [messages])
+
+      const chats = (data && data.chats) || []
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(1040px, 96vw)', height: 'min(760px, 88vh)', display: 'flex', flexDirection: 'column', textAlign: 'left' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { fontWeight: 700, fontSize: '15px' } }, `${service.name} · 对话记录`),
+              h('div', { style: { ...S.muted, marginTop: '2px' } },
+                loading ? '加载中…' : `商品 ${(data && data.items || []).length} 个 · 会话 ${chats.length} 个${data && data.awaiting ? ` · 待回复 ${data.awaiting}` : ''}`)),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+          err ? h('div', { style: { padding: '10px 16px', color: '#dc2626', fontSize: '13px' } }, err) : null,
+          h('div', { style: { flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '300px 1fr' } },
+            // 左：会话列表
+            h('div', { style: { overflow: 'auto', borderRight: '1px solid rgba(127,127,127,.18)' } },
+              chats.length === 0 && !loading
+                ? h('div', { style: S.empty }, '这个客服还没有产生过对话')
+                : null,
+              chats.map((c) => {
+                const isActive = active && active.session_id === c.session_id
+                return h('div', {
+                  key: c.session_id,
+                  onClick: () => setActive(c),
+                  style: {
+                    padding: '10px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(127,127,127,.1)',
+                    background: isActive ? 'rgba(15,157,110,.10)' : 'transparent',
+                  },
+                },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } },
+                    h('span', { style: { fontSize: '13px', fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.label),
+                    c.awaiting ? h('span', { style: { fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600, flex: 'none' } }, '待回复') : null),
+                  h('div', { style: { fontSize: '12px', opacity: 0.6, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
+                  h('div', { style: { fontSize: '11px', opacity: 0.45, marginTop: '2px' } }, `${c.msgCount} 条 · ${fmtTime(c.ts)}`))
+              })),
+            // 右：对话内容
+            h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0 } },
+              active === null
+                ? h('div', { style: { ...S.empty, padding: '60px 0' } }, '选择左侧会话查看对话')
+                : [
+                  h('div', { key: 'h', style: { padding: '10px 14px', borderBottom: '1px solid rgba(127,127,127,.18)', fontWeight: 600, fontSize: '13px' } },
+                    `${active.label}${active.item_title ? ` · ${active.item_title}` : ''}`),
+                  h('div', { key: 'b', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
+                    messages.length === 0
+                      ? h('div', { style: S.empty }, '没有对话内容')
+                      : messages.map((m, i) => h('div', {
+                        key: i,
+                        style: { display: 'flex', flexDirection: 'column', alignItems: m.mine ? 'flex-end' : 'flex-start' },
+                      },
+                        h('div', { style: { fontSize: '11px', opacity: 0.5, marginBottom: '3px' } },
+                          `${m.mine ? '我方（AI 客服）' : (m.send_user_name || '买家')} · ${fmtTime(m.created_at)}`),
+                        h('div', {
+                          style: {
+                            maxWidth: '78%', padding: '8px 12px', borderRadius: '12px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '13px',
+                            background: m.mine ? 'rgba(15,157,110,.14)' : 'rgba(127,127,127,.12)',
+                          },
+                        }, m.text || `（${m.content_type} 类消息）`)))),
+                ]))))
+    }
+
+    /**
+     * 测试 AI 客服（弹窗）：从客服卡片点「测试」进入，锁定这个客服。
+     * 走 aiDryRun（只生成不发送），随便问，不会真的给买家发消息。
+     */
+    function TestDialog({ service, items, onNotice, onClose }) {
+      const serviceItems = items.filter((it) => String(it.service_id || '') === String(service.id))
+      const [itemId, setItemId] = useState(serviceItems[0] ? String(serviceItems[0].item_id) : '')
+      const [question, setQuestion] = useState('这个多少钱')
+      const [result, setResult] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [err, setErr] = useState('')
+
+      async function run() {
+        if (!itemId) { setErr('这个客服还没绑定商品，先去商品页绑定'); return }
+        if (!question.trim()) { setErr('先输入买家会问的话'); return }
+        setBusy(true); setErr(''); setResult(null)
+        try {
+          const out = await rpc({ op: 'aiDryRun', text: question.trim(), itemId }, 180000)
+          setResult(out)
+          if (out && out.ok) onNotice && onNotice('测试成功（没有真的发消息）')
+        } catch (e) {
+          setErr(String(e.message || e))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h('div', { style: S.mask, onClick: onClose },
+        h('div', {
+          style: { ...S.modal, width: 'min(820px, 94vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', textAlign: 'left' },
+          onClick: (e) => e.stopPropagation(),
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px 16px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
+            h('div', { style: { flex: 1, minWidth: 0 } },
+              h('div', { style: { fontWeight: 700, fontSize: '15px' } }, `测试 · ${service.name}`),
+              h('div', { style: { ...S.muted, marginTop: '2px' } },
+                `只生成不发送 · 模型 ${service.model || '跟随宿主'}`)),
+            h('button', { style: S.btn, onClick: onClose }, '关闭')),
+
+          h('div', { style: { padding: '14px 16px', overflow: 'auto', flex: 1, minHeight: 0 } },
+            h('label', { style: S.label }, '商品（决定用哪份资料/技能）'),
+            h('select', {
+              style: S.input, value: itemId,
+              onChange: (e) => setItemId(e.target.value),
+            },
+              serviceItems.length === 0
+                ? h('option', { value: '' }, '（这个客服还没有绑定商品）')
+                : serviceItems.map((it) => h('option', { key: it.item_id, value: String(it.item_id) },
+                  `${String(it.title || '').slice(0, 30) || it.item_id} · ${it.item_id}`))),
+
+            h('div', { style: { marginTop: '10px' } },
+              h('label', { style: S.label }, '买家会问什么'),
+              h('textarea', {
+                style: { ...S.input, minHeight: '64px', resize: 'vertical' },
+                value: question,
+                onChange: (e) => setQuestion(e.target.value),
+                placeholder: '例如：这个多少钱？能便宜点吗？',
+              })),
+            h('div', { style: { display: 'flex', gap: '8px', marginTop: '12px', alignItems: 'center' } },
+              h('button', {
+                style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                disabled: busy,
+                onClick: run,
+              }, busy ? '生成中…' : '试回答'),
+              h('span', { style: S.muted }, '不会真的发给买家')),
+
+            err ? h('div', { style: { marginTop: '12px', color: '#dc2626', fontSize: '13px' } }, err) : null,
+
+            result
+              ? h('div', { style: { marginTop: '14px', borderTop: '1px solid rgba(127,127,127,.18)', paddingTop: '12px' } },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' } },
+                  h('span', { style: { fontWeight: 600 } }, '结果'),
+                  h('span', { style: S.tag(result.ok ? 'completed' : 'err') }, result.ok ? '有回复' : '没回复'),
+                  result.answer ? h('button', {
+                    style: { ...S.btn, marginLeft: 'auto', padding: '3px 10px', fontSize: '12px' },
+                    onClick: () => { navigator.clipboard?.writeText(result.answer).then(() => onNotice && onNotice('已复制')).catch(() => {}) },
+                  }, '复制答复') : null),
+                result.answer
+                  ? h('div', {
+                    style: {
+                      whiteSpace: 'pre-wrap', wordBreak: 'break-word', padding: '10px 12px', borderRadius: '10px',
+                      background: 'rgba(15,157,110,.10)', fontSize: '13px', lineHeight: 1.7,
+                    },
+                  }, result.answer)
+                  : h('div', { style: S.muted }, `没有产出回复：${result.reason || '未知原因'}`),
+                result.detail ? h('div', { style: { ...S.muted, marginTop: '6px', wordBreak: 'break-all' } }, result.detail) : null,
+                (result.missingSkills && result.missingSkills.length)
+                  ? h('div', { style: { ...S.muted, marginTop: '6px', color: '#d97706' } }, `缺少技能：${result.missingSkills.join('、')}`)
+                  : null)
+              : null)))
     }
 
     function ServiceDialog({ service, skills, toolNames = [], models = [], onSave, onDelete, onClose, busy }) {
@@ -784,6 +1680,7 @@ window.__ModuleLoader__.load({
       })
       const [query, setQuery] = useState('')
       const [saving, setSaving] = useState(false)
+      const [promptH, setPromptH] = useState('260px')
       const q = query.trim().toLowerCase()
       const filtered = skills.filter((s) => !q
         || String(s.name || '').toLowerCase().includes(q)
@@ -821,8 +1718,29 @@ window.__ModuleLoader__.load({
                 h('input', { type: 'checkbox', checked: enabled, onChange: (e) => setEnabled(e.target.checked) }), '启用'),
               h('label', { style: { display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' } },
                 h('input', { type: 'checkbox', checked: autoDeliver, onChange: (e) => setAutoDeliver(e.target.checked) }), '自动发货')),
-            field('系统提示词（留空用内置客服）',
-              h('textarea', { style: S.area, value: prompt, placeholder: '角色、议价底线、发货/退款规则…', onChange: (e) => setPrompt(e.target.value) })),
+            h('div', { style: { marginBottom: '10px' } },
+              h('label', { style: S.label }, ('系统提示词（留空用内置客服）· ' + prompt.length + ' 字')),
+              h('textarea', {
+                style: {
+                  ...S.area,
+                  minHeight: '260px',
+                  height: promptH,
+                  // 提示词常常几千字，允许往下拽；右上角再给一个「放大」。
+                  resize: 'vertical',
+                  lineHeight: 1.65,
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+                  fontSize: '12.5px',
+                },
+                value: prompt,
+                placeholder: '角色、议价底线、发货/退款规则…',
+                onChange: (e) => setPrompt(e.target.value),
+              }),
+              h('div', { style: { display: 'flex', gap: '8px', marginTop: '4px', alignItems: 'center' } },
+                h('button', {
+                  style: { ...S.btn, padding: '2px 8px', fontSize: '11.5px' },
+                  onClick: () => setPromptH(promptH === '260px' ? '70vh' : '260px'),
+                }, promptH === '260px' ? '放大看全部' : '收起'),
+                h('span', { style: { fontSize: '11px', opacity: 0.45 } }, '也可以直接拖右下角调高度'))),
             field('模型（留空用 profile 默认）',
               h('select', { style: S.input, value: model, onChange: (e) => setModel(e.target.value) },
                 h('option', { value: '' }, '默认（profile 模型）'),
@@ -1051,9 +1969,60 @@ window.__ModuleLoader__.load({
       return '闲鱼买家'
     }
 
+    // AI 行为审计：独立组件，ChatTab 里只用一行挂载。
+    // 「最近消息处理（诊断）」已经移出会话区——排查工具不该天天摆在买家对话下面。
+    function ChatDiagnostics({ replyLog }) {
+      const logRows = Array.isArray(replyLog) ? replyLog.slice(0, 6) : []
+      const box = { flex: 'none', padding: '10px 12px', borderTop: '1px solid rgba(127,127,127,.18)' }
+      const title = { fontWeight: 600, fontSize: '13px', marginBottom: '6px' }
+      const mute = { fontSize: '12px', opacity: 0.6 }
+      const cell = (first) => ({
+        display: 'grid', gridTemplateColumns: '.7fr .4fr 1.4fr 1fr', gap: '10px',
+        padding: '4px 0', fontSize: '12px',
+        borderTop: first ? 'none' : '1px solid rgba(127,127,127,.08)',
+      })
+      return h('div', { style: box },
+        h('div', { style: title }, 'AI 最近行为（审计）'),
+        logRows.length === 0
+          ? h('div', { style: mute }, '这个会话还没有 AI 回复记录')
+          : logRows.map((r, i) => h('div', { key: i, title: r.error || '', style: cell(i === 0) },
+            h('span', { style: { fontWeight: 600 } }, REPLY_STATE_TEXT[r.state] || r.state || ''),
+            h('span', { style: { opacity: 0.6 } }, (r.ms || 0) + 'ms'),
+            h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+              String(r.answer || r.reason || r.error || '').slice(0, 40)),
+            h('span', { style: { opacity: 0.6, textAlign: 'right' } }, String(r.created_at || '').slice(5, 16)))))
+    }
+
+    const REPLY_STATE_TEXT = {
+      pending: '生成中',
+      sent: '已发送',
+      failed: '发送失败',
+      silent: 'AI 选择不回',
+      ask_owner: '已转卖家',
+      blocked: '被拦截',
+    }
+
     function ChatTab(props) {
       const { chats: rawChats, activeChat, messages, replyText, setReplyText, onPick, onSend, onRefresh, busy, selfUserId, avatars = {} } = props
       const chats = [...rawChats].sort((a, b) => (b.ts || 0) - (a.ts || 0))
+      // 「谁在等回复」是客服每天最关心的两件事之一（另一件是发货）。
+      // 默认把待回复的顶到最前：不然 49 个会话里翻找哪个买家还没人理，
+      // 太容易漏掉——现场就有买家等了几个小时没人回。
+      const [onlyAwaiting, setOnlyAwaiting] = useState(false)
+      const awaitingCount = chats.filter((c) => c.awaiting).length
+      const shownChats = onlyAwaiting ? chats.filter((c) => c.awaiting) : [...chats].sort((a, b) => {
+        if (Boolean(a.awaiting) !== Boolean(b.awaiting)) return a.awaiting ? -1 : 1
+        return (b.ts || 0) - (a.ts || 0)
+      })
+      /** 标记/取消忽略：对话收尾（「谢谢」「好的」）后不该一直算待回复。 */
+      const toggleIgnore = async (c) => {
+        try {
+          await rpc({ op: 'ignoreChat', cid: c.session_id, ignore: !c.ignored }, 30000)
+          if (typeof props.onIgnoreChanged === 'function') await props.onIgnoreChanged()
+        } catch (e) {
+          window.alert(`操作失败：${e.message || e}`)
+        }
+      }
       const bodyRef = useRef(null)
       useEffect(() => {
         const el = bodyRef.current
@@ -1063,11 +2032,23 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'grid', gridTemplateColumns: '280px 1fr', gap: '14px', flex: 1, minHeight: 0 } },
         h('div', { style: { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderBottom: '1px solid rgba(127,127,127,.18)' } },
-            h('span', { style: { fontWeight: 600, fontSize: '13px' } }, `会话（${chats.length}）`),
-            h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, onClick: onRefresh, disabled: busy === 'chats' }, busy === 'chats' ? '…' : '刷新')),
+            h('span', { style: { fontWeight: 600, fontSize: '13px' } }, `会话（${chats.length}）${awaitingCount ? ` · 待回复 ${awaitingCount}` : ''}`),
+            h('div', { style: { display: 'flex', gap: '6px' } },
+              // 一键只看待回复：客服最怕漏掉在等的买家。
+              h('button', {
+                style: {
+                  ...S.btn, padding: '3px 10px', fontSize: '12px',
+                  ...(onlyAwaiting ? { background: 'rgba(220,38,38,.12)', borderColor: 'rgba(220,38,38,.5)', color: '#dc2626' } : {}),
+                },
+                onClick: () => setOnlyAwaiting((v) => !v),
+              }, onlyAwaiting ? '显示全部' : `只看待回复${awaitingCount ? `(${awaitingCount})` : ''}`),
+              h('button', { style: { ...S.btn, padding: '3px 10px', fontSize: '12px' }, onClick: onRefresh, disabled: busy === 'chats' }, busy === 'chats' ? '…' : '刷新'))),
           h('div', { style: { overflow: 'auto', flex: 1 } },
             chats.length === 0 ? h('div', { style: S.empty }, '暂无会话') : null,
-            chats.map((c) => {
+            shownChats.length === 0 && chats.length > 0
+              ? h('div', { style: S.empty }, '没有待回复的会话（点「显示全部」看全部）')
+              : null,
+            shownChats.map((c) => {
               const active = activeChat && activeChat.session_id === c.session_id
               return h('div', {
                 key: c.session_id,
@@ -1082,6 +2063,17 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '8px' } },
                     h('span', { style: { fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, peerLabel(c)),
+                    // 待回复的给一个明确红点：光看时间戳分不出「谁在等」。
+                    // 系统会话（评价消息 / 热门活动 / 互动消息）：看得见，但标出来「不用回」。
+                    Number(c.system) === 1 ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(127,127,127,.16)', opacity: 0.75 },
+                    }, '通知') : null,
+                    c.awaiting && Number(c.system) !== 1 ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(220,38,38,.15)', color: '#dc2626', fontWeight: 600 },
+                    }, '待回复') : null,
+                    c.ignored ? h('span', {
+                      style: { flex: 'none', fontSize: '10px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(127,127,127,.15)', opacity: 0.7 },
+                    }, '已忽略') : null,
                     h('span', { style: { fontSize: '11px', opacity: 0.55, flex: 'none' } }, fmtTime(c.ts))),
                   h('div', { style: { fontSize: '12px', opacity: 0.65, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', marginTop: '2px' } }, c.last_msg || ''),
                 ),
@@ -1097,7 +2089,29 @@ window.__ModuleLoader__.load({
                 h('div', { style: { flex: 1, minWidth: 0 } },
                   h('div', { style: { fontWeight: 600, fontSize: '14px' } }, peerLabel(activeChat)),
                   activeChat.item_title ? h('div', { style: { ...S.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, activeChat.item_title) : null),
-                h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
+                // 对话收尾了就忽略掉，别让它一直占着「待回复」。
+                // （原来这里是「打开 DSH 会话」按钮，已移除：回复不走 DSH 会话，
+                //   点开只会是个空壳，反而误导。）
+                h('button', {
+                  style: {
+                    ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px',
+                    ...(activeChat.ignored
+                      ? { color: '#0f9d6e', borderColor: 'rgba(15,157,110,.45)' }
+                      : { color: '#d97706', borderColor: 'rgba(217,119,6,.4)' }),
+                  },
+                  title: activeChat.ignored ? '恢复为待回复状态' : '对话已收尾，不再标记为待回复',
+                  onClick: () => toggleIgnore(activeChat),
+                }, activeChat.ignored ? '取消忽略' : '标记忽略'),
+                                // 卖家接管中：AI 已退场 30 分钟（每次卖家发言续期）。
+                props.manual && props.manual.blocked ? h('span', {
+                  title: props.manual.manualReason || '卖家在闲鱼亲自回复过',
+                  style: { flex: 'none', fontSize: '11px', padding: '2px 8px', borderRadius: '999px', background: 'rgba(217,119,6,.15)', color: '#b45309' },
+                }, '人工接管中') : null,
+                props.manual && props.manual.blocked ? h('button', {
+                  style: { ...S.btn, flex: 'none', padding: '4px 10px', fontSize: '12px' },
+                  onClick: () => props.onReleaseManual && props.onReleaseManual(activeChat.session_id),
+                }, '恢复 AI') : null,
+h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               h('div', { key: 'body', ref: bodyRef, style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' } },
                 messages.length === 0 ? h('div', { style: S.empty }, '没有可显示的消息') : null,
                 messages.map((m) => {
@@ -1115,7 +2129,11 @@ window.__ModuleLoader__.load({
                       h('div', { style: { fontSize: '11px', opacity: 0.5, textAlign: mine ? 'right' : 'left', marginTop: '3px' } }, fmtTime(m.created_at)))
                   )
                 })),
-              h('div', { key: 'compose', style: { flex: 'none', display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)' } },
+              Number(activeChat.system) === 1
+                ? h('div', { key: 'noreply', style: { flex: 'none', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)', fontSize: '12.5px', opacity: 0.6 } },
+                  '这是系统通知（评价 / 活动 / 互动消息），只读，不需要回复。')
+                : null,
+              Number(activeChat.system) === 1 ? null : h('div', { key: 'compose', style: { flex: 'none', display: 'flex', gap: '8px', padding: '12px', borderTop: '1px solid rgba(127,127,127,.18)' } },
                 h('button', {
                   style: { ...S.btn, padding: '6px 10px', flex: 'none' },
                   title: '插入表情（闲鱼把 [表情名] 当表情渲染）',
@@ -1130,22 +2148,11 @@ window.__ModuleLoader__.load({
                   style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', padding: '6px 16px', fontWeight: 600 },
                   onClick: onSend, disabled: busy === 'send' || !replyText.trim(),
                 }, busy === 'send' ? '发送中…' : '发送')),
+              // 诊断面板：悬浮在消息区底部，排查「为什么没回」。
+              h(ChatDiagnostics, { key: 'diag', replyLog: props.replyLog }),
             ]
         )
-      ),
-        h('div', { style: { border: '1px solid rgba(127,127,127,.18)', borderRadius: '8px', padding: '10px 12px' } },
-          h('div', { style: { fontWeight: 600, fontSize: '13px', marginBottom: '6px' } }, '最近消息处理（诊断）'),
-          (props.events || []).length === 0
-            ? h('div', { style: S.muted }, '还没有收到消息事件；如果刚发过消息，看顶部「实时」是否为「开」')
-            : h('div', null,
-              props.events.slice(0, 8).map((e, i) => h('div', {
-                key: i,
-                style: { display: 'grid', gridTemplateColumns: '.8fr .6fr 1.2fr 1.4fr', gap: '10px', padding: '5px 0', fontSize: '12px', opacity: 0.8, borderTop: i ? '1px solid rgba(127,127,127,.08)' : 'none' },
-              },
-                h('span', null, e.at),
-                h('span', null, e.kind),
-                h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, e.from || e.cid || ''),
-                h('span', null, e.action))))))
+      ))
     }
 
     function InfoDialog({ title, loading, error, data, onClose }) {
@@ -1232,9 +2239,23 @@ window.__ModuleLoader__.load({
           action: { label: '去卡券页', onClick: () => onGo('cards') },
         },
         {
-          key: 'im', done: Boolean(s.imReady),
-          title: '消息通道已连接',
-          hint: Boolean(s.imReady) ? `自动回复${s.watchOn ? '已开启' : '只在轮询'} · AI 客服${s.aiOn ? '可用' : '不可用'}` : '正在连接，稍等几秒',
+          key: 'im', done: Boolean(s.imReady) && !(s.imHealth && s.imHealth.circuit),
+          title: (s.imHealth && s.imHealth.circuit) ? '消息通道已熔断（频繁掉线）' : '消息通道已连接',
+          hint: (s.imHealth && s.imHealth.circuit)
+            ? '5 分钟内连续掉线 5 次，已暂停重连 15 分钟；先用手机端确认账号是否正常'
+            : (Boolean(s.imReady)
+              ? `自动回复${s.watchOn ? '已开启' : '只在轮询'} · AI 客服${s.aiOn ? '可用' : '不可用'}`
+              : '正在连接，稍等几秒'),
+          action: null,
+        },
+        // AI 链路自检：DSH 升级后 agent 可能悄悄失效，每天自动跑一次。
+        {
+          key: 'ai',
+          done: Boolean(s.selfCheck && s.selfCheck.ok),
+          title: (s.selfCheck && !s.selfCheck.ok) ? 'AI 自检未通过' : 'AI 会自动回复',
+          hint: (s.selfCheck && !s.selfCheck.ok)
+            ? `上次自检：${s.selfCheck.reason || '失败'}${s.selfCheck.detail ? '（' + s.selfCheck.detail + '）' : ''}`
+            : (s.selfCheck && s.selfCheck.ok ? '上次自检通过' : '还没跑过自检（启动 5 分钟后自动跑一次）'),
           action: null,
         },
       ]
@@ -1329,6 +2350,13 @@ window.__ModuleLoader__.load({
       const [sources, setSources] = useState([])
       const [draft, setDraft] = useState({ itemId: '', specValue: '', path: '', strategy: 'reuse', expireDays: 7 })
       const [tested, setTested] = useState(null)
+      // 百度授权前必须由用户本人确认安全须知（bdpan 的硬性要求），
+      // 我们只负责把它展示出来并带着用户的选择去调用，绝不代为同意。
+      // bdpan 授权给出的链接：要在面板上点开去浏览器完成。
+      const [authUrl, setAuthUrl] = useState('')
+      // 当前在面板上查看/登录的是哪家网盘；切换只影响「看哪一家」，
+      // 发货用哪家由每条网盘来源自己决定。
+      const [activeProvider, setActiveProvider] = useState('')
 
       // 三个请求必须分开容错：netdiskStatus 要跑 CLI（可能很慢或失败），
       // 它一挂就整体 reject，会导致「保存成功但列表不刷新」。
@@ -1341,7 +2369,7 @@ window.__ModuleLoader__.load({
         }
       }, [])
 
-      const load = useCallback(async () => {
+      const load = useCallback(async (provider) => {
         void loadSources()
         try {
           const items = await rpc({ op: 'shopItems', limit: 50 }, 60000).catch(() => ({ items: [] }))
@@ -1350,17 +2378,20 @@ window.__ModuleLoader__.load({
           // 商品下拉拉不到不影响下面的表格
         }
         try {
-          const st = await rpc({ op: 'netdiskStatus' }, 120000)
+          const st = await rpc({ op: 'netdiskStatus', provider: provider || undefined }, 120000)
           setStatus(st)
+          if (st?.provider) setActiveProvider(st.provider)
         } catch (err) {
           setLocal(String(err.message || err))
         }
       }, [loadSources])
 
-      useEffect(() => { void load() }, [load])
+      useEffect(() => { void load(activeProvider || undefined) }, [load])
 
       const auth = (status && status.auth) || {}
-      const authorized = auth.state === 'authorized'
+      // 两家的状态词不一样：夸克用 'authorized'，百度用 'ok'。
+      // 前端必须两种都认，否则百度授权成功了界面还显示「未授权」。
+      const authorized = auth.state === 'authorized' || auth.state === 'ok'
       const panel = { border: '1px solid rgba(127,127,127,.22)', borderRadius: '12px', padding: '16px 18px', marginBottom: '14px', background: 'rgba(127,127,127,.03)' }
       const tiny = { fontSize: '12px', opacity: 0.62, lineHeight: 1.6 }
 
@@ -1368,33 +2399,97 @@ window.__ModuleLoader__.load({
         if (!authCode.trim()) { setLocal('请粘贴授权码'); return }
         setBusy('auth'); setLocal('')
         try {
-          await rpc({ op: 'netdiskAuth', authCode: authCode.trim() }, 180000)
+          await rpc({ op: 'netdiskAuth', provider: activeProvider || undefined, authCode: authCode.trim() }, 180000)
           setAuthCode('')
-          await load()
+          await load(activeProvider || undefined)
           if (onNotice) onNotice('授权成功')
         } catch (err) {
           setLocal(`授权失败：${err.message || err}`)
         } finally { setBusy('') }
       }
 
+      /**
+       * 百度授权：交给 bdpan login 自己唤起浏览器。
+       * 不传 authCode；后端会等授权完成再返回。整个过程可能要几分钟，
+       * 所以按钮上要说明「等待浏览器授权」，别让人以为卡死了。
+       */
+      async function doLogin() {
+        setBusy('auth'); setLocal('')
+        try {
+          const out = await rpc({ op: 'netdiskAuth', provider: 'baidu', authConfirmed: true }, 200000)
+          // bdpan 给的是授权链接：直接开浏览器，省一步点击。
+          if (out && out.pending && out.authUrl) {
+            const url = String(out.authUrl)
+            setAuthUrl(url)
+            try { window.open(url, '_blank', 'noopener,noreferrer') } catch { /* 弹窗被拦就给复制按钮 */ }
+            setLocal('已打开浏览器授权页。授权成功后回到这里点「刷新状态」；没弹出就点下面的复制按钮。')
+            return
+          }
+          setAuthUrl('')
+          await load(activeProvider || 'baidu')
+          const st = await rpc({ op: 'netdiskStatus', provider: 'baidu' }, 120000).catch(() => null)
+          const st2 = st?.auth?.state
+          if (st2 === 'authorized' || st2 === 'ok') {
+            setLocal('百度网盘授权成功')
+            if (onNotice) onNotice('百度网盘授权成功')
+          } else {
+            setLocal(`授权未完成：${(st && st.auth && st.auth.hint) || '请在浏览器里完成登录后点「刷新状态」'}`)
+          }
+        } catch (err) {
+          setLocal(String(err.message || err))
+        } finally { setBusy('') }
+      }
+
+      async function copyAuthUrl() {
+        if (!authUrl) return
+        try {
+          await navigator.clipboard.writeText(authUrl)
+          setLocal('授权链接已复制，粘贴到浏览器打开即可')
+        } catch {
+          // 剪贴板不可用时把链接本身选中给人手动复制
+          setLocal('复制失败，请手动选中下方链接复制')
+        }
+      }
+
       async function testShare() {
-        if (!draft.path.trim()) { setLocal('先填写网盘路径，例如 开源项目资源/产品/wechat/weflow.zip'); return }
+        if (!draft.path.trim()) {
+          setLocal(activeProvider === 'baidu'
+            ? '先填写百度网盘路径，例如 /apps/bdpan/素材/大肥鱼.zip'
+            : '先填写网盘路径，例如 开源项目资源/产品/wechat/weflow.zip')
+          return
+        }
         setBusy('test'); setLocal(''); setTested(null)
         try {
-          const out = await rpc({ op: 'netdiskTestShare', path: draft.path.trim(), expireDays: Number(draft.expireDays) || 7 }, 180000)
+          // 必须带上当前网盘：否则在百度页点测试会去问夸克。
+          const out = await rpc({
+            op: 'netdiskTestShare',
+            provider: activeProvider || undefined,
+            path: draft.path.trim(),
+            expireDays: Number(draft.expireDays) || 7,
+          }, 180000)
           setTested(out)
         } catch (err) {
-          setLocal(`测试失败：${err.message || err}`)
+          const msg = String(err.message || err)
+          // 路径不存在是最常见的失败，直接给能照着做的提示。
+          if (/paths?_not_found|目录不存在|文件不存在|errno=-9/.test(msg)) {
+            setLocal(activeProvider === 'baidu'
+              ? `百度网盘里没有这个路径：${draft.path.trim()}\n请先把文件上传到网盘，路径以 /apps/bdpan/ 开头。`
+              : `网盘里没有这个路径：${draft.path.trim()}\n先在夸克网盘里确认文件位置。`)
+          } else {
+            setLocal(`测试失败：${msg}`)
+          }
         } finally { setBusy('') }
       }
 
       async function saveSource() {
         if (!draft.itemId) { setLocal('先选择商品'); return }
         if (!draft.path.trim()) { setLocal('先填写网盘路径'); return }
-        setBusy('save'); setLocal('')
+        const provider = activeProvider || 'quark'
+        setBusy('save'); setLocal('保存中…')
         try {
-          await rpc({
+          const saved = await rpc({
             op: 'setCardSource',
+            provider,
             itemId: draft.itemId,
             specValue: draft.specValue,
             path: draft.path.trim(),
@@ -1405,17 +2500,89 @@ window.__ModuleLoader__.load({
           await loadSources()
           setDraft({ itemId: '', specValue: '', path: '', strategy: 'reuse', expireDays: 7 })
           setTested(null)
-          if (onNotice) onNotice('网盘路径已保存，发货时会按它生成链接')
+          const label = provider === 'baidu' ? '百度网盘' : '夸克网盘'
+          // 明确回报写到了哪家：不提示的话用户以为没反应。
+          setLocal(`已保存到${label}：${saved?.path || draft.path.trim()}`)
+          if (onNotice) onNotice(`网盘路径已保存到${label}`)
           void load()
         } catch (err) {
           setLocal(`保存失败：${err.message || err}`)
         } finally { setBusy('') }
       }
 
+      /** 删除一条网盘来源（精确到网盘，避免误删另一家的记录）。 */
+      async function deleteSource(src) {
+        const label = src.provider === 'baidu' ? '百度网盘' : '夸克网盘'
+        if (!window.confirm(`删除 ${label} 的这一条路径？\n\n${src.path}`)) return
+        setBusy('del')
+        try {
+          await rpc({
+            op: 'deleteCardSource',
+            provider: src.provider,
+            itemId: src.item_id,
+            specValue: src.spec_value || '',
+          }, 60000)
+          await loadSources()
+          setLocal(`已删除${label}的那条路径`)
+          void load()
+        } catch (err) {
+          setLocal(`删除失败：${err.message || err}`)
+        } finally { setBusy('') }
+      }
+
+      /** 把已有记录回填到表单，改完再点保存就是更新。 */
+      function editSource(src) {
+        setDraft({
+          itemId: src.item_id,
+          specValue: src.spec_value || '',
+          path: src.path || '',
+          strategy: src.strategy || 'reuse',
+          expireDays: Number(src.expire_days) || 7,
+        })
+        // 编辑时切到这条记录所属的网盘，避免保存时写回错的那家。
+        if (src.provider && src.provider !== activeProvider) {
+          void rpc({ op: 'selectNetdisk', provider: src.provider }, 30000)
+            .then(() => { setActiveProvider(src.provider); return load(src.provider) })
+            .catch(() => {})
+        }
+        setLocal('已填入表单，修改后点「保存路径」')
+      }
+
       return h('div', null,
+        // 网盘切换：夸克 / 百度各自独立登录，切换只决定「当前在配置哪一家」。
+        // 每个商品配在哪家网盘下，发货时就从那家取链接。
+        h('div', { style: { ...panel, padding: '12px 14px' } },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px' } },
+            h('div', { style: { fontWeight: 600, marginRight: '4px' } }, '网盘'),
+            ((status && status.providers) || [{ id: 'quark', label: '夸克网盘', state: 'unknown' }, { id: 'baidu', label: '百度网盘', state: 'unknown' }])
+              .map((pv) => h('button', {
+                key: pv.id,
+                style: {
+                  ...S.btn,
+                  ...(activeProvider === pv.id ? { background: '#2563eb', color: '#fff', borderColor: '#2563eb' } : {}),
+                },
+                disabled: !!busy,
+                onClick: async () => {
+                  setBusy('switch')
+                  try {
+                    await rpc({ op: 'selectNetdisk', provider: pv.id }, 30000)
+                    setActiveProvider(pv.id)
+                    await load(pv.id)
+                    setLocal(`已切换到${pv.label}`)
+                  } catch (err) {
+                    setLocal(String(err.message || err))
+                  } finally {
+                    setBusy('')
+                  }
+                },
+              }, `${pv.label}${pv.ok ? ' ✓' : ''}`)),
+            h('div', { style: { flex: 1 } }),
+            h('button', { style: S.btn, disabled: !!busy, onClick: () => load(activeProvider || undefined) }, '刷新状态')),
+          h('div', { style: { ...tiny, marginTop: '6px' } },
+            '两个网盘可以同时配置：同一商品在两家各存一条路径，发货时按该商品配置的网盘取链接。')),
         h('div', { style: panel },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' } },
-            h('div', { style: { fontWeight: 600, flex: 1 } }, '夸克网盘'),
+            h('div', { style: { fontWeight: 600, flex: 1 } }, (status && status.label) || '网盘'),
             h('span', { style: S.tag(authorized ? 'completed' : (status && status.probe && status.probe.ok ? 'warn' : 'err')) },
               authorized ? '已授权' : (status && status.probe && status.probe.ok ? '工具就绪，未授权' : '未安装')),
             status && status.probe && status.probe.version
@@ -1436,26 +2603,48 @@ window.__ModuleLoader__.load({
                   ? '找不到 node：设置环境变量 DSH_NODE_BINARY 指向 node.exe 后刷新。'
                   : `无法调用夸克 CLI：${status.probe.error || ''}`)
             : null,
-          status && status.probe && status.probe.ok
+          status && status.probe && status.probe.ok && activeProvider !== 'baidu'
             ? h('div', { style: { ...tiny, marginTop: '4px', wordBreak: 'break-all' } },
               `CLI：${status.probe.version} · ${status.probe.root}`)
             : null,
-          status && Array.isArray(status.credentials) && status.credentials.length
-            ? h('div', { style: { ...tiny, marginTop: '2px', wordBreak: 'break-all' } },
-              `凭证：${status.credentials.map((c) => `${c.agent}（${c.size} 字节）`).join('、')}`)
-            : (status && status.probe && status.probe.ok
-              ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
-              : null),
+          // 凭证提示只对夸克有意义（它靠本地 CAC 凭证文件）；百度走 bdpan 自己的登录态。
+          activeProvider === 'baidu'
+            ? null
+            : (status && Array.isArray(status.credentials) && status.credentials.length
+              ? h('div', { style: { ...tiny, marginTop: '2px', wordBreak: 'break-all' } },
+                `凭证：${status.credentials.map((c) => `${c.agent}（${c.size} 字节）`).join('、')}`)
+              : (status && status.probe && status.probe.ok
+                ? h('div', { style: { ...tiny, marginTop: '2px', color: '#d97706' } }, '还没找到授权凭证：粘贴授权码即可')
+                : null)),
           authorized
-            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查 fid，不会用关键词搜索。`)
-            : h('div', null,
-              h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
-              h('div', { style: { display: 'flex', gap: '8px' } },
-                h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+            ? h('div', { style: tiny }, `账号：${auth.account || '已授权'} · 发货时按下面的路径直查，不会用关键词搜索。`)
+            : (activeProvider === 'baidu'
+              // 百度：点一下自动开浏览器，授权完回来刷新即可。
+              // （安全须知由 bdpan 在授权页展示，我们带 --auth-confirmed 表示已知悉）
+              ? h('div', null,
                 h('button', {
-                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
-                  disabled: !!busy, onClick: doAuth,
-                }, busy === 'auth' ? '授权中…' : '保存并自检'))),
+                  style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600 },
+                  disabled: !!busy,
+                  onClick: doLogin,
+                }, busy === 'auth' ? '正在打开授权页…' : '去百度网盘授权登录'),
+                h('div', { style: { ...tiny, marginTop: '8px' } },
+                  '会自动打开浏览器；授权成功后回到这里点「刷新状态」。'),
+                authUrl
+                  ? h('div', { style: { marginTop: '10px' } },
+                    h('button', {
+                      style: { ...S.btn, fontWeight: 600 },
+                      onClick: copyAuthUrl,
+                    }, '复制授权链接'),
+                    h('div', { style: { ...tiny, marginTop: '6px', wordBreak: 'break-all', userSelect: 'all' } }, authUrl))
+                  : null)
+              : h('div', null,
+                h('label', { style: S.label }, '授权码（夸克网盘 Skill 里获取，形如 CAC-…）'),
+                h('div', { style: { display: 'flex', gap: '8px' } },
+                  h('input', { style: S.input, value: authCode, placeholder: '粘贴授权码', onChange: (e) => setAuthCode(e.target.value) }),
+                  h('button', {
+                    style: { ...S.btn, background: '#0f9d6e', color: '#fff', border: 'none', fontWeight: 600, whiteSpace: 'nowrap' },
+                    disabled: !!busy, onClick: doAuth,
+                  }, busy === 'auth' ? '授权中…' : '保存并自检')))),
           h('div', { style: { display: 'flex', gap: '8px', marginTop: '10px' } },
             h('button', { style: S.btn, disabled: !!busy, onClick: () => { setBusy('reload'); load().finally(() => setBusy('')) } }, '刷新状态'))),
 
@@ -1511,20 +2700,36 @@ window.__ModuleLoader__.load({
             : null),
 
         h('div', { style: S.tableWrap },
-          h('div', { style: { ...S.row(6), ...S.th } },
-            h('span', null, '商品'), h('span', null, '规格'), h('span', null, '网盘路径'),
-            h('span', null, '策略'), h('span', null, '有效期'), h('span', null, '状态')),
+          h('div', { style: { ...S.row(7), ...S.th } },
+            h('span', null, '商品'), h('span', null, '规格'), h('span', null, '网盘'),
+            h('span', null, '网盘路径'), h('span', null, '策略'), h('span', null, '有效期'),
+            h('span', null, '操作')),
           sources.length === 0
             ? h('div', { style: S.empty }, '还没有配置任何商品的网盘路径')
-            : sources.map((s) => h('div', { key: s.id, style: S.row(6) },
-              h('span', null, s.item_id),
+            : sources.map((s) => h('div', { key: s.id, style: S.row(7) },
+              h('span', { title: s.item_id }, s.item_id),
               h('span', null, s.spec_value || '通用'),
+              // 网盘列必须显示：同一商品可能同时有夸克和百度两条，
+              // 不标出来根本分不清哪条是哪家。
+              h('span', { style: S.tag(s.provider === 'baidu' ? 'warn' : 'completed') },
+                s.provider === 'baidu' ? '百度' : '夸克'),
               h('span', { style: { ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.path }, s.path || '（空）'),
               h('span', null, s.strategy === 'fresh' ? '每单新链接' : '复用链接'),
               h('span', null, `${s.expire_days} 天`),
-              h('span', { style: S.tag(s.path ? 'completed' : 'err') }, s.path ? '已配置' : '路径为空')))),
+              h('div', { style: { display: 'flex', gap: '6px' } },
+                h('button', {
+                  style: { ...S.btn, padding: '3px 8px', fontSize: '12px', color: '#2563eb' },
+                  disabled: !!busy,
+                  onClick: () => editSource(s),
+                }, '编辑'),
+                h('button', {
+                  style: { ...S.btn, padding: '3px 8px', fontSize: '12px', color: '#dc2626' },
+                  disabled: !!busy,
+                  onClick: () => deleteSource(s),
+                }, busy === 'del' ? '…' : '删除'))))),
         h('div', { style: { ...tiny, marginTop: '10px' } },
-          '百度网盘暂未接入（当前显示为占位）。同一个商品配了规格路径时，多规格商品按规格精确匹配。'))
+          '同一商品可以同时配夸克和百度两条路径；发货默认发夸克，买家要百度时再发百度。'
+          + ' 百度网盘只授权了 /apps/bdpan 目录，路径按它相对填写。'))
     }
 
     // 通知页：选 dsh-im 已绑定的机器人 → 选目标 → 保存后收到失败推送。
@@ -1874,16 +3079,49 @@ window.__ModuleLoader__.load({
         local ? h('div', { style: { ...tiny, marginTop: '4px' } }, local) : null)
     }
 
-    function XianyuDelivery() {
+    // 面板切页回来会整组件重挂载，state 全丢。把「最近一次成功结果」按账号存在
+    // localStorage 里，下一次挂载先拿它当初始值画出来，再静默换成真实数据。
+    // 只做展示用缓存：读它不触发任何平台请求，失效了也只是短暂显示旧值。
+    const SNAPSHOT_KEY = 'dsh.xianyu.snapshot.v1'
+    function readSnapshot(unb = '') {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        if (!raw) return {}
+        const all = JSON.parse(raw)
+        const key = String(unb || all.__last || '')
+        const snap = (all.__byAccount || {})[key] || {}
+        return snap && typeof snap === 'object' ? snap : {}
+      } catch {
+        return {}
+      }
+    }
+    function writeSnapshot(unb, patch) {
+      try {
+        const raw = localStorage.getItem(SNAPSHOT_KEY)
+        const all = raw ? (JSON.parse(raw) || {}) : {}
+        const byAccount = all.__byAccount || {}
+        const key = String(unb || all.__last || '')
+        byAccount[key] = { ...(byAccount[key] || {}), ...patch }
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify({ __byAccount: byAccount, __last: key }))
+      } catch {
+        // 存不下（隐私模式/配额满）只影响「重进时先显示旧值」，不影响功能
+      }
+    }
+
+    function XianyuDelivery(props = {}) {
       const [tab, setTab] = useState('start')
       const autoJumped = useRef(false)
-      const [status, setStatus] = useState(null)
-      const [orders, setOrders] = useState([])
-      const [deliveries, setDeliveries] = useState([])
-      const [cards, setCards] = useState([])
-      const [items, setItems] = useState([])
-      const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '' })
-      const [auth, setAuth] = useState(null)
+      // 面板每次切页回来都会重新挂载组件，所有 state 归零。
+      // 用一份「最近一次成功的结果」做初始值，回到页面就能先画出上次的样子，
+      // 再由后台静默更新——不再出现「正在读取登录态…」的空窗，也就不会看起来像重新登录。
+      const seed = readSnapshot()
+      const [status, setStatus] = useState(seed.status || null)
+      const [orders, setOrders] = useState(seed.orders || [])
+      const [deliveries, setDeliveries] = useState(seed.deliveries || [])
+      const [cards, setCards] = useState(seed.cards || [])
+      const [items, setItems] = useState(seed.items || [])
+      const [itemDraft, setItemDraft] = useState({ itemId: '', title: '', skills: '', minPrice: '', maxDiscount: '' })
+      const [auth, setAuth] = useState(seed.auth || null)
       const [settings, setSettings] = useState(null)
       const [skillList, setSkillList] = useState([])
       const [agentList, setAgentList] = useState([])
@@ -1892,6 +3130,10 @@ window.__ModuleLoader__.load({
       const [chats, setChats] = useState([])
       const [activeChat, setActiveChat] = useState(null)
       const [chatMessages, setChatMessages] = useState([])
+      // AI 行为审计：这个会话最近 10 条回复的结局（已发送/选择不回/转卖家/被拦）。
+      const [chatReplyLog, setChatReplyLog] = useState([])
+      // 当前会话是不是被卖家接管了（AI 暂停中）。
+      const [manual, setManual] = useState(null)
       const [replyText, setReplyText] = useState('')
       const [remoteOrders, setRemoteOrders] = useState([])
       const [remoteOrdersLoading, setRemoteOrdersLoading] = useState(false)
@@ -1900,11 +3142,17 @@ window.__ModuleLoader__.load({
       const [editingCard, setEditingCard] = useState(null)
       const [events, setEvents] = useState([])
       const [serviceDialog, setServiceDialog] = useState(null)
+      // 客服页里点「对话记录」时，这个 state 装的是那个客服。
+      const [chatsOfService, setChatsOfService] = useState(null)
+      // 客服页里点「测试」时，这个 state 装的是被测试的客服。
+      const [testOfService, setTestOfService] = useState(null)
       const [bindItem, setBindItem] = useState(null)
       const [avatars, setAvatars] = useState({})
       const [selfAvatar, setSelfAvatar] = useState('')
       const [orderDetailId, setOrderDetailId] = useState(null)
       const [itemDetailItem, setItemDetailItem] = useState(null)
+      // 商品详情/发布用一个入口：kind=new 是发布新商品，其余是打开某个商品。
+      const [productOpen, setProductOpen] = useState(null)
       const [agentConfig, setAgentConfig] = useState(null)
       const [busy, setBusy] = useState('')
       const [error, setError] = useState('')
@@ -1944,6 +3192,16 @@ window.__ModuleLoader__.load({
           if (ac && !ac.__error && Array.isArray(ac)) setAccounts(ac)
           if (sv && !sv.__error && Array.isArray(sv)) setServices(sv)
           if (ev && !ev.__error && Array.isArray(ev)) setEvents(ev)
+          // 只把「这一轮真正拿到」的字段写进快照，失败字段保留上次的值。
+          const unbKey = (au && !au.__error && au.unb) ? String(au.unb) : ''
+          writeSnapshot(unbKey, {
+            ...(st && !st.__error ? { status: st } : {}),
+            ...(od && !od.__error ? { orders: od } : {}),
+            ...(dl && !dl.__error ? { deliveries: dl } : {}),
+            ...(cd && !cd.__error ? { cards: cd } : {}),
+            ...(il && !il.__error ? { items: il } : {}),
+            ...(au && !au.__error ? { auth: au } : {}),
+          })
           if (ck && !ck.__error) {
             setSteps(ck)
             // 配置齐全的人自动进聊天页，不用每次落在引导页。
@@ -1959,10 +3217,22 @@ window.__ModuleLoader__.load({
       }, [])
 
       useEffect(() => {
-        // 首屏完整拉一次（含登录态），之后每 5 秒只做轻量刷新：状态/订单/卡券/清单，跳过登录态。
-        refresh()
+        // 首屏：先秒开。
+        //   1) 有本地快照 → 先用快照渲染（登录态/订单/卡券/清单都是上次的真实结果），
+        //      不显示「正在读取登录态…」，也就不像重新登录；
+        //   2) 登录态校验放后台：它要拉起 worker，冷启动可能要十几秒，
+        //      让它阻塞首屏正是「重进一次像重新登录」的根源；
+        //   3) 剩下每 5 秒只做轻量刷新（跳过登录态）。
+        refresh({ skipAuth: true })
+        const verifyTimer = setTimeout(() => {
+          // 后台校验一次真实登录态并静默替换；失败也不清空已有画面。
+          void refresh({ forceAuth: true })
+        }, 300)
         const timer = setInterval(() => { void refresh({ skipAuth: true }) }, 5000)
-        return () => clearInterval(timer)
+        return () => {
+          clearTimeout(verifyTimer)
+          clearInterval(timer)
+        }
       }, [refresh])
 
       async function quickSetup({ itemId, content, mode }) {
@@ -2033,6 +3303,9 @@ window.__ModuleLoader__.load({
             itemId: itemDraft.itemId.trim(),
             title: itemDraft.title.trim(),
             skills: itemDraft.skills.trim(),
+            // 议价底线：留空表示「不设」，不会覆盖已存的值。
+            minPrice: itemDraft.minPrice === undefined || itemDraft.minPrice === '' ? null : Number(itemDraft.minPrice),
+            maxDiscount: itemDraft.maxDiscount === undefined || itemDraft.maxDiscount === '' ? null : Number(itemDraft.maxDiscount),
           })
           setNotice('商品资料已保存')
           await refresh()
@@ -2046,6 +3319,7 @@ window.__ModuleLoader__.load({
       function openOrderDetail(order) { setOrderDetailId(order.order_no) }
 
       function openItemDetail(item) { setItemDetailItem(item) }
+    function openProduct(row) { setProductOpen(row || { kind: 'new' }) }
 
       function editCard(card) {
         setEditingCard(card.id)
@@ -2256,6 +3530,16 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 卖家点「恢复 AI」：立刻结束人工接管，下一条买家消息重新交给 AI。
+      async function releaseManual(cid) {
+        try {
+          await rpc({ op: 'releaseManual', cid })
+          setManual(null)
+        } catch (err) {
+          setNotice(`恢复失败：${err.message || err}`)
+        }
+      }
+
       async function loadChat(chat, keepMessages = false, { refresh = false } = {}) {
         setActiveChat(chat)
         if (!keepMessages) setChatMessages([])
@@ -2266,6 +3550,13 @@ window.__ModuleLoader__.load({
           // 新协议返回 { messages, source }；兼容旧数组返回。
           const list = Array.isArray(res) ? res : (res && res.messages) || []
           setChatMessages(list)
+          // 审计记录单独拉：它回答「AI 说过什么、发出去没有」。
+          void rpc({ op: 'manualControl', cid: chat.session_id })
+            .then((row) => setManual(row && !row.__error ? row : null))
+            .catch(() => setManual(null))
+          void rpc({ op: 'replyLog', cid: chat.session_id, limit: 10 })
+            .then((rows) => setChatReplyLog(Array.isArray(rows) ? rows : []))
+            .catch(() => setChatReplyLog([]))
           if (!Array.isArray(res) && res && res.stale && !list.length) {
             setNotice('这条会话的本地记录还没同步，点「刷新消息」从闲鱼拉一次')
           }
@@ -2410,7 +3701,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (tab !== 'orders') return undefined
         void loadOrderPage(1)
-        if (remoteOrders.length === 0 && !remoteOrdersLoading) void loadRemoteOrders()
+        // 进订单页就把平台订单拉回来（不设 remoteOrders.length 条件）。
+        // 以前只在「远端为空」时才拉，于是先渲染本地的几条、过一会儿才补齐，
+        // 形成「先露几条再变多」的闪烁。
+        void loadRemoteOrders()
         return undefined
       }, [tab])
 
@@ -2471,6 +3765,8 @@ window.__ModuleLoader__.load({
       }, [loginOpen, refresh])
 
       // 登录态四态：用户需要一眼看出「能刷新」还是「只能看本地」。
+      // 没有 auth 时只在这台机器上真的没有快照时才说「正在读取」；
+      // 有快照却还没拿到新结果，就先按快照显示，别一闪而过像重新登录。
       const authState = (auth && auth.state) || (auth && auth.valid ? 'ok' : 'never')
       const authLine = auth
         ? (authState === 'ok'
@@ -2626,10 +3922,22 @@ window.__ModuleLoader__.load({
           // 面板「刷新」= 真正去闲鱼拉一次增量；平时切页只读库。
           onRefresh: () => loadChats({ refresh: true }), busy,
           selfUserId: (auth && auth.unb) || '', avatars, events,
+          replyLog: chatReplyLog,
+          manual,
+          onReleaseManual: releaseManual,
+          // 透传给 ChatTab 头部的「标记忽略」按钮：改完要重拉列表。
+          onIgnoreChanged: () => loadChats({ refresh: false }),
         }) : null,
         tab === 'orders' ? h(OrdersTab, {
           orders: remoteOrders,
-          localOrders: orderPaged && orderPaged.rows ? orderPaged.rows : orders,
+          // 关键：优先用**本地全量**（orders state 来自库里的 orders op），
+          // 分页数据只在翻页时才用。
+          // 以前写的是 `orderPaged?.rows : orders` —— 一进页先拿到 null 就退到
+          // remoteOrders（异步且不全），等 orderPaged 回来又只有第 1 页 20 条，
+          // 于是「先露几条、过一会儿才齐」。
+          localOrders: (orderPaged && orderPaged.page > 1 && Array.isArray(orderPaged.rows))
+            ? orderPaged.rows
+            : orders,
           pager: orderPaged,
           onPage: loadOrderPage,
           onRefresh: loadRemoteOrders, loading: remoteOrdersLoading,
@@ -2644,16 +3952,21 @@ window.__ModuleLoader__.load({
           onCancelEdit: () => { setEditingCard(null); setDraft(EMPTY_CARD) },
           busy,
         }) : null,
-        tab === 'items' ? h(ItemsTab, {
-          items, shopItems, agentList, settings, services, loading: busy === 'shop',
-          onDetail: openItemDetail,
-          onConfigure: (it) => setBindItem(it),
-        }) : null,
+        tab === 'items' ? h(ProductsTab, { onOpen: openProduct }) : null,
         tab === 'services' ? h(ServicesTab, {
           services, items,
           onCreate: () => setServiceDialog({ service: null }),
           onEdit: (s) => setServiceDialog({ service: s }),
           onDelete: removeService,
+          onViewChats: (s) => setChatsOfService(s),
+          onTest: (s) => setTestOfService(s),
+        }) : null,
+        // 测试 AI 客服改成弹窗（从客服卡片进入），不再占独立标签页。
+        tab === 'services' && testOfService ? h(TestDialog, {
+          service: testOfService,
+          items,
+          onNotice: setNotice,
+          onClose: () => setTestOfService(null),
         }) : null,
         tab === 'deliveries' ? h(DeliveriesTab, {
           deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
@@ -2670,11 +3983,23 @@ window.__ModuleLoader__.load({
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,
+        productOpen && productOpen.kind === 'new' ? h(PublishDialog, {
+          onClose: () => setProductOpen(null),
+          onPublished: () => { setProductOpen(null); refresh() },
+          onNotice: setNotice,
+        }) : null,
+        productOpen && productOpen.kind !== 'new' ? h(ProductDialog, {
+          row: productOpen,
+          services,
+          onClose: () => setProductOpen(null),
+          onChanged: refresh,
+          onNotice: setNotice,
+        }) : null,
         agentConfig ? h(AgentConfigDialog, {
           item: agentConfig.item,
           agents: agentList,
           skills: skillList,
-          current: { agentPreset: agentConfig.agentPreset, skills: agentConfig.current.skills || '' },
+          current: { agentPreset: agentConfig.agentPreset, skills: (agentConfig.current && agentConfig.current.skills) || '' },
           onSave: saveAgentConfig,
           onClose: () => setAgentConfig(null),
         }) : null,
@@ -2686,6 +4011,11 @@ window.__ModuleLoader__.load({
           onSave: saveService,
           onDelete: removeService,
           onClose: () => setServiceDialog(null),
+        }) : null,
+        // 客服 →「对话记录」：看这个客服处理过的买家会话与完整对话。
+        chatsOfService ? h(ServiceChatsDialog, {
+          service: chatsOfService,
+          onClose: () => setChatsOfService(null),
         }) : null,
         bindItem ? h(BindServiceDialog, {
           item: bindItem,
@@ -2708,6 +4038,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
+      // 只依赖插槽：回复走 llm 直连，不再需要 DSH 的 uiWorkspace / 会话。
       inject: ['slots'],
       apply(ctx) {
         ctx.slots.inject('sidebar.panellist', () =>
@@ -2717,8 +4048,10 @@ window.__ModuleLoader__.load({
           )
         )
         ctx.slots.inject('main', () =>
-          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' }, XianyuDelivery)
-        )
+          // 包装只为给 props 一个默认值：精简宿主/test 替身会无参调用组件，
+          // 展开 undefined 会把整个面板打崩。
+          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' },
+            (props = {}) => h(XianyuDelivery, props)))
       },
     }
   },

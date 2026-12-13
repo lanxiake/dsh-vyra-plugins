@@ -1,0 +1,31 @@
+{
+  "name": "agent team full lifecycle",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "team.op", "args": { "op": "list-teams" }, "label": "list existing teams" },
+
+    { "action": "team.op", "args": { "op": "model-catalog" }, "label": "model catalog" },
+
+    { "action": "team.op", "args": { "op": "create-team", "body": { "name": "pilot 实测团队" } }, "capture": "tid=value.teamId", "label": "create a team" },
+
+    { "action": "team.snapshot", "args": { "teamId": "$tid" }, "label": "snapshot the new team" },
+
+    { "action": "team.op", "args": { "op": "create-task", "body": { "teamId": "$tid", "subject": "统计仓库里有多少个插件", "description": "数一下 plugins/ 下的目录数量，只回一个数字。" } }, "capture": "taskId=value.taskId", "label": "assign a task" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "请汇报当前进度", "idempotencyKey": "pilot-msg-1" } }, "label": "post to the group with an idempotency key" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "重复的键不同的话", "idempotencyKey": "pilot-msg-1" } }, "label": "same key + different text must be refused", "expect": "error" },
+
+    { "action": "team.op", "args": { "op": "send-user-message", "body": { "teamId": "$tid", "text": "没有幂等键" } }, "label": "a message without a key is refused", "expect": "error" },
+
+    { "action": "team.snapshot", "args": { "teamId": "$tid" }, "label": "snapshot after task and message" },
+
+    { "action": "team.op", "args": { "op": "log-tail", "body": { "lines": 5 } }, "label": "read the team log tail" },
+
+    { "action": "team.op", "args": { "op": "team-workspace", "body": { "teamId": "$tid" } }, "label": "team workspace" },
+
+    { "action": "team.op", "args": { "op": "halt", "body": { "teamId": "$tid", "reason": "pilot 实测结束" } }, "label": "halt the team" },
+
+    { "action": "team.op", "args": { "op": "create-task", "body": { "teamId": "$tid", "subject": "halt 之后不该还能派活" } }, "label": "a halted team refuses new work", "expect": "error" }
+  ]
+}

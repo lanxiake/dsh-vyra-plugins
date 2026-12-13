@@ -408,7 +408,10 @@ async function boot({ root: given, services = {}, before, config = {} } = {}) {
   const timer = makeTimer()
   const defaults = {
     dataRoot: root,
-    ...(typeof config.now === 'function' ? {} : { now: () => __now }),
+    // `__now` 是一个**函数**（文件级可变，用来推时间），所以这里要调用它。
+    // 第一版写成 `() => __now`（漏了括号）：`config.now()` 返回的是函数本身，
+    // 时间戳比较一律 `NaN`，心跳永远判"到期"—— 岗位心跳的时间闸整个失效。
+    ...(typeof config.now === 'function' ? {} : { now: () => __now() }),
     setInterval: timer.setInterval,
     acquireOptions: { jitter: 0 },
     // **关掉**会话索引的快路径：本文件的尺子是"边到了就发生了什么"，不是性能。开着它的话，
@@ -1413,7 +1416,186 @@ test('★ 派单把会话 id 写进名册（面板每行任务的"会话"一栏�
   }
 })
 
-test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 8 个，成员拿到 3 个', { timeout: TIMEOUT_MS }, async () => {
+// ===========================================================================
+// ★ 常驻岗位心跳：定时器 → 到期的成员 → 投进他的会话
+//
+// 这条链路以前**一条用例都没有**，代价是它在真机上坏了整整一天：
+// `beatDuties` 原本引用 `writeState`，而那是 `apply()` 作用域里的 `let`，模块级函数
+// 看不到它 —— 每次心跳都 `ReferenceError: writeState is not defined`，日志里每 60 秒
+// 一条 `duty.tick-failed`。三类单元测试（`duty.test.mjs` 的纯函数、`tools-*` 的工具面、
+// 路由）都不会碰到"定时器回调真的接线了"这件事，所以它一直绿着。
+//
+// 这里用 `config.dutySetInterval` 这个**独立接缝**手摇一拍，断言三件事：
+// 1. 这一拍**没有**抛错（作用域问题会在 `.catch` 里变成 `duty.tick-failed`）；
+// 2. 到期的成员真的收到了一条 `followup`；
+// 3. 还不到期的成员**没有**被叫醒（否则 `everyMs` 形同虚设）。
+// ===========================================================================
+test('★ 岗位心跳：手摇一拍 → 到期的成员收到 followup，不到期的不叫醒', { timeout: TIMEOUT_MS }, async () => {
+  const everyMs = 10 * 60 * 1000
+  const BOB = 'a_00000009'
+  const SESSION_BOB = 's_bob_000090'
+  // 时间由文件级的 `__now` 驱动（`boot` 的缺省就是它）—— 这样两拍之间能推进时间。
+  const t0 = Date.now()
+  __now = () => t0
+  // 手摇接缝：`dutySetInterval` 与别的定时器**分开**，所以这一拍就是心跳本身。
+  let dutyTick = null
+  const { ctx, rt, root } = await boot({
+    config: {
+      dutySetInterval: (fn) => {
+        dutyTick = fn
+        return { unref() {}, clear() { dutyTick = null } }
+      },
+    },
+    before: async (dir) => {
+      await seedTeam(dir, {
+        setup: (team) => {
+          team.agents[ALICE].duty = { everyMs, prompt: '检查闲鱼新订单' }
+          assert.equal(__addAgent(team, { id: BOB, name: 'Bob', persona: '你是 Bob。' }).ok, true)
+          team.agents[BOB].sessionId = SESSION_BOB
+          team.agents[BOB].duty = { everyMs, prompt: '看一眼库存' }
+        },
+      })
+    },
+  })
+  const deliveries = []
+  const remember = __now
+  try {
+    assert.equal(typeof dutyTick, 'function', '★ 心跳定时器必须真的挂上（dutySetInterval 被调过）')
+    assert.equal(rt.writeState().readOnly, false, '前置：本进程持有写权（只读窗口会主动跳过心跳）')
+    // 宿主的活体注册表：`get(sessionId)` → `{ agent: { followup } }`。
+    // ★ 键是**会话 id**，不是 agentId —— 真机 bug 就在这一处：传 agentId 恒得
+    //   `no-live-agent`，岗位心跳一次都没真正投递成功过，日志上却只是"跳过"。
+    ctx.services.agents = {
+      get(sessionId) {
+        if (sessionId !== SESSION_ALICE && sessionId !== SESSION_BOB) return undefined
+        return {
+          agent: {
+            followup(message) {
+              deliveries.push({ sessionId, message })
+            },
+          },
+        }
+      },
+    }
+
+    // 心跳的日志走 `createLog`（写进 `<root>/logs/agent-team.log`），**不**经过 `ctx.logger`。
+    // 第一版断在 `ctx.logs` 上，永远看不到 `duty.*` —— 断言恒真，等于没测。
+    const dutyLog = async () => {
+      const raw = await readFile(join(root, 'logs', 'agent-team.log'), 'utf8').catch(() => '')
+      return raw.split('\n').filter((line) => line.includes('"ev":"duty.'))
+    }
+
+    // 第 1 拍：两个岗位都到期。
+    dutyTick()
+    await flush()
+    const round1 = await dutyLog()
+    assert.equal(
+      round1.some((line) => line.includes('duty.tick-failed')),
+      false,
+      `★ 这一拍不该抛错（实际 ${JSON.stringify(round1)}）`,
+    )
+    assert.equal(
+      round1.some((line) => line.includes('no-live-agent')),
+      false,
+      `★ 不该再是 no-live-agent（注册表要按 sessionId 查）；实际 ${JSON.stringify(round1)}`,
+    )
+    assert.deepEqual(
+      deliveries.map((item) => item.sessionId).sort(),
+      [SESSION_ALICE, SESSION_BOB].sort(),
+      '★ 两个到期的成员各收到一条',
+    )
+    assert.match(
+      deliveries.find((item) => item.sessionId === SESSION_ALICE).message.content,
+      /闲鱼/u,
+      '投的是他自己的岗位提示词',
+    )
+
+    // 第 2 拍（同一时刻）：`lastBeat` 刚写过，两个都还没到期 → 一个都不该叫醒。
+    deliveries.length = 0
+    dutyTick()
+    await flush()
+    assert.deepEqual(
+      deliveries,
+      [],
+      `★ 没到期就不叫醒（everyMs 生效）；实际 ${JSON.stringify(deliveries.map((d) => d.sessionId))} / dutyLog=${JSON.stringify(await dutyLog())}`,
+    )
+
+    // 第 3 拍（时间推进一整拍）：又都到期了。
+    __now = () => t0 + everyMs
+    dutyTick()
+    await flush()
+    assert.deepEqual(
+      deliveries.map((item) => item.sessionId).sort(),
+      [SESSION_ALICE, SESSION_BOB].sort(),
+      '★ 过了 everyMs 之后再次叫醒',
+    )
+  } finally {
+    __now = remember
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 岗位心跳：会话已不在（宿主重启过）→ 重新物化一次再投，而不是每拍 no-live-agent', { timeout: TIMEOUT_MS }, async () => {
+  // 真机第二症状：名册里的 `sessionId` 是持久记录，宿主重启后会话表空了 ——
+  // 于是 `agents.get()` 恒 undefined，岗位静默停摆（每拍一条 no-live-agent）。
+  const everyMs = 10 * 60 * 1000
+  const t0 = Date.now()
+  __now = () => t0
+  const remember = __now
+  let dutyTick = null
+  const { ctx, rt, root } = await boot({
+    config: {
+      dutySetInterval: (fn) => {
+        dutyTick = fn
+        return { unref() {}, clear() { dutyTick = null } }
+      },
+    },
+    before: async (dir) => {
+      await seedTeam(dir, {
+        setup: (team) => {
+          team.agents[ALICE].duty = { everyMs, prompt: '查闲鱼新订单' }
+        },
+      })
+    },
+  })
+  const deliveries = []
+  // 物化接缝：模拟"重开成功"——把会话登记成活体。
+  const rematerialized = []
+  rt.__materialize = async (_rt, teamId, agentId) => {
+    rematerialized.push({ teamId, agentId })
+    return { ok: true, sessionId: SESSION_ALICE, reused: false }
+  }
+  try {
+    assert.equal(typeof dutyTick, 'function')
+    // 第一拍：注册表里**没有**这个会话 → no-live-agent → 触发物化 → 重投成功。
+    let live = false
+    ctx.services.agents = {
+      get(sessionId) {
+        if (!live || sessionId !== SESSION_ALICE) return undefined
+        return { agent: { followup(message) { deliveries.push({ sessionId, message }) } } }
+      },
+    }
+    dutyTick()
+    await flush()
+    const raw1 = await readFile(join(root, 'logs', 'agent-team.log'), 'utf8').catch(() => '')
+    assert.ok(raw1.includes('duty.rematerialized'), `★ 会话不在时要重开一次；日志 ${JSON.stringify(raw1.split('\n').filter((l) => l.includes('duty.')))}`)
+    assert.deepEqual(rematerialized, [{ teamId: TEAM, agentId: ALICE }], '★ 只重开那一个成员')
+    assert.deepEqual(deliveries, [], '重开之后这一拍还没投（下一次投）')
+
+    // 第二拍：会话已经活了 → 直接投递，不再重开。
+    live = true
+    deliveries.length = 0
+    dutyTick()
+    await flush()
+    assert.equal(rematerialized.length, 1, '★ 会话活着时不该再重开')
+    assert.deepEqual(deliveries.map((d) => d.sessionId), [SESSION_ALICE], '★ 这一拍投出去了')
+  } finally {
+    __now = remember
+    await ctx.disposeAll()
+  }
+})
+
+test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 12 个，成员抿到 4 个', { timeout: TIMEOUT_MS }, async () => {
   // Task 25 的 D1 回归：第一版 `rt.tools.install()` 恒回 `[]`，`defs/lead/member` 三个字段永远
   // 是空数组 —— 装配层**观察不到**"工具装上了"。现在它直接转调 `installToolsFor` 并交出报告。
   const { ctx, rt } = await boot({ before: seedTeam })
@@ -1434,17 +1616,18 @@ test('★ D1：rt.tools.install 接到 installToolsFor —— Lead 拿到 8 个�
     const lead = mkCtx()
     const leadReport = rt.tools.install(lead.ctx, 'lead')
     assert.equal(leadReport.installed, true, JSON.stringify(leadReport))
-    assert.deepEqual([...lead.registered].sort(), ['team_ask', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_post', 'team_status', 'team_update'], '★ Lead 拿 8 个（4 个 Lead 专属 + team_status + 3 个成员工具）')
+    assert.deepEqual([...lead.registered].sort(), ['team_approve', 'team_ask', 'team_cancel', 'team_delegate', 'team_halt', 'team_lead', 'team_list', 'team_plan', 'team_post', 'team_resume', 'team_status', 'team_update'], '★ Lead 拿 12 个（6 个 Lead 专属 + team_status + 5 个成员工具）')
     assert.deepEqual(Object.keys(leadReport).sort(), ['alreadyInstalled', 'deny', 'denyApplied', 'denyResult', 'guard', 'installed', 'registered', 'role', 'skipped', 'warnings'], '报告原样交回（不是 name 数组）')
 
     const member = mkCtx()
     const memberReport = rt.tools.install(member.ctx, 'member')
-    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_post', 'team_update'], '★ 成员只拿 3 个')
-    assert.equal(memberReport.deny.includes('team_delegate'), true, 'deny 名单里点名 Lead 专属')
+    assert.deepEqual([...member.registered].sort(), ['team_ask', 'team_cancel', 'team_delegate', 'team_post', 'team_update'], '★ 成员拿 5 个（2026-12-11 起 team_delegate 也归成员）')
+    assert.equal(memberReport.deny.includes('team_halt'), true, 'deny 名单里点名 Lead 专属')
+    assert.equal(memberReport.deny.includes('team_delegate'), false, '★ team_delegate 已放开给成员（深度由执行层判）')
     // 幂等：同一 ctx 再装一次不重复注册。
     const again = rt.tools.install(member.ctx, 'member')
     assert.equal(again.alreadyInstalled, true)
-    assert.equal(member.registered.length, 3)
+    assert.equal(member.registered.length, 5)
   } finally {
     await ctx.disposeAll()
   }
@@ -1791,7 +1974,11 @@ test('★ 一轮报错退出（session/event 的真实两参数形状）→ 这�
     const ok = await waitFor(async () => (await readTeam(root, TEAM)).tasks[id]?.status === 'failed')
     const task = (await readTeam(root, TEAM)).tasks[id]
     assert.equal(ok, true, `任务应当被判失败，实际 ${task?.status}`)
-    assert.equal(task.failure?.code, 'turn-error')
+    // P2 / §12.1：这条 message 是“没配模型”，属于只有用户能修的那一类 → 分类码也一并记下。
+    assert.equal(task.failure?.code, 'needs-user', '★ 没配模型 = needs-user，不是笼统的 turn-error')
+    assert.equal(task.failure?.failureClass, 'needs-user')
+    const member = (await readTeam(root, TEAM)).agents?.['a_00000002']
+    assert.ok(member?.blocked !== undefined && member?.blocked !== null, '★ 这类错要把成员标成待修（不再灌新活）')
     assert.equal(task.failure?.message, 'agent "x" has no provider/model')
     assert.equal(task.attemptId, null, '清掉令牌：迟到的 team_update 不许把它改回去')
   } finally {
@@ -1810,6 +1997,108 @@ test('★ 正常结束（stop）不算失败：任务保持 in_progress', { time
     ctx.emit('session/event', { id: SESSION_ALICE }, { type: 'turn/end', seq: 3, data: { turn: 1, reason: { kind: 'stop' } } })
     await flush()
     assert.equal((await readTeam(root, TEAM)).tasks[id].status, 'in_progress')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+// ===========================================================================
+// P2 / Q1: 闲置任务会话释放 —— 配置显式开启才挂定时器
+// ===========================================================================
+
+test('★ 没给 sessionSweepMs → **不挂**定时器（既有用例不受影响）', { timeout: TIMEOUT_MS }, async () => {
+  const calls = { count: 0 }
+  const { ctx } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      sessionSetInterval: () => {
+        calls.count += 1
+        return { unref: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(calls.count, 0, '★ 没配就不该挂')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+test('★ 给了 sessionSweepMs → 挂上，且周期就是给的那个值', { timeout: TIMEOUT_MS }, async () => {
+  const seen = []
+  const { ctx } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      sessionSweepMs: 5000,
+      sessionSetInterval: (fn, ms) => {
+        seen.push({ fn, ms })
+        return { unref: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(seen.length, 1, '★ 应当恰好挂一条')
+    assert.equal(seen[0].ms, 5000, '★ 周期就是配置里那个')
+    assert.equal(typeof seen[0].fn, 'function')
+  } finally {
+    await ctx.disposeAll()
+  }
+})
+
+/**
+ * ★ 定时器的**回调真的跑得动**（2026-12-07，真机现场逼出来的）。
+ *
+ * 上一条只断言"挂上了"，于是它抓不住这个 bug：`sweepIdleSessions` / `sweepStalledTasks`
+ * 都**定义在模块作用域**，而它们引用 `rt` / `config` / `log` —— 那些是 `apply` 闭包里的
+ * 变量。直接引用它们会拿到 `ReferenceError: rt is not defined`，而调用点是
+ *
+ * ```js
+ * void sweepIdleSessions().catch(() => undefined)
+ * ```
+ *
+ * —— 异常被 `.catch` 静默吞掉。结果：**那个扫描从写出来起一次都没真正跑过**，
+ * 而且没有任何地方能看出来（`sessions.swept` 那行日志从来没出现过）。
+ *
+ * 判据用"扫描**进到函数体内**并读到了名册"：`sweepStalledTasks` 在拿到团队列表之后
+ * 一定会调 `rt.readTeam`。用一个计数探针包住 `rt.readTeam`，抛 `ReferenceError` 的
+ * 实现一次都到不了那里。
+ */
+test('★ 手摇定时器：两条扫描都真的进到函数体内（不是抛 ReferenceError 被 catch 吞掉）', { timeout: TIMEOUT_MS }, async () => {
+  const seen = { stall: [], idle: [] }
+  const { ctx, rt } = await boot({
+    before: seedTeam,
+    services: {},
+    config: {
+      stallSweepMs: 4000,
+      stallSetInterval: (fn) => {
+        seen.stall.push(fn)
+        return { unref: () => undefined, clear: () => undefined }
+      },
+      sessionSweepMs: 4000,
+      sessionSetInterval: (fn) => {
+        seen.idle.push(fn)
+        return { unref: () => undefined, clear: () => undefined }
+      },
+    },
+  })
+  try {
+    assert.equal(seen.stall.length, 1, '★ 停滞扫描必须挂上（它不能是可选功能：不挂就永远卡着）')
+    assert.equal(seen.idle.length, 1)
+
+    // ★ 定时器回调里的第一道守卫是"只读窗口不写盘"（那是对的），所以直接验扫描本体：
+    //   `rt.sweepStalled()` 是给用例/运维的同一份实现（见 index.js 里它的注释）。
+    let readTeamCalls = 0
+    const realReadTeam = rt.readTeam
+    rt.readTeam = async (...args) => {
+      readTeamCalls += 1
+      return realReadTeam.apply(rt, args)
+    }
+
+    const outcome = await rt.sweepStalled()
+    assert.ok(readTeamCalls > 0, '★ 停滞扫描必须真的跑到读名册那一步（到不了 = 抛了 ReferenceError 被吞掉）')
+    assert.equal(Array.isArray(outcome.failed), true, '返回值形状是契约')
   } finally {
     await ctx.disposeAll()
   }

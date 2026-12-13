@@ -42,7 +42,7 @@ import { readEventsDetailed } from '../lib/state/events.js'
 import { openDb } from '../lib/state/db.js'
 import { acquire } from '../lib/state/lock.js'
 import { __addAgent, __addTask, emptyTeam, mutateTeam, readTeam, writeTeam } from '../lib/state/team.js'
-import { wouldCycle } from '../lib/tasks.js'
+import { delegationDepthOf, wouldCycle } from '../lib/tasks.js'
 
 /** 单条用例的超时（毫秒）。 */
 const TIMEOUT_MS = 5000
@@ -275,13 +275,14 @@ async function openWorksTo(db, agentId) {
 // 0. 导出面
 // ===========================================================================
 
-describe('导出面：leadTools(rt) 给出 5 个定义，每个都能被 register 收下', () => {
-  test('5 个名字、完整定义（output.schema + output.render + execute）', { timeout: TIMEOUT_MS }, async () => {
+describe('导出面：leadTools(rt) 给出 8 个定义，每个都能被 register 收下', () => {
+  test('8 个名字、完整定义（output.schema + output.render + execute）', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam()
     try {
       const { rt } = makeRt({ root, db })
       const defs = leadTools(rt)
-      assert.deepEqual(defs.map((def) => def.name), ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt'])
+      // P2 加了 `team_resume`（规格 §9.1 本来就列了它，P0 只说"halt 单向"所以当时没做）。
+      assert.deepEqual(defs.map((def) => def.name), ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
       for (const def of defs) {
         assert.equal(typeof def.description, 'string', `${def.name} 要有 description`)
         assert.ok(def.description.length > 0)
@@ -290,11 +291,11 @@ describe('导出面：leadTools(rt) 给出 5 个定义，每个都能被 registe
         assert.equal(typeof def.output?.render, 'function', `${def.name} 要有 output.render`)
         assert.equal(typeof def.execute, 'function')
       }
-      // 假 agentCtx：`register` 收下全部 5 个（宿主 `tools.register(def)` 要的就是完整定义）。
+      // 假 agentCtx：`register` 收下全部 6 个（宿主 `tools.register(def)` 要的就是完整定义）。
       const registered = []
       const agentCtx = { tools: { register: (def) => { registered.push(def.name); return () => undefined }, schemas: () => [] } }
       for (const def of defs) agentCtx.tools.register(def)
-      assert.deepEqual(registered, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt'])
+      assert.deepEqual(registered, ['team_lead', 'team_list', 'team_delegate', 'team_status', 'team_halt', 'team_resume', 'team_plan', 'team_approve'])
     } finally {
       db.close()
     }
@@ -600,13 +601,14 @@ describe('★ team_delegate 必须传 byAgentId —— 用真环证明', () => {
         for (const work of await openWorksTo(db, ALICE)) await db.settleWork(work.id, { status: 'done', summary: '做完了' })
         const aliceLocate = async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null)
         const aliceDefs = leadTools({ ...rt, locate: aliceLocate })
-        // 以 **Alice** 的身份派给 **Lead**。角色检查先于环检查 —— 而 Alice **是** Lead 吗？
-        // 不是。所以这条路径应当先以 `not-lead` 被拒（Task 21 的隔离在**执行层**再兜一次）。
-        // 真正的"Alice 派给 Bob"必须走**成员工具** `team_ask`（Task 20），那里 Alice 是合法
-        // 调用者。这里把两件事分别钉住：
-        const asLeadTool = await callAs(aliceDefs, 'team_delegate', { to: 'Lead', goal: '我需要你拍板' }, SESSION[ALICE])
-        assert.equal(asLeadTool.result.ok, false)
-        assert.equal(asLeadTool.result.code, 'not-lead', '★ 成员会话调 Lead 工具 → 执行层拒绝（第二层隔离）')
+        // 以 **Alice** 的身份派给 **Lead**。
+        // 2026-12-11 起成员也能派活，所以这一条不再以 `not-lead` 被拒；拒它的变成**环检测**
+        // （Lead 已经派给 Alice，派回去就绕回去了）。语义没变松：仍然 `ok: false`，
+        // 只是理由从"你不是 Lead"变成"这会成环"——对一个成员来说，后者才是真正的约束。
+        const asMember = await callAs(aliceDefs, 'team_delegate', { to: 'Lead', goal: '我需要你拍板' }, SESSION[ALICE])
+        assert.equal(asMember.result.ok, false, '★ 成员派回 Lead → 仍然拒绝')
+        assert.equal(asMember.result.code, 'cycle', '★ 拒的理由是"成环"（成员已获准派活）')
+        assert.match(asMember.result.message, /环|绕/u, '原因可读')
 
         // Alice 派给 Bob：用**真正的**路径 —— 让 `{isLead: false}` 的会话调 `team_delegate`
         // 也会被 `not-lead` 拦住，所以这里改用"Lead 是 Lead"的身份演示环的另一半：
@@ -1089,7 +1091,7 @@ describe('team_list：列出 Agent、状态、未完成任务', () => {
 // ===========================================================================
 
 describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁定）', () => {
-  test('★ 成员会话调 team_delegate → 拒绝（不是 Lead）；Lead 会话照常', { timeout: TIMEOUT_MS }, async () => {
+  test('★ 成员会话调 team_list → 拒绝（不是 Lead）；Lead 会话照常', { timeout: TIMEOUT_MS }, async () => {
     const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
     try {
       const { rt } = makeRt({ root, db })
@@ -1099,7 +1101,7 @@ describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁�
           ...rt,
           locate: async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null),
         })
-        const { result } = await callAs(memberDefs, 'team_delegate', { to: 'Bob', goal: 'x' }, SESSION[ALICE])
+        const { result } = await callAs(memberDefs, 'team_list', {}, SESSION[ALICE])
         assert.equal(result.ok, false)
         assert.equal(result.code, 'not-lead')
         assert.equal(db.__countRows('work'), 0, '★ 成员的身份一次都没碰到账本')
@@ -1119,6 +1121,74 @@ describe('身份：「我是不是 Lead」只经 rt.locate（Task 18 §8 的裁�
       const { result } = await call(stranger, 'team_list', {})
       assert.equal(result.ok, false)
       assert.equal(result.code, 'unknown-session')
+    } finally {
+      db.close()
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  // ★ 成员派活的深度上限（2026-12-11 用户裁定：2 层）
+  //
+  //   用户 → 成员 A（第 1 层）→ 成员 B（第 2 层）→ ✗
+  //
+  //   `wouldCycle` 只防环不防链，所以必须有这条上限，否则"还得再找人"能一路开下去。
+  // -------------------------------------------------------------------------
+  test('★ 第 1 层成员（没有派活史）可以往下派', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice', 'Bob'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const scheduler = attachScheduler(rt, db, fakeAgents())
+      try {
+        const asMember = leadTools({
+          ...rt,
+          locate: async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null),
+        })
+        const { result } = await callAs(asMember, 'team_delegate', { to: 'Bob', goal: '查一下订单' }, SESSION[ALICE])
+        assert.equal(result.ok, true, `★ 第 1 层该放行（实际 ${JSON.stringify(result).slice(0, 300)}）`)
+        assert.equal(db.__countRows('work'), 1, '真的派出一单')
+      } finally {
+        scheduler.dispose()
+      }
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 第 2 层成员再往下派 → 拒绝，并让他自己干', { timeout: TIMEOUT_MS }, async () => {
+    // 用户 → 成员 A（1 层）→ 成员 B（2 层）→ ✗
+    // 全程走真实的派单事务：`dispatchedBy` 由工具自己落盘，不手改名册。
+    const { root, db } = await makeTeam({ members: ['Alice', 'Bob', 'Carol'], linkSessions: true })
+    try {
+      const agents = fakeAgents()
+      for (const id of [ALICE, BOB, CAROL]) agents.register(SESSION[id], 'idle')
+      const { rt } = makeRt({ root, db, agents })
+      const scheduler = attachScheduler(rt, db, agents)
+      try {
+        // ① Lead → Alice：Alice 成为"第 1 层被派者"（dispatchedBy = Lead）。
+        const first = await call(leadTools(rt), 'team_delegate', { to: 'Alice', goal: '整理订单' })
+        assert.equal(first.result.ok, true, JSON.stringify(first.result).slice(0, 300))
+        assert.equal(delegationDepthOf(await onDisk(root), ALICE), 1, '前置：Lead 不占层 → Alice 被 Lead 派过仍是第 1 层')
+
+        // ② Alice → Bob：放行。
+        const aliceLocate = async (sessionId) => (sessionId === SESSION[ALICE] ? { teamId: TEAM, agentId: ALICE, isLead: false } : null)
+        const out = await callAs(leadTools({ ...rt, locate: aliceLocate }), 'team_delegate', { to: 'Bob', goal: '接着查' }, SESSION[ALICE])
+        assert.equal(out.result.ok, true, `★ 第 1 层派给第 2 层该放行（实际 ${JSON.stringify(out.result).slice(0, 300)}）`)
+        assert.equal(delegationDepthOf(await onDisk(root), BOB), 2, 'Bob 在 Alice 之后 → 第 2 层（到顶）')
+
+        // ③ Bob → Carol：拒绝。这是本用例的核心。
+        const bobLocate = async (sessionId) => (sessionId === SESSION[BOB] ? { teamId: TEAM, agentId: BOB, isLead: false } : null)
+        const denied = await callAs(leadTools({ ...rt, locate: bobLocate }), 'team_delegate', { to: 'Carol', goal: '再往下派' }, SESSION[BOB])
+        assert.equal(denied.result.ok, false, '★ 第 2 层不许再派')
+        assert.equal(denied.result.code, 'not-lead')
+        assert.match(denied.result.message, /自己|亲自/u, '原因可读：让他自己做')
+        assert.equal(
+          Object.values((await onDisk(root)).tasks).some((task) => task.assignee === CAROL),
+          false,
+          '★ Carol 一条活都没拿到',
+        )
+      } finally {
+        scheduler.dispose()
+      }
     } finally {
       db.close()
     }
@@ -1164,6 +1234,176 @@ describe('★ team_delegate 把 outgoing.workId 写到名册上（钥匙是产�
       // 具体落在 running 还是 queued，取决于目标手上当时有没有活 —— 那不是本用例要钉的事。
       assert.notEqual(['done', 'failed', 'stopped'].includes(work.status), true,
         `★ 钥匙指向的 work 必须还活着（实际 ${work.status}）`)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// P2 / M2：team_status 按人过滤
+// ---------------------------------------------------------------------------
+
+describe('★ team_status({agent})：只看一个人（P2/M2）', () => {
+  test('★ 按名字过滤：只返回他的任务与他的那一行', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        assert.equal(__addTask(team, { id: 'k_00000091', subject: 'Alice 的活', assignee: ALICE }).ok, true)
+        assert.equal(__addTask(team, { id: 'k_00000092', subject: 'Bob 的活', assignee: BOB }).ok, true)
+        team.tasks.k_00000091.status = 'in_progress'
+        team.tasks.k_00000092.status = 'in_progress'
+        for (const id of [LEAD, ALICE, BOB, CAROL]) team.agents[id].sessionId = SESSION[id]
+      })
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_status', { agent: 'Alice', tasks: true })
+      assert.equal(result.ok, true, JSON.stringify(result))
+      assert.equal(result.agents.length, 1, '只返回她那一行')
+      assert.equal(result.agents[0].name, 'Alice')
+      assert.deepEqual(result.tasks.map((task) => task.id), ['k_00000091'], '★ 只有她的任务')
+      assert.equal(result.filteredAgent, ALICE)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 认不出的名字 → 明确拒绝（不静默返回全团队）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam()
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        for (const id of [LEAD, ALICE, BOB, CAROL]) team.agents[id].sessionId = SESSION[id]
+      })
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_status', { agent: '张三' })
+      assert.equal(result.ok, false)
+      assert.equal(result.code, 'unknown-agent')
+      assert.match(result.message, /没有叫「张三」/u)
+    } finally {
+      db.close()
+    }
+  })
+})
+
+// ===========================================================================
+// team_resume（P2 / 规格 §9.1）：halt 的另一半
+// ===========================================================================
+
+/**
+ * ## 这一节钉的是 halt 的另一半 —— 而那一半有个陷阱
+ *
+ * halt 把未完成的任务标成 `cancelled`，那是**终态**（`TRANSITIONS` 里没有出边）。
+ * 所以 resume 能恢复的是**团队级**三个字段（`halted` / `haltReason` / `phase`），
+ * **恢复不了**那些任务。回执必须说清这件事，否则模型会以为"resume 完原来的活会自己
+ * 回来"，而用户看到的是团队空了。
+ *
+ * 另一半：不能因为 resume 存在，就把 halt 写成"可逆" —— halt 丢掉的任务是真丢。
+ */
+describe('★ team_resume：把 halted 团队放开，但不假装能捡回被取消的活', () => {
+  test('★ halt → resume：团队重新接活，且取消掉的任务**不会**被复活', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const defs = leadTools(rt)
+
+      const first = await call(defs, 'team_delegate', { to: 'Alice', goal: '第一件事' })
+      assert.equal(first.result.ok, true, JSON.stringify(first.result))
+
+      const stopped = await call(defs, 'team_halt', { reason: '先停一下', confirm: true })
+      assert.equal(stopped.result.ok, true)
+
+      const halted = await onDisk(root)
+      assert.equal(halted.halted, true)
+      const cancelledIds = Object.values(halted.tasks)
+        .filter((task) => task.status === 'cancelled')
+        .map((task) => task.id)
+      assert.ok(cancelledIds.length > 0, `前置：halt 应该取消了任务，实际 ${JSON.stringify(Object.values(halted.tasks).map((task) => task.status))}`)
+
+      const refusedWhileHalted = await call(defs, 'team_delegate', { to: 'Alice', goal: '停着的时候' })
+      assert.equal(refusedWhileHalted.result.ok, false)
+      assert.equal(refusedWhileHalted.result.code, 'halted')
+
+      const resumed = await call(defs, 'team_resume', { reason: '继续做' })
+      assert.equal(resumed.result.ok, true, JSON.stringify(resumed.result))
+      assert.equal(resumed.result.alreadyRunning, false)
+      assert.match(resumed.result.message, /没有|重新派/u, '回执必须说清"取消掉的任务不会回来"')
+
+      const open = await onDisk(root)
+      assert.equal(open.halted, false, '★ 团队不再 halted')
+      assert.equal(open.phase, 'running')
+      assert.equal(open.haltReason, null, '★ haltReason 被清掉')
+      for (const id of cancelledIds) {
+        assert.equal(open.tasks[id].status, 'cancelled', `${id} 不该被 resume 复活`)
+      }
+
+      const after = await call(defs, 'team_delegate', { to: 'Alice', goal: '恢复后的新活' })
+      assert.equal(after.result.ok, true, `★ 恢复后必须能再派：${JSON.stringify(after.result)}`)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 本来就接活的团队 → 空操作，如实说 alreadyRunning', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const { result } = await call(leadTools(rt), 'team_resume', {})
+      assert.equal(result.ok, true)
+      assert.equal(result.alreadyRunning, true, '★ 不能假装做了什么')
+      assert.match(result.message, /本来/u)
+      const team = await onDisk(root)
+      assert.equal(team.halted, false)
+      assert.equal(team.phase, 'running')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 幂等：连调两次，第二次报 alreadyRunning', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const defs = leadTools(rt)
+      await call(defs, 'team_halt', { reason: '停', confirm: true })
+      const first = await call(defs, 'team_resume', { reason: '开' })
+      assert.equal(first.result.alreadyRunning, false)
+      const second = await call(defs, 'team_resume', {})
+      assert.equal(second.result.ok, true)
+      assert.equal(second.result.alreadyRunning, true)
+    } finally {
+      db.close()
+    }
+  })
+
+  test('★ 只有 Lead 能 resume：成员调用被拒，名册一个字节都不动', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      await mutateTeam(root, TEAM, (team) => {
+        for (const id of [LEAD, ALICE]) team.agents[id].sessionId = SESSION[id]
+      })
+      const { rt } = makeRt({ root, db })
+      const defs = leadTools(rt)
+      await call(defs, 'team_halt', { reason: '停', confirm: true })
+      const asAlice = await callAs(defs, 'team_resume', {}, SESSION[ALICE])
+      assert.equal(asAlice.result.ok, false, '★ 成员不是 Lead，不能开团队')
+      assert.equal((await onDisk(root)).halted, true, '★ 被拒之后名册没动')
+    } finally {
+      db.close()
+    }
+  })
+
+  test('resume 写一条 `resumed` 控制事件（面板的操作记录用它）', { timeout: TIMEOUT_MS }, async () => {
+    const { root, db } = await makeTeam({ members: ['Alice'], linkSessions: true })
+    try {
+      const { rt } = makeRt({ root, db })
+      const defs = leadTools(rt)
+      await call(defs, 'team_halt', { reason: '停', confirm: true })
+      await call(defs, 'team_resume', { reason: '继续' })
+      const { events } = await readEventsDetailed(root, TEAM)
+      const resumed = events.filter((event) => event.kind === 'control' && event.what === 'resumed')
+      assert.equal(resumed.length, 1, '★ 应当恰好一条 resumed 事件')
+      assert.equal(resumed[0].reason, '继续')
+      assert.equal(resumed[0].by, LEAD)
     } finally {
       db.close()
     }

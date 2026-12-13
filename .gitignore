@@ -89,3 +89,41 @@ plugins/dsh-whale-room/
 /docs/whale-world-*.png
 /docs/superpowers/specs/2026-11-28-whale-*.md
 
+
+# Cloned reference skill repos used for read-only ��� (web-clone �����۵�)�������
+.skills-ref/
+
+
+
+# 本地运行时产物（缓存/任务/校验/worktree），不入库
+.cache/
+.tasks/
+.verify/
+.worktrees/
+wf2.tmp.json
+*-storyboard.png
+
+
+# 合并前备份与临时调试脚本，不入库
+*.pre-merge-backup
+report15fix.cjs
+wf2.tmp.json
+
+# Probe and screenshot artefacts: regenerated per run, machine-specific.
+.probe-shots/
+plugins/*/.probe/
+
+# Editor / merge-tool backups (*.orig / *.rej). One of these once slipped in as
+# plugins/dsh-vyra-agent-team/lib/group.js.orig -- a 109 KB stale copy that was
+# nearly committed as source.
+*.orig
+*.rej
+# 根目录探针脚本（.probe/*.mjs）与专家路由遥测样本：都是本机运行时状态，不入库。
+/.probe/
+/.expert-routing/
+
+# 一次性对照实验（e2e-bisect：逐步改动一个字段、看 backend edit 卡在哪；
+# e2e-backend-probe：单点探测）。它们记录的是"当时试到哪一步"，
+# 结论已经进 worker.py 与 e2e-matrix.py，脚本本身不入库。
+plugins/vyra-xianyu-delivery/test/e2e-bisect.py
+plugins/vyra-xianyu-delivery/test/e2e-backend-probe.py

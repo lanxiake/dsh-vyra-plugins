@@ -97,7 +97,7 @@ function oneLine(value, max) {
  * @param {object[]} [input.busyTasks] - 这个 Bot **其它**正在跑的任务
  * @returns {string} 身份文本；拿不到 Bot 时返回**空串**（宁可不说话，也不编一个身份）
  */
-export function identityFor({ bot, task, busyTasks = [] } = {}) {
+export function identityFor({ bot, task, busyTasks = [], now = Date.now() } = {}) {
   if (bot === null || typeof bot !== 'object' || !filled(bot.name)) return ''
 
   const lines = ['# Your identity']
@@ -118,13 +118,55 @@ export function identityFor({ bot, task, busyTasks = [] } = {}) {
   if (others.length > 0) {
     lines.push('', '## Other work you have in flight right now', BUSY_HINT)
     for (const item of others.slice(0, BUSY_LIMIT)) {
-      const status = filled(item.status) ? `（${item.status}）` : ''
-      lines.push(`- ${item.id}「${oneLine(item.subject, SUBJECT_MAX)}」${status}`)
+      /**
+       * ★ 每条带三样（P2 / M2）：状态、**谁派的**、**多久没动**。
+       *
+       * 只有 id + 标题时，模型知道"我手上还有一条 k_x「拆接口」"，但答不出用户问的
+       * "这三条分别是谁给我的、卡在哪一条"（用户 2026-12-05）。
+       *
+       * 派活人用名字而不是 id（模型要能对人说话）；读不到名字时退回 id，**不编**。
+       * 时间只在 `updatedAt` 是有限数时显示 —— 没有就省略，不显示 "NaN 分钟前"。
+       */
+      const marks = []
+      if (filled(item.status)) marks.push(item.status)
+      if (filled(item.dispatchedBy)) marks.push(`由 ${oneLine(item.dispatchedBy, NAME_MAX)} 派`)
+      const age = ageTextOf(item.updatedAt, now)
+      if (age !== '') marks.push(age)
+      const suffix = marks.length === 0 ? '' : `（${marks.join('，')}）`
+      lines.push(`- ${item.id}「${oneLine(item.subject, SUBJECT_MAX)}」${suffix}`)
     }
     if (others.length > BUSY_LIMIT) lines.push(`- …还有 ${others.length - BUSY_LIMIT} 条`)
   }
 
   return lines.join('\n')
+}
+
+/** 派活人名字最多显示多少字（名字本身可能很长，截断比撑爆提示词好）。 */
+const NAME_MAX = 24
+
+/**
+ * "多久没动了"的人话（`5 分钟前` / `2 小时前`）。
+ *
+ * 只在 `updatedAt` 是有限数时给；否则返回空串 —— 调用方据此**整段省略**，
+ * 不显示 `NaN 分钟前` 或 `0 分钟前`（后者会让模型以为刚刚动过）。
+ *
+ * 纯函数：`now` 由调用方给，便于测试（与 `identityFor` 的"不掺时间"纪律的**例外**：
+ * 这一句本来就是"多久没动"，不掺时间就没有意义。所以把 `now` 做成显式入参，
+ * 同一个 now 仍然给出同一个答案）。
+ *
+ * @param {unknown} at
+ * @param {number} [now]
+ * @returns {string}
+ */
+export function ageTextOf(at, now = Date.now()) {
+  if (typeof at !== 'number' || !Number.isFinite(at)) return ''
+  if (!Number.isFinite(now) || now < at) return ''
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return ''
+  if (minutes < 60) return `${minutes} 分钟前`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours} 小时前`
+  return `${Math.floor(hours / 24)} 天前`
 }
 
 /**

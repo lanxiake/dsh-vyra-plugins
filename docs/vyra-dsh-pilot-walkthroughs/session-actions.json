@@ -1,0 +1,16 @@
+{
+  "name": "session fork + cancel on a live turn",
+  "stopOnFail": false,
+  "steps": [
+    { "action": "session.create", "capture": "sid=sessionId", "label": "create" },
+    { "action": "session.rename", "args": { "sessionId": "$sid", "title": "pilot 回合验证" }, "label": "rename" },
+    { "action": "session.selectModel", "args": { "sessionId": "$sid", "provider": "ydy-ds", "model": "deepseek-v4.1-flash-1017" }, "label": "selectModel" },
+    { "action": "session.prompt", "args": { "sessionId": "$sid", "content": "Reply with exactly: FORK-BASE-OK" }, "label": "prompt to create a turn" },
+    { "action": "session.wait", "args": { "sessionId": "$sid", "timeoutMs": 120000 }, "label": "wait for the turn" },
+    { "action": "session.fork", "args": { "sessionId": "$sid" }, "capture": "fid=sessionId", "label": "fork after a completed turn" },
+    { "action": "session.prompt", "args": { "sessionId": "$sid", "content": "count slowly from 1 to 100" }, "label": "start a long turn" },
+    { "action": "session.cancel", "args": { "sessionId": "$sid" }, "label": "cancel it mid-flight" },
+    { "action": "session.state", "args": { "sessionId": "$sid" }, "label": "state after cancel" },
+    { "action": "session.events", "args": { "sessionId": "$sid" }, "label": "events after cancel" }
+  ]
+}

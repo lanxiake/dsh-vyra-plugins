@@ -1,6 +1,6 @@
 # P1 实施计划：三源融合（AGENT 管理 · DS-BOT · AGENT 团队）
 
-> 日期：2026-12-02 ｜ 状态：**待批准，批准前不动 `lib/client/**` 与 `lib/**` 的业务代码**
+> 日期：2026-12-02 ｜ 状态：**部分落地：T5（任务 DAG）已做；T1/T2/T3/T4/T6/T7 未做；T8 部分**
 > 原型：[2026-12-02-agent-team-fusion-prototype.md](../prototypes/2026-12-02-agent-team-fusion-prototype.md)
 > 规格：[2026-12-01-dsh-vyra-agent-team-design.md](../specs/2026-12-01-dsh-vyra-agent-team-design.md) §11.3（P1 原条目）
 > 已完成的前置：P1-a（普通会话 = 团队 Lead），提交 `0039f003`
