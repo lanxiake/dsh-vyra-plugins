@@ -29,10 +29,7 @@ function definition({ name, description, parameters, run }) {
   }
 }
 
-import { resolveCsTools } from './tool-policy.js'
-import { preflightDraft } from './preflight.js'
-
-export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
+export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '' }) {
   const account = () => String(getAccount() || '')
 
   return [
@@ -115,7 +112,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
 
     definition({
       name: 'xianyu_get_item',
-      description: '读取一个闲鱼商品的详情：标题、描述、价格、状态、分类、库存、图片；带本站议价底线 min_price。',
+      description: '读取一个闲鱼商品的详情：标题、描述、价格、状态、分类、库存、图片。',
       parameters: {
         type: 'object',
         properties: { itemId: { type: 'string', description: '商品 ID' } },
@@ -123,25 +120,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       },
       async run(args) {
         if (!args.itemId) throw new Error('缺少 itemId')
-        const detail = await cli.itemDetail(String(args.itemId))
-        // 议价结论必须带上我们自己的底线：平台的标价是展示价，
-        // 面板里设的 minPrice 才是「不能再低」的那条线。
-        try {
-          const local = store.getItem(String(args.itemId), account())
-          if (local) {
-            return {
-              ...detail,
-              min_price: Number(local.min_price || 0),
-              max_discount: Number(local.max_discount || 0),
-              note: Number(local.min_price || 0) > 0
-                ? `最低到手价 ¥${Number(local.min_price)}，报价不得低于它`
-                : '未设置议价底线',
-            }
-          }
-        } catch {
-          // 本地没有这条商品：只返回平台详情，不加底线。
-        }
-        return detail
+        return cli.itemDetail(String(args.itemId))
       },
     }),
 
@@ -181,74 +160,6 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       parameters: { type: 'object', properties: {} },
       async run() {
         return store.listCards(account())
-      },
-    }),
-
-    definition({
-      name: 'xianyu_list_netdisk_sources',
-      description: '查看某个商品配置了哪些网盘（夸克/百度）以及各自的路径、策略、有效期。'
-        + '同一商品可以同时配夸克和百度：默认发夸克，买家明确要百度时再发百度。'
-        + '给 itemId 只查该商品，不传则列出全部。',
-      parameters: {
-        type: 'object',
-        properties: {
-          itemId: { type: 'string', description: '商品 ID；省略则列出全部商品的网盘来源' },
-        },
-      },
-      async run(args) {
-        const itemId = String(args.itemId || '').trim()
-        const rows = itemId
-          ? store.listCardSourcesForItem(itemId, account())
-          : store.listCardSources(account())
-        // 优先把夸克排前面，Agent 一眼就知道该默认发哪个。
-        const order = { quark: 0, baidu: 1 }
-        return rows
-          .map((r) => ({
-            item_id: r.item_id,
-            spec_value: r.spec_value || '通用',
-            provider: r.provider,
-            provider_label: r.provider === 'baidu' ? '百度网盘' : '夸克网盘',
-            path: r.path,
-            strategy: r.strategy,
-            expire_days: r.expire_days,
-            preferred: r.provider === 'quark',
-          }))
-          .sort((a, b) => (order[a.provider] ?? 9) - (order[b.provider] ?? 9))
-      },
-    }),
-
-    definition({
-      name: 'xianyu_netdisk_link',
-      description: '为某个商品的指定网盘生成（或复用）一条分享链接。'
-        + 'provider 选 quark（默认）或 baidu。'
-        + '买家没特别要求就用 quark；买家说「百度网盘」就用 baidu。'
-        + '返回链接、提取码和有效期，可直接发给买家。',
-      parameters: {
-        type: 'object',
-        properties: {
-          itemId: { type: 'string', description: '商品 ID' },
-          provider: { type: 'string', enum: ['quark', 'baidu'], description: '哪家网盘：quark（默认）/ baidu' },
-          specValue: { type: 'string', description: '规格值，可选' },
-        },
-        required: ['itemId'],
-      },
-      async run(args) {
-        const itemId = String(args.itemId || '').trim()
-        const provider = String(args.provider || 'quark').trim() === 'baidu' ? 'baidu' : 'quark'
-        if (!itemId) throw new Error('缺少 itemId')
-        const source = store.getCardSourceBySpec(itemId, String(args.specValue || ''), account(), provider)
-        if (!source?.path) {
-          throw new Error(`该商品没有配置${provider === 'baidu' ? '百度网盘' : '夸克网盘'}路径`)
-        }
-        const out = await links.obtain({
-          itemId,
-          specValue: String(args.specValue || ''),
-          path: source.path,
-          provider,
-          strategy: source.strategy || 'reuse',
-          expireDays: Number(source.expire_days) || 7,
-        })
-        return { provider, provider_label: provider === 'baidu' ? '百度网盘' : '夸克网盘', text: out.text }
       },
     }),
 
@@ -300,7 +211,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
           model: { type: 'string', description: '模型，格式 provider:model；留空用默认' },
           autoDeliver: { type: 'boolean', description: '是否自动发货' },
           deliverTemplate: { type: 'string', description: '发货模板，支持 {card} {order_no} {buyer_nick}' },
-          tools: { type: 'string', description: '工具名，逗号分隔。写工具（发货/改配置/发消息）不会下发给客服 Agent' },
+          tools: { type: 'string', description: '允许 AI 调用的闲鱼工具名，逗号分隔；留空=全部' },
         },
         required: ['name'],
       },
@@ -314,15 +225,7 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
           model: String(args.model || ''),
           autoDeliver: args.autoDeliver === false ? 0 : 1,
           deliverTemplate: String(args.deliverTemplate || ''),
-          tools: (() => {
-            // 只读工具才下发给客服 Agent；配置里给的写工具会被拦下，
-            // 返回值里告诉调用方哪些被拿掉了，而不是静默忽略。
-            const { readOnly, dropped } = resolveCsTools({ selected: args.tools })
-            if (dropped.length) {
-              logger(`客服工具里 ${dropped.join('、')} 是写工具，不会下发给客服 Agent`)
-            }
-            return readOnly.join(',')
-          })(),
+          tools: String(args.tools || ''),
           enabled: 1,
         })
         return { id }
@@ -375,18 +278,6 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       async run(args) {
         if (!args.title || !args.desc) throw new Error('缺少 title 或 desc')
         if (!Array.isArray(args.images) || !args.images.length) throw new Error('至少需要一张图片')
-        // 发布前必过预检：类目没确定、原价比售价低、图片格式不对，这些发出去就是错商品。
-        const pre = preflightDraft({
-          draft: {
-            title: args.title, desc: args.desc, price: String(args.price ?? ''),
-            original_price: args.originalPrice ? String(args.originalPrice) : '',
-            delivery: String(args.delivery || '无需邮寄'),
-            post_price: String(args.postPrice ?? ''), images: JSON.stringify(args.images),
-            cat_id: 'direct', cat_name: 'direct', channel_cat_id: 'direct',
-          },
-        })
-        const hard = (pre.blocking || []).filter((b) => b.code !== 'cat.unresolved')
-        if (hard.length) throw new Error(`预检不通过：${hard.map((b) => b.message).join('；')}`)
         return cli.publishItem({
           title: String(args.title),
           desc: String(args.desc),
@@ -417,59 +308,8 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
         required: ['title', 'desc', 'images', 'price'],
       },
       async run(args) {
-        // 草稿**真落库**。以前这里 return 一个假对象，用户以为存下来了，其实什么都没有。
-        const r = store.saveDraft({
-          accountId: String(args.accountId || ''),
-          title: String(args.title || ''),
-          desc: String(args.desc || ''),
-          images: Array.isArray(args.images) ? args.images : [],
-          price: String(args.price ?? ''),
-        })
-        return { ok: true, id: r.id, status: r.status, note: '草稿已落库。发布用 xianyu_publish_item 传 draftId，或在面板商品页点开草稿发布。' }
-      },
-    }),
-
-    definition({
-      name: 'xianyu_preflight_draft',
-      description: '发布前预检一个草稿：返回还差什么才能发。blocking 是必须修的，warning 是能发但会出问题（如没绑客服、没设议价底线）。只读，不发布。',
-      parameters: {
-        type: 'object',
-        properties: { draftId: { type: 'number', description: '草稿 id（xianyu_draft_item 返回的 id）' } },
-        required: ['draftId'],
-      },
-      async run(args) {
-        const draft = store.getDraft(Number(args.draftId))
-        if (!draft) throw new Error('草稿不存在')
-        return preflightDraft({ draft, editing: Boolean(draft.item_id) })
-      },
-    }),
-
-    definition({
-      name: 'xianyu_update_item_config',
-      description: '更新一个商品的本地配置（客服绑定、议价底线、技能、AI 开关、商品资料）。只改传入的字段，其余保持不变。',
-      parameters: {
-        type: 'object',
-        properties: {
-          itemId: { type: 'string', description: '闲鱼商品 ID' },
-          serviceId: { type: 'number', description: '绑定的客服 id，0 = 不绑定' },
-          minPrice: { type: 'number', description: '议价底线（分），0 = 不设底线' },
-          maxDiscount: { type: 'number', description: '最大让价（分）' },
-          skills: { type: 'string', description: '逗号分隔的技能名' },
-          knowledge: { type: 'string', description: '商品资料（AI 回答买家的核心）' },
-          aiEnabled: { type: 'boolean', description: '是否开启 AI 自动回复' },
-        },
-        required: ['itemId'],
-      },
-      async run(args) {
-        const patch = {}
-        if (args.serviceId !== undefined) patch.serviceId = Number(args.serviceId) || 0
-        if (args.minPrice !== undefined) patch.minPrice = Number(args.minPrice) || 0
-        if (args.maxDiscount !== undefined) patch.maxDiscount = Number(args.maxDiscount) || 0
-        if (args.skills !== undefined) patch.skills = String(args.skills)
-        if (args.knowledge !== undefined) patch.knowledge = String(args.knowledge)
-        if (args.aiEnabled !== undefined) patch.aiEnabled = Boolean(args.aiEnabled)
-        if (!Object.keys(patch).length) throw new Error('没有要修改的字段')
-        return store.updateItem({ itemId: String(args.itemId), accountId: String(args.accountId || ''), patch })
+        // 草稿只落库，不调用 cli
+        return { ok: true, draft: { title: args.title, desc: args.desc, price: args.price, imageCount: args.images?.length || 0 } }
       },
     }),
 

@@ -17,12 +17,6 @@ import {
 } from './chat-meta.js'
 
 const NOISE_SESSION_TYPES = new Set([6, 23, 25, 62]) // 互动消息/热门活动/精选/交易消息
-// 平台侧的会话：推广号、机器人、系统通知一律不当买家处理。
-const SYSTEM_SESSION_PATTERNS = [
-  /闲鱼无忧卖/, /闲鱼小助手/, /卖家小助手/, /客服小蜜/, /官方客服/,
-  /通知消息/, /闲鱼精选/, /热门活动/, /互动消息/, /交易消息/, /系统消息/,
-  /安全中心/, /芝麻信用/, /阿里旺旺/, /消息助手/,
-]
 const DAY = 86400000
 
 /** 闲鱼流控 / 限流的表现（可能出现在 message 里，也可能只在 stderr 里）。 */
@@ -33,22 +27,13 @@ export function isFlowControlError(err) {
   return FLOW_CONTROL.test(text)
 }
 
-/**
- * 系统会话（公众号、活动、通知、平台推广号）一律不参与回复，也不挂工作区。
- *
- * 以前只挡了通知消息/闲鱼精选这类固定名字，像「闲鱼无忧卖」这种平台推广号
- * 仍会走进回复链路——它没有商品、没有订单，却被当成买家去作答。
- * 这里把「平台侧会话」整体归入噪音，宁可漏判也不误回。
- */
+/** 系统会话（公众号、活动、通知）不参与「未读补扫」，否则会淹没真实买家。 */
 export function isNoiseSession(session) {
   if (!session) return true
   const type = Number(session.session_type)
   if (NOISE_SESSION_TYPES.has(type)) return true
-  const nick = String(session.peer_nick || '').trim()
-  // 昵称暂时为空不代表是系统会话（很多真实买家首登时没有昵称，
-  // 昵称要等 user.query 补全）。留给 isJunkNick 去判，这里不据此定性。
-  if (!nick) return false
-  return SYSTEM_SESSION_PATTERNS.some((re) => re.test(nick))
+  const nick = String(session.peer_nick || '')
+  return /通知消息|闲鱼精选|卖家小助手|热门活动|互动消息|交易消息/.test(nick)
 }
 
 /**
@@ -80,8 +65,6 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   let cooldownUntil = 0
   let backoffLevel = 0
   let lastRequestAt = 0
-  // 系统会话上次拉取时间：防止「未读一直不清零」导致每轮都去拉历史。
-  const noiseFetchAt = {}
   let lastComplete = null
   const BACKOFF_MS = [5, 10, 20, 30].map((m) => m * 60 * 1000)
   // 同类请求的最小间隔：会话列表 30 秒内不重复拉。
@@ -118,11 +101,8 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
    * 不做翻页：fetch-num 越大越容易触发流控。
    * worker 现在会把 flow_controlled / im_error 一并带回来，优先采信它。
    */
-  async function fetchSessions({ limit = 50 } = {}) {
-    // 实测这台账号：50 稳定返回（能拿到全部 49 个会话）；60/100 会被限流失败。
-    // 之前一刀切降到 20 是错的——那会把第 20 名之后的会话整个挡在外面，
-    // 新买家很容易排不进来。
-    const fetchNum = Math.max(10, Math.min(Number(limit) || 50, 50))
+  async function fetchSessions({ limit = 60 } = {}) {
+    const fetchNum = Math.max(10, Math.min(Number(limit) || 60, 100))
     const read = (data) => {
       const got = (data && data.sessions) || []
       const flagged = Boolean(data && data.flow_controlled)
@@ -183,16 +163,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const existingNick = isJunkNick(existing?.peer_nick, existing?.item_title || itemTitle)
         ? ''
         : String(existing?.peer_nick || '')
-      // 谁优先：**库里已有的通名优先于平台给的打码名**。
-      //
-      // 平台会话列表返回的是脱敏淘宝昵称（「历***蛋」），完整昵称只有在消息
-      // 记录里才拿得到，我们已经落库了。以前写成 usableNick || existingNick，
-      // 每次同步都用打码名把手里的真名盖回去——修好一次掉一次，
-      // 用户看到的就是「会话名一直是历***蛋」。
-      const hasMask = (n) => String(n || '').includes('*')
-      const peerNick = (existingNick && !hasMask(existingNick))
-        ? existingNick
-        : (usableNick || existingNick)
+      const peerNick = usableNick || existingNick
       // 平台给的 last_msg 也可能是噪音文案（和 peer_nick 同源），那种就不要覆盖已有预览。
       // 这里用「预览噪音」判定而不是昵称判定：订单状态这类文案当预览正好。
       const platformPreview = String(s.last_msg || '').trim()
@@ -203,16 +174,10 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
         cid,
         accountId: accountId(),
         peerNick,
-        // 平台这次没给就**保留已有的**，不要用空值覆盖。
-        // 以前是 String(s.peer_user_id || '')，平台某次返回空就把库里原本
-        // 正确的 buyer id / item_id 冲掉了——「大肥鱼表情包」那条会话的
-        // item_id 就是这么丢的，客服页因此查不到它的对话记录。
-        peerUserId: String(s.peer_user_id || existing?.peer_user_id || ''),
-        itemId: String(s.item_id || existing?.item_id || ''),
+        peerUserId: String(s.peer_user_id || ''),
+        itemId: String(s.item_id || ''),
         itemTitle,
         sessionType: Number(s.session_type) || 0,
-        // 系统会话（评价消息 / 热门活动 / 互动消息）：面板上要看得见，但要标出来「不用回」。
-        system: isNoiseSession(s),
         unread: Number(s.unread) || 0,
         ts: Number(s.ts) || 0,
         lastMsg: usablePreview,
@@ -274,7 +239,7 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
   async function sync({ limit = 60, historyLimit = 30, reply = false, force = false } = {}) {
     if (!force && Date.now() < cooldownUntil) {
       return {
-        total: 0, scanned: 0, messages: 0, replied: 0, errors: [],
+        total: 0, scanned: 0, messages: 0, replied: 0,
         cooling: true, complete: false,
         cooldownSeconds: Math.round((cooldownUntil - Date.now()) / 1000),
       }
@@ -283,8 +248,6 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     const { sessions, complete, flowControlled, degraded, fallbackReason } = await fetchSessions({ limit })
     const stats = {
       total: sessions.length, scanned: 0, messages: 0, replied: 0,
-      // 逐会话的失败原因：scanned>0 但 replied=0 时，光看数字查不出卡在哪。
-      errors: [],
       full: needsFullSync(), complete: Boolean(complete), flowControlled: Boolean(flowControlled),
       // 降级标记：消息通道本身没问题，但会话列表走了备用路径，可能不全。
       degraded: Boolean(degraded), fallbackReason: String(fallbackReason || ''),
@@ -298,10 +261,6 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
     saveSessions(sessions)
 
     const targets = []
-    // 过滤原因计数：总数为 29 而 targets 为空时必须能看出是哪条规则挡的。
-    const noiseTargets = []
-    let noiseSkipped = 0
-    const sampleSkipped = []
     for (const s of sessions) {
       const cid = String(s.session_id || '')
       if (!cid) continue
@@ -310,24 +269,11 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       const seen = Number(state?.last_ts || 0)
       const isNew = !seen || (ts && ts > seen)
       const hasUnread = Number(s.unread) > 0
-      // 系统会话（评价消息 / 热门活动 / 互动消息 / 平台推广号）：
-      // **要能看见，但绝不回复**。以前这里直接 continue，连库都不写，
-      // 于是「评价消息」这类通知在面板上永远看不到。
-      // 现在收进 noiseTargets：只拉历史、只入库，不进回复链路。
-      if (isNoiseSession(s)) {
-        noiseSkipped += 1
-        if (sampleSkipped.length < 3) sampleSkipped.push(`noise:${cid}:${String(s.peer_nick || '').slice(0, 8)}:t${s.session_type}`)
-        // 有未读或时间更新才拉，避免每轮都去打一遍平台。
-        // 另外每个 cid 5 分钟冷却：系统会话的未读数经常长期不清零，
-        // 光靠 unread 会每轮都去拉一次。
-        const cooled = Date.now() - Number(noiseFetchAt[cid] || 0) > 5 * 60 * 1000
-        if ((isNew || hasUnread) && cooled) noiseTargets.push({ cid, ts })
-        continue
-      }
       // 「库里最后一条是买家发的、且没处理过」也要补：插件重启后 ts 没变，
       // 只靠 isNew 会永久漏掉重启期间进线的消息（2026-12-02 事故）。
-      const pendingReply = reply && hasUnansweredBuyer(store, cid, accountId())
-      if (!force && !isNew && !hasUnread && !pendingReply) { if (sampleSkipped.length < 3) sampleSkipped.push(`stale:${cid}:new=${isNew}:unread=${hasUnread}:pend=${pendingReply}`); continue }
+      const pendingReply = reply && !isNoiseSession(s) && hasUnansweredBuyer(store, cid, accountId())
+      if (!force && !isNew && !hasUnread && !pendingReply) continue
+      if (isNoiseSession(s) && !reply) continue
       targets.push(s)
     }
 
@@ -351,39 +297,10 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       }
     }
 
-    // 记下 targets 的大小：total>0 而 scanned=0 时，唯一的解释就是这里为空。
-    // 之前只报 scanned，看不出是「拉不到」还是「被过滤光」，白查了好几轮。
-    stats.targetCount = targets.length
-    // 额外把「为什么被过滤」的计数带出去：41 个非噪音却 0 个 target，
-    // 只能是循环里的判定和预期不一致，必须有数字可对照。
-    stats.noiseCount = noiseSkipped
-    stats.debugSample = sampleSkipped.slice(0, 3)
-
-    // 系统会话（评价消息 / 热门活动 / 互动消息）：只拉历史入库，**不回复、不推进回复水位**。
-    // 面板上要能点开看到内容——买家问「我评价了怎么还没返现」时，卖家得能翻到那条通知。
-    stats.noiseScanned = 0
-    for (const t of noiseTargets) {
-      try {
-        await throttle()
-        const history = await im.history(t.cid, 20)
-        if (Array.isArray(history) && history.length) {
-          saveMessages(t.cid, history)
-          stats.noiseScanned += 1
-        }
-        noiseFetchAt[t.cid] = Date.now()
-        store.setChatState(t.cid, { accountId: accountId(), lastTs: t.ts || Date.now() })
-      } catch (err) {
-        // 系统会话拉不到不影响主流程，更不该进冷却。
-        log(`noise history ${t.cid} failed: ${String(err?.message || err).slice(0, 100)}`)
-      }
-    }
-
     for (const s of targets) {
       const cid = String(s.session_id || '')
       stats.scanned += 1
       let history = []
-      // 记下来第一个真正要处理的会话，便于确认「targets 非空」这件事。
-      if (!stats.firstCid) stats.firstCid = cid
       try {
         await throttle()
         history = await im.history(cid, historyLimit)
@@ -401,37 +318,19 @@ export function createChatSync({ store, im, cli, account = () => '', log = () =>
       if (saveMessages(cid, history)) stats.messages += 1
       // 用消息反查真实昵称与预览：平台在这两个字段上会说谎。
       if (history.length) refreshMetaFromMessages(cid, history, s)
-      // 水位推进的时机很关键：**回复成功之后才推进**。
-      //
-      // 以前是「先推进水位、再尝试回复」。只要这一轮回复失败（模型空回复、
-      // 超时、被限流、发送失败），这条买家消息就永久落在水位线以下，
-      // 下一轮再也不会被扫到——买家眼里就是「发了消息没人理」。
-      // 现场：69971965440 在 19:53 发的「你好」就是这么丢的。
-      let advanced = false
-      const advance = () => {
-        if (advanced) return
-        advanced = true
-        store.setChatState(cid, {
-          accountId: accountId(),
-          lastTs: Number(s.ts) || Date.now(),
-          lastMessageId: String(s.message_id || ''),
-        })
-      }
+      // 只有真的拿到历史才推进这条会话的水位。
+      store.setChatState(cid, {
+        accountId: accountId(),
+        lastTs: Number(s.ts) || Date.now(),
+        lastMessageId: String(s.message_id || ''),
+      })
       if (reply && typeof handleConversation === 'function' && !isNoiseSession(s)) {
         try {
           await handleConversation(cid, history, s)
           stats.replied += 1
-          advance()
         } catch (err) {
           log(`handle conversation ${cid} failed: ${err?.message || err}`)
-          // 处理失败**不推进水位**，下一轮还会再扫到同一条并重试。
-          // 但要知道这是有意为之：不推进才有重试机会；一旦推进就永久丢消息。
-          stats.errors.push(`${cid}: ${String(err?.message || err).slice(0, 120)}`)
         }
-      } else {
-        // 这一轮不负责回复（reply=false 的手动刷新、或系统会话）：
-        // 只做镜像，水位照常推进，否则每轮都重复拉同一批历史。
-        advance()
       }
     }
 

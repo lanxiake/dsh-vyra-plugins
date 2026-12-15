@@ -8,20 +8,13 @@
         blockZeroAmount: true
         sendIntervalMs: 60000
         chatPollSeconds: 15
-        # 常驻监听会和 CLI 调用抢 IM 连接，靠轮询即可；实际生效值以库里的 watch.enabled 为准。
-        watchEnabled: false
+        watchEnabled: false   # 常驻监听会和 CLI 调用抢 IM 连接，默认靠轮询
         ai:
-          # AI 客服开关的唯一真源。买家消息要不要回、要不要拉起 DSH agent 会话，
-          # 只看这里；以前库里还有一条 ai.enabled 能独立生效，两边打架时
-          # 「面板显示已开启、实际一条都不回」，那一套已经删掉了。
-          enabled: true
+          enabled: false
           mode: dsh            # dsh = 用 DSH 的 agent；api = 直连 OpenAI 兼容接口
           agentPreset: ''      # Agent Manager 里创建的 agent id；留空用默认
           provider: ''         # 留空用 profile 默认模型
-          model: ''            # 建议显式指定，空着会跟随 profile 默认（见下方说明）
+          model: ''
           skillsDir: ''        # 默认 ~/.dsh/skills
-          # 额外的技能目录，逗号分隔。技能散落在各项目仓库里时用这个，
-          # 不必复制进 ~/.dsh/skills（复制会两份不同步）。
-          extraSkillDirs: 'C:\myself\projects\my\open-source\wechat-assistant\.claude\skills'
           cooldownSeconds: 8
           maxRepliesPerChat: 8
