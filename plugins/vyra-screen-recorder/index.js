@@ -1745,8 +1745,15 @@ async function handleReveal(req, res) {
   }
   try {
     const info = await stat(full)
-    const args = info.isDirectory() ? [full] : ['/select,' + full]
-    const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsHide: true })
+    // explorer 的 /select, 只认「/select,"路径"」这一种写法。以前把整个参数
+    // 交给 Node 自动加引号，会变成 "/select,C:\...\Vyra Screen Recorder\x.mp4"
+    // —— 开关和路径一起被括起来，explorer 解析不了，于是点了没有任何反应。
+    // 目录直接开，路径整体加引号没有问题。
+    const child = info.isDirectory()
+      ? spawn('explorer.exe', [full], { detached: true, stdio: 'ignore', windowsHide: true })
+      : spawn('explorer.exe', ['/select,"' + full + '"'], {
+        detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true,
+      })
     child.unref()
     sendJson(res, 200, { ok: true, path: full })
   } catch (error) {

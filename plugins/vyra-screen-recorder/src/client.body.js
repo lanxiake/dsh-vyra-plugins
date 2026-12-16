@@ -843,10 +843,13 @@ window.__ModuleLoader__.load({
       } else if (choice && choice.type === 'monitor' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
         origin = { type: 'monitor', ...preset, name: choice.name }
-      } else if (virtual) {
+      } else if (choice && choice.type === 'desktop' && virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
         origin = { type: 'region', ...preset }
       }
+      // choice.type === 'region'（点「框选」）：**不给预置选区**。以前这里也
+      // 预置整屏，浮层一打开就像"已经框住了整个屏幕"，用户再按回车就把整屏
+      // 确认掉了。和 QQ 一样，框选进来是空选区，直接拖。
       const rect = await pickRegionNative(preset)
       if (!rect) return
       const source = origin && sameRect(rect, preset) ? origin : { type: 'region', ...rect }
@@ -875,9 +878,10 @@ window.__ModuleLoader__.load({
       let preset = null
       if (choice && (choice.type === 'window' || choice.type === 'monitor') && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-      } else if (virtual) {
+      } else if (choice && choice.type === 'desktop' && virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
       }
+      // 截图点「框选」同样不给预置：空选区进来，直接拖。
       const rect = await pickRegionNative(preset)
       if (!rect) return
       await openShotEditor(rect)
@@ -1965,9 +1969,16 @@ window.__ModuleLoader__.load({
     }
 
     async function reveal(pathValue) {
+      if (!pathValue) {
+        toast(L('还没有可打开的路径。先保存一次设置，宿主才能确定目录。', 'Nothing to open yet. Save settings once so the host knows the folder.'), { kind: 'error' })
+        return
+      }
       try {
-        await fetch(PREFIX + '/reveal?path=' + encodeURIComponent(pathValue), { cache: 'no-store' })
-      } catch { /* ignore */ }
+        await apiJson('/reveal?path=' + encodeURIComponent(pathValue))
+      } catch (error) {
+        // 以前这里把错误吞掉了，按钮点了没反应也不知道为什么。
+        toast(L('打开失败：', 'Could not open: ') + friendly(error), { kind: 'error' })
+      }
     }
 
     /**
@@ -2480,7 +2491,15 @@ window.__ModuleLoader__.load({
             h('div', { className: 'vsr-bar' }, h('div', { className: 'vsr-bar-fill', style: { width: Math.round(convertProgress * 100) + '%' } }))) : null,
           files.length === 0
             ? h('div', { className: 'vsr-empty' }, L('这里还没有文件。', 'No files yet.'))
-            : h('div', { className: 'vsr-file-list' }, ...files.map(file => h('div', { className: 'vsr-file-row', key: file.path },
+            : h('div', { className: 'vsr-file-list' }, ...files.map(file => h('div', {
+              className: 'vsr-file-row',
+              key: file.path,
+              // 整行可点：用户直觉是"点这一行就打开"，不该逼着他去找右边的小按钮。
+              onClick: event => {
+                if (event && event.target && typeof event.target.closest === 'function' && event.target.closest('button')) return
+                void reveal(file.path)
+              },
+            },
               h('span', { className: 'vsr-file-kind' + (file.kind === 'image' ? ' vsr-file-kind-image' : '') }, file.kind === 'image' ? L('截图', 'Image') : L('录屏', 'Video')),
               h('span', { className: 'vsr-file-name', title: file.path }, file.name),
               h('span', { className: 'vsr-file-meta' }, formatBytes(file.size) + ' · ' + formatDate(file.mtime)),
@@ -3819,7 +3838,8 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-filter { border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
 .vsr-filter-on { border-color: var(--dsw-alias-brand-primary, #1677ff); color: var(--dsw-alias-brand-primary, #1677ff); background: rgba(22,119,255,.1); }
 .vsr-file-list { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow: auto; }
-.vsr-file-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.07)); font-size: 12px; }
+.vsr-file-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.07)); font-size: 12px; cursor: pointer; }
+.vsr-file-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04)); }
 .vsr-file-kind { flex: none; min-width: 36px; padding: 2px 6px; border-radius: 5px; background: rgba(22,119,255,.12); color: #1677ff; text-align: center; font-size: 11px; }
 .vsr-file-kind-image { background: rgba(46,164,79,.14); color: #2ea44f; }
 .vsr-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

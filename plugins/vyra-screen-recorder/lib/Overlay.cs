@@ -220,10 +220,12 @@ public sealed class PickerForm : LayeredForm
     private const int DimAlpha = 96;
     private static readonly Color Accent = Color.FromArgb(255, 74, 163, 255);
 
-    private Point _start;
-    private Point _current;
-    private bool _dragging;
+    private Rectangle _sel = Rectangle.Empty;
     private bool _hasSelection;
+    private string _zone = string.Empty;   // '' | new | move | nw…se
+    private Point _origin;
+    private Rectangle _startRect;
+    private Point _grab;
 
     public Rectangle Selection = Rectangle.Empty;
     public bool Cancelled = true;
@@ -235,8 +237,7 @@ public sealed class PickerForm : LayeredForm
         KeyPreview = true;
         if (preset.Width > 0 && preset.Height > 0)
         {
-            _start = new Point(preset.Left, preset.Top);
-            _current = new Point(preset.Right, preset.Bottom);
+            _sel = new Rectangle(preset.Left - area.Left, preset.Top - area.Top, preset.Width, preset.Height);
             _hasSelection = true;
         }
         // 测试/排障用的钩子：设了就直接取消，便于在无人值守时验证管线。
@@ -249,7 +250,7 @@ public sealed class PickerForm : LayeredForm
         else if (Environment.GetEnvironmentVariable("VSR_OVERLAY_AUTOCONFIRM") == "1"
             && preset.Width > 0 && preset.Height > 0)
         {
-            Shown += delegate { Confirm(CurrentRect()); };
+            Shown += delegate { Confirm(_sel); };
         }
     }
 
@@ -262,11 +263,7 @@ public sealed class PickerForm : LayeredForm
 
     private Rectangle CurrentRect()
     {
-        int left = Math.Min(_start.X, _current.X);
-        int top = Math.Min(_start.Y, _current.Y);
-        int right = Math.Max(_start.X, _current.X);
-        int bottom = Math.Max(_start.Y, _current.Y);
-        return new Rectangle(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+        return _sel;
     }
 
     private void Render()
@@ -309,8 +306,18 @@ public sealed class PickerForm : LayeredForm
                 pen.DashPattern = new float[] { 5f, 4f };
                 g.DrawRectangle(pen, hole.Left, hole.Top, Math.Max(0, hole.Width - 1), Math.Max(0, hole.Height - 1));
             }
+            // 八个把手：拖哪个角/边就改哪个方向（和 QQ 截图一致）。
+            using (SolidBrush fill = new SolidBrush(Color.White))
+            using (Pen edge = new Pen(Color.FromArgb(255, 22, 119, 255), 1f))
+            {
+                foreach (Point center in HandleCenters(hole))
+                {
+                    g.FillRectangle(fill, center.X - 4, center.Y - 4, 9, 9);
+                    g.DrawRectangle(edge, center.X - 4, center.Y - 4, 9, 9);
+                }
+            }
             // 尺寸标签：贴着选区左上角外侧，别盖住框里的内容。
-            string label = hole.Width + " × " + hole.Height;
+            string label = hole.Width + " × " + hole.Height + "    Enter 确认    Esc 取消";
             using (Font font = new Font("Microsoft YaHei", 9f))
             using (SolidBrush text = new SolidBrush(Color.White))
             using (SolidBrush back = new SolidBrush(Color.FromArgb(220, 20, 20, 22)))
@@ -323,46 +330,112 @@ public sealed class PickerForm : LayeredForm
                 g.DrawString(label, font, text, labelX + 5, labelY + 2);
             }
         }
+        else
+        {
+            // 空选区时给一句提示，免得用户以为没进来。
+            using (Font font = new Font("Microsoft YaHei", 13f))
+            using (SolidBrush text = new SolidBrush(Color.White))
+            using (SolidBrush back = new SolidBrush(Color.FromArgb(210, 18, 18, 22)))
+            using (StringFormat format = new StringFormat())
+            {
+                format.Alignment = StringAlignment.Center;
+                string hint = "拖动框选区域    Esc 取消";                SizeF size = g.MeasureString(hint, font);
+                float x = (Area.Width - size.Width) / 2f - 16;
+                float y = 72;
+                g.FillRectangle(back, x, y, size.Width + 32, size.Height + 14);
+                g.DrawString(hint, font, text, new RectangleF(x, y + 7, size.Width + 32, size.Height), format);
+            }
+        }
 
         Push();
+    }
+
+    private static Point[] HandleCenters(Rectangle r)
+    {
+        int midX = r.Left + r.Width / 2;
+        int midY = r.Top + r.Height / 2;
+        return new Point[]
+        {
+            new Point(r.Left, r.Top), new Point(midX, r.Top), new Point(r.Right, r.Top),
+            new Point(r.Right, midY), new Point(r.Right, r.Bottom),
+            new Point(midX, r.Bottom), new Point(r.Left, r.Bottom), new Point(r.Left, midY),
+        };
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
-        _dragging = true;
+        Point p = new Point(e.X, e.Y);
+        // 已经有选区且按在边上/角上/里面：调大小或平移，和 QQ 截图一样；
+        // 按在别处才开始拖一个新框。
+        if (_hasSelection)
+        {
+            string zone = HitZone(p);
+            if (zone.Length > 0)
+            {
+                _zone = zone;
+                _origin = p;
+                _startRect = _sel;
+                _grab = new Point(p.X - _sel.Left, p.Y - _sel.Top);
+                return;
+            }
+        }
+        _zone = "new";
+        _origin = p;
+        _sel = new Rectangle(p.X, p.Y, 0, 0);
         _hasSelection = false;
-        _start = new Point(e.X, e.Y);
-        _current = _start;
         Render();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (!_dragging) return;
-        _current = new Point(e.X, e.Y);
-        _hasSelection = true;
+        Point p = new Point(e.X, e.Y);
+        if (_zone.Length == 0)
+        {
+            Cursor = Cursors.Cross;
+            return;
+        }
+        if (_zone == "new")
+        {
+            _sel = RectFrom(_origin, p);
+            _hasSelection = _sel.Width >= 2 && _sel.Height >= 2;
+        }
+        else if (_zone == "move")
+        {
+            int x = Math.Max(0, Math.Min(Area.Width - _startRect.Width, _startRect.Left + (p.X - _origin.X)));
+            int y = Math.Max(0, Math.Min(Area.Height - _startRect.Height, _startRect.Top + (p.Y - _origin.Y)));
+            _sel = new Rectangle(x, y, _startRect.Width, _startRect.Height);
+        }
+        else
+        {
+            _sel = Resize(_startRect, _zone, p, new Rectangle(0, 0, Area.Width, Area.Height));
+            _hasSelection = true;
+        }
         Render();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (!_dragging) return;
-        _dragging = false;
-        _current = new Point(e.X, e.Y);
-        Rectangle rect = CurrentRect();
-        if (rect.Width < 4 || rect.Height < 4)
+        if (_zone.Length == 0) return;
+        _zone = "";
+        // 拖出来的框比几个像素还小：当作一次误点，清掉重来。
+        if (_sel.Width < 4 || _sel.Height < 4)
         {
-            // 没拖出框：保留原来的预置选区（如果有），否则什么都不选。
-            if (_hasSelection && rect.Width < 4 && rect.Height < 4) _hasSelection = false;
-            Render();
-            return;
+            _hasSelection = false;
+            _sel = Rectangle.Empty;
         }
-        _hasSelection = true;
-        Confirm(rect);
+        Render();
+    }
+
+    protected override void OnDoubleClick(EventArgs e)
+    {
+        base.OnDoubleClick(e);
+        // 双击框内 = 确认（QQ 的习惯）。
+        Point p = PointToClient(Cursor.Position);
+        if (_hasSelection && _sel.Contains(p)) Confirm(_sel);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -376,8 +449,59 @@ public sealed class PickerForm : LayeredForm
         }
         if (e.KeyCode == Keys.Enter && _hasSelection)
         {
-            Confirm(CurrentRect());
+            Confirm(_sel);
         }
+    }
+
+    private static Rectangle RectFrom(Point a, Point b)
+    {
+        int left = Math.Min(a.X, b.X);
+        int top = Math.Min(a.Y, b.Y);
+        return new Rectangle(left, top, Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y));
+    }
+
+    /** 光标落在选区的哪个部位：角 / 边 / 内部 / 外面。 */
+    private string HitZone(Point p)
+    {
+        Rectangle r = _sel;
+        if (r.Width < 2 || r.Height < 2) return "";
+        int h = 9;
+        bool nearLeft = Math.Abs(p.X - r.Left) <= h;
+        bool nearRight = Math.Abs(p.X - r.Right) <= h;
+        bool nearTop = Math.Abs(p.Y - r.Top) <= h;
+        bool nearBottom = Math.Abs(p.Y - r.Bottom) <= h;
+        bool inX = p.X >= r.Left - h && p.X <= r.Right + h;
+        bool inY = p.Y >= r.Top - h && p.Y <= r.Bottom + h;
+        if (inX && inY)
+        {
+            if (nearLeft && nearTop) return "nw";
+            if (nearRight && nearTop) return "ne";
+            if (nearLeft && nearBottom) return "sw";
+            if (nearRight && nearBottom) return "se";
+            if (nearTop) return "n";
+            if (nearBottom) return "s";
+            if (nearLeft) return "w";
+            if (nearRight) return "e";
+        }
+        if (p.X > r.Left && p.X < r.Right && p.Y > r.Top && p.Y < r.Bottom) return "move";
+        return "";
+    }
+
+    private static Rectangle Resize(Rectangle origin, string zone, Point p, Rectangle bounds)
+    {
+        int left = origin.Left;
+        int top = origin.Top;
+        int right = origin.Right;
+        int bottom = origin.Bottom;
+        if (zone.IndexOf('n') >= 0) top = Math.Min(p.Y, bottom - 2);
+        if (zone.IndexOf('s') >= 0) bottom = Math.Max(p.Y, top + 2);
+        if (zone.IndexOf('w') >= 0) left = Math.Min(p.X, right - 2);
+        if (zone.IndexOf('e') >= 0) right = Math.Max(p.X, left + 2);
+        left = Math.Max(bounds.Left, left);
+        top = Math.Max(bounds.Top, top);
+        right = Math.Min(bounds.Right, right);
+        bottom = Math.Min(bounds.Bottom, bottom);
+        return new Rectangle(left, top, Math.Max(2, right - left), Math.Max(2, bottom - top));
     }
 
     private void Confirm(Rectangle rect)
