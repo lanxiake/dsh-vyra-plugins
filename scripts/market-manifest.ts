@@ -2732,6 +2732,20 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.6.1 makes the overlay behave like a screenshot tool: the screen dims
+        // on entry (masking everything until a selection exists), and both the
+        // recorder and the screenshot now go through the same flow — every
+        // source opens the overlay first, and nothing is captured or recorded
+        // until the user confirms.
+        '0.6.1': {
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.6.0 fixes the three things real use surfaced: the box-select overlay
         // opened with an invisible full-screen selection so the first drag moved
         // nothing; the stop pill sat inside the Windows titlebar drag region so
