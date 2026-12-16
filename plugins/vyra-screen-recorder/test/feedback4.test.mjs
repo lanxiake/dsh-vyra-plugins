@@ -35,7 +35,7 @@ test('全屏 / 显示器 / 窗口：和录屏一样先经原生框选确认', ()
   assert.doesNotMatch(source, /openShotOverlay/, '仍残留「先截图再框选」的 openShotOverlay')
 
   // 选源框里的点击统一走 captureSourceNow。
-  assert.match(source, /void captureSourceNow\(picker, choice, thumbnailRect, options\)/)
+  assert.match(source, /captureSourceNow\(picker, choice, thumbnailRect, options\)\.catch\(/)
 })
 
 test('源选择框不再预先抓整屏底图（截图模式）', () => {
@@ -52,8 +52,8 @@ test('框选走原生覆盖层，不再弹网页截图浮层', () => {
   assert.match(source, /apiJson\('\/select' \+ query\)/, '没有调用 Host 的 /select')
   assert.doesNotMatch(source, /function openRegionCapture\(/, '仍残留网页框选浮层 openRegionCapture')
   // 选源框里的「自定义区域」行走原生框选。
-  assert.match(source, /void prepareRecording\(picker, choice, thumbnailRect, options\)/, '录制没有接上框选流程')
-  assert.match(source, /void \(isShot \? captureSourceNow : prepareRecording\)/, '框选按钮没有接到原生框选')
+  assert.match(source, /prepareRecording\(picker, choice, thumbnailRect, options\)\.catch\(/, '录制没有接上框选流程')
+  assert.match(source, /captureSourceNow\(picker, choice, thumbnailRect, options\)\.catch\(/, '框选按钮没有接到原生框选')
 })
 
 test('标注浮层按图片尺寸铺开，只缩不放', () => {
@@ -81,13 +81,19 @@ test('选区支持拖动把手放大缩小、拖动框内移动', () => {
   assert.match(source, /ctx\.fillRect\(rect\.left, rect\.top, rect\.width, rect\.height\)/, '把手没有绘制')
 })
 
-test('框出来的区域直接作为录制源', () => {
+test('框选后出参数面板，确认才开录', () => {
   const prepare = functionBody('prepareRecording')
   assert.ok(prepare, '缺少 prepareRecording')
   assert.match(prepare, /pickRegionNative\(preset\)/, '没有调用原生框选')
-  assert.match(prepare, /await startRecording\(source, options\)/, '确认后没有开录')
+  // 第八轮：框完先摆参数面板（格式 / 声音 / 麦克风），不再直接开录。
+  assert.match(prepare, /setState\(\{\s*recordSetup:/, '框完没有弹参数面板')
+  assert.doesNotMatch(prepare, /await startRecording\(/, '框完仍在直接开录')
   // 没改过选区就用原始源（窗口走句柄），改过才按矩形录。
   assert.match(prepare, /origin && sameRect\(rect, preset\) \? origin : \{ type: 'region', \.\.\.rect \}/, '没有按是否改动选择源')
+  // 「开始录制」在面板里：先倒计时，再开录。
+  assert.match(source, /async function startFromSetup\(/, '缺少参数面板的开始录制')
+  assert.match(source, /countdownNative\(setup\.rect, 3\)/, '开始录制前没有倒计时')
+  assert.match(source, /await startRecording\(setup\.source,/, '面板没有开录')
 })
 
 test('截图浮层没有选区时整屏压暗', () => {

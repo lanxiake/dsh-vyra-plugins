@@ -1795,6 +1795,64 @@ async function handleOcrStatus(req, res) {
   }
 }
 
+/**
+ * 取字之后用「当前会话正在用的模型」翻译选区文字。
+ *
+ * 不引入第三方翻译接口：DSH 已经配好了模型，插件跟着它走就行。中文原文翻成
+ * 英文，其它语言翻成中文——截图里最常见的就是这两向。
+ */
+async function translateWithModel(text) {
+  const read = name => {
+    try { return ocrContext && typeof ocrContext.get === 'function' ? ocrContext.get(name) : undefined } catch { return undefined }
+  }
+  const llm = read('llm')
+  if (!llm || typeof llm.stream !== 'function') throw new Error('当前没有可用的模型，先在 DSH 里选一个默认模型')
+  let route = null
+  const defaultModel = read('agentDefaultModel')
+  if (defaultModel && typeof defaultModel.currentSelection === 'function') {
+    try {
+      const selection = defaultModel.currentSelection()
+      const provider = String(selection?.provider ?? '').trim()
+      const model = String(selection?.model ?? '').trim()
+      if (provider && model) route = { provider, model }
+    } catch { /* 读不到就继续试别的来源 */ }
+  }
+  if (route === null) {
+    const settings = read('settings')
+    const provider = String(settings?.provider ?? '').trim()
+    const model = String(settings?.model ?? '').trim()
+    if (provider && model) route = { provider, model }
+  }
+  if (route === null) throw new Error('没有配置默认模型')
+
+  let out = ''
+  const stream = llm.stream({
+    provider: route.provider,
+    model: route.model,
+    system: '把用户给出的文字翻译成简体中文；如果原文本身就是中文，翻译成英文。只输出译文，不要解释、不要加引号。',
+    messages: [{ role: 'user', content: [{ type: 'text', text }] }],
+  })
+  for await (const chunk of stream) {
+    if (chunk && chunk.type === 'text-delta') out += String(chunk.text ?? '')
+  }
+  return out.trim()
+}
+
+async function handleTranslate(req, res) {
+  if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: '只接受 POST' }); return }
+  try {
+    const body = await readBody(req, 1024 * 1024)
+    const payload = body.length ? JSON.parse(body.toString('utf8')) : {}
+    const text = String(payload.text || '').trim()
+    if (!text) throw new Error('没有要翻译的文字')
+    const translated = await translateWithModel(text)
+    if (!translated) throw new Error('模型没有返回译文')
+    sendJson(res, 200, { ok: true, text: translated })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String((error && error.message) || error) })
+  }
+}
+
 async function handleOcr(req, res) {
   if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: '只接受 POST' }); return }
   try {
@@ -2228,6 +2286,7 @@ const ROUTES = [
   { kind: 'prefix', path: PREFIX + '/reveal', handler: handleReveal },
   { kind: 'prefix', path: PREFIX + '/ocr/status', handler: handleOcrStatus },
   { kind: 'prefix', path: PREFIX + '/ocr', handler: handleOcr },
+  { kind: 'prefix', path: PREFIX + '/translate', handler: handleTranslate },
   { kind: 'prefix', path: PREFIX + '/clipboard', handler: handleClipboard },
   { kind: 'prefix', path: PREFIX + '/open', handler: handleOpen },
 ]

@@ -3445,6 +3445,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       clear: L('清空', 'Clear'),
       pen: L('画笔', 'Pen'),
       rect: L('矩形', 'Rectangle'),
+      ellipse: L('圆形', 'Ellipse'),
+      mosaic: L('马赛克', 'Mosaic'),
       arrow: L('箭头', 'Arrow'),
       text: L('文字', 'Text'),
       noFrames: L('没有录到画面', 'No frames were captured'),
@@ -3455,6 +3457,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       shotTip: L('截图', 'Screenshot'),
       // 截图浮层：取字与复制。
       extractText: L('提取文字', 'Extract text'),
+      translate: L('翻译', 'Translate'),
       extracting: L('正在识别文字…', 'Recognizing text…'),
       extractingProgress: L('正在识别文字', 'Recognizing text'),
       copyText: L('复制文字', 'Copy text'),
@@ -3513,6 +3516,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       phase: 'idle', // idle | picking | starting | recording | encoding
       picker: null,
       shot: null,
+      // 框选完成后的录制参数面板（格式 / 声音 / 麦克风 / 开始 / 取消）。
+      recordSetup: null,
       recording: null,
       progress: null,
       toast: null,
@@ -3879,6 +3884,25 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       setState({ shot: null })
     }
 
+    /** 关掉录制参数面板（什么都没开始录）。 */
+    function closeRecordSetup() {
+      setState({ recordSetup: null })
+    }
+
+    /** 参数面板里点「开始录制」：先倒计时 3 秒，再真正开录。 */
+    async function startFromSetup() {
+      const setup = state.recordSetup
+      if (!setup) return
+      setState({ recordSetup: null })
+      await countdownNative(setup.rect, 3)
+      await startRecording(setup.source, {
+        ...setup.options,
+        includeSystemAudio: setup.systemAudio,
+        includeMic: setup.mic,
+        format: setup.format,
+      })
+    }
+
     async function startMic() {
       const startedAt = Date.now()
       try {
@@ -3960,6 +3984,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
             startedAt: result.startedAt || Date.now(),
             hasAudio: result.hasAudio,
             mic,
+            // 本次录制选的保存格式（参数面板里改的），编码时优先用它。
+            format: value.format || settings.format || 'mp4',
             capture: captureRef,
           },
         })
@@ -3995,7 +4021,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       let manifest = null
       try {
         manifest = await apiJson('/record/stop', { method: 'POST' })
-        const format = (state.settings && state.settings.format) || 'mp4'
+        const format = (recording && recording.format) || (state.settings && state.settings.format) || 'mp4'
         const encoded = await encodeRecording(manifest, micBlob, recording, format)
         if (encoded.fallback) toast(L('当前环境不支持 H.264/AAC，已保存为 WebM', 'H.264/AAC unavailable; saved as WebM'), { kind: 'error' })
         const name = encoded.name
@@ -4232,9 +4258,18 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const rect = await pickRegionNative(preset)
       if (!rect) return
       const source = origin && sameRect(rect, preset) ? origin : { type: 'region', ...rect }
-      // 和 QQ 一样：框完先倒计时 3 秒，给用户挪窗口 / 准备的时间。
-      await countdownNative(rect, 3)
-      await startRecording(source, options)
+      // 框完先出参数面板：格式 / 系统声音 / 麦克风 / 开始录制 / 取消。
+      const defaults = state.settings || DEFAULT_SETTINGS
+      setState({
+        recordSetup: {
+          rect,
+          source,
+          options: { ...options },
+          format: defaults.format || 'mp4',
+          systemAudio: options.includeSystemAudio !== false,
+          mic: options.includeMic !== false,
+        },
+      })
     }
 
     /**
@@ -6007,11 +6042,12 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       // 录屏：**一律先框选**，选中的源只决定浮层里初始选区摆在哪。
       const isShot = picker.mode === 'shot'
       const chooseSource = (choice, thumbnailRect) => {
+        const fail = error => toast(L('操作失败：', 'Failed: ') + friendly(error), { kind: 'error' })
         if (isShot) {
-          void captureSourceNow(picker, choice, thumbnailRect, options)
+          captureSourceNow(picker, choice, thumbnailRect, options).catch(fail)
           return
         }
-        void prepareRecording(picker, choice, thumbnailRect, options)
+        prepareRecording(picker, choice, thumbnailRect, options).catch(fail)
       }
       const row = (key, choice, name, detail, thumbnailRect, extra) => {
         const selected = key === lastKey
@@ -6209,6 +6245,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const [hover, setHover] = useState('')
       // 取字与复制：和 QQ / 微信截图一样，在标注工具条上一键取字、一键复制。
       const [extract, setExtract] = useState(null) // { status: 'loading'|'ready'|'error', text, lines, engine, error }
+      // 翻译结果：和取字分开存，面板里原文和译文一起给。
+      const [translation, setTranslation] = useState(null) // { status: 'loading'|'ready'|'error', text, error }
       const [panelOpen, setPanelOpen] = useState(true)
       const [copying, setCopying] = useState(null) // 'image' | 'file' | 'text'
       const extractRef = useRef(null)
@@ -6311,6 +6349,43 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           const start = points[0]
           const end = points[points.length - 1]
           ctx.strokeRect(start.x, start.y, end.x - start.x, end.y - start.y)
+        } else if (stroke.type === 'ellipse') {
+          const start = points[0]
+          const end = points[points.length - 1]
+          ctx.beginPath()
+          ctx.ellipse(
+            (start.x + end.x) / 2, (start.y + end.y) / 2,
+            Math.abs(end.x - start.x) / 2, Math.abs(end.y - start.y) / 2,
+            0, 0, Math.PI * 2,
+          )
+          ctx.stroke()
+        } else if (stroke.type === 'mosaic') {
+          // 画布上只能预览：真正的像素化在导出时做（renderRegion 拿得到原图）。
+          const start = points[0]
+          const end = points[points.length - 1]
+          const x = Math.min(start.x, end.x)
+          const y = Math.min(start.y, end.y)
+          const w = Math.abs(end.x - start.x)
+          const h = Math.abs(end.y - start.y)
+          ctx.save()
+          ctx.fillStyle = 'rgba(120,120,125,.55)'
+          ctx.fillRect(x, y, w, h)
+          ctx.strokeStyle = 'rgba(255,255,255,.5)'
+          ctx.lineWidth = 1
+          const step = Math.max(6, stroke.width * 3)
+          for (let gx = x; gx < x + w; gx += step) {
+            ctx.beginPath()
+            ctx.moveTo(gx, y)
+            ctx.lineTo(gx, y + h)
+            ctx.stroke()
+          }
+          for (let gy = y; gy < y + h; gy += step) {
+            ctx.beginPath()
+            ctx.moveTo(x, gy)
+            ctx.lineTo(x + w, gy)
+            ctx.stroke()
+          }
+          ctx.restore()
         } else if (stroke.type === 'arrow') {
           const start = points[0]
           const end = points[points.length - 1]
@@ -6578,6 +6653,16 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
                   const start = points[0]
                   const end = points[points.length - 1]
                   ctx.strokeRect(start.x, start.y, end.x - start.x, end.y - start.y)
+                } else if (stroke.type === 'ellipse') {
+                  const start = points[0]
+                  const end = points[points.length - 1]
+                  ctx.beginPath()
+                  ctx.ellipse(
+                    (start.x + end.x) / 2, (start.y + end.y) / 2,
+                    Math.abs(end.x - start.x) / 2, Math.abs(end.y - start.y) / 2,
+                    0, 0, Math.PI * 2,
+                  )
+                  ctx.stroke()
                 } else if (stroke.type === 'arrow') {
                   const start = points[0]
                   const end = points[points.length - 1]
@@ -6599,6 +6684,28 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
                   ctx.fillText(stroke.text, points[0].x, points[0].y)
                 }
               }
+              ctx.restore()
+            }
+            // 马赛克要拿原图做真正的像素化，放在标注画完之后单独处理：
+            // 把矩形区域先缩到很小的临时画布，再关掉平滑放大回来。
+            const mosaics = strokes.filter(stroke => stroke.type === 'mosaic')
+            for (const stroke of mosaics) {
+              const a = stroke.points[0]
+              const b = stroke.points[stroke.points.length - 1]
+              if (!a || !b) continue
+              const x = Math.min(a.x, b.x) - sx
+              const y = Math.min(a.y, b.y) - sy
+              const w = Math.abs(b.x - a.x)
+              const h = Math.abs(b.y - a.y)
+              if (w < 2 || h < 2) continue
+              const block = Math.max(6, stroke.width * scaleX * 3)
+              const tiny = document.createElement('canvas')
+              tiny.width = Math.max(1, Math.round(w / block))
+              tiny.height = Math.max(1, Math.round(h / block))
+              tiny.getContext('2d').drawImage(canvas, x, y, w, h, 0, 0, tiny.width, tiny.height)
+              ctx.save()
+              ctx.imageSmoothingEnabled = false
+              ctx.drawImage(tiny, 0, 0, tiny.width, tiny.height, x, y, w, h)
               ctx.restore()
             }
             resolve(canvas)
@@ -6652,9 +6759,37 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         }
       }
 
+      /** 取字（已有就直接用），供翻译复用。 */
+      async function ensureText() {
+        if (extract && extract.status === 'ready' && extract.text) return extract.text
+        const canvas = await renderRegion()
+        const blob = await toPng(canvas)
+        const result = await ocrRegion(blob)
+        setExtract({ status: 'ready', text: result.text || '', lines: result.lines || [], engine: result.engine || '' })
+        return result.text || ''
+      }
+
+      /** 翻译选区文字：先取字，再交给 DSH 当前模型。 */
+      async function translateSelection() {
+        if (!sel || (translation && translation.status === 'loading')) return
+        setTranslation({ status: 'loading', text: '', error: '' })
+        setPanelOpen(true)
+        try {
+          const text = await ensureText()
+          if (!text.trim()) throw new Error(L('选区里没有识别到文字', 'No text in the selection'))
+          const data = await apiJson('/translate', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text }),
+          })
+          setTranslation({ status: 'ready', text: data.text || '', error: '' })
+        } catch (error) {
+          setTranslation({ status: 'error', text: '', error: friendly(error) })
+        }
+      }
+
       /** 没取过字就直接取字并复制；取过了就只复制。 */
-      async function copyText() {
-        if (extract && extract.status === 'ready' && extract.text) {
+      async function copyText() {        if (extract && extract.status === 'ready' && extract.text) {
           try {
             await putClipboard('text', { text: extract.text })
             copiedToast('text')
@@ -6828,7 +6963,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           ),
         phase === 'annotate' && !isRegion ? h('div', { className: 'vsr-toolbar-floating' },
           h('div', { className: 'vsr-toolgroup' },
-            ...[['pen', '✎', S.pen], ['rect', '▭', S.rect], ['arrow', '↗', S.arrow], ['text', 'T', S.text]].map(([key, glyph, label]) =>
+            ...[['pen', '✎', S.pen], ['rect', '▭', S.rect], ['ellipse', '◯', S.ellipse], ['arrow', '↗', S.arrow], ['text', 'T', S.text], ['mosaic', '▦', S.mosaic]].map(([key, glyph, label]) =>
               h('div', { key, className: 'vsr-tip-host' },
                 h('button', { type: 'button', className: 'vsr-tool' + (tool === key ? ' vsr-tool-active' : ''), 'aria-label': label, onClick: () => setTool(key) }, glyph),
                 h(Tip, { label }))),
@@ -6858,6 +6993,15 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
                 onClick: () => { void extractText() },
               }, '文'),
               h(Tip, { label: S.extractText })),
+            h('div', { className: 'vsr-tip-host' },
+              h('button', {
+                type: 'button',
+                className: 'vsr-tool vsr-tool-text' + (translation && translation.status === 'ready' ? ' vsr-tool-on' : ''),
+                'aria-label': S.translate,
+                disabled: Boolean(translation && translation.status === 'loading'),
+                onClick: () => { void translateSelection() },
+              }, '译'),
+              h(Tip, { label: S.translate })),
             h('div', { className: 'vsr-tip-host' },
               h('button', {
                 type: 'button',
@@ -6898,6 +7042,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         phase === 'annotate' && !isRegion && extract && panelOpen
           ? h(TextPanel, {
             extract,
+            translation,
             shortcut: shortcuts.text,
             onCopy: () => { void copyText() },
             onClose: finishTextPanel,
@@ -6941,9 +7086,25 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           }, S.copyText),
           h('button', { type: 'button', className: 'vsr-panel-x', 'aria-label': S.hideTextPanel, onClick: props.onClose }, '×')),
         body,
+        renderTranslation(props.translation),
         value.status === 'ready' && chars > 0
           ? h('div', { className: 'vsr-panel-foot' }, L('拖动选择部分文字，Ctrl+C 复制；点「复制文字」复制全部（', 'Drag to select, Ctrl+C to copy; “Copy text” copies all (') + props.shortcut + ')')
           : null)
+    }
+
+    /** 取字面板里的译文区：加载中 / 失败 / 译文。 */
+    function renderTranslation(translation) {
+      if (!translation) return null
+      if (translation.status === 'loading') {
+        return h('div', { className: 'vsr-panel-status' }, h('span', { className: 'vsr-spinner' }), L('正在翻译…', 'Translating…'))
+      }
+      if (translation.status === 'error') {
+        return h('div', { className: 'vsr-panel-status vsr-panel-error' }, L('翻译失败：', 'Translation failed: ') + translation.error)
+      }
+      if (!translation.text) return null
+      return h('div', { className: 'vsr-panel-translation' },
+        h('div', { className: 'vsr-panel-translation-title' }, S.translate),
+        h('div', { className: 'vsr-panel-text', tabIndex: 0, onClick: event => event.stopPropagation() }, translation.text))
     }
 
     // ------------------------------------------------------------- overlays
@@ -7010,6 +7171,39 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         h('button', { type: 'button', className: 'vsr-toast-x', onClick: () => setState({ toast: null }), 'aria-label': S.close }, '×'))
     }
 
+    /**
+     * 框选完成后的录制参数面板：格式 / 系统声音 / 麦克风 / 开始录制 / 取消。
+     *
+     * 之前框完直接倒计时开录，用户没有机会改格式或关掉麦克风——只能先退出，
+     * 去设置页改，再重新框一遍。现在把这几项摆在框完这一步。
+     */
+    function RecordSetupPanel(props) {
+      const setup = props.setup
+      const update = patch => setState({ recordSetup: { ...setup, ...patch } })
+      const choose = event => update({ format: event.target.value })
+      const toggle = key => event => update({ [key]: event.target.checked })
+      return h('div', { className: 'vsr-overlay vsr-overlay-setup' },
+        h('div', { className: 'vsr-setup-card' },
+          h('h3', { className: 'vsr-setup-title' }, L('录制设置', 'Recording options')),
+          h('div', { className: 'vsr-setup-size' },
+            L('选区 ', 'Region ') + setup.rect.w + ' × ' + setup.rect.h),
+          h('label', { className: 'vsr-setup-row' },
+            h('span', null, L('格式', 'Format')),
+            h('select', { className: 'vsr-select', value: setup.format, onChange: choose },
+              h('option', { value: 'mp4' }, 'MP4'),
+              h('option', { value: 'webm' }, 'WebM'))),
+          h('label', { className: 'vsr-setup-check' },
+            h('input', { type: 'checkbox', checked: setup.systemAudio, onChange: toggle('systemAudio') }),
+            L('系统声音', 'System audio')),
+          h('label', { className: 'vsr-setup-check' },
+            h('input', { type: 'checkbox', checked: setup.mic, onChange: toggle('mic') }),
+            L('麦克风', 'Microphone')),
+          h('div', { className: 'vsr-setup-actions' },
+            h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeRecordSetup }, L('取消', 'Cancel')),
+            h('button', { type: 'button', className: 'vsr-btn-primary', onClick: () => { void startFromSetup() } },
+              L('开始录制', 'Start recording')))))
+    }
+
     function RootOverlay() {
       const snapshot = useStore()
       const children = []
@@ -7029,6 +7223,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       // starting 阶段不出任何浮层：启动抓帧和截图都不能把本插件的提示拍进画面。
       if (snapshot.phase === 'encoding' && snapshot.progress) children.push(h(ProgressCard, { key: 'enc', stage: snapshot.progress.stage, ratio: snapshot.progress.ratio }))
       if (snapshot.picker) children.push(h(Picker, { key: 'picker', picker: snapshot.picker }))
+      if (snapshot.recordSetup) children.push(h(RecordSetupPanel, { key: 'setup', setup: snapshot.recordSetup }))
       if (snapshot.shot) children.push(h(ScreenshotOverlay, { key: 'shot', shot: snapshot.shot }))
       if (snapshot.toast) children.push(h(ToastCard, { key: 'toast', toast: snapshot.toast }))
       if (children.length === 0) return null
@@ -7120,6 +7315,14 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-error { padding: 10px 16px 16px; color: #e5484d; font-size: 13px; line-height: 1.5; }
 .vsr-muted { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 13px; }
 .vsr-overlay-shot { background: #000; }
+/* 框选后的录制参数面板：浮在页面中央，选项少、够大、一眼能点。 */
+.vsr-overlay-setup { background: rgba(0,0,0,.45); }
+.vsr-setup-card { min-width: 300px; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 14px; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #111); box-shadow: 0 24px 64px rgba(0,0,0,.35); font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-setup-title { margin: 0; font-size: 15px; font-weight: 600; }
+.vsr-setup-size { color: var(--dsw-alias-label-secondary, #6b7280); font-size: 12px; font-variant-numeric: tabular-nums; }
+.vsr-setup-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.vsr-setup-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.vsr-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .vsr-shot-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 /* 铺满窗口的底图画布：图片按窗口大小拉伸，选区、把手、标注都画在上面那层 canvas。
    不再有圆角和阴影——它是整块屏幕的一部分，不是一张浮在中间的卡片。 */
@@ -7174,6 +7377,8 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-panel-x:hover { color: #fff; }
 .vsr-panel-text { flex: 1; min-height: 44px; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; user-select: text; cursor: text; outline: none; }
 .vsr-panel-text::selection { background: rgba(74,163,255,.45); }
+.vsr-panel-translation { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); padding-top: 8px; }
+.vsr-panel-translation-title { font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-secondary, #6b7280); }
 .vsr-panel-status { display: flex; align-items: center; gap: 8px; padding: 14px 12px; font-size: 12px; color: #cfcfd4; }
 .vsr-panel-error { color: #ff9a9e; flex-wrap: wrap; }
 .vsr-panel-link { border: 0; background: transparent; color: #8fc2ff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
