@@ -2557,6 +2557,16 @@
       },
       "versions": [
         {
+          "version": "0.6.0",
+          "publishTimestamp": 1796774400,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "700dcdb9aea69c7fb904a35b16702771db39455c",
+            "path": "plugins/vyra-screen-recorder"
+          }
+        },
+        {
           "version": "0.5.1",
           "publishTimestamp": 1796688000,
           "source": {
