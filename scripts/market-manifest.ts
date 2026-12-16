@@ -2732,6 +2732,20 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.6.0 fixes the three things real use surfaced: the box-select overlay
+        // opened with an invisible full-screen selection so the first drag moved
+        // nothing; the stop pill sat inside the Windows titlebar drag region so
+        // most of the button was unclickable; and picking a window recorded the
+        // screen area where it sat instead of the window's own surface.
+        '0.6.0': {
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         '0.5.1': {
           publishTimestamp: 1796688000,
           source: {
