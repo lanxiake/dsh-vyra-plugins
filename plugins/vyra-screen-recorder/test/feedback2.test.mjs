@@ -47,12 +47,15 @@ test('取字不再自动触发', () => {
   assert.match(source, /onClick: \(\) => \{ void extractText\(\) \}/, '「文」按钮应手动触发取字')
 })
 
-test('选区结束后进入标注，画布可编辑', () => {
-  // onUp 在 select 阶段结束时必须切到 annotate（区域录制则停在框选阶段）。
-  // 第四轮起松开鼠标先看拖的是「新框」还是把手，只有新框才换阶段。
+test('选区结束后停在框选态，标注由「标注」按钮进入', () => {
+  // 第五轮：录屏和截图拖完框都停在框选阶段——框还能调，确认按钮在同一条
+  // 工具条上。截图要标注时点「标注」。
   const onUp = functionBody('onUp')
-  assert.match(onUp, /if \(drag\.zone === 'new' && phase === 'select'\)/, '松手后没有进入标注阶段')
-  assert.match(functionBody('annotatePhaseFor'), /isRegion \? 'select' : 'annotate'/, '区域录制应停在框选阶段')
+  assert.match(onUp, /if \(drag\.zone === 'new' && phase === 'select'\)/, '松手后没有停在框选阶段')
+  assert.match(onUp, /停在框选阶段/, 'onUp 里没有说明停在框选阶段')
+  assert.doesNotMatch(source, /function annotatePhaseFor/, '残留自动切阶段的 annotatePhaseFor')
+  // 截图工具条上有「标注」按钮，点了才进标注。
+  assert.match(source, /onClick: \(\) => setPhase\('annotate'\)/, '截图工具条缺少「标注」按钮')
   // 标注阶段落笔要有 draft，且工具条提供画笔/矩形/箭头/文字。
   for (const tool of ['pen', 'rect', 'arrow', 'text']) {
     assert.ok(source.includes("['" + tool + "'"), '缺少标注工具：' + tool)

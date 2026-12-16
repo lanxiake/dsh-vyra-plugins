@@ -3424,7 +3424,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       customHint: L('默认录整块屏幕；想只录一块就直接框', 'Records the whole screen; box a part if you only want that'),
       customHintShot: L('在屏幕上框选要截图的区域', 'Box the area to capture on screen'),
       shotPickerTitle: L('选择要截图的内容', 'Choose what to capture'),
-      shotPickerHint: L('整个桌面 / 显示器 / 窗口直接截；自定义区域在屏幕上拖框', 'Desktop, display and window capture straight away; a custom region is boxed on screen'),
+      shotPickerHint: L('整个桌面 / 显示器 / 窗口会先把范围框好；自定义区域直接在屏幕上拖框', 'Desktop, display and window open with their area boxed; a custom region is dragged on screen'),
       primary: L('主屏', 'Primary'),
       systemAudio: L('系统声音', 'System audio'),
       microphone: L('麦克风', 'Microphone'),
@@ -3437,6 +3437,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       shotHint: L('拖动框选；拖把手调大小，拖框内移动；单击整屏；Esc 取消', 'Drag to select; drag a handle to resize; drag inside to move; click for full screen; Esc cancels'),
       regionHint: L('拖动框选要录制的区域；拖把手调大小；Esc 取消', 'Drag to choose the recording region; drag a handle to resize; Esc cancels'),
       useShot: L('用这张', 'Use this'),
+      annotate: L('标注', 'Annotate'),
       recordRegion: L('开始录制', 'Start recording'),
       cancel: L('取消', 'Cancel'),
       reselect: L('重选区域', 'Reselect'),
@@ -4211,12 +4212,10 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
         origin = { type: 'monitor', x: preset.x, y: preset.y, w: preset.w, h: preset.h, name: choice.name }
       } else if (choice && choice.type === 'desktop' && virtual) {
-        // 整屏：直接以虚拟桌面为录制区域开录，不必再框。
-        await startRecording(
-          { type: 'region', x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
-          options,
-        )
-        return
+        // 整屏也进浮层：先看清框到的是整块屏幕，点「开始录制」才开录。
+        // 和截图同一条规则——不再有"选了就立刻开录"的分支。
+        preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
+        origin = { type: 'region', ...preset }
       } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
       }
@@ -4224,11 +4223,13 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     }
 
     /**
-     * 截图：按选中的源直接出图。
+     * 截图：和录屏走**同一套**流程——不管选的是整个桌面、显示器、窗口还是
+     * 自定义区域，都先进框选浮层，把选区摆好（整屏 / 那块屏幕 / 那个窗口 /
+     * 空选区等你拖），看一眼框住的范围，点「用这张」才真截。
      *
-     *   - 整个桌面 / 显示器 / 窗口：抓一块就走，和系统截图一样，不再停下来
-     *     等人拖框（用户已经选过要截什么了）；
-     *   - 自定义区域：抓一张底图进框选浮层，在屏幕上拖框，支持拖把手缩放。
+     * 以前整屏 / 显示器 / 窗口是"选了就截"，和录屏分成两套手感：录屏能先看
+     * 框到哪，截图不能；截图想调一下范围也没机会。统一之后两边的键位、工具
+     * 条、确认动作都一致，只有最后一步不同（开始录制 / 用这张）。
      *
      * @param {object} picker - 源选择框状态。
      * @param {{type: string, x?: number, y?: number, w?: number, h?: number}} choice - 用户选的源。
@@ -4236,26 +4237,22 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
      * @param {object} options - 保留字段（截图不用音频设置）。
      */
     async function captureSourceNow(picker, choice, thumbnailRect, options) {
-      if (!choice || choice.type === 'region') {
-        await openRegionCapture(picker, 'shot', options)
-        return
+      const virtual = (picker && picker.sources && picker.sources.virtual) || null
+      let preset = null
+      let origin = null
+      if (choice && choice.type === 'desktop' && virtual) {
+        preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
+        origin = { type: 'region', ...preset }
+      } else if (choice && choice.type === 'monitor' && thumbnailRect) {
+        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+        origin = { type: 'monitor', ...preset, name: choice.name }
+      } else if (choice && choice.type === 'window' && thumbnailRect) {
+        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+        origin = { type: 'window', hwnd: choice.hwnd, title: choice.title, ...preset }
       }
-      if (captureBusy) return
-      captureBusy = true
-      try {
-        closePicker()
-        const virtual = picker.sources.virtual
-        const bounds = choice.type === 'desktop' || !thumbnailRect
-          ? { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
-          : { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        const region = [bounds.x, bounds.y, Math.max(1, bounds.w), Math.max(1, bounds.h)].join(',')
-        const shot = await fetchShot('?ts=' + Date.now() + '&region=' + encodeURIComponent(region))
-        await saveScreenshot(shot.blob, '截图-' + stamp() + '.jpg')
-      } catch (error) {
-        toast(L('截图失败：', 'Screenshot failed: ') + friendly(error), { kind: 'error' })
-      } finally {
-        captureBusy = false
-      }
+      // choice.type === 'region'（点「框选」）或没有虚拟桌面时：空选区开始，
+      // 用户自己拖。
+      await openRegionCapture(picker, 'shot', options, preset, origin)
     }
 
     // -------------------------------------------------------------- encoding
@@ -6283,22 +6280,25 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         const ctx = canvas.getContext('2d')
         ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
         ctx.clearRect(0, 0, disp.w, disp.h)
-        // 先用四条边压暗选区外面，再把选区抠亮——选区和外面一眼就能分开，
-        // 也不用逐像素画整屏遮罩。必须画在最底层：先铺遮罩再画标注，
-        // 否则标注会被遮罩压暗。
+        // 压暗：有选区就把框里面抠亮、只压外面；还没有选区（刚点「框选」进来，
+        // 用户还没拖）就整屏压暗。
         //
-        // 录屏稿（isRegion）同样要压暗：以前这里排除了它，整个屏幕连选区
-        // 一起蒙上一层，用户根本看不出框到的是哪一块。现在两种模式同一条
-        // 规则——框里面是原色，框外面压暗。
+        // 整屏压暗这一步不能省。以前没有选区时整段跳过，进浮层看到的是一张
+        // 原样亮度的屏幕——和没进浮层一样，用户会以为"根本没框选模式"。标准
+        // 截图工具的观感是：一进来屏幕就暗下来，拖出来的那块才是亮的。
+        //
+        // 必须画在最底层：先铺遮罩再画标注，否则标注会被遮罩压暗。
+        ctx.save()
+        ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'
         if (sel) {
-          ctx.save()
-          ctx.fillStyle = 'rgba(0,0,0,' + DIM_ALPHA + ')'
           ctx.fillRect(0, 0, sel.x, disp.h)
           ctx.fillRect(sel.x + sel.w, 0, Math.max(0, disp.w - sel.x - sel.w), disp.h)
           ctx.fillRect(sel.x, 0, sel.w, sel.y)
           ctx.fillRect(sel.x, sel.y + sel.h, sel.w, Math.max(0, disp.h - sel.y - sel.h))
-          ctx.restore()
+        } else {
+          ctx.fillRect(0, 0, disp.w, disp.h)
         }
+        ctx.restore()
         if (sel && (phase === 'annotate' || isRegion)) {
           ctx.save()
           ctx.beginPath()
@@ -6440,7 +6440,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
               // 单击（没拖出框）：整屏。
               setSelection({ x: 0, y: 0, w: disp.w, h: disp.h })
             }
-            setPhase(annotatePhaseFor())
+            // 拖完**停在框选阶段**，录屏和截图一样：框还能拖把手调，确认按钮
+            // 也在同一条工具条上。以前截图拖完就切进标注阶段，工具条、退出
+            // 方式全变了，和录屏是两套手感。截图要标注时点工具条上的「标注」。
           }
           return
         }
@@ -6454,11 +6456,6 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       function onLeave() {
         if (!dragRef.current) setHover('')
         onUp()
-      }
-
-      /** 拖动结束后进哪个阶段：区域录制停在框选阶段，普通截图进标注。 */
-      function annotatePhaseFor() {
-        return isRegion ? 'select' : 'annotate'
       }
 
       function commitText() {
@@ -6846,6 +6843,11 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           h('div', { className: 'vsr-toolgroup' },
             h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeShot }, S.cancel),
             sel ? h('button', { type: 'button', className: 'vsr-btn-text', onClick: reselect }, S.reselect) : null,
+            // 截图才需要标注。框选阶段就先给出来，点它才进标注——拖完框不再
+            // 自动切走，录屏和截图在这一步是同一套手感。
+            !isRegion && sel
+              ? h('button', { type: 'button', className: 'vsr-btn-text', onClick: () => setPhase('annotate') }, S.annotate)
+              : null,
             h('button', { type: 'button', className: 'vsr-btn-primary', disabled: !sel, onClick: confirmCurrent },
               isRegion ? S.recordRegion : S.useShot))) : null,
         // 文字面板：和 QQ / 微信的取字一样，识别结果直接可选中、可一键复制。

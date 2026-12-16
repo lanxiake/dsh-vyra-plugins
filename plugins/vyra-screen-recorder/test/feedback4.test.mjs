@@ -22,13 +22,16 @@ function functionBody(name) {
   return source.slice(start, source.indexOf('\n    }', start) + 6)
 }
 
-test('全屏 / 显示器 / 窗口：选中就直接截，不再进截图浮层', () => {
+test('全屏 / 显示器 / 窗口：和录屏一样先进浮层确认', () => {
   const capture = functionBody('captureSourceNow')
   assert.ok(capture, '缺少 captureSourceNow')
-  // 整块区域一次抓走，不再 openShotOverlay 让用户二次框选。
-  assert.match(capture, /fetchShot\(/, '选中源后应直接抓图')
-  assert.match(capture, /&region=/, '抓图应带上所选源的矩形')
-  assert.match(capture, /saveScreenshot\(/, '抓完应直接保存 + 复制')
+  // 不再"选中立刻抓走"：每种源都摆好初始选区后进浮层，点「用这张」才截。
+  assert.match(capture, /openRegionCapture\(picker, 'shot', options, preset, origin\)/, '截图没有进框选浮层')
+  assert.doesNotMatch(capture, /fetchShot\(/, '截图仍在选源后直接抓图')
+  assert.doesNotMatch(capture, /saveScreenshot\(/, '截图仍在选源后直接保存')
+  // 整屏 / 显示器 / 窗口各自把选区摆好。
+  assert.match(capture, /preset = \{ x: virtual\.x, y: virtual\.y/, '整个桌面没有预置整屏选区')
+  assert.match(capture, /preset = \{ x: thumbnailRect\.x, y: thumbnailRect\.y/, '显示器/窗口没有用它们自己的矩形')
   assert.doesNotMatch(source, /openShotOverlay/, '仍残留「先截图再框选」的 openShotOverlay')
 
   // 选源框里的点击统一走 captureSourceNow。

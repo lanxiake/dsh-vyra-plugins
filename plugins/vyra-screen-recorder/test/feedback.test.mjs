@@ -62,13 +62,13 @@ test('截图入口先打开源选择框，而不是直接抓屏', () => {
   assert.doesNotMatch(take[1], /fetchShot\(/, '截图入口不应再直接抓屏')
 })
 
-test('全屏 / 显示器 / 窗口选中就抓，自定义区域才进框选浮层', () => {
-  // 第四轮：选过的源就是最终内容，不再"先截图、再在截图里框一遍"。
+test('每种源都先进框选浮层：先看框到哪，再决定截/录', () => {
+  // 第五轮：截图和录屏统一——选整屏 / 显示器 / 窗口不再"选了就截"。
   const capture = /async function captureSourceNow\([\s\S]*?\n    \}/.exec(source)
   assert.ok(capture, '缺少 captureSourceNow')
-  assert.match(capture[0], /region = \[bounds\.x, bounds\.y/, '没有按所选源的坐标抓图')
-  assert.match(capture[0], /saveScreenshot\(shot\.blob/, '整块源应当直接保存')
-  // 自定义区域仍然先进浮层框选，且拖框范围限制在显示区内。
+  assert.match(capture[0], /openRegionCapture\(picker, 'shot', options, preset, origin\)/, '没有进框选浮层')
+  assert.doesNotMatch(capture[0], /fetchShot\(/, '仍在选源后直接抓图')
+  // 拖框范围限制在显示区内。
   assert.match(source, /const clampToView = point =>/, '缺少拖框边界限制')
   assert.match(source, /openRegionCapture\(picker, isShot \? 'shot' : 'region', options\)/, '自定义区域没有进框选浮层')
   // 框选浮层没有点过框时，单击即整屏。
