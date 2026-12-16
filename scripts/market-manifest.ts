@@ -2741,7 +2741,7 @@ export const manifest: MarketManifest = {
           source: {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '0000000000000000000000000000000000000000',
+            commit: '524bd4c7da7ed4881eb66e6dabaf16d8b3dcf895',
             path: 'plugins/vyra-screen-recorder',
           },
         },
