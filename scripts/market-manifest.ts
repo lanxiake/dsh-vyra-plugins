@@ -2732,6 +2732,17 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.8.1 stamps the client bundle with its version so a stale bundle can
+        // be told apart from a missing feature.
+        '0.8.1': {
+          publishTimestamp: 1797292800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.8.0 adds a recording-options panel after boxing (format, system
         // audio, microphone, start, cancel) and the missing screenshot tools:
         // ellipse, mosaic and translate.
