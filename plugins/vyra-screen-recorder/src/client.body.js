@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
       primary: L('主屏', 'Primary'),
       systemAudio: L('系统声音', 'System audio'),
       microphone: L('麦克风', 'Microphone'),
-      hint: L('8 fps · 最长 10 分钟 · 窗口录制会录到遮挡物', '8 fps · up to 10 minutes · window capture includes occluders'),
+      hint: L('8 fps · 最长 10 分钟 · 窗口录制拍的是窗口本身', '8 fps · up to 10 minutes · window capture records the window itself'),
       close: L('关闭', 'Close'),
       preparing: L('正在准备录制…', 'Preparing recording…'),
       recording: L('录制中', 'Recording'),
@@ -770,7 +770,7 @@ window.__ModuleLoader__.load({
      * @param {object} options - 录制选项（系统声音 / 麦克风），截图忽略。
      * @param {{x?: number, y?: number, w?: number, h?: number}} preset - 预先摆好的选区（虚拟桌面坐标）。
      */
-    async function openRegionCapture(picker, mode, options, preset) {
+    async function openRegionCapture(picker, mode, options, preset, origin) {
       if (captureBusy) return
       captureBusy = true
       try {
@@ -791,6 +791,9 @@ window.__ModuleLoader__.load({
             virtual,
             // 预先摆好的选区：浮层打开时直接落在这里，而不是整屏。
             preset: preset || null,
+            // 用户当初选的源（窗口 / 显示器）。选区没被改过时按它录，窗口才录得到
+            // 窗口自己的画面；改过就走选区。
+            origin: origin || null,
             options: options || null,
           },
         })
@@ -814,10 +817,20 @@ window.__ModuleLoader__.load({
       // 「整个桌面」和截图一样：选了就录，不再停下来让人再框一次——那一步
       // 以前对每个源都要走，用户看到的就是"整屏和自定义区域没区别"。
       let preset = null
+      // 窗口 / 显示器的原始 source：框选浮层里用户没改选区时，必须原样录这个
+      // 源，而不是把选区折成一块屏幕矩形。窗口尤其关键——只有句柄能走 WGC
+      // 的 CreateForWindow 拍到窗口自己的表面；折成矩形就只能录屏幕上那块
+      // 位置，窗口被盖住或移开时录到的全是别的东西。
+      let origin = null
       if (choice && choice.type === 'window' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+        // 带上屏幕矩形只为了编码时算计时条位置（pillRectsFor 要知道抓帧区域的
+        // 左上角）；Host 的 normalizeSource 对 window 只取 hwnd，这几项不会改变
+        // 采集方式。
+        origin = { type: 'window', hwnd: choice.hwnd, title: choice.title, ...preset }
       } else if (choice && choice.type === 'monitor' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+        origin = { type: 'monitor', x: preset.x, y: preset.y, w: preset.w, h: preset.h, name: choice.name }
       } else if (choice && choice.type === 'desktop' && virtual) {
         // 整屏：直接以虚拟桌面为录制区域开录，不必再框。
         await startRecording(
@@ -828,7 +841,7 @@ window.__ModuleLoader__.load({
       } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
       }
-      await openRegionCapture(picker, 'region', options, preset)
+      await openRegionCapture(picker, 'region', options, preset, origin)
     }
 
     /**
@@ -2649,7 +2662,7 @@ window.__ModuleLoader__.load({
               : h(React.Fragment, null,
                 h('label', { className: 'vsr-check' }, h('input', { type: 'checkbox', checked: systemAudio, onChange: event => setSystemAudio(event.target.checked) }), S.systemAudio),
                 h('label', { className: 'vsr-check' }, h('input', { type: 'checkbox', checked: microphone, onChange: event => setMicrophone(event.target.checked) }), S.microphone),
-                h('span', { className: 'vsr-hint' }, defaults.fps + ' fps · ' + Math.round(defaults.maxSeconds / 60) + L(' 分钟 · 窗口录制会录到遮挡物', ' min · window capture includes occluders'))))))
+                h('span', { className: 'vsr-hint' }, defaults.fps + ' fps · ' + Math.round(defaults.maxSeconds / 60) + L(' 分钟 · 窗口录制拍的是窗口本身', ' min · window capture records the window itself'))))))
     }
 
     // ------------------------------------------------------------ screenshot
@@ -2812,17 +2825,22 @@ window.__ModuleLoader__.load({
         document.body.style.overflow = 'hidden'
         return () => { document.body.style.overflow = old }
       }, [])
-      // 先把整块屏幕框好交给用户，或者落在选中的显示器 / 窗口上：一进来就有
-      // 一条能直接缩放的选区，想框哪儿拖哪儿，想调大小拉把手。preset 是虚拟
-      // 桌面坐标，这里换成显示区坐标再夹进屏幕。
+      // 选区从哪开始：有 preset（选了显示器 / 窗口）就落在那个矩形上；没有
+      // preset 就是用户点了「框选」，此时**必须从空选区开始**。
+      //
+      // 以前这里给的是整屏：整屏的虚线正好画在屏幕最外沿（x=0.5），把手也
+      // 全在屏幕外，用户既看不见框、也够不到把手；而拖拽的命中判断落在「整屏
+      // 框内部」，于是第一次拖动变成了移动那个看不见的整屏框——表现就是
+      // 「拖了半天没反应，松手之后才冒出一个框」。从空选区开始，第一次拖动
+      // 就是把框拖出来的那一下。
       useEffect(() => {
-        const full = { x: 0, y: 0, w: disp.w, h: disp.h }
         const preset = shot.preset
         const virtual = shot.virtual
         if (!preset || !virtual || !(preset.w > 0) || !(preset.h > 0)) {
-          setSelection(full)
+          setSelection(null)
           return
         }
+        const full = { x: 0, y: 0, w: disp.w, h: disp.h }
         const kx = disp.w / virtual.w
         const ky = disp.h / virtual.h
         const x = Math.max(0, (preset.x - virtual.x) * kx)
@@ -2911,20 +2929,20 @@ window.__ModuleLoader__.load({
           if (draft) drawStroke(ctx, draft)
           ctx.restore()
         }
-        // 选区的边框：选区阶段用高亮虚线，确定后换成实线（表示已经可以编辑）。
+        // 选区的边框：始终用高亮虚线。框在哪、能拖哪个把手，两种阶段都一样。
         // 录屏稿也要这条边——它和压暗一起才说得清"框住的到底是哪块"。
         if (sel) {
           ctx.save()
-          ctx.strokeStyle = phase === 'select' ? 'rgba(74,163,255,.95)' : 'rgba(74,163,255,.95)'
+          ctx.strokeStyle = 'rgba(74,163,255,.95)'
           ctx.lineWidth = 1
-          if (phase === 'select') ctx.setLineDash([5, 4])
+          ctx.setLineDash([5, 4])
           ctx.strokeRect(sel.x + 0.5, sel.y + 0.5, Math.max(0, sel.w - 1), Math.max(0, sel.h - 1))
           ctx.setLineDash([])
           ctx.restore()
         }
         // 选区阶段的缩放把手：八个小白方块，拖哪个哪个角/边跟着动。
         // 区域录制也用同一套——框过一次还想微调时不用从头再拖。
-        if (sel && (phase === 'select' || isRegion)) {
+        if (sel) {
           ctx.save()
           for (const handle of HANDLES) {
             if (sel.w <= HANDLE_HIT * 4 && handle.x === 0) continue
@@ -3258,8 +3276,28 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /**
+       * 选区有没有被用户改过：preset 是浮层打开时摆好的那块，sel 是现在这块。
+       *
+       * 判断按屏幕物理像素算（和 regionFromSelection 同一套换算），留 2px
+       * 余量吸收取整误差——浮层坐标经过两轮缩放，1px 的差不是用户改的。
+       */
+      function selectionMatchesPreset() {
+        const preset = shot.preset
+        if (!preset || !sel) return false
+        const current = regionFromSelection()
+        if (!current) return false
+        const near = (a, b) => Math.abs(a - b) <= 2
+        return near(current.x, preset.x) && near(current.y, preset.y)
+          && near(current.w, preset.w) && near(current.h, preset.h)
+      }
+
       function confirmRegion() {
-        const region = regionFromSelection()
+        if (!sel) return
+        // 选了窗口 / 显示器又没动过选区：录原来源。窗口必须这么走，GDI 与
+        // 「按矩形录屏」都只能拍到那块屏幕位置，窗口被遮或移开就录错内容。
+        const origin = shot.origin
+        const region = origin && selectionMatchesPreset() ? origin : regionFromSelection()
         if (!region) return
         const options = shot.options || {}
         closeShot()
@@ -3597,10 +3635,19 @@ window.__ModuleLoader__.load({
 }
 .vsr-rec-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgba(229,72,77,.12); color: #e5484d; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* 录制中的悬浮条：浮在页面最上层，里面有一个点一下就停的「停止」按钮。
-   z-index 压在截图浮层之上，但低于工具条提示，免得提示被它盖住。 */
-.vsr-rec-pill-floating { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2147483050; height: 32px; padding: 0 6px 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); pointer-events: auto; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+   z-index 压在截图浮层之上，但低于工具条提示，免得提示被它盖住。
+
+   top 必须避开窗口标题栏：Windows 桌面端把最上面 40px 画成窗口拖拽区
+   （-webkit-app-region: drag，高度见 DSH 的 --dsh-windows-titlebar-height）。
+   Electron 的拖拽区按「几何位置」吃掉鼠标事件，和层叠顺序无关——浮条压在
+   它上面也没用，落在那一带里的点击会变成拖窗口。以前写死 top:18px，浮条
+   高 32px，于是上面 22px 全被拖拽区吞掉，只有最底下 10px 能点到「停止」，
+   看起来就是"要瞄得非常准"。往下让开标题栏，整条按钮才都收得到点击。 */
+.vsr-rec-pill-floating { position: fixed; top: calc(var(--dsh-windows-titlebar-height, 0px) + 12px); left: 50%; transform: translateX(-50%); z-index: 2147483050; height: 32px; padding: 0 6px 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); pointer-events: auto; -webkit-app-region: no-drag; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
 .vsr-rec-pill-time { font-variant-numeric: tabular-nums; }
-.vsr-rec-stop { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: 11px; background: #e5484d; color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+/* 停止按钮：整块 22px 高、可点击区域与可见圆角块完全重合（按钮本身就是这块，
+   没有内边距吃掉命中区）。 */
+.vsr-rec-stop { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: 11px; background: #e5484d; color: #fff; font: inherit; font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; }
 .vsr-rec-stop:hover { background: #f25c61; }
 .vsr-rec-stop:active { transform: translateY(1px); }
 .vsr-rec-stop:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }

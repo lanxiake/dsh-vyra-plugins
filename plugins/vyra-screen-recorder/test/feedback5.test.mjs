@@ -41,7 +41,7 @@ test('录屏不再直接开录：所有源都先进框选浮层', () => {
 
 test('每个源都把初始选区摆好，然后进浮层', () => {
   const prepare = functionBody('prepareRecording')
-  assert.match(prepare, /await openRegionCapture\(picker, 'region', options, preset\)/, '录制没有进框选浮层')
+  assert.match(prepare, /await openRegionCapture\(picker, 'region', options, preset, origin\)/, '录制没有进框选浮层')
   assert.match(prepare, /preset = \{ x: virtual\.x, y: virtual\.y, w: virtual\.w, h: virtual\.h \}/, '整个桌面没有预置整屏选区')
   // 显示器 / 窗口用它自己的矩形。
   assert.match(prepare, /thumbnailRect\.x, y: thumbnailRect\.y/, '显示器/窗口没有用它们自己的矩形')
@@ -49,6 +49,21 @@ test('每个源都把初始选区摆好，然后进浮层', () => {
   // 浮层按 preset 落位，并夹进屏幕范围。
   assert.match(source, /const preset = shot\.preset/, '浮层没有读 preset')
   assert.match(source, /Math\.min\(disp\.w, \(preset\.x - virtual\.x \+ preset\.w\) \* kx\)/, 'preset 没有夹进屏幕')
+})
+
+test('窗口源把句柄带进浮层，没改选区时按窗口录', () => {
+  const prepare = functionBody('prepareRecording')
+  // 窗口分支必须把 hwnd 作为 origin 交下去：折成 region 就只能录屏幕上那块
+  // 位置，窗口被盖住或移开时录到的是别的东西。
+  assert.match(prepare, /origin = \{ type: 'window', hwnd: choice\.hwnd/, '窗口源没有保留句柄')
+  assert.match(prepare, /origin = \{ type: 'monitor'/, '显示器源没有保留原始 source')
+
+  const confirm = functionBody('confirmRegion')
+  assert.match(confirm, /selectionMatchesPreset\(\)/, '没有判断选区是否被改过')
+  assert.match(confirm, /origin && selectionMatchesPreset\(\) \? origin : regionFromSelection\(\)/, '没改选区时没有回退到原始源')
+
+  // 浮层要把 origin 存进 shot 状态。
+  assert.match(source, /origin: origin \|\| null,/, '浮层没有保存原始源')
 })
 
 test('屏幕上有「停止」按钮，不必回输入框', () => {
