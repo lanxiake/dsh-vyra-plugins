@@ -2732,6 +2732,19 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.7.2 fixes 框选 opening with a full-screen preset, makes the native
+        // picker adjustable (resize/move, Enter or double-click to confirm),
+        // and repairs "open folder" / file rows in settings (explorer quoting
+        // plus errors that were swallowed).
+        '0.7.2': {
+          publishTimestamp: 1797120000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.7.1 fixes the native overlay (the layered surface was fully
         // transparent because GetHbitmap drops alpha), adds the 3-second
         // countdown before capture, and raises the cap to 60 minutes.
