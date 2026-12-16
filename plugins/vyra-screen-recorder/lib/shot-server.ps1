@@ -34,6 +34,19 @@ while ($true) {
   try {
     $request = $line | ConvertFrom-Json
 
+    # 原生框选：等人拖完再返回 "OK rect=x,y,w,h"（取消时 rect 为空）。
+    # 走常驻服务是为了省掉一次性脚本的冷启动 + C# 编译。
+    if ($request.action -eq 'select') {
+      Load-CSharpType -SourcePath (Join-Path $here 'Overlay.cs') -TypeName ScreenOverlay -References @('System.Drawing', 'System.Windows.Forms')
+      $preset = ''
+      if ($request.preset) { $preset = [string]$request.preset }
+      $virtual = [ScreenCapture]::VirtualScreen()
+      $rect = [ScreenOverlay]::Pick($preset, $virtual.x, $virtual.y, $virtual.w, $virtual.h)
+      [Console]::Out.WriteLine('OK rect=' + $rect)
+      [Console]::Out.Flush()
+      continue
+    }
+
     if ($request.hideDsh) {
       $targetPid = 0
       if ($request.dshPid) { $targetPid = [int]$request.dshPid }

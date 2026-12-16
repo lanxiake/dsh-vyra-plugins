@@ -1,0 +1,412 @@
+// 屏幕覆盖层：框选器 + 录制区域标识。
+//
+// 为什么不用网页里的浮层：DSH 是 Electron 窗口，网页浮层只能盖住自己那块
+// 窗口。用户要的是"在原生界面上框选"——框必须落在真实屏幕上，能跨出 DSH
+// 窗口选到其它应用。这里用分层窗口（WS_EX_LAYERED + UpdateLayeredWindow）
+// 铺满整个虚拟桌面：外层压暗，拖出来的那块保持原亮度，边框是虚线。
+//
+// 第二个用途是录制中的区域标识：一个点击穿透的分层窗口，只在录制区域外侧
+// 画一圈红色虚线，录制期间一直挂着。
+//
+// 编译方式是 .NET Framework 的 csc（见 lib/load-cs.ps1），语言级别等同 C# 5：
+// 不要用字符串插值、空条件运算符这些新语法。
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+/// <summary>分层窗口的公共底座：把一张 32bpp 位图推到屏幕上。</summary>
+public abstract class LayeredForm : Form
+{
+    [StructLayout(LayoutKind.Sequential)]
+    protected struct POINT { public int x; public int y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    protected struct SIZE { public int cx; public int cy; }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    protected struct BLENDFUNCTION
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    protected static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst,
+        ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc,
+        int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+
+    [DllImport("user32.dll")] protected static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] protected static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll")] protected static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] protected static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] protected static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+    [DllImport("gdi32.dll")] protected static extern bool DeleteObject(IntPtr h);
+
+    protected readonly Rectangle Area;
+    protected readonly Bitmap Canvas;
+    protected readonly Graphics CanvasGraphics;
+    private readonly bool _clickThrough;
+
+    protected LayeredForm(Rectangle area, bool clickThrough)
+    {
+        Area = area;
+        _clickThrough = clickThrough;
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        Bounds = area;
+        TopMost = true;
+        ShowInTaskbar = false;
+        AutoScaleMode = AutoScaleMode.None;
+        MinimizeBox = false;
+        MaximizeBox = false;
+        ControlBox = false;
+        Canvas = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppPArgb);
+        CanvasGraphics = Graphics.FromImage(Canvas);
+        CanvasGraphics.SmoothingMode = SmoothingMode.AntiAlias;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            cp.ExStyle |= 0x00080000; // WS_EX_LAYERED
+            cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW：不进 Alt-Tab
+            cp.ExStyle |= 0x00000008; // WS_EX_TOPMOST
+            if (_clickThrough)
+            {
+                cp.ExStyle |= 0x00000020; // WS_EX_TRANSPARENT：鼠标穿透
+                cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE：不抢焦点
+            }
+            return cp;
+        }
+    }
+
+    /// <summary>把 Canvas 的当前内容推给分层窗口。</summary>
+    protected void Push()
+    {
+        if (!IsHandleCreated) return;
+        IntPtr screenDc = GetDC(IntPtr.Zero);
+        IntPtr memDc = CreateCompatibleDC(screenDc);
+        IntPtr hBitmap = Canvas.GetHbitmap(Color.FromArgb(0));
+        IntPtr old = SelectObject(memDc, hBitmap);
+        try
+        {
+            SIZE size;
+            size.cx = Area.Width;
+            size.cy = Area.Height;
+            POINT src;
+            src.x = 0;
+            src.y = 0;
+            POINT dst;
+            dst.x = Area.Left;
+            dst.y = Area.Top;
+            BLENDFUNCTION blend;
+            blend.BlendOp = 0;        // AC_SRC_OVER
+            blend.BlendFlags = 0;
+            blend.SourceConstantAlpha = 255;
+            blend.AlphaFormat = 1;    // AC_SRC_ALPHA
+            UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
+        }
+        finally
+        {
+            SelectObject(memDc, old);
+            DeleteObject(hBitmap);
+            DeleteDC(memDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            CanvasGraphics.Dispose();
+            Canvas.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
+
+/// <summary>全屏框选：外层压暗，拖出一块后那块保持原亮度，边框虚线。</summary>
+public sealed class PickerForm : LayeredForm
+{
+    private const int DimAlpha = 96;
+    private static readonly Color Accent = Color.FromArgb(255, 74, 163, 255);
+
+    private Point _start;
+    private Point _current;
+    private bool _dragging;
+    private bool _hasSelection;
+
+    public Rectangle Selection = Rectangle.Empty;
+    public bool Cancelled = true;
+
+    public PickerForm(Rectangle area, Rectangle preset)
+        : base(area, false)
+    {
+        Cursor = Cursors.Cross;
+        KeyPreview = true;
+        if (preset.Width > 0 && preset.Height > 0)
+        {
+            _start = new Point(preset.Left, preset.Top);
+            _current = new Point(preset.Right, preset.Bottom);
+            _hasSelection = true;
+        }
+        // 测试/排障用的钩子：设了就直接取消，便于在无人值守时验证管线。
+        if (Environment.GetEnvironmentVariable("VSR_OVERLAY_AUTOCANCEL") == "1")
+        {
+            Cancelled = true;
+            Shown += delegate { Close(); };
+        }
+        // 另一个钩子：直接把预置选区当成用户确认，用来验证坐标换算。
+        else if (Environment.GetEnvironmentVariable("VSR_OVERLAY_AUTOCONFIRM") == "1"
+            && preset.Width > 0 && preset.Height > 0)
+        {
+            Shown += delegate { Confirm(CurrentRect()); };
+        }
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        Activate();
+        Render();
+    }
+
+    private Rectangle CurrentRect()
+    {
+        int left = Math.Min(_start.X, _current.X);
+        int top = Math.Min(_start.Y, _current.Y);
+        int right = Math.Max(_start.X, _current.X);
+        int bottom = Math.Max(_start.Y, _current.Y);
+        return new Rectangle(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+    }
+
+    private void Render()
+    {
+        Graphics g = CanvasGraphics;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.FillRectangle(Brushes.Transparent, 0, 0, Area.Width, Area.Height);
+        g.CompositingMode = CompositingMode.SourceOver;
+
+        Rectangle hole = _hasSelection ? CurrentRect() : Rectangle.Empty;
+
+        // 压暗：有选区就只压外面，没有就整屏压暗。
+        using (SolidBrush dim = new SolidBrush(Color.FromArgb(DimAlpha, 0, 0, 0)))
+        {
+            if (hole.Width > 0 && hole.Height > 0)
+            {
+                g.FillRectangle(dim, 0, 0, Area.Width, hole.Top);
+                g.FillRectangle(dim, 0, hole.Bottom, Area.Width, Math.Max(0, Area.Height - hole.Bottom));
+                g.FillRectangle(dim, 0, hole.Top, hole.Left, hole.Height);
+                g.FillRectangle(dim, hole.Right, hole.Top, Math.Max(0, Area.Width - hole.Right), hole.Height);
+                // 选区那一块抠成全透明，露出真实屏幕。
+                g.CompositingMode = CompositingMode.SourceCopy;
+                g.FillRectangle(Brushes.Transparent, hole);
+                g.CompositingMode = CompositingMode.SourceOver;
+            }
+            else
+            {
+                g.FillRectangle(dim, 0, 0, Area.Width, Area.Height);
+            }
+        }
+
+        if (hole.Width > 0 && hole.Height > 0)
+        {
+            using (Pen pen = new Pen(Accent, 1f))
+            {
+                pen.DashStyle = DashStyle.Dash;
+                pen.DashPattern = new float[] { 5f, 4f };
+                g.DrawRectangle(pen, hole.Left, hole.Top, Math.Max(0, hole.Width - 1), Math.Max(0, hole.Height - 1));
+            }
+            // 尺寸标签：贴着选区左上角外侧，别盖住框里的内容。
+            string label = hole.Width + " × " + hole.Height;
+            using (Font font = new Font("Microsoft YaHei", 9f))
+            using (SolidBrush text = new SolidBrush(Color.White))
+            using (SolidBrush back = new SolidBrush(Color.FromArgb(220, 20, 20, 22)))
+            {
+                SizeF size = g.MeasureString(label, font);
+                int labelX = hole.Left;
+                int labelY = hole.Top - (int)size.Height - 8;
+                if (labelY < 0) labelY = hole.Top + 6;
+                g.FillRectangle(back, labelX, labelY, size.Width + 10, size.Height + 4);
+                g.DrawString(label, font, text, labelX + 5, labelY + 2);
+            }
+        }
+
+        Push();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        _dragging = true;
+        _hasSelection = false;
+        _start = new Point(e.X, e.Y);
+        _current = _start;
+        Render();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!_dragging) return;
+        _current = new Point(e.X, e.Y);
+        _hasSelection = true;
+        Render();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (!_dragging) return;
+        _dragging = false;
+        _current = new Point(e.X, e.Y);
+        Rectangle rect = CurrentRect();
+        if (rect.Width < 4 || rect.Height < 4)
+        {
+            // 没拖出框：保留原来的预置选区（如果有），否则什么都不选。
+            if (_hasSelection && rect.Width < 4 && rect.Height < 4) _hasSelection = false;
+            Render();
+            return;
+        }
+        _hasSelection = true;
+        Confirm(rect);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Escape)
+        {
+            Cancelled = true;
+            Close();
+            return;
+        }
+        if (e.KeyCode == Keys.Enter && _hasSelection)
+        {
+            Confirm(CurrentRect());
+        }
+    }
+
+    private void Confirm(Rectangle rect)
+    {
+        if (rect.Width < 4 || rect.Height < 4) return;
+        Selection = new Rectangle(Area.Left + rect.Left, Area.Top + rect.Top, rect.Width, rect.Height);
+        Cancelled = false;
+        Close();
+    }
+}
+
+/// <summary>录制中的区域标识：点击穿透，只在区域外侧画一圈红色虚线。</summary>
+public sealed class IndicatorForm : LayeredForm
+{
+    private readonly Rectangle _target;
+    private readonly string _stopFile;
+    private readonly Timer _timer;
+
+    public IndicatorForm(Rectangle area, Rectangle target, string stopFile)
+        : base(area, true)
+    {
+        _target = target;
+        _stopFile = stopFile;
+        _timer = new Timer();
+        _timer.Interval = 250;
+        _timer.Tick += delegate
+        {
+            if (_stopFile.Length > 0 && System.IO.File.Exists(_stopFile)) Close();
+        };
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        Render();
+        if (_stopFile.Length > 0) _timer.Start();
+    }
+
+    private void Render()
+    {
+        Graphics g = CanvasGraphics;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.FillRectangle(Brushes.Transparent, 0, 0, Area.Width, Area.Height);
+        g.CompositingMode = CompositingMode.SourceOver;
+
+        // 线画在录制区域**外侧** 3px：区域内的像素会被录进成片，压在外面才
+        // 不会被录到（整屏录制时这条自然落在屏幕外，看不见也不影响）。
+        Rectangle local = new Rectangle(
+            _target.Left - Area.Left,
+            _target.Top - Area.Top,
+            _target.Width,
+            _target.Height);
+        local.Inflate(3, 3);
+        using (Pen pen = new Pen(Color.FromArgb(255, 229, 72, 77), 2f))
+        {
+            pen.DashStyle = DashStyle.Dash;
+            pen.DashPattern = new float[] { 6f, 4f };
+            g.DrawRectangle(pen, local.Left, local.Top, Math.Max(1, local.Width - 1), Math.Max(1, local.Height - 1));
+        }
+        Push();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _timer.Stop();
+        _timer.Dispose();
+        base.OnFormClosed(e);
+    }
+}
+
+/// <summary>给 PowerShell 用的入口。</summary>
+public static class ScreenOverlay
+{
+    /// <summary>
+    /// 打开全屏框选。返回 "x,y,w,h"；取消返回空串。
+    /// preset 为空串表示没有预置选区。
+    /// </summary>
+    public static string Pick(string preset, int areaX, int areaY, int areaW, int areaH)
+    {
+        Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
+        Rectangle presetRect = Rectangle.Empty;
+        if (!string.IsNullOrEmpty(preset))
+        {
+            string[] parts = preset.Split(',');
+            if (parts.Length == 4)
+            {
+                int x, y, w, h;
+                if (int.TryParse(parts[0], out x) && int.TryParse(parts[1], out y)
+                    && int.TryParse(parts[2], out w) && int.TryParse(parts[3], out h) && w > 0 && h > 0)
+                {
+                    presetRect = new Rectangle(x, y, w, h);
+                }
+            }
+        }
+        using (PickerForm form = new PickerForm(area, presetRect))
+        {
+            Application.Run(form);
+            if (form.Cancelled) return string.Empty;
+            Rectangle r = form.Selection;
+            return r.Left + "," + r.Top + "," + r.Width + "," + r.Height;
+        }
+    }
+
+    /// <summary>
+    /// 挂一个录制区域标识，直到 stopFile 出现（或进程被杀）。
+    /// </summary>
+    public static void Indicator(int areaX, int areaY, int areaW, int areaH, int x, int y, int w, int h, string stopFile)
+    {
+        Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
+        Rectangle target = new Rectangle(x, y, w, h);
+        using (IndicatorForm form = new IndicatorForm(area, target, stopFile ?? string.Empty))
+        {
+            Application.Run(form);
+        }
+    }
+}

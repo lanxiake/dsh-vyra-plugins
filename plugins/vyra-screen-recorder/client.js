@@ -3774,6 +3774,30 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     }
 
     /**
+     * 原生框选：在真实屏幕上拖一块，返回屏幕物理像素矩形。
+     *
+     * 不走网页浮层——DSH 是 Electron 窗口，网页浮层只能盖住自己那块窗口，
+     * 没法跨出去选别的应用。Host 端用分层窗口铺满整个虚拟桌面。
+     *
+     * @param {{x:number,y:number,w:number,h:number}|null} preset 预置选区
+     * @returns {Promise<{x:number,y:number,w:number,h:number}|null>} 取消时为 null
+     */
+    async function pickRegionNative(preset) {
+      const query = preset && Number(preset.w) > 0 && Number(preset.h) > 0
+        ? '?preset=' + encodeURIComponent([preset.x, preset.y, preset.w, preset.h].join(','))
+        : ''
+      const data = await apiJson('/select' + query)
+      const rect = data && data.rect
+      if (!rect || !(Number(rect.w) > 0) || !(Number(rect.h) > 0)) return null
+      return {
+        x: Math.round(Number(rect.x) || 0),
+        y: Math.round(Number(rect.y) || 0),
+        w: Math.round(Number(rect.w)),
+        h: Math.round(Number(rect.h)),
+      }
+    }
+
+    /**
      * 打开源选择框。
      *
      * 截图模式下**不预先抓屏**：选完「全屏」直接抓、选完「自定义区域」再抓
@@ -4123,7 +4147,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
             url,
             imageW: image.naturalWidth,
             imageH: image.naturalHeight,
-            virtual: null,
+            // 整屏截图：虚拟桌面坐标直接取整图大小，选区一进来就是整张。
+            virtual: { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight },
+            preset: { x: 0, y: 0, w: image.naturalWidth, h: image.naturalHeight },
             options: null,
           },
         })
@@ -4150,40 +4176,6 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
      * @param {object} options - 录制选项（系统声音 / 麦克风），截图忽略。
      * @param {{x?: number, y?: number, w?: number, h?: number}} preset - 预先摆好的选区（虚拟桌面坐标）。
      */
-    async function openRegionCapture(picker, mode, options, preset, origin) {
-      if (captureBusy) return
-      captureBusy = true
-      try {
-        closePicker()
-        const virtual = (picker && picker.sources && picker.sources.virtual) || null
-        const shot = await fetchShot('?ts=' + Date.now())
-        const url = URL.createObjectURL(shot.blob)
-        const image = await loadImage(url)
-        setState({
-          phase: 'idle',
-          picker: null,
-          toast: null,
-          shot: {
-            mode: mode === 'region' ? 'region' : 'shot',
-            url,
-            imageW: image.naturalWidth,
-            imageH: image.naturalHeight,
-            virtual,
-            // 预先摆好的选区：浮层打开时直接落在这里，而不是整屏。
-            preset: preset || null,
-            // 用户当初选的源（窗口 / 显示器）。选区没被改过时按它录，窗口才录得到
-            // 窗口自己的画面；改过就走选区。
-            origin: origin || null,
-            options: options || null,
-          },
-        })
-      } catch (error) {
-        toast(L('截图失败：', 'Screenshot failed: ') + friendly(error), { kind: 'error' })
-      } finally {
-        captureBusy = false
-      }
-    }
-
     /**
      * 录屏：选中的源只是「初始选区」，一律先进框选浮层，点了「开始录制」才录。
      *
@@ -4192,34 +4184,35 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
      * @param {object} thumbnailRect - 该源在虚拟桌面上的坐标（显示器 / 窗口）。
      * @param {object} options - 录制选项（系统声音 / 麦克风）。
      */
+    /** 两个屏幕矩形是否一致（容 2px，吸收取整误差）。 */
+    function sameRect(a, b) {
+      if (!a || !b) return false
+      const near = (x, y) => Math.abs(Number(x) - Number(y)) <= 2
+      return near(a.x, b.x) && near(a.y, b.y) && near(a.w, b.w) && near(a.h, b.h)
+    }
+
     async function prepareRecording(picker, choice, thumbnailRect, options) {
       const virtual = (picker && picker.sources && picker.sources.virtual) || null
-      // 「整个桌面」和截图一样：选了就录，不再停下来让人再框一次——那一步
-      // 以前对每个源都要走，用户看到的就是"整屏和自定义区域没区别"。
+      closePicker()
+      // 选中的源只是**预置选区**：整屏 / 那块屏幕 / 那个窗口先在原生覆盖层里
+      // 摆好，用户还能拖、能调，确认之后才开录。窗口要留着句柄——只有句柄能
+      // 走 WGC 的 CreateForWindow 拍到窗口自己的画面。
       let preset = null
-      // 窗口 / 显示器的原始 source：框选浮层里用户没改选区时，必须原样录这个
-      // 源，而不是把选区折成一块屏幕矩形。窗口尤其关键——只有句柄能走 WGC
-      // 的 CreateForWindow 拍到窗口自己的表面；折成矩形就只能录屏幕上那块
-      // 位置，窗口被盖住或移开时录到的全是别的东西。
       let origin = null
       if (choice && choice.type === 'window' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        // 带上屏幕矩形只为了编码时算计时条位置（pillRectsFor 要知道抓帧区域的
-        // 左上角）；Host 的 normalizeSource 对 window 只取 hwnd，这几项不会改变
-        // 采集方式。
         origin = { type: 'window', hwnd: choice.hwnd, title: choice.title, ...preset }
       } else if (choice && choice.type === 'monitor' && thumbnailRect) {
         preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        origin = { type: 'monitor', x: preset.x, y: preset.y, w: preset.w, h: preset.h, name: choice.name }
-      } else if (choice && choice.type === 'desktop' && virtual) {
-        // 整屏也进浮层：先看清框到的是整块屏幕，点「开始录制」才开录。
-        // 和截图同一条规则——不再有"选了就立刻开录"的分支。
-        preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
-        origin = { type: 'region', ...preset }
+        origin = { type: 'monitor', ...preset, name: choice.name }
       } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
+        origin = { type: 'region', ...preset }
       }
-      await openRegionCapture(picker, 'region', options, preset, origin)
+      const rect = await pickRegionNative(preset)
+      if (!rect) return
+      const source = origin && sameRect(rect, preset) ? origin : { type: 'region', ...rect }
+      await startRecording(source, options)
     }
 
     /**
@@ -4238,21 +4231,45 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
      */
     async function captureSourceNow(picker, choice, thumbnailRect, options) {
       const virtual = (picker && picker.sources && picker.sources.virtual) || null
+      closePicker()
       let preset = null
-      let origin = null
-      if (choice && choice.type === 'desktop' && virtual) {
+      if (choice && (choice.type === 'window' || choice.type === 'monitor') && thumbnailRect) {
+        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
+      } else if (virtual) {
         preset = { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h }
-        origin = { type: 'region', ...preset }
-      } else if (choice && choice.type === 'monitor' && thumbnailRect) {
-        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        origin = { type: 'monitor', ...preset, name: choice.name }
-      } else if (choice && choice.type === 'window' && thumbnailRect) {
-        preset = { x: thumbnailRect.x, y: thumbnailRect.y, w: thumbnailRect.w, h: thumbnailRect.h }
-        origin = { type: 'window', hwnd: choice.hwnd, title: choice.title, ...preset }
       }
-      // choice.type === 'region'（点「框选」）或没有虚拟桌面时：空选区开始，
-      // 用户自己拖。
-      await openRegionCapture(picker, 'shot', options, preset, origin)
+      const rect = await pickRegionNative(preset)
+      if (!rect) return
+      await openShotEditor(rect)
+    }
+
+    /**
+     * 抓一块屏幕，进标注编辑器。
+     *
+     * 框选已经由原生覆盖层完成，这里只负责把选中的那块抓下来、铺进编辑器
+     * 让用户标注。编辑器显示的就是选中的那块（不放大），周围压暗。
+     */
+    async function openShotEditor(rect) {
+      const region = [rect.x, rect.y, Math.max(1, rect.w), Math.max(1, rect.h)].join(',')
+      const shot = await fetchShot('?ts=' + Date.now() + '&region=' + encodeURIComponent(region))
+      const url = URL.createObjectURL(shot.blob)
+      const image = await loadImage(url)
+      setState({
+        phase: 'idle',
+        picker: null,
+        toast: null,
+        shot: {
+          mode: 'shot',
+          url,
+          imageW: image.naturalWidth,
+          imageH: image.naturalHeight,
+          // 虚拟桌面坐标就是这块选区本身：选区 → 原图像素的换算靠它。
+          virtual: { ...rect },
+          preset: { ...rect },
+          origin: null,
+          options: null,
+        },
+      })
     }
 
     // -------------------------------------------------------------- encoding
@@ -4381,7 +4398,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
     // 全部是纯函数、只依赖传入的时间 t：同一时刻渲染几次结果都一样，
     // 这是导出与预览一致的前提。
 
-    const ZOOM_DEPTH_SCALES = [1.25, 1.5, 1.8, 2.2]
+    // 鼠标跟随缩放的三档倍率。用户要求比原来再放大 10%，所以整表乘 1.1。
+    const ZOOM_DEPTH_SCALES = [1.375, 1.65, 1.98, 2.42]
     const ZOOM_OUT_MS = 1015.05
     const ZOOM_IN_MS = ZOOM_OUT_MS * 1.5
     const ZOOM_IN_OVERLAP_MS = 500
@@ -5072,7 +5090,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         : []
       if (zoomStrengthSetting !== 1) {
         for (const shot of shots) {
-          shot.scale = clamp(shot.scale * zoomStrengthSetting, 1.1, 2.4)
+          shot.scale = clamp(shot.scale * zoomStrengthSetting, 1.1, 2.6)
         }
       }
       const ratioX = 1
@@ -6005,7 +6023,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
                 title: isShot ? S.customHintShot : S.customHint,
                 onClick: event => {
                   event.stopPropagation()
-                  void openRegionCapture(picker, isShot ? 'shot' : 'region', options)
+                  void (isShot ? captureSourceNow : prepareRecording)(picker, { type: 'region' }, null, options)
                 },
               }, h('span', { className: 'vsr-custom-icon' }, '⌗'), S.boxRegion)),
             picker.sources.monitors.length > 0 ? h('div', { className: 'vsr-section' }, S.monitors) : null,
@@ -6139,7 +6157,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const { shot } = props
       const isRegion = shot.mode === 'region'
       const [viewport, setViewport] = useState(0)
-      const [phase, setPhase] = useState('select')
+      // 框选已在原生覆盖层完成，浮层只负责标注。
+      const [phase, setPhase] = useState('annotate')
       const [sel, setSel] = useState(null)
       const [tool, setTool] = useState('pen')
       const [color, setColor] = useState('#e5484d')
@@ -6172,11 +6191,18 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
        */
       const disp = useMemo(() => {
         const ratio = window.devicePixelRatio || 1
+        const maxW = Math.max(1, Math.floor((window.innerWidth || 1280) * ratio) / ratio)
+        const maxH = Math.max(1, Math.floor((window.innerHeight || 800) * ratio) / ratio)
+        // 图片按物理像素存、按 CSS 像素显示：1:1 对应 imageW / ratio。
+        // 只缩小不放大——截一小块时不该被拉成整屏那么大。
+        const naturalW = Math.max(1, imageW / ratio)
+        const naturalH = Math.max(1, imageH / ratio)
+        const scale = Math.min(1, maxW / naturalW, maxH / naturalH)
         return {
-          w: Math.max(1, Math.floor((window.innerWidth || 1280) * ratio) / ratio),
-          h: Math.max(1, Math.floor((window.innerHeight || 800) * ratio) / ratio),
+          w: Math.max(1, Math.round(naturalW * scale)),
+          h: Math.max(1, Math.round(naturalH * scale)),
         }
-      }, [viewport])
+      }, [viewport, imageW, imageH])
       // 拖框的边界：就是整个显示区。
       const viewBox = { x: 0, y: 0, w: disp.w, h: disp.h }
       const toOrig = point => ({ x: point.x * imageW / disp.w, y: point.y * imageH / disp.h })
@@ -6652,44 +6678,24 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         }
       }
 
-      /**
-       * 选区有没有被用户改过：preset 是浮层打开时摆好的那块，sel 是现在这块。
-       *
-       * 判断按屏幕物理像素算（和 regionFromSelection 同一套换算），留 2px
-       * 余量吸收取整误差——浮层坐标经过两轮缩放，1px 的差不是用户改的。
-       */
-      function selectionMatchesPreset() {
-        const preset = shot.preset
-        if (!preset || !sel) return false
-        const current = regionFromSelection()
-        if (!current) return false
-        const near = (a, b) => Math.abs(a - b) <= 2
-        return near(current.x, preset.x) && near(current.y, preset.y)
-          && near(current.w, preset.w) && near(current.h, preset.h)
-      }
-
-      function confirmRegion() {
-        if (!sel) return
-        // 选了窗口 / 显示器又没动过选区：录原来源。窗口必须这么走，GDI 与
-        // 「按矩形录屏」都只能拍到那块屏幕位置，窗口被遮或移开就录错内容。
-        const origin = shot.origin
-        const region = origin && selectionMatchesPreset() ? origin : regionFromSelection()
-        if (!region) return
-        const options = shot.options || {}
-        closeShot()
-        void startRecording(region, options)
-      }
-
       function confirmCurrent() {
-        if (isRegion) { confirmRegion(); return }
         if (!sel) return
         exportShot()
       }
 
       /** 「重选」：回到框选阶段并先清掉选区，让用户从空白开始拖。 */
+      /** 「重选区域」：关掉编辑器，重新回原生覆盖层拖一块。 */
       function reselect() {
-        setPhase('select')
-        setSelection(null)
+        const current = shot.virtual || null
+        closeShot()
+        void (async () => {
+          try {
+            const rect = await pickRegionNative(current)
+            if (rect) await openShotEditor(rect)
+          } catch (error) {
+            toast(L('框选失败：', 'Selection failed: ') + friendly(error), { kind: 'error' })
+          }
+        })()
       }
 
       useEffect(() => {

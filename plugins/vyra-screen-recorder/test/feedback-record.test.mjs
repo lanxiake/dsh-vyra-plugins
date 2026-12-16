@@ -15,13 +15,13 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(path.join(here, '..', 'src', 'client.body.js'), 'utf8')
 const host = readFileSync(path.join(here, '..', 'index.js'), 'utf8')
 
-test('整个桌面也先进浮层，和截图一致', () => {
-  // 第五轮：不再有"整屏选了就开录"的分支——整屏只是把选区摆满，点「开始录制」才录。
-  const branch = source.indexOf("choice.type === 'desktop' && virtual")
-  assert.ok(branch > 0, '缺少「整个桌面」分支')
-  const block = source.slice(branch, source.indexOf('} else if (virtual)', branch))
-  assert.doesNotMatch(block, /await startRecording\(/, '整屏仍在直接开录')
-  assert.match(block, /preset = \{ x: virtual\.x, y: virtual\.y, w: virtual\.w, h: virtual\.h \}/, '整屏没有预置整屏选区')
+test('整个桌面也走原生框选，和截图一致', () => {
+  // 整屏不再有独立的"直接开录"分支：它只是把预置选区摆满，然后等原生框选。
+  const start = source.indexOf('async function prepareRecording(')
+  const body = source.slice(start, source.indexOf('\n    }', start) + 6)
+  assert.match(body, /preset = \{ x: virtual\.x, y: virtual\.y, w: virtual\.w, h: virtual\.h \}/, '整屏没有预置选区')
+  assert.match(body, /pickRegionNative\(preset\)/, '整屏没有走原生框选')
+  assert.doesNotMatch(body, /await startRecording\(\s*\{ type: 'region', x: virtual/, '整屏仍在直接开录')
 })
 
 test('自定义区域不再单列一行', () => {

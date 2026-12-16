@@ -543,14 +543,14 @@ function startShotServer() {
 }
 
 /** 发一条截图请求，返回 OK/ERR 行。 */
-function sendShotRequest(server, request) {
+function sendShotRequest(server, request, timeoutMs) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       const index = server.pending.indexOf(entry)
       if (index >= 0) server.pending.splice(index, 1)
       stopShotServer()
       reject(new Error('截图超时'))
-    }, 8000)
+    }, Number(timeoutMs) > 0 ? Number(timeoutMs) : 8000)
     const entry = {
       finish(line) {
         clearTimeout(timer)
@@ -572,14 +572,85 @@ function sendShotRequest(server, request) {
 }
 
 /**
+ * 原生框选：铺满整个虚拟桌面的分层窗口，返回用户拖出的屏幕矩形。
+ *
+ * 走常驻服务是因为 C# 类型已经加载好了；一次性脚本每次都要冷启动 + 编译，
+ * 点「框选」之后要等两秒才出画面。用户拖框没有时限，所以超时给到 5 分钟。
+ *
+ * @param {{x?:number,y?:number,w?:number,h?:number}|null} preset 预置选区
+ * @returns {Promise<{x:number,y:number,w:number,h:number}|null>} 取消时为 null
+ */
+async function selectRegionNative(preset) {
+  const value = preset && Number(preset.w) > 0 && Number(preset.h) > 0
+    ? [preset.x, preset.y, preset.w, preset.h].map(n => Math.round(Number(n) || 0)).join(',')
+    : ''
+  const line = await captureShotFast({ action: 'select', preset: value }, 5 * 60 * 1000)
+  if (line === null) {
+    // 常驻服务不可用（非 Windows / 起不来）：退回一次性脚本。
+    const args = ['-Preset', value]
+    const child = runPowerShell('select-region.ps1', args)
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', chunk => { stdout += chunk })
+    child.stderr.on('data', chunk => { stderr += chunk })
+    const ok = await new Promise(resolve => {
+      child.once('exit', code => resolve(code === 0))
+      child.once('error', () => resolve(false))
+    })
+    if (!ok) throw new Error('框选失败' + (stderr ? '：' + stderr.slice(0, 200) : ''))
+    return parseSelectLine(stdout)
+  }
+  return parseSelectLine(line)
+}
+
+/** 解析 "OK rect=x,y,w,h"；取消时 rect 为空。 */
+function parseSelectLine(line) {
+  const text = String(line || '')
+  if (!text.startsWith('OK')) throw new Error(text.replace(/^ERRs*/, '') || '框选失败')
+  const match = /rect=([-d]+),([-d]+),(d+),(d+)/.exec(text)
+  if (match === null) return null
+  const x = Number(match[1]); const y = Number(match[2]); const w = Number(match[3]); const h = Number(match[4])
+  if (!(w > 0 && h > 0)) return null
+  return { x, y, w, h }
+}
+
+/**
+ * 录制区域标识：原生点击穿透窗口，在录制区域外侧画一圈红色虚线。
+ *
+ * 只是提示，起不来不影响录制，所以失败一律吞掉。
+ */
+function startRegionIndicator(session) {
+  try {
+    const source = session.source || {}
+    const w = Math.round(Number(source.w)); const h = Math.round(Number(source.h))
+    if (!(w > 0 && h > 0)) return
+    const stopFile = path.join(session.dir, 'indicator.stop')
+    const child = runPowerShell('indicator.ps1', [
+      '-X', String(Math.round(Number(source.x) || 0)),
+      '-Y', String(Math.round(Number(source.y) || 0)),
+      '-W', String(w),
+      '-H', String(h),
+      '-StopFile', stopFile,
+    ])
+    session.indicatorChild = child
+    child.once('error', () => { if (session.indicatorChild === child) session.indicatorChild = null })
+    child.once('exit', () => { if (session.indicatorChild === child) session.indicatorChild = null })
+  } catch (error) {
+    log('录制区域标识不可用：', (error && error.message) || error)
+  }
+}
+
+/**
  * 用常驻服务抓图；返回 OK 行，服务不可用时返回 null 让调用方回退一次性脚本。
  */
-async function captureShotFast(request) {
+async function captureShotFast(request, timeoutMs) {
   const server = startShotServer()
   if (server === null) return null
   try {
     await server.readyPromise
-    return await sendShotRequest(server, request)
+    return await sendShotRequest(server, request, timeoutMs)
   } catch (error) {
     log('常驻截图失败，改用一次性脚本：', (error && error.message) || error)
     return null
@@ -1132,6 +1203,13 @@ function normalizeSource(source) {
   if (type === 'window') {
     const hwnd = Number(value.hwnd)
     if (!Number.isSafeInteger(hwnd) || hwnd <= 0) throw new Error('窗口句柄无效')
+    // x/y/w/h 只是窗口在屏幕上的矩形，采集仍然只认句柄；留着给录制区域
+    // 标识和计时条抹除用。
+    const w = Math.round(Number(value.w)); const h = Math.round(Number(value.h))
+    if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) {
+      return { type: 'window', hwnd, title: String(value.title || ''),
+        x: Math.round(Number(value.x) || 0), y: Math.round(Number(value.y) || 0), w, h }
+    }
     return { type: 'window', hwnd, title: String(value.title || '') }
   }
   if (type === 'region') return { type: 'region', ...regionOf(value) }
@@ -1293,6 +1371,8 @@ async function startSession(payload) {
 
   session.startedAt = Date.now()
   recording = session
+  // 录制一开始就在屏幕上标出录制区域（红色虚线，画在区域外侧，不会被录进去）。
+  startRegionIndicator(session)
 
   const meta = await readMeta(dir)
   return {
@@ -1314,9 +1394,11 @@ async function stopSession() {
     await writeFile(path.join(session.dir, 'frames.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
     await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
+    await writeFile(path.join(session.dir, 'indicator.stop'), '1').catch(() => {})
     await waitExit(session.framesChild, 15000)
     await waitExit(session.audioChild, 15000)
     await waitExit(session.mouseChild, 15000)
+    await waitExit(session.indicatorChild, 5000)
     session.stopped = true
   }
 
@@ -1409,6 +1491,25 @@ async function handleSources(req, res) {
     sendJson(res, 500, { ok: false, error: String(error && error.message || error) })
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function handleSelect(req, res) {
+  if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: '只接受 GET' }); return }
+  const url = new URL(req.url || PREFIX, 'http://localhost')
+  const parts = (url.searchParams.get('preset') || '').split(',')
+  let preset = null
+  if (parts.length === 4) {
+    const values = parts.map(value => Number(value))
+    if (values.every(value => Number.isFinite(value)) && values[2] > 0 && values[3] > 0) {
+      preset = { x: values[0], y: values[1], w: values[2], h: values[3] }
+    }
+  }
+  try {
+    const rect = await selectRegionNative(preset)
+    sendJson(res, 200, { ok: true, rect })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error && error.message || error) })
   }
 }
 
@@ -2059,6 +2160,7 @@ async function handleAgentError(req, res) {
 const ROUTES = [
   { kind: 'prefix', path: PREFIX + '/sources', handler: handleSources },
   { kind: 'prefix', path: PREFIX + '/shot', handler: handleShot },
+  { kind: 'prefix', path: PREFIX + '/select', handler: handleSelect },
   { kind: 'prefix', path: PREFIX + '/record/start', handler: handleStart },
   { kind: 'prefix', path: PREFIX + '/record/stop', handler: handleStop },
   { kind: 'prefix', path: PREFIX + '/record/status', handler: handleStatus },
