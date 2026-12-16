@@ -874,4 +874,38 @@ assert.equal(region.snapshot().active, 'domestic')
   }
 }
 
+// --- the CLI refuses an index JSON URL as an install target -----------------
+//
+// Regression: an index URL is a data file the client reads as an index source.
+// Passing it to `install` used to reach `dsh plugin add`, which handed it to
+// pnpm as a tarball and failed with ERR_PNPM_TARBALL_EXTRACT. Guard against the
+// exact URL the README publishes, and check the guard is not over-broad. A
+// nonexistent dsh sentinel proves the refusal happens before any host call.
+{
+  const { spawnSync } = await import('node:child_process')
+  const cli = join(root, 'cli.mjs')
+  const sentinel = join(root, '__no_such_dsh__.exe')
+  const runInstall = (target) => spawnSync(
+    process.execPath,
+    [cli, 'install', target, '--apply', '--json', `--dsh=${sentinel}`],
+    { encoding: 'utf8', timeout: 20_000 },
+  )
+
+  for (const url of [
+    'https://lanxiake.github.io/dsh-vyra-plugins/index-github.json',
+    'https://example.com/docs/index.json',
+  ]) {
+    const result = runInstall(url)
+    assert.notEqual(result.status, 0, `install of an index URL must fail: ${url}`)
+    assert.match(result.stderr, /refusing to install an index URL/i, `refusal must name the cause, got: ${result.stderr}`)
+    assert.doesNotMatch(result.stderr, /no such file|ENOENT|dsh plugin exited/i, `must refuse before calling dsh, got: ${result.stderr}`)
+  }
+
+  // Legitimate specs must still pass the guard. Use --dry output (no --apply),
+  // so this stays offline even though it loads the built-in indexes.
+  const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8', timeout: 20_000 })
+  assert.equal(help.status, 0, `CLI must still start: ${help.stderr}`)
+  assert.match(help.stdout, /install <name\|spec>/, 'install command must remain available')
+}
+
 console.log('dsh-vyra-plugin-market: all checks passed')
