@@ -98,6 +98,10 @@ window.__ModuleLoader__.load({
       showTextPanel: L('展开文字面板（可以选中复制）', 'Show text panel'),
     }
 
+    // 构建时由 scripts/build-client.mjs 换成真实版本号，显示在选源框底部。
+    // 用来判断浏览器加载的到底是哪一版：改了代码但界面没变时，先看这里。
+    const VSR_VERSION = '__VSR_VERSION__'
+
     const DEFAULT_SETTINGS = {
       dir: '',
       videoDir: '',
@@ -2751,7 +2755,8 @@ window.__ModuleLoader__.load({
               : h(React.Fragment, null,
                 h('label', { className: 'vsr-check' }, h('input', { type: 'checkbox', checked: systemAudio, onChange: event => setSystemAudio(event.target.checked) }), S.systemAudio),
                 h('label', { className: 'vsr-check' }, h('input', { type: 'checkbox', checked: microphone, onChange: event => setMicrophone(event.target.checked) }), S.microphone),
-                h('span', { className: 'vsr-hint' }, defaults.fps + ' fps · ' + Math.round(defaults.maxSeconds / 60) + L(' 分钟 · 窗口录制拍的是窗口本身', ' min · window capture records the window itself'))))))
+                h('span', { className: 'vsr-hint' }, defaults.fps + ' fps · ' + Math.round(defaults.maxSeconds / 60) + L(' 分钟 · 窗口录制拍的是窗口本身', ' min · window capture records the window itself')
+                  + ' · v' + VSR_VERSION)))))
     }
 
     // ------------------------------------------------------------ screenshot
