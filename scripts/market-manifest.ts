@@ -2732,6 +2732,19 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.7.0 moves box-select out of the DSH window and onto the real screen
+        // (native layered overlay, so it can reach any application), draws a red
+        // dashed frame around the recorded area while recording, and scales the
+        // cursor-follow zoom up by 10%.
+        '0.7.0': {
+          publishTimestamp: 1796947200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.6.1 makes the overlay behave like a screenshot tool: the screen dims
         // on entry (masking everything until a selection exists), and both the
         // recorder and the screenshot now go through the same flow — every
