@@ -40,9 +40,9 @@ if ($W -le 0 -or $H -le 0) {
   }
 }
 
-$maxSeconds = 900
+$maxSeconds = 3600
 try { $maxSeconds = [int]$env:VSR_MOUSE_MAX_SECONDS } catch { }
-if ($maxSeconds -le 0) { $maxSeconds = 900 }
+if ($maxSeconds -le 0) { $maxSeconds = 3600 }
 
 [MouseTracker]::Start($Out, $X, $Y, $W, $H, $Hz, $StopFile) | Out-Null
 

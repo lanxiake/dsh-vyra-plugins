@@ -27,7 +27,7 @@ const DEFAULT_SETTINGS = {
   outputFps: 30,
   quality: 65,
   maxEdge: 1920,
-  maxSeconds: 600,
+  maxSeconds: 3600,
   includeSystemAudio: true,
   includeMic: true,
   includeCursor: true,

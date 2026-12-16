@@ -46,6 +46,41 @@ public abstract class LayeredForm : Form
     [DllImport("gdi32.dll")] protected static extern bool DeleteDC(IntPtr hdc);
     [DllImport("gdi32.dll")] protected static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
     [DllImport("gdi32.dll")] protected static extern bool DeleteObject(IntPtr h);
+    [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")]
+    protected static extern void CopyMemory(IntPtr dest, IntPtr src, UIntPtr count);
+
+    // 32bpp 顶朝下的 DIB：UpdateLayeredWindow 认的是这块内存里的**预乘 alpha**
+    // 像素。不能用 Bitmap.GetHbitmap —— 它返回的是丢掉了 alpha 的 DDB，推上去
+    // 整扇窗就是全透明（窗口存在、visible=true，但屏幕上一片空白）。
+    [StructLayout(LayoutKind.Sequential)]
+    protected struct BITMAPINFOHEADER
+    {
+        public int biSize;
+        public int biWidth;
+        public int biHeight;
+        public short biPlanes;
+        public short biBitCount;
+        public int biCompression;
+        public int biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public int biClrUsed;
+        public int biClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    protected struct BITMAPINFO
+    {
+        public BITMAPINFOHEADER bmiHeader;
+        public int bmiColors;
+    }
+
+    [DllImport("gdi32.dll")]
+    protected static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO pbmi,
+        uint usage, out IntPtr ppvBits, IntPtr hSection, uint offset);
+
+    [DllImport("user32.dll")]
+    protected static extern bool IsWindowVisible(IntPtr hWnd);
 
     protected readonly Rectangle Area;
     protected readonly Bitmap Canvas;
@@ -93,8 +128,37 @@ public abstract class LayeredForm : Form
         if (!IsHandleCreated) return;
         IntPtr screenDc = GetDC(IntPtr.Zero);
         IntPtr memDc = CreateCompatibleDC(screenDc);
-        IntPtr hBitmap = Canvas.GetHbitmap(Color.FromArgb(0));
-        IntPtr old = SelectObject(memDc, hBitmap);
+        BITMAPINFO info = new BITMAPINFO();
+        info.bmiHeader.biSize = Marshal.SizeOf(typeof(BITMAPINFOHEADER));
+        info.bmiHeader.biWidth = Area.Width;
+        info.bmiHeader.biHeight = -Area.Height; // 负数 = 顶朝下，和 Bitmap 行序一致
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = 0; // BI_RGB
+        IntPtr bits;
+        IntPtr hBitmap = CreateDIBSection(memDc, ref info, 0, out bits, IntPtr.Zero, 0);
+        IntPtr old = IntPtr.Zero;
+        if (hBitmap != IntPtr.Zero && bits != IntPtr.Zero)
+        {
+            // 把 Bitmap 的预乘 BGRA 像素原样搬进 DIB。
+            BitmapData data = Canvas.LockBits(
+                new Rectangle(0, 0, Area.Width, Area.Height),
+                ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                int rowBytes = Area.Width * 4;
+                for (int y = 0; y < Area.Height; y++)
+                {
+                    CopyMemory(IntPtr.Add(bits, y * rowBytes),
+                        IntPtr.Add(data.Scan0, y * data.Stride), (UIntPtr)(uint)rowBytes);
+                }
+            }
+            finally
+            {
+                Canvas.UnlockBits(data);
+            }
+            old = SelectObject(memDc, hBitmap);
+        }
         try
         {
             SIZE size;
@@ -111,12 +175,29 @@ public abstract class LayeredForm : Form
             blend.BlendFlags = 0;
             blend.SourceConstantAlpha = 255;
             blend.AlphaFormat = 1;    // AC_SRC_ALPHA
-            UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
+            bool pushed = UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
+            if (Environment.GetEnvironmentVariable("VSR_OVERLAY_DEBUG") == "1")
+            {
+                try
+                {
+                    string log = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "vsr-overlay.log");
+                    Color sample = Canvas.GetPixel(Area.Width / 2, Area.Height / 2);
+                    System.IO.File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss")
+                        + " push ok=" + pushed + " err=" + Marshal.GetLastWin32Error()
+                        + " dib=" + (hBitmap != IntPtr.Zero)
+                        + " hwnd=" + Handle
+                        + " winvis=" + IsWindowVisible(Handle)
+                        + " alpha=" + sample.A
+                        + " bounds=" + Bounds
+                        + " area=" + Area.Width + "x" + Area.Height + " visible=" + Visible + "\r\n");
+                }
+                catch { }
+            }
         }
         finally
         {
-            SelectObject(memDc, old);
-            DeleteObject(hBitmap);
+            if (old != IntPtr.Zero) SelectObject(memDc, old);
+            if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
             DeleteDC(memDc);
             ReleaseDC(IntPtr.Zero, screenDc);
         }
@@ -198,7 +279,10 @@ public sealed class PickerForm : LayeredForm
         Rectangle hole = _hasSelection ? CurrentRect() : Rectangle.Empty;
 
         // 压暗：有选区就只压外面，没有就整屏压暗。
-        using (SolidBrush dim = new SolidBrush(Color.FromArgb(DimAlpha, 0, 0, 0)))
+        // 排障开关 VSR_OVERLAY_SOLID=1 会画成不透明，用来区分"窗口没显示"和
+        // "alpha 没生效"。
+        bool solid = Environment.GetEnvironmentVariable("VSR_OVERLAY_SOLID") == "1";
+        using (SolidBrush dim = new SolidBrush(solid ? Color.Black : Color.FromArgb(DimAlpha, 0, 0, 0)))
         {
             if (hole.Width > 0 && hole.Height > 0)
             {
@@ -364,6 +448,81 @@ public sealed class IndicatorForm : LayeredForm
     }
 }
 
+/// <summary>录制前的倒计时：区域中央的大数字，点击穿透、不抢焦点。</summary>
+public sealed class CountdownForm : LayeredForm
+{
+    private readonly Rectangle _target;
+    private readonly Timer _timer;
+    private int _left;
+
+    public CountdownForm(Rectangle area, Rectangle target, int seconds)
+        : base(area, true)
+    {
+        _target = target;
+        _left = Math.Max(1, Math.Min(10, seconds));
+        _timer = new Timer();
+        _timer.Interval = 1000;
+        _timer.Tick += delegate
+        {
+            _left -= 1;
+            if (_left <= 0) Close();
+            else Render();
+        };
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        Render();
+        _timer.Start();
+    }
+
+    private void Render()
+    {
+        Graphics g = CanvasGraphics;
+        g.CompositingMode = CompositingMode.SourceCopy;
+        g.FillRectangle(Brushes.Transparent, 0, 0, Area.Width, Area.Height);
+        g.CompositingMode = CompositingMode.SourceOver;
+
+        int cx;
+        int cy;
+        if (_target.Width > 0 && _target.Height > 0)
+        {
+            cx = _target.Left - Area.Left + _target.Width / 2;
+            cy = _target.Top - Area.Top + _target.Height / 2;
+        }
+        else
+        {
+            cx = Area.Width / 2;
+            cy = Area.Height / 2;
+        }
+
+        // 半透明底衬，数字压在任何画面上都看得清。
+        int radius = 86;
+        using (SolidBrush back = new SolidBrush(Color.FromArgb(150, 15, 15, 18)))
+        {
+            g.FillEllipse(back, cx - radius, cy - radius, radius * 2, radius * 2);
+        }
+        using (Font font = new Font("Segoe UI", 64f, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (SolidBrush text = new SolidBrush(Color.White))
+        using (StringFormat format = new StringFormat())
+        {
+            format.Alignment = StringAlignment.Center;
+            format.LineAlignment = StringAlignment.Center;
+            g.DrawString(_left.ToString(), font, text,
+                new RectangleF(cx - radius, cy - radius, radius * 2, radius * 2), format);
+        }
+        Push();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _timer.Stop();
+        _timer.Dispose();
+        base.OnFormClosed(e);
+    }
+}
+
 /// <summary>给 PowerShell 用的入口。</summary>
 public static class ScreenOverlay
 {
@@ -405,6 +564,18 @@ public static class ScreenOverlay
         Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
         Rectangle target = new Rectangle(x, y, w, h);
         using (IndicatorForm form = new IndicatorForm(area, target, stopFile ?? string.Empty))
+        {
+            Application.Run(form);
+        }
+    }
+
+    /// <summary>录制前的倒计时：在选区中央显示 seconds 秒，结束后返回。</summary>
+    public static void Countdown(int areaX, int areaY, int areaW, int areaH,
+        int x, int y, int w, int h, int seconds)
+    {
+        Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
+        Rectangle target = new Rectangle(x, y, w, h);
+        using (CountdownForm form = new CountdownForm(area, target, seconds))
         {
             Application.Run(form);
         }

@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
       primary: L('主屏', 'Primary'),
       systemAudio: L('系统声音', 'System audio'),
       microphone: L('麦克风', 'Microphone'),
-      hint: L('8 fps · 最长 10 分钟 · 窗口录制拍的是窗口本身', '8 fps · up to 10 minutes · window capture records the window itself'),
+      hint: L('8 fps · 最长 60 分钟 · 窗口录制拍的是窗口本身', '8 fps · up to 60 minutes · window capture records the window itself'),
       close: L('关闭', 'Close'),
       preparing: L('正在准备录制…', 'Preparing recording…'),
       recording: L('录制中', 'Recording'),
@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
       outputFps: 30,
       quality: 65,
       maxEdge: 1920,
-      maxSeconds: 600,
+      maxSeconds: 3600,
       includeSystemAudio: true,
       includeMic: true,
       includeCursor: true,
@@ -419,11 +419,28 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 打开源选择框。
+     * 录制前倒计时：在选区中央显示 N 秒（原生覆盖层，点击穿透）。
      *
-     * 截图模式下**不预先抓屏**：选完「全屏」直接抓、选完「自定义区域」再抓
-     * 一张底图用来框选。以前是一打开选择框就抓一张，用户选完还得在截图里再
-     * 框一次，等于把「选内容」重复了两遍。
+     * @param {{x:number,y:number,w:number,h:number}|null} rect 录制区域
+     * @param {number} seconds 秒数
+     */
+    async function countdownNative(rect, seconds) {
+      const params = [];
+      params.push('seconds=' + encodeURIComponent(String(Math.max(1, Math.min(10, Number(seconds) || 3)))));
+      if (rect && Number(rect.w) > 0 && Number(rect.h) > 0) {
+        params.push('rect=' + encodeURIComponent([rect.x, rect.y, rect.w, rect.h].join(',')));
+      }
+      try {
+        await apiJson('/countdown?' + params.join('&'));
+      } catch (error) {
+        // 倒计时只是提示，起不来就直接开录。
+        console.warn('[vyra-screen-recorder] countdown unavailable:', error && error.message);
+      }
+    }
+
+
+    /**
+     * 打开源选择框。
      *
      * @param {'record'|'shot'} mode - record 选完按源开录；shot 选完按源截图。
      */
@@ -833,6 +850,8 @@ window.__ModuleLoader__.load({
       const rect = await pickRegionNative(preset)
       if (!rect) return
       const source = origin && sameRect(rect, preset) ? origin : { type: 'region', ...rect }
+      // 和 QQ 一样：框完先倒计时 3 秒，给用户挪窗口 / 准备的时间。
+      await countdownNative(rect, 3)
       await startRecording(source, options)
     }
 
@@ -2341,7 +2360,7 @@ window.__ModuleLoader__.load({
             field(L('最长时长', 'Max duration'), h('select', {
               className: 'vsr-select', value: String(draft.maxSeconds),
               onChange: event => setDraft({ ...draft, maxSeconds: Number(event.target.value) }),
-            }, ...[60, 180, 300, 600].map(value => h('option', { key: value, value: String(value) }, L(value / 60 + ' 分钟', value / 60 + ' min')))))),
+            }, ...[60, 180, 300, 600, 1800, 3600].map(value => h('option', { key: value, value: String(value) }, L(value / 60 + ' 分钟', value / 60 + ' min')))))),
           h('div', { className: 'vsr-checks' },
             h('label', { className: 'vsr-check' }, h('input', {
               type: 'checkbox', checked: draft.includeSystemAudio,

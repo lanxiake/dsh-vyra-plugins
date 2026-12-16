@@ -47,6 +47,25 @@ while ($true) {
       continue
     }
 
+    # 录制前倒计时：在选区中央显示 N 秒，结束后返回 OK。
+    if ($request.action -eq 'countdown') {
+      Load-CSharpType -SourcePath (Join-Path $here 'Overlay.cs') -TypeName ScreenOverlay -References @('System.Drawing', 'System.Windows.Forms')
+      $seconds = 3
+      if ($request.seconds) { $seconds = [int]$request.seconds }
+      $virtual = [ScreenCapture]::VirtualScreen()
+      $tx = 0; $ty = 0; $tw = 0; $th = 0
+      if ($request.rect) {
+        $parts = ([string]$request.rect) -split ','
+        if ($parts.Length -eq 4) {
+          $tx = [int]$parts[0]; $ty = [int]$parts[1]; $tw = [int]$parts[2]; $th = [int]$parts[3]
+        }
+      }
+      [ScreenOverlay]::Countdown($virtual.x, $virtual.y, $virtual.w, $virtual.h, $tx, $ty, $tw, $th, $seconds)
+      [Console]::Out.WriteLine('OK')
+      [Console]::Out.Flush()
+      continue
+    }
+
     if ($request.hideDsh) {
       $targetPid = 0
       if ($request.dshPid) { $targetPid = [int]$request.dshPid }

@@ -49,7 +49,7 @@ const PREFIX = '/plugins/vyra-screen-recorder'
 const LIB = path.join(ROOT, 'lib')
 const POWERSHELL = process.env.VSR_POWERSHELL || 'powershell.exe'
 const SAVE_LIMIT = 512 * 1024 * 1024
-const MAX_SECONDS = 600
+const MAX_SECONDS = 3600
 /**
  * The capture rate ceiling.
  *
@@ -112,7 +112,7 @@ const DEFAULT_SETTINGS = {
   outputFps: 30,
   quality: 65,
   maxEdge: 1920,
-  maxSeconds: 600,
+  maxSeconds: 3600,
   includeSystemAudio: true,
   includeMic: true,
   includeCursor: true,
@@ -569,6 +569,23 @@ function sendShotRequest(server, request, timeoutMs) {
       reject(error)
     }
   })
+}
+
+/**
+ * 录制前倒计时：在选区中央显示 N 秒。走常驻服务，C# 类型已加载。
+ *
+ * @param {{x:number,y:number,w:number,h:number}|null} rect 录制区域（用于居中）
+ * @param {number} seconds 秒数
+ */
+async function countdownNative(rect, seconds) {
+  const value = rect && Number(rect.w) > 0 && Number(rect.h) > 0
+    ? [rect.x, rect.y, rect.w, rect.h].map(n => Math.round(Number(n) || 0)).join(',')
+    : ''
+  const request = { action: 'countdown', seconds: Math.max(1, Math.min(10, Number(seconds) || 3)) }
+  if (value) request.rect = value
+  const line = await captureShotFast(request, 30000)
+  if (line === null) return // 起不来就直接开录，倒计时只是提示
+  if (!line.startsWith('OK')) throw new Error(line.replace(/^ERR\s*/, '') || '倒计时失败')
 }
 
 /**
@@ -1513,6 +1530,26 @@ async function handleSelect(req, res) {
   }
 }
 
+async function handleCountdown(req, res) {
+  if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: '只接受 GET' }); return }
+  const url = new URL(req.url || PREFIX, 'http://localhost')
+  const seconds = Number(url.searchParams.get('seconds')) || 3
+  let rect = null
+  const parts = (url.searchParams.get('rect') || '').split(',')
+  if (parts.length === 4) {
+    const values = parts.map(value => Number(value))
+    if (values.every(value => Number.isFinite(value)) && values[2] > 0 && values[3] > 0) {
+      rect = { x: values[0], y: values[1], w: values[2], h: values[3] }
+    }
+  }
+  try {
+    await countdownNative(rect, seconds)
+    sendJson(res, 200, { ok: true })
+  } catch (error) {
+    sendJson(res, 400, { ok: false, error: String(error && error.message || error) })
+  }
+}
+
 async function handleShot(req, res) {
   if (req.method !== 'GET') { sendJson(res, 405, { ok: false, error: '只接受 GET' }); return }
   const url = new URL(req.url || PREFIX, 'http://localhost')
@@ -2161,6 +2198,7 @@ const ROUTES = [
   { kind: 'prefix', path: PREFIX + '/sources', handler: handleSources },
   { kind: 'prefix', path: PREFIX + '/shot', handler: handleShot },
   { kind: 'prefix', path: PREFIX + '/select', handler: handleSelect },
+  { kind: 'prefix', path: PREFIX + '/countdown', handler: handleCountdown },
   { kind: 'prefix', path: PREFIX + '/record/start', handler: handleStart },
   { kind: 'prefix', path: PREFIX + '/record/stop', handler: handleStop },
   { kind: 'prefix', path: PREFIX + '/record/status', handler: handleStatus },
