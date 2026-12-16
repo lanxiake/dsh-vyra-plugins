@@ -2732,6 +2732,18 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.7.1 fixes the native overlay (the layered surface was fully
+        // transparent because GetHbitmap drops alpha), adds the 3-second
+        // countdown before capture, and raises the cap to 60 minutes.
+        '0.7.1': {
+          publishTimestamp: 1797033600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.7.0 moves box-select out of the DSH window and onto the real screen
         // (native layered overlay, so it can reach any application), draws a red
         // dashed frame around the recorded area while recording, and scales the
