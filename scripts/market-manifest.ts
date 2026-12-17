@@ -3947,8 +3947,8 @@ export const manifest: MarketManifest = {
         zh: '自媒体工作台',
       },
       description: {
-        en: 'Capture an idea in one sentence, then generate the spoken script, title, cover, illustrations and line-art storyboards: idea wall, drafts, schedule, insights and reusable style cards. Based on Media Desk by 蜗牛的科技笔记 (MIT), developed further here.',
-        zh: '一句话记灵感，一键做出脚本、封面、配图和黑白线稿分镜：灵感墙、成稿、排期、复盘和专属风格卡。基于蜗牛的科技笔记的 Media Desk（MIT），在本仓库二次开发。',
+        en: 'Capture an idea in one sentence, then generate the spoken script, title, cover, illustrations and line-art storyboards: idea wall, drafts, schedule, insights and reusable style cards. Built-in media_desk tool and media-desk skill let the agent drive the whole workbench. Based on Media Desk by 蜗牛的科技笔记 (MIT), developed further here.',
+        zh: '一句话记灵感，一键做出脚本、封面、配图和黑白线稿分镜：灵感墙、成稿、排期、复盘和专属风格卡。内置 media_desk 工具与 media-desk 技能，Agent 也能完成界面上的全部操作。基于蜗牛的科技笔记的 Media Desk（MIT），在本仓库二次开发。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/vyra-media-desk#readme',
