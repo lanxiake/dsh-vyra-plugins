@@ -9,7 +9,7 @@
  */
 import { stat } from 'node:fs/promises'
 import { joinWorkspacePath, targetPathOf } from './paths.js'
-import { scanMediaCached } from './scan.js'
+import { SCAN_DEFAULTS, scanMediaCached } from './scan.js'
 
 
 const MAX_NODES = 300
@@ -133,9 +133,10 @@ export async function readSessionEvents(ctx, sessionId) {
  * @param {object} args.fs - `ctx.fs`.
  * @param {Array<object>} [args.events] - pre-read session events.
  * @param {AbortSignal} [args.signal] - cancellation.
+ * @param {object} [args.config] - plugin Config; scan caps fall back to {@link SCAN_DEFAULTS}.
  * @returns {Promise<Array<object>>} timeline nodes, newest first.
  */
-export async function buildTimeline({ ctx, sessionId, workspaceRoot, fs, events: given, signal }) {
+export async function buildTimeline({ ctx, sessionId, workspaceRoot, fs, events: given, signal, config = {} }) {
   const events = Array.isArray(given) ? given : await sessionEventsOf(ctx, sessionId)
   if (events.length === 0) return []
 
@@ -182,9 +183,21 @@ export async function buildTimeline({ ctx, sessionId, workspaceRoot, fs, events:
   }
 
   // Files with size/mtime, so the window fallback has real timestamps.
+  // `includeHidden: true` is deliberate: the timeline answers "what did this
+  // turn produce", and agents routinely write into dot-directories (.tmp-*,
+  // .cache). Skipping them hid most turns entirely — the panel's own list keeps
+  // its default so the main grid is not flooded. Caps come from the plugin
+  // config so a big workspace on a fast disk raises them per machine.
   let files = []
   try {
-    const scan = await scanMediaCached({ root: workspaceRoot, workspaceRoot, maxDepth: 16 })
+    const scan = await scanMediaCached({
+      root: workspaceRoot,
+      workspaceRoot,
+      maxDepth: config.maxDepth ?? SCAN_DEFAULTS.maxDepth,
+      maxEntries: config.maxEntries ?? SCAN_DEFAULTS.maxEntries,
+      budgetMs: config.budgetMs ?? SCAN_DEFAULTS.budgetMs,
+      includeHidden: true,
+    })
     files = typeof fs?.resolve === 'function'
       ? await statTimestamps(scan.entries, { fs, workspaceRoot, signal })
       : []

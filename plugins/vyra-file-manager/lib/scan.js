@@ -24,7 +24,9 @@ export const DEFAULT_SKIP_DIRECTORIES = [
 
 /** Default caps. The HTTP route accepts overrides within hard limits. */
 export const SCAN_DEFAULTS = {
-  maxEntries: 5000,
+  // 20k matches the route's hard ceiling, so the default never truncates a
+  // workspace the route would still serve whole.
+  maxEntries: 20_000,
   maxDepth: 16,
   budgetMs: 12_000,
   includeHidden: false,
