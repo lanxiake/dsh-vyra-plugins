@@ -114,6 +114,16 @@ dsh plugin install link:./plugins/vyra-media-studio
 
 插件把自己注册进宿主的存储枢纽（`storage.backend.register`），所以后端生命周期由宿主管，宿主要求的六个方法全部满足。
 
+### AI 助手浮窗
+
+面板右下角的「助手」按钮打开一个统一的 AI 助手浮窗（与「闲鱼猎手」「闲鱼管家」同款图标、拖动、缩放、双击回位；旧版尺寸记录按 v2 重新落位）。浮窗背后是一条**真实的 DSH 会话**，正文和输入框直接嵌宿主会话组件；输入、模型选择、上传、流式和权限都由宿主提供。
+
+- 浮窗右上角「历史」列出本面板建过或用过的会话，点击即可切回继续；「新对话」开新会话，旧会话不删除
+- 账号 → 当前会话的映射和会话清单存在插件条目目录下的 `media-studio-panel-sessions.json`；DSH 重启后自动接回上次会话，会话已被删除才新建
+- 账号切换时各用各的会话；会话记录本身仍在宿主里，左侧会话列表也能找到
+
+详细设计见 [`docs/media-studio/design-assistant-panel.md`](../../docs/media-studio/design-assistant-panel.md)。
+
 ---
 
 ## 外部依赖

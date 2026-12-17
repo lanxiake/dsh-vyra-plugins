@@ -20,6 +20,15 @@ window.__ModuleLoader__.load({
 
     const RPC_PATH = '/api/xianyu-hunter/rpc'
 
+    /** 历史会话列表里的时间：短格式，空值不显示。 */
+    function assistTimeText(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n <= 0) return ''
+      const d = new Date(n)
+      const p = (x) => String(x).padStart(2, '0')
+      return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+
     const TYPE_LABEL = { keyword: '关键词', item: '商品', seller: '卖家' }
     const CADENCE_LABEL = { manual: '手动采集', daily: '每天一采', '6h': '每 6 小时' }
 
@@ -79,6 +88,178 @@ window.__ModuleLoader__.load({
     const MEDIA_SLOT = { main: '主图', cover: '封面', flow: '流程', list: '清单', doc: '文档' }
 
     const ASK_CHIPS = ['值不值得上？', '定多少钱合适？', '和相邻赛道比呢？', '这个数据可信吗？']
+
+    /* ---------- 三个 Vyra 助手共用的右下角浮窗（与内容决策、闲鱼管家一致） ---------- */
+    const ASSIST_MIN_W = 384
+    const ASSIST_MIN_H = 432
+    const ASSIST_EDGE = 12
+    const ASSIST_DOCK = 24
+    const ASSIST_BOX_KEY = 'dsh.vyra.assist.hunter.box.v1'
+    // 旧版存下来的尺寸（320×360）不丢位置的话重新打开还是小的：
+    // 版本号不匹配就当没有，按新的默认尺寸重新落位，之后用户自己拖的尺寸照常记住。
+    const ASSIST_BOX_VERSION = 2
+
+    function assistInitialBox() {
+      const vw = typeof window === 'undefined' ? 1200 : (window.innerWidth || 1200)
+      const vh = typeof window === 'undefined' ? 800 : (window.innerHeight || 800)
+      const width = Math.max(ASSIST_MIN_W, Math.min(648, Math.round(vw * 0.48)))
+      const height = Math.max(ASSIST_MIN_H, Math.min(744, Math.round(vh * 0.8)))
+      return {
+        left: Math.max(ASSIST_EDGE, vw - width - ASSIST_DOCK),
+        top: Math.max(ASSIST_EDGE, vh - height - ASSIST_DOCK - 56),
+        width,
+        height,
+      }
+    }
+    function assistClampBox(next) {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const width = Math.max(ASSIST_MIN_W, Math.min(next.width, vw - ASSIST_EDGE * 2))
+      const height = Math.max(ASSIST_MIN_H, Math.min(next.height, vh - ASSIST_EDGE * 2))
+      return {
+        left: Math.max(ASSIST_EDGE, Math.min(next.left, vw - width - ASSIST_EDGE)),
+        top: Math.max(ASSIST_EDGE, Math.min(next.top, vh - height - ASSIST_EDGE)),
+        width,
+        height,
+      }
+    }
+    function AssistIcon({ size = 15 } = {}) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false', className: 'va-icon',
+      },
+      h('path', { d: 'M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1L12 19.5l-2.1-6.4L3.5 11l6.4-2.1z' }),
+      h('path', { d: 'M19 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z' }))
+    }
+    function assistHideSetup(container, markers) {
+      if (!container) return () => {}
+      const hide = () => {
+        const nodes = container.querySelectorAll('[data-slot="conversation.chat.node"], [data-message-bubble], [data-context-source]')
+        for (const node of nodes) {
+          if (!node || node.nodeType !== 1) continue
+          let row = null
+          if (node.matches && node.matches('[data-slot="conversation.chat.node"]')) row = node
+          else if (node.closest) row = node.closest('[data-slot="conversation.chat.node"]') || node.closest('[data-message-bubble]')
+          if (!row) continue
+          const sourceEl = row.querySelector('[data-context-source]')
+          const sourceText = sourceEl
+            ? `${sourceEl.getAttribute('data-context-source') || ''} ${sourceEl.textContent || ''}`
+            : ''
+          const text = (row.textContent || '').slice(0, 4000)
+          const hit = markers.some((m) => m.kind && sourceText.includes(m.kind))
+            || markers.some((m) => m.text && text.includes(m.text))
+          if (hit) {
+            row.setAttribute('data-va-hidden', '1')
+            row.style.setProperty('display', 'none', 'important')
+          }
+        }
+      }
+      hide()
+      const observer = new MutationObserver(hide)
+      observer.observe(container, { childList: true, subtree: true, characterData: true })
+      return () => observer.disconnect()
+    }
+    const HUNTER_HIDE_MARKERS = [
+      { kind: 'xianyu-hunter-panel' },
+      { text: '[[xianyu-hunter-panel]]' },
+    ]
+
+    const ASSIST_CSS = `
+.va-launch, .va-panel {
+  --va-bg: var(--dsw-alias-bg-layer-2, #ffffff);
+  --va-bg-soft: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08));
+  --va-ink: var(--dsw-alias-label-primary, #1f2328);
+  --va-ink-2: var(--dsw-alias-label-secondary, #57606a);
+  --va-ink-3: var(--dsw-alias-label-tertiary, #8b949e);
+  --va-line: var(--dsw-alias-border-l1, rgba(127,127,127,.26));
+  --va-line-soft: var(--dsw-alias-border-l2, rgba(127,127,127,.15));
+  --va-accent: var(--dsw-alias-link, #2563eb);
+  --va-on-accent: var(--dsw-alias-label-on-color, #ffffff);
+  --va-ok: var(--dsw-alias-state-success-primary, #16a34a);
+  --va-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --va-radius: var(--dsw-radius-lg, 14px);
+  --va-radius-sm: var(--dsw-radius-md, 10px);
+}
+.va-launch { position: fixed; right: 24px; bottom: 24px; z-index: 905; pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px;
+  border-radius: 999px; border: 1px solid var(--va-line); background: var(--va-bg); color: var(--va-ink);
+  font-family: var(--va-font); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.18); transition: transform 120ms ease, box-shadow 120ms ease; }
+.va-launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.24); }
+.va-launch:focus-visible { outline: 2px solid var(--va-accent); outline-offset: 2px; }
+.va-panel { position: fixed; z-index: 905; pointer-events: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; min-width: 384px; min-height: 432px;
+  background: var(--va-bg); border: 1px solid var(--va-line); border-radius: var(--va-radius);
+  box-shadow: 0 18px 56px rgba(0,0,0,.28); font-family: var(--va-font); color: var(--va-ink); overflow: hidden; }
+.va-head { display: flex; align-items: center; gap: 8px; padding: 11px 12px;
+  border-bottom: 1px solid var(--va-line-soft); flex: none; min-width: 0;
+  cursor: move; user-select: none; background: var(--va-bg); }
+.va-icon { display: block; flex: none; }
+.va-head-title { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.va-head-sub { font-size: 11px; color: var(--va-ink-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-head-fill { flex: 1; min-width: 4px; }
+.va-head-btn { border: 1px solid transparent; background: none; color: var(--va-ink-2);
+  font-family: inherit; font-size: 12px; line-height: 1.2; padding: 5px 8px;
+  border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.va-head-btn:hover { background: var(--va-bg-soft); color: var(--va-ink); }
+.va-head-btn:disabled { opacity: .5; cursor: default; }
+.va-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--va-ink-3); flex: none; }
+.va-dot.is-live { background: var(--va-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--va-ok) 18%, transparent); }
+.va-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+.va-welcome { border: 1px solid var(--va-line-soft); background: var(--va-bg-soft);
+  border-radius: var(--va-radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; flex: none; }
+.va-welcome-title { font-size: 12.5px; font-weight: 700; color: var(--va-ink); }
+.va-welcome-text { font-size: 11.5px; line-height: 1.5; color: var(--va-ink-2); }
+.va-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.va-chip { border: 1px solid var(--va-line-soft); background: var(--va-bg); color: var(--va-ink-2);
+  font-family: inherit; font-size: 11.5px; line-height: 1.35; padding: 4px 8px;
+  border-radius: 999px; cursor: pointer; text-align: left; }
+.va-chip:hover { border-color: var(--va-accent); color: var(--va-accent); }
+.va-chip.is-on { border-color: var(--va-accent); color: var(--va-accent); }
+.va-chip:disabled { opacity: .5; cursor: default; }
+.va-host { flex: 1 1 0; min-height: 140px; display: flex; flex-direction: column; overflow: hidden; }
+.va-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 2px; }
+.va-note { font-size: 12.5px; line-height: 1.7; color: var(--va-ink-2); background: var(--va-bg-soft);
+  border-radius: var(--va-radius-sm); padding: 10px 12px; }
+.va-row { display: flex; }
+.va-row.is-user { justify-content: flex-end; }
+.va-bubble { max-width: 88%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word; background: var(--va-bg-soft); color: var(--va-ink); }
+.va-row.is-user .va-bubble { background: color-mix(in srgb, var(--va-accent) 14%, var(--va-bg)); }
+.va-tool { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;
+  color: var(--va-ink-3); background: var(--va-bg-soft); border-radius: 999px; padding: 3px 9px; }
+.va-history { position: absolute; top: 56px; right: 10px; left: 10px; z-index: 8;
+  max-height: 62%; overflow-y: auto; background: var(--va-bg); border: 1px solid var(--va-line);
+  border-radius: var(--va-radius-sm); box-shadow: 0 14px 36px rgba(0,0,0,.24);
+  padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.va-history-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px;
+  font-size: 11.5px; font-weight: 700; color: var(--va-ink-2); }
+.va-history-head span { flex: 1; min-width: 0; }
+.va-history-item { display: flex; flex-direction: column; gap: 2px; align-items: stretch;
+  text-align: left; width: 100%; border: 1px solid transparent; background: none;
+  color: var(--va-ink); font-family: inherit; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.va-history-item:hover { background: var(--va-bg-soft); }
+.va-history-item.is-current { border-color: var(--va-accent); background: var(--va-bg-soft); }
+.va-history-title { font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.va-history-meta { font-size: 10.5px; color: var(--va-ink-3); }
+.va-history-empty { font-size: 11.5px; color: var(--va-ink-3); padding: 8px 6px; }
+.va-compose { border-top: 1px solid var(--va-line-soft); padding: 10px 12px 12px; flex: none;
+  display: flex; flex-direction: column; gap: 8px; }
+.va-input { width: 100%; resize: none; padding: 9px 11px; font-family: inherit; font-size: 13px; line-height: 1.55;
+  color: var(--va-ink); background: var(--va-bg-soft); border: 1px solid var(--va-line); border-radius: var(--va-radius-sm); }
+.va-input:focus { outline: 2px solid var(--va-accent); outline-offset: -1px; }
+.va-actions { display: flex; align-items: center; gap: 10px; margin-top: 0; }
+.va-actions-row { display: flex; gap: 6px; align-items: flex-end; }
+.va-hint { font-size: 11px; color: var(--va-ink-3); line-height: 1.5; }
+.va-send { margin-left: auto; border: none; cursor: pointer; padding: 7px 16px; border-radius: var(--va-radius-sm);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; background: var(--va-accent); color: var(--va-on-accent); flex: none; }
+.va-send:disabled { opacity: .5; cursor: not-allowed; }
+.va-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 3;
+  background: linear-gradient(135deg, transparent 50%, var(--va-line) 50%); opacity: .7; }
+.va-resize:hover { opacity: 1; }
+`
 
     const DEGRADED_TEXT = {
       no_llm:
@@ -699,6 +880,8 @@ window.__ModuleLoader__.load({
 .xhy-ask .ah .ctx{font-size:10.5px;color:${T3};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .xhy-ask .ah .x{margin-left:auto;flex:none}
 .xhy-ask .ab{flex:1;min-height:110px;overflow-y:auto;overflow-x:hidden;padding:11px;display:flex;flex-direction:column;gap:9px}
+.xhy-ask .ab.host{overflow:hidden;padding:0}
+.xhy-assist-host{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
 .xhy-ask .af{padding:9px 11px;border-top:1px solid ${B};display:flex;flex-direction:column;gap:6px;flex:none}
 .xhy-ask .af .row{display:flex;gap:6px;align-items:flex-end}
 .xhy-ask textarea{flex:1;min-height:38px;max-height:96px;resize:none;padding:8px 10px;border-radius:9px;border:1px solid ${B};
@@ -1306,6 +1489,7 @@ window.__ModuleLoader__.load({
 
     function Panel(props) {
       const p = props || {}
+      const { SessionProvider, renderFactorySlot, sessions } = p
 
       const rootRef = useRef(null)
       const [width, setWidth] = useState(1280)
@@ -1327,6 +1511,29 @@ window.__ModuleLoader__.load({
       const [alertOpen, setAlertOpen] = useState(false)
       const [askOpen, setAskOpen] = useState(false)
       const askBoxRef = useRef(null)
+      const [assistBox, setAssistBox] = useState(() => {
+        try {
+          const raw = window.localStorage.getItem(ASSIST_BOX_KEY)
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            if (parsed && parsed.v === ASSIST_BOX_VERSION) return assistClampBox(parsed)
+          }
+        } catch { /* 读写失败不影响浮窗 */ }
+        return assistInitialBox()
+      })
+      const assistDragRef = useRef(null)
+      const assistHostRef = useRef(null)
+      // 问 AI 浮窗背后是一条真实的 DSH 会话：宿主建、客户端 retain，
+      // 正文由 SessionProvider 渲染（和闲鱼管家、内容决策同一套做法）。
+      const [assistantSessionId, setAssistantSessionId] = useState('')
+      const [assistantReference, setAssistantReference] = useState(null)
+      const [assistantReady, setAssistantReady] = useState(false)
+      const [assistantError, setAssistantError] = useState('')
+      const [assistantLoading, setAssistantLoading] = useState(false)
+      const [assistantStarting, setAssistantStarting] = useState(false)
+      const [assistantSending, setAssistantSending] = useState(false)
+      const [assistHistory, setAssistHistory] = useState({ open: false, loading: false, error: '', items: [] })
+      const assistantBooted = useRef(false)
       const [dismissedInsights, setDismissedInsights] = useState(() => {
         try {
           return JSON.parse(localStorage.getItem('xhy.dismissedInsights') || '[]')
@@ -1337,8 +1544,6 @@ window.__ModuleLoader__.load({
       const [msgs, setMsgs] = useState([])
       const [draftQ, setDraftQ] = useState('')
       const [asking, setAsking] = useState(false)
-      const [researchMode, setResearchMode] = useState(false)
-      const [research, setResearch] = useState({ jobId: '', status: '', log: [], error: '', data: null, progress: 0 })
       const [collecting, setCollecting] = useState(false)
       const [itemsPage, setItemsPage] = useState(0)
       const [itemsShown, setItemsShown] = useState(10)
@@ -1357,6 +1562,10 @@ window.__ModuleLoader__.load({
       const [itemsSort, setItemsSort] = useState({ key: 'want', dir: 'desc' })
       const [watchSheet, setWatchSheet] = useState(false)
       const [toastMsg, setToastMsg] = useState('')
+// 账号池（多账号轮换采集）+ 扫码登录弹窗
+const [acct, setAcct] = useState({ loading: false, error: '', worker: false, dailyLimit: 50, accounts: [] })
+const [login, setLogin] = useState({ open: false, qr: '', status: 'starting', error: '', nick: '' })
+const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
 
       const PAGE_SIZE = 10
       const toastTimer = useRef(0)
@@ -1458,35 +1667,6 @@ window.__ModuleLoader__.load({
           setFilterState({ mode: '', loading: false, error: String((err && err.message) || err), stats: null, items: [] })
         }
       }, [])
-
-      /* --- 深度研究：每秒轮询一次进度 --- */
-      useEffect(() => {
-        if (!research.jobId) return undefined
-        if (research.status === 'done' || research.status === 'fail') return undefined
-        let alive = true
-        const tick = async () => {
-          try {
-            const st = await rpc('research.status', { jobId: research.jobId })
-            if (!alive) return
-            setResearch((r) => ({
-              ...r,
-              status: st.status,
-              log: st.log || [],
-              progress: st.progress || 0,
-              error: st.error || '',
-              data: st.data || r.data,
-            }))
-          } catch (err) {
-            if (alive) setResearch((r) => ({ ...r, status: 'fail', error: String((err && err.message) || err) }))
-          }
-        }
-        const timer = setInterval(tick, 1000)
-        tick()
-        return () => {
-          alive = false
-          clearInterval(timer)
-        }
-      }, [research.jobId, research.status])
 
       useEffect(() => {
         setShowDropped(false)
@@ -1599,10 +1779,21 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         loadSubjects()
         loadWatches()
+        loadAccounts()
         rpc('health', {})
           .then((d) => setHealth(d || null))
           .catch(() => setHealth(null))
       }, [loadSubjects, loadWatches])
+
+      // 账号列表：进账号页时加载一次；登录流程结束后 startLogin 里会再刷
+      useEffect(() => {
+        if (tab === 'accounts') loadAccounts()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [tab])
+
+      useEffect(() => () => {
+        if (loginEsRef.current) { loginEsRef.current.close(); loginEsRef.current = null }
+      }, [])
 
       useEffect(() => {
         boot.subjects.forEach((s) => ensureReport(s.id))
@@ -1671,6 +1862,247 @@ window.__ModuleLoader__.load({
       const currentReport = current ? (reports[sel] && reports[sel].report) || null : null
       const currentReportErr = current ? (reports[sel] && reports[sel].error) || '' : ''
       const currentLoading = current ? !!(reports[sel] && reports[sel].loading) : false
+
+      /* --- 问 AI 浮窗：绑定一条真实的 DSH 会话 --- */
+      const startAssistantSession = useCallback(async () => {
+        if (assistantStarting) return
+        setAssistantStarting(true)
+        setAssistantError('')
+        try {
+          const res = await rpc('assistant.session', {})
+          const id = String((res && res.sessionId) || '')
+          if (!id) throw new Error('宿主没有返回会话 id')
+          setAssistantReference(null)
+          setAssistantReady(false)
+          setAssistantSessionId(id)
+          setAssistHistory((h) => ({ ...h, open: false }))
+        } catch (err) {
+          setAssistantError(`新建 AI 会话失败：${String((err && err.message) || err)}`)
+        } finally {
+          setAssistantStarting(false)
+        }
+      }, [assistantStarting])
+
+      const loadAssistHistory = useCallback(async () => {
+        setAssistHistory((h) => ({ ...h, loading: true, error: '' }))
+        try {
+          const res = await rpc('assistant.sessions', {})
+          if (res && res.ok === false) throw new Error(res.reason || res.error || '读取历史会话失败')
+          const items = Array.isArray(res && res.items) ? res.items : []
+          setAssistHistory((h) => ({ ...h, loading: false, error: '', items }))
+        } catch (err) {
+          setAssistHistory((h) => ({
+            ...h,
+            loading: false,
+            error: `读取历史会话失败：${String((err && err.message) || err)}`,
+          }))
+        }
+      }, [])
+
+      const useAssistSession = useCallback(async (sessionId) => {
+        const id = String(sessionId || '')
+        if (!id) return
+        try {
+          const res = await rpc('assistant.use', { sessionId: id })
+          if (res && res.ok === false) throw new Error(res.reason || res.error || '切换会话失败')
+          setAssistantError('')
+          setAssistantReady(false)
+          setAssistantReference(null)
+          setAssistantSessionId(id)
+          setAssistHistory((h) => ({ ...h, open: false, error: '' }))
+        } catch (err) {
+          setAssistHistory((h) => ({ ...h, error: `打开历史会话失败：${String((err && err.message) || err)}` }))
+        }
+      }, [])
+
+      useEffect(() => {
+        if (!askOpen || assistantBooted.current) return undefined
+        assistantBooted.current = true
+        ;(async () => {
+          setAssistantLoading(true)
+          setAssistantError('')
+          try {
+            const st = await rpc('assistant.state', {})
+            const id = String((st && st.sessionId) || '')
+            if (id) {
+              setAssistantSessionId(id)
+            } else {
+              const res = await rpc('assistant.session', {})
+              const sid = String((res && res.sessionId) || '')
+              if (!sid) throw new Error('宿主没有返回会话 id')
+              setAssistantSessionId(sid)
+            }
+          } catch (err) {
+            assistantBooted.current = false
+            setAssistantError(`打开 AI 会话失败：${String((err && err.message) || err)}`)
+          } finally {
+            setAssistantLoading(false)
+          }
+        })()
+        return undefined
+      }, [askOpen])
+
+      useEffect(() => {
+        if (!askOpen || !current) return
+        rpc('assistant.select', { id: current.id, name: current.name }).catch(() => {})
+      }, [askOpen, current])
+
+      useEffect(() => {
+        if (!askOpen || !assistantSessionId) {
+          setAssistantReference(null)
+          setAssistantReady(false)
+          return undefined
+        }
+        if (!sessions || typeof sessions.retain !== 'function') {
+          setAssistantReference(null)
+          setAssistantReady(false)
+          setAssistantError('这个宿主没有把会话服务交给插件（sessions 不在），浮窗打不开 AI 会话。')
+          return undefined
+        }
+        let held = null
+        let alive = true
+        setAssistantReference(null)
+        setAssistantReady(false)
+        setAssistantError('')
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+        const acquire = async () => {
+          let lastError = null
+          // 当宿主新建的会话还没同步到客户端列表时，unknown session 是可恢复的；
+          // refresh 列表、给目录一点时间，再 retain。别的错误直接报出来。
+          for (let attempt = 0; attempt < 8 && alive; attempt += 1) {
+            if (typeof sessions.refresh === 'function') {
+              try { await sessions.refresh() } catch (err) { lastError = lastError || err }
+            }
+            if (!alive) return
+            try {
+              held = sessions.retain(assistantSessionId, { source: 'xianyuHunterAssistant' })
+              setAssistantReference(held)
+              try {
+                await Promise.resolve(held && held.ready)
+              } catch (err) {
+                if (!alive) return
+                try { held && held.release && held.release() } catch { /* 释放失败不阻塞报错 */ }
+                held = null
+                setAssistantReference(null)
+                setAssistantReady(false)
+                setAssistantError('这条 AI 会话打不开了（可能已被删除），点「新会话」重开一条。')
+                return
+              }
+              if (alive) setAssistantReady(true)
+              return
+            } catch (err) {
+              lastError = err
+              if (!/unknown session/i.test(String((err && err.message) || err))) break
+              await pause(180)
+            }
+          }
+          if (!alive) return
+          setAssistantReference(null)
+          setAssistantReady(false)
+          const detail = lastError ? String((lastError && lastError.message) || lastError) : '会话没有出现在会话列表里'
+          setAssistantError(`这条 AI 会话打不开了（${detail}），点「新会话」重开一条。`)
+        }
+        void acquire()
+        return () => {
+          alive = false
+          setAssistantReady(false)
+          setAssistantReference(null)
+          try { held && held.release && held.release() } catch { /* 关窗失败不影响关闭 */ }
+        }
+      }, [askOpen, assistantSessionId, sessions])
+
+      const promptAssistant = useCallback(async (text) => {
+        const question = String(text || '').trim()
+        if (!question || assistantSending) return
+        if (!assistantSessionId) {
+          showToast('AI 会话还没准备好，请稍等')
+          return
+        }
+        setAssistantSending(true)
+        try {
+          await rpc('assistant.prompt', {
+            sessionId: assistantSessionId,
+            text: question,
+            id: sel,
+            name: current ? current.name : '',
+          })
+        } catch (err) {
+          showToast(`发送失败：${String((err && err.message) || err)}`)
+        } finally {
+          setAssistantSending(false)
+        }
+      }, [assistantSending, assistantSessionId, sel, current, showToast])
+
+      const assistantHostUi = typeof SessionProvider === 'function' && typeof renderFactorySlot === 'function'
+
+      useEffect(() => {
+        if (!askOpen || !assistantHostUi || !assistantReady) return undefined
+        return assistHideSetup(assistHostRef.current, HUNTER_HIDE_MARKERS)
+      }, [askOpen, assistantHostUi, assistantReady, assistantSessionId, assistantError])
+
+      const followAssist = useCallback((compute) => {
+        const onMove = (event) => {
+          if (!assistDragRef.current) return
+          event.preventDefault()
+          setAssistBox(assistClampBox(compute(assistDragRef.current.start, event)))
+        }
+        const onUp = () => {
+          assistDragRef.current = null
+          window.removeEventListener('mousemove', onMove)
+          window.removeEventListener('mouseup', onUp)
+          window.removeEventListener('blur', onUp)
+          document.body.style.userSelect = ''
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+        window.addEventListener('blur', onUp)
+        document.body.style.userSelect = 'none'
+      }, [])
+
+      const beginAssistDrag = useCallback((event) => {
+        if (event.button !== 0) return
+        if (event.target && event.target.closest && event.target.closest('button')) return
+        event.preventDefault()
+        assistDragRef.current = { start: { ...assistBox, x: event.clientX, y: event.clientY } }
+        followAssist((start, now) => ({
+          ...start,
+          left: start.left + (now.clientX - start.x),
+          top: start.top + (now.clientY - start.y),
+        }))
+      }, [assistBox, followAssist])
+
+      const beginAssistResize = useCallback((event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        assistDragRef.current = { start: { ...assistBox, x: event.clientX, y: event.clientY } }
+        followAssist((start, now) => ({
+          ...start,
+          width: start.width + (now.clientX - start.x),
+          height: start.height + (now.clientY - start.y),
+        }))
+      }, [assistBox, followAssist])
+
+      const dockAssist = useCallback(() => setAssistBox(assistInitialBox()), [])
+
+      useEffect(() => {
+        const onResize = () => setAssistBox((current) => assistClampBox(current))
+        window.addEventListener('resize', onResize)
+        try { window.localStorage.setItem(ASSIST_BOX_KEY, JSON.stringify({ ...assistBox, v: ASSIST_BOX_VERSION })) } catch { /* ignore */ }
+        return () => window.removeEventListener('resize', onResize)
+      }, [assistBox])
+
+      const pickAssistChip = useCallback((text) => {
+        const q = String(text || '')
+        if (assistantHostUi) {
+          promptAssistant(q).catch(() => {})
+          return
+        }
+        setDraftQ(q)
+        setTimeout(() => {
+          const box = document.querySelector('.va-panel textarea')
+          if (box && box.focus) box.focus()
+        }, 0)
+      }, [assistantHostUi, promptAssistant])
 
       const unread = useMemo(() => (watch.alerts || []).filter((a) => !a.readAt), [watch.alerts])
       const alertCountOf = useCallback(
@@ -1955,23 +2387,6 @@ window.__ModuleLoader__.load({
         }
       }, [addItemForm, sel, reloadReport, showToast])
 
-      const startResearch = useCallback(async () => {
-        const need = draftQ.trim()
-        if (!need) {
-          showToast('先说一句你想研究什么')
-          return
-        }
-        setResearch({ jobId: '', status: 'starting', log: [], error: '', data: null, progress: 0 })
-        setDraftQ('')
-        try {
-          const res = await rpc('research.start', { need })
-          setResearch((r) => ({ ...r, jobId: res.jobId, status: 'running' }))
-          showToast('研究已开始，会自动跑完')
-        } catch (err) {
-          setResearch({ jobId: '', status: 'fail', log: [], error: String((err && err.message) || err), data: null, progress: 0 })
-        }
-      }, [draftQ, showToast])
-
       const sendAsk = useCallback(async () => {
         const question = draftQ.trim()
         if (!question || asking) return
@@ -2137,6 +2552,14 @@ window.__ModuleLoader__.load({
           healthPill,
           cooldownPill,
           h('span', { className: 'xhy-pill', key: 'lc', title: '采集记录' }, h('i', null), lastCollect),
+          h('button', {
+            key: 'accounts',
+            type: 'button',
+            className: `xhy-btn sm${tab === 'accounts' ? ' primary' : ''}`,
+            'data-account-entry': '1',
+            onClick: () => setTab('accounts'),
+            title: '扫码添加账号、多账号轮换与防风控冷却',
+          }, '账号管理', acct.accounts.length ? ` · ${acct.accounts.length}` : ''),
           h('button', {
             key: 'ask',
             type: 'button',
@@ -2314,6 +2737,7 @@ window.__ModuleLoader__.load({
           { key: 'compare', label: '对比', cnt: cmpPick.length ? String(cmpPick.length) : '' },
           { key: 'insight', label: '洞察', cnt: insights.length ? String(insights.length) : '' },
           { key: 'plan', label: '出方案' },
+          { key: 'accounts', label: '账号', cnt: acct.accounts.length ? String(acct.accounts.length) : '' },
         ]
         return h(
           'nav',
@@ -2335,6 +2759,7 @@ window.__ModuleLoader__.load({
         if (tab === 'research') body = renderResearch()
         else if (tab === 'compare') body = renderCompare()
         else if (tab === 'insight') body = renderInsight()
+        else if (tab === 'accounts') body = renderAccounts()
         else body = renderPlanTab()
         return h('main', { className: 'xhy-main', key: 'main' }, renderTabs(), body)
       }
@@ -3496,6 +3921,187 @@ window.__ModuleLoader__.load({
                 })()))))
       }
 
+      /* ---- 账号（多账号轮换采集） ---- */
+
+      async function loadAccounts() {
+        setAcct((s) => ({ ...s, loading: true, error: '' }))
+        try {
+          const data = await rpc('account.list', {})
+          setAcct({
+            loading: false,
+            error: '',
+            worker: Boolean(data.worker),
+            dailyLimit: Number(data.dailyLimit) || 50,
+            accounts: Array.isArray(data.accounts) ? data.accounts : [],
+          })
+        } catch (err) {
+          setAcct((s) => ({ ...s, loading: false, error: String(err?.message || err) }))
+        }
+      }
+
+
+      async function startLogin() {
+        if (!acct.worker) {
+          showToast('需要先安装「闲鱼客服」插件（复用它的扫码登录）')
+          return
+        }
+        // 打开弹窗（等待二维码状态），然后起登录流程 + 开 SSE 收二维码
+        setLogin({ open: true, qr: '', status: 'starting', error: '', nick: '' })
+        let es = null
+        const cleanup = () => {
+          if (es) { es.close(); es = null }
+          loginEsRef.current = null
+        }
+        try {
+          const r = await rpc('account.loginStart', { timeout: 180 })
+          if (!r.ok) {
+            cleanup()
+            setLogin((s) => ({ ...s, open: false }))
+            showToast(r.error || '起不了登录流程')
+            return
+          }
+          es = new EventSource('/api/xianyu-hunter/login-events')
+          loginEsRef.current = es
+          es.onmessage = (ev) => {
+            let d = {}
+            try { d = JSON.parse(ev.data) } catch { return }
+            if (d.event === 'qr') {
+              setLogin((s) => ({ ...s, qr: String(d.image || ''), status: 'waiting' }))
+            } else if (d.event === 'done') {
+              cleanup()
+              setLogin((s) => ({
+                ...s,
+                open: false,
+                status: 'done',
+                nick: String(d.tracknick || d.unb || ''),
+                qr: '',
+              }))
+              showToast(`✓ ${d.tracknick || d.unb || '账号'} 登录成功，已加入账号池`)
+              loadAccounts()
+            } else if (d.event === 'error') {
+              cleanup()
+              setLogin((s) => ({ ...s, status: 'error', error: String(d.message || '登录失败'), qr: '' }))
+            } else if (d.event === 'exit') {
+              // 进程退出但没给 done/error：超时或被取消
+              setLogin((s) => {
+                if (s.status === 'starting' || s.status === 'waiting') {
+                  cleanup()
+                  return { ...s, status: 'error', error: '登录超时或已取消', qr: '' }
+                }
+                return s
+              })
+            }
+          }
+          es.onerror = () => {
+            // SSE 断了不自动重连——EventSource 会自己重连，等 onmessage 即可
+          }
+        } catch (err) {
+          cleanup()
+          setLogin((s) => ({ ...s, open: false }))
+          showToast(String(err?.message || err))
+        }
+      }
+
+      function cancelLogin() {
+        rpc('account.loginCancel', {}).catch(() => {})
+        if (loginEsRef.current) { loginEsRef.current.close(); loginEsRef.current = null }
+        setLogin((s) => ({ ...s, open: false, qr: '' }))
+        showToast('已取消')
+      }
+
+      async function probeAccount(unb) {
+        showToast('探测中…')
+        try {
+          const r = await rpc('account.probe', { unb })
+          if (r.ok && r.valid) showToast(`✓ ${r.tracknick || unb} 登录态有效`)
+          else showToast(`✗ ${r.ok ? '登录态已失效' : (r.error || '探测失败')}`)
+        } catch (err) {
+          showToast(String(err?.message || err))
+        }
+      }
+
+      async function removeAccountAcct(unb) {
+        try {
+          const r = await rpc('account.remove', { unb })
+          if (r.ok) {
+            showToast('已移除账号')
+            loadAccounts()
+          } else showToast(r.error || '移除失败')
+        } catch (err) {
+          showToast(String(err?.message || err))
+        }
+      }
+
+      function renderAccounts() {
+        const head = (title, sub, actions) =>
+          h('div', { className: 'xhy-shead' },
+            h('div', { style: { minWidth: 0 } },
+              h('h1', null, title),
+              h('div', { className: 'sub' }, sub)),
+            h('div', { className: 'xhy-actions' }, actions))
+
+        if (acct.loading && !acct.accounts.length) {
+          return h('div', { className: 'xhy-panel', key: 'p' },
+            head('采集账号', '多账号轮换，降低单账号触发风控的概率'),
+            h('div', { className: 'xhy-empty' }, '加载中…'))
+        }
+        if (acct.error) {
+          return h('div', { className: 'xhy-panel', key: 'p' },
+            head('采集账号', '多账号轮换，降低单账号触发风控的概率',
+              h('button', { type: 'button', className: 'xhy-btn', onClick: loadAccounts }, '重试')),
+            h('div', { className: 'xhy-err-line' }, acct.error))
+        }
+
+        const rows = acct.accounts.map((a) => {
+          const rateColor = a.rate >= 80 ? 'var(--xhy-ok,#12b76a)' : a.rate >= 50 ? '#f79009' : '#f04438'
+          return h('div', { className: 'xhy-card', key: a.unb, style: { marginBottom: 10 } },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } },
+              h('div', { style: { minWidth: 0, flex: 1 } },
+                h('div', { style: { fontWeight: 600, fontSize: 13.5 } },
+                  a.nick || a.unb,
+                  a.unb !== a.nick && a.unb !== 'default'
+                    ? h('span', { style: { fontWeight: 400, color: 'var(--xhy-t3,#98a2b3)', marginLeft: 6, fontSize: 11.5 } }, a.unb)
+                    : null),
+                h('div', { style: { fontSize: 11.5, color: 'var(--xhy-t2,#667085)', marginTop: 3 } },
+                  `今日 ${a.used}/${a.limit} 次 · 成功率 ${a.rate}%`,
+                  a.cooling ? h('span', { style: { color: '#f04438', marginLeft: 8 } }, `冷却中（还剩 ${a.coolLeftMin} 分钟）`) : null,
+                  !a.available && !a.cooling ? h('span', { style: { color: '#f79009', marginLeft: 8 } }, '今日额度已用完') : null)),
+              h('div', { style: { display: 'flex', gap: 6, flexShrink: 0 } },
+                h('button', { type: 'button', className: 'xhy-btn', onClick: () => probeAccount(a.unb) }, '探测'),
+                a.source === 'archive'
+                  ? h('button', {
+                      type: 'button', className: 'xhy-btn',
+                      onClick: () => { if (confirm(`移除账号 ${a.nick || a.unb}？（不退出登录，只从采集池移除）`)) removeAccountAcct(a.unb) },
+                    }, '移除')
+                  : null)))
+        })
+
+        return h('div', { className: 'xhy-panel', key: 'p' },
+          head('采集账号',
+            `多账号轮换：每个关键词换一个账号，同账号间隔 8~15 秒。单账号日限额 ${acct.dailyLimit} 次。`,
+            h('button', { type: 'button', className: 'xhy-btn', onClick: loadAccounts }, '刷新')),
+          !acct.worker
+            ? h('div', { className: 'xhy-card', style: { marginBottom: 12, borderLeft: '3px solid #f79009' } },
+                h('div', { style: { padding: '10px 14px', fontSize: 12.5, lineHeight: 1.6 } },
+                  '扫码登录依赖「闲鱼客服」插件的登录组件。装好它之后这里就能扫码添加账号。'))
+            : null,
+          h('div', { className: 'xhy-card', style: { marginBottom: 12 } },
+            h('div', { style: { padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+              h('div', { style: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.6, color: 'var(--xhy-t2,#667085)' } },
+                '轮换采集的账号来自这里。扫码新增的账号会归档在 ~/.goofish-cli/accounts/，和闲鱼客服插件共用，不会互相覆盖。'),
+              h('button', { type: 'button', className: 'xhy-btn xhy-btn-pri', onClick: startLogin }, '扫码添加账号'))),
+          rows.length ? rows : h('div', { className: 'xhy-empty' }, '还没有账号。点「扫码添加账号」用闲鱼 App 扫一次码。'),
+          h('div', { className: 'xhy-card', style: { marginTop: 12 } },
+            h('div', { style: { padding: '10px 14px', fontSize: 11.5, lineHeight: 1.7, color: 'var(--xhy-t2,#667085)' } },
+              h('b', null, '轮换规则'),
+              h('div', null, '· 每个关键词换一个账号：按健康度和今日用量轮换，请求尽量均摊'),
+              h('div', null, '· 同一账号两次请求之间随机等 8~15 秒（固定间隔是机器特征）'),
+              h('div', null, '· 命中风控的账号自动冷却 30 分钟，并换下一个账号重试该关键词'),
+              h('div', null, '· 单账号每天最多 ', acct.dailyLimit, ' 次搜索'),
+              h('div', { style: { marginTop: 4, color: '#f79009' } },
+                '注意：多账号只是分散风险，同一台电脑同一 IP 下并不消除风控。要更安全得换 IP。'))))
+      }
+
       function renderPlanTab() {
         const head = (title, sub, actions) =>
           h('div', { className: 'xhy-shead' },
@@ -3776,88 +4382,6 @@ window.__ModuleLoader__.load({
          渲染：内嵌问答
          ========================================================== */
 
-      /** 深度研究的进度与结果面板 */
-      function renderResearchPanel() {
-        if (!research.jobId && research.status !== 'fail') return null
-        if (research.status === 'fail' && !research.jobId) {
-          return h('div', { className: 'xhy-rerr' }, `无法开始研究：${research.error}`)
-        }
-        const rows = research.log && research.log.length
-          ? research.log
-          : [
-              { id: 'understand', label: '理解需求', state: 'pending' },
-              { id: 'search', label: '搜索商品', state: 'pending' },
-              { id: 'dedupe', label: '合并去重', state: 'pending' },
-              { id: 'analyze', label: '生成洞察与方案', state: 'pending' },
-            ]
-        const icon = { done: '✓', running: '⟳', fail: '✗', pending: '○', skip: '–' }
-        return h('div', { className: 'xhy-rbox' },
-          h('div', { className: 'xhy-rhd' },
-            h('b', null, research.status === 'done' ? '研究完成' : research.status === 'fail' ? '研究失败' : '研究中'),
-            h('span', { className: 'xhy-muted' }, ` ${research.progress || 0}%`)),
-          h('div', { className: 'xhy-rbar' }, h('i', { style: { width: `${research.progress || 0}%` } })),
-          h('div', { className: 'xhy-rsteps' },
-            rows.map((r) =>
-              h('div', { key: r.id, className: `xhy-rstep ${r.state || 'pending'}` },
-                h('span', { className: 'ic' }, icon[r.state] || '○'),
-                h('span', { className: 'lb' }, r.label),
-                r.detail ? h('span', { className: 'dt' }, r.detail) : null))),
-          research.error ? h('div', { className: 'xhy-rerr' }, research.error) : null,
-          research.data ? renderResearchResult(research.data) : null)
-      }
-
-      /** 研究结果：报告 + 对比 + 样本 */
-      function renderResearchResult(data) {
-        const cmp = Array.isArray(data.comparisons) ? data.comparisons : []
-        const items = Array.isArray(data.items) ? data.items : []
-        return h('div', { className: 'xhy-rres' },
-          data.aiText
-            ? h('div', null,
-                h('div', { className: 'xhy-rsec' }, 'AI 报告'),
-                h('pre', { className: 'xhy-rtext' }, data.aiText),
-                h(CopyTextBtn, { label: '复制报告', text: data.aiText }))
-            : null,
-          cmp.length
-            ? h('div', null,
-                h('div', { className: 'xhy-rsec' }, `搜索词对比（${cmp.length} 个）`),
-                h('div', { className: 'xhy-tablewrap' },
-                  h('table', { className: 'xhy-table' },
-                    h('thead', null, h('tr', null,
-                      h('th', null, '搜索词'),
-                      h('th', { className: 'c' }, '供给'),
-                      h('th', { className: 'c' }, '样本'),
-                      h('th', { className: 'c' }, '价格中位'),
-                      h('th', { className: 'c' }, '想要密度'))),
-                    h('tbody', null, cmp.map((c) => h('tr', { key: c.word },
-                      h('td', { title: c.reason || '' }, c.word),
-                      h('td', { className: 'c xhy-num' }, c.supply === null ? '—' : int(c.supply)),
-                      h('td', { className: 'c xhy-num' }, String(c.sampled ?? '—')),
-                      h('td', { className: 'c xhy-num' }, c.priceMedian === null ? '—' : money(c.priceMedian)),
-                      h('td', { className: 'c xhy-num' }, c.wantDensity === null ? '—' : one(c.wantDensity))))))))
-            : null,
-          items.length ? renderSampleTable(items) : null)
-      }
-
-      /** 去重后的样本表（抽成独立函数，避免深层嵌套难维护） */
-      function renderSampleTable(items) {
-        const bodyRows = items.slice(0, 30).map((it) =>
-          h('tr', { key: it.itemId },
-            h('td', { title: it.title, className: 'ttlcol' }, h('span', { className: 'ttl' }, shorten(it.title, 26))),
-            h('td', { className: 'c xhy-num' }, it.price === null || it.price === undefined ? '—' : money(it.price)),
-            h('td', { className: 'c xhy-num' }, it.want === null || it.want === undefined ? '—' : String(it.want)),
-            h('td', { className: 'c xhy-num' }, String(it.hitCount || 1))))
-        return h('div', null,
-          h('div', { className: 'xhy-rsec' }, `去重后样本（${items.length} 条，按命中词数排序）`),
-          h('div', { className: 'xhy-tablewrap', style: { maxHeight: '180px' } },
-            h('table', { className: 'xhy-table' },
-              h('thead', null, h('tr', null,
-                h('th', null, '标题'),
-                h('th', { className: 'c' }, '价格'),
-                h('th', { className: 'c' }, '想要'),
-                h('th', { className: 'c' }, '命中'))),
-              h('tbody', null, bodyRows))))
-      }
-
       /** AI 拆词预览：候选词 + 供给量 + 勾选 */
       function renderExplodePreview() {
         if (!explodePreview) return null
@@ -3950,129 +4474,177 @@ window.__ModuleLoader__.load({
 
       function renderAsk() {
         if (!askOpen) return null
+        const hostBusy = assistantSending || assistantStarting
         return h(
           'div',
-          { className: 'xhy-ask', key: 'ask', role: 'dialog', 'aria-label': '问 AI', 'aria-modal': 'false', ref: askBoxRef },
-          h('div', {
-            className: 'ah',
-            title: '拖动标题栏移动窗口；右下角可拉伸缩放',
-            onMouseDown: (ev) => {
-              if (ev.target.closest('button')) return
-              const box = askBoxRef.current
-              if (!box) return
-              const r = box.getBoundingClientRect()
-              const off = { x: ev.clientX - r.left, y: ev.clientY - r.top }
-              const w = r.width
-              const ht = r.height
-              const move = (e) => {
-                box.style.transform = 'none'
-                box.style.left = `${Math.max(6, Math.min(window.innerWidth - w - 6, e.clientX - off.x))}px`
-                box.style.top = `${Math.max(6, Math.min(window.innerHeight - ht - 6, e.clientY - off.y))}px`
-              }
-              const up = () => {
-                window.removeEventListener('mousemove', move)
-                window.removeEventListener('mouseup', up)
-              }
-              window.addEventListener('mousemove', move)
-              window.addEventListener('mouseup', up)
-            },
+          {
+            className: 'va-panel', key: 'assist', role: 'dialog', 'aria-label': '闲鱼猎手 AI 助手', 'aria-modal': 'false',
+            style: { left: assistBox.left, top: assistBox.top, width: assistBox.width, height: assistBox.height, boxSizing: 'border-box' },
           },
-            h('span', { style: { color: BRAND, display: 'flex' } }, h(IcoSpark, null)),
-            h('h3', null, '问 AI'),
-            h('span', { className: 'ctx', title: current ? current.name : '' }, current ? current.name : '未选对象'),
+          h('header', {
+            className: 'va-head',
+            title: '拖动标题栏移动，双击回到右下角',
+            onMouseDown: beginAssistDrag,
+            onDoubleClick: dockAssist,
+          },
+            h(AssistIcon, { size: 15 }),
+            h('div', { style: { minWidth: 0 } },
+              h('div', { className: 'va-head-title' },
+                '闲鱼猎手 · AI 助手',
+                hostBusy ? h('span', { className: 'va-dot is-live', title: '正在处理' }) : null),
+              h('div', { className: 'va-head-sub', title: current ? current.name : '' },
+                current ? `当前：${current.name}` : '未选研究对象')),
+            h('span', { className: 'va-head-fill' }),
             h('button', {
-              type: 'button',
-              className: 'xhy-iconbtn x',
-              style: { width: '26px', height: '26px', marginLeft: 'auto' },
-              title: '关闭',
-              'aria-label': '关闭问答',
+              type: 'button', className: 'va-head-btn',
+              title: '查看并继续历史会话',
+              'data-assist-history': '1',
+              onClick: () => {
+                setAssistHistory((h) => {
+                  const open = !h.open
+                  if (open) void loadAssistHistory()
+                  return { ...h, open }
+                })
+              },
+            }, '历史'),
+            h('button', {
+              type: 'button', className: 'va-head-btn', disabled: assistantStarting,
+              title: '新建一条 DSH 会话',
+              onClick: () => { startAssistantSession().catch(() => {}) },
+            }, assistantStarting ? '开会话…' : '新会话'),
+            h('button', {
+              type: 'button', className: 'va-head-btn',
+              'aria-label': '关闭助手',
               onClick: () => setAskOpen(false),
-            }, h(IcoX, { size: 13 }))),
-          h('div', { className: 'ab', ref: (node) => { if (node) node.scrollTop = node.scrollHeight } },
-            msgs.length
-              ? msgs.map((m) =>
-                  h('div', { key: m.id, className: `xhy-msg${m.role === 'user' ? ' me' : ''}${m.degrad ? ' deg' : ''}` },
-                    h('div', { className: 'bub' }, m.text),
-                    m.evidence && m.evidence.length
-                      ? h('div', { className: 'xhy-evi' },
-                          m.evidence.map((e, i) =>
-                            h('code', { key: i }, `${(e && e.metric) || 'evi'}=${e && e.value !== undefined ? e.value : ''}`)))
-                      : null,
-                    h('div', { className: 'ctx' },
-                      m.role === 'user' ? '你' : m.degrad ? 'AI · 已降级（不是模型原话）' : 'AI · 引用当前对象指标')))
-              : h('div', { className: 'xhy-empty', style: { padding: '12px 6px' } },
-                  current
-                    ? `当前看的是「${current.name}」。可以问我：值不值得上、定多少钱、和别的词比怎么样。`
-                    : '先选一个研究对象，我才能引用它的数据。'),
-            asking
-              ? h('div', { className: 'xhy-msg' }, h('div', { className: 'bub', style: { color: T3 } }, '思考中…'))
-              : null),
-          h('div', { className: 'af' },
-            h('div', { className: 'xhy-rmode' },
+            }, '关闭')),
+          assistHistory.open ? h('div', { className: 'va-history', role: 'list', 'aria-label': '历史会话' },
+            h('div', { className: 'va-history-head' },
+              h('span', null, '历史会话'),
               h('button', {
-                type: 'button',
-                className: `xhy-rmbtn${researchMode ? ' on' : ''}`,
-                title: '开启后会用 AI 理解需求、自动搜最多 3 个词并出报告',
-                onClick: () => setResearchMode((v) => !v),
-              }, h(IcoSpark, { size: 12 }), researchMode ? '深度研究 · 开' : '深度研究'),
-              researchMode ? h('span', { className: 'xhy-rmhint' }, 'AI 拆词 · 搜 3 轮 · 出报告，约 2-3 分钟') : null),
-            renderResearchPanel(),
-            h('div', { className: 'xhy-chips' },
-              ASK_CHIPS.map((c) => h('button', {
-                key: c,
-                type: 'button',
-                onClick: () => {
-                  setDraftQ(c)
-                  setTimeout(() => {
-                    const box = rootRef.current && rootRef.current.querySelector('.xhy-ask textarea')
-                    if (box && box.focus) box.focus()
-                  }, 0)
-                },
-              }, c))),
-            h('div', { className: 'row' },
-              h('textarea', {
-                value: draftQ,
-                placeholder: researchMode
-                  ? '用一句话说你想卖什么，例如：能自动回复买家的闲鱼工具'
-                  : '问点具体的：这个价带用现价切入合适吗？',
-                'aria-label': '向 AI 提问',
-                onChange: (ev) => setDraftQ(ev.target.value),
-                onKeyDown: (ev) => {
-                  if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
-                    ev.preventDefault()
-                    if (researchMode) startResearch().catch(() => {})
-                    else sendAsk()
-                  }
-                },
-              }),
-              h('button', {
-                type: 'button',
-                className: 'xhy-btn primary',
-                style: { height: '38px' },
-                disabled: asking || !draftQ.trim(),
-                onClick: () => {
-                  if (researchMode) {
-                    startResearch().catch(() => {})
-                    return
-                  }
-                  // 显式吞掉 Promise：否则 reject 会变成 unhandled，用户只看到「没反应」
-                  sendAsk().catch((err) => {
-                    setAsking(false)
-                    setMsgs((list) =>
-                      list.concat([
-                        {
-                          id: `a${Date.now()}`,
-                          role: 'ai',
-                          degrad: 'error',
-                          text: `发送失败：${String((err && err.message) || err)}`,
-                          evidence: [],
-                        },
-                      ]),
-                    )
-                  })
-                },
-              }, asking ? '…' : '发送')),
-            h('div', { className: 'hint' }, 'Ctrl / ⌘ + Enter 发送 · 回答只引用当前对象的指标；没有数据支撑会说样本不足，不会编')),
+                type: 'button', className: 'va-head-btn',
+                disabled: assistHistory.loading,
+                onClick: () => { void loadAssistHistory() },
+              }, assistHistory.loading ? '刷新中…' : '刷新')),
+            assistHistory.error ? h('div', { className: 'va-history-empty' }, assistHistory.error) : null,
+            assistHistory.loading && !assistHistory.items.length
+              ? h('div', { className: 'va-history-empty' }, '正在读取历史会话…')
+              : assistHistory.items.length
+                ? assistHistory.items.map((it) => h('button', {
+                    key: it.sessionId,
+                    type: 'button',
+                    role: 'listitem',
+                    'data-session-id': it.sessionId,
+                    className: `va-history-item${it.sessionId === assistantSessionId ? ' is-current' : ''}`,
+                    onClick: () => { void useAssistSession(it.sessionId) },
+                  },
+                    h('span', { className: 'va-history-title' }, it.title || '未命名会话'),
+                    h('span', { className: 'va-history-meta' },
+                      [
+                        it.sessionId === assistantSessionId ? '当前' : '',
+                        it.running ? '运行中' : '',
+                        assistTimeText(it.updatedAt),
+                      ].filter(Boolean).join(' · '))))
+                : (assistHistory.error ? null : h('div', { className: 'va-history-empty' }, '还没有历史会话')),
+          ) : null,
+          h('div', { className: 'va-body' },
+            h('div', { className: 'va-welcome' },
+              h('div', { className: 'va-welcome-title' }, '闲鱼猎手 · AI 助手'),
+              h('div', { className: 'va-welcome-text' },
+                current
+                  ? `当前看的是「${current.name}」。可以问它值不值得上、定多少钱、和相邻赛道比怎么样；回答只引用真实数据。`
+                  : '先选一个研究对象，它可以结合真实快照回答值不值得上、定多少钱、和相邻赛道比怎么样。'),
+              h('div', { className: 'va-chips' },
+                ASK_CHIPS.map((c) => h('button', {
+                  key: c, type: 'button', className: 'va-chip',
+                  disabled: assistantHostUi && (hostBusy || !assistantReady || !assistantSessionId),
+                  onClick: () => pickAssistChip(c),
+                }, c)))),
+            assistantHostUi
+              ? (assistantError
+                  ? h('div', { className: 'va-note' },
+                      assistantError,
+                      h('div', { style: { marginTop: '8px' } },
+                        h('button', {
+                          type: 'button', className: 'va-chip', disabled: assistantStarting,
+                          onClick: () => { startAssistantSession().catch(() => {}) },
+                        }, assistantStarting ? '开会话…' : '新会话')))
+                  : (!assistantReference || !assistantReady)
+                    ? h('div', { className: 'va-note' },
+                        assistantLoading || assistantStarting || !assistantSessionId
+                          ? '正在准备 AI 会话…'
+                          : '正在打开 AI 会话…')
+                    : h('div', { className: 'va-host', ref: assistHostRef },
+                        h(SessionProvider, { session: assistantReference },
+                          renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false }))))
+              : h('div', { className: 'va-scroll', ref: (node) => { if (node) node.scrollTop = node.scrollHeight } },
+                  msgs.length
+                    ? msgs.map((m) =>
+                        h('div', { key: m.id, className: `va-row ${m.role === 'user' ? 'is-user' : 'is-bot'}` },
+                          h('div', { className: 'va-bubble' },
+                            m.text,
+                            m.evidence && m.evidence.length
+                              ? h('div', { className: 'va-hint', style: { marginTop: '4px' } },
+                                  m.evidence.map((e, i) =>
+                                    h('code', { key: i }, `${(e && e.metric) || 'evi'}=${e && e.value !== undefined ? e.value : ''}`)))
+                              : null)))
+                    : h('div', { className: 'va-note' },
+                        current
+                          ? `当前看的是「${current.name}」。可以点上面的开场问题，或直接输入。`
+                          : '先选一个研究对象，我才能引用它的数据。'),
+                  asking
+                    ? h('div', { className: 'va-row is-bot' }, h('div', { className: 'va-bubble' }, '思考中…'))
+                    : null)),
+          h('div', { className: 'va-compose' },
+            assistantHostUi
+              ? h('div', { className: 'va-hint' },
+                  assistantSending
+                    ? '正在发送…'
+                    : '这条问 AI 背后是一条真实的 DSH 会话，可以直接在上面的输入框里追问；点开场问题也会发进这条会话。')
+              : h(React.Fragment, null,
+                  h('div', { className: 'va-actions-row' },
+                    h('textarea', {
+                      className: 'va-input',
+                      value: draftQ,
+                      rows: 3,
+                      placeholder: '问点具体的：这个价带用现价切入合适吗？',
+                      'aria-label': '向 AI 提问',
+                      onChange: (ev) => setDraftQ(ev.target.value),
+                      onKeyDown: (ev) => {
+                        if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+                          ev.preventDefault()
+                          sendAsk()
+                        }
+                      },
+                    }),
+                    h('button', {
+                      type: 'button',
+                      className: 'va-send',
+                      disabled: asking || !draftQ.trim(),
+                      onClick: () => {
+                        sendAsk().catch((err) => {
+                          setAsking(false)
+                          setMsgs((list) =>
+                            list.concat([
+                              {
+                                id: `a${Date.now()}`,
+                                role: 'ai',
+                                degrad: 'error',
+                                text: `发送失败：${String((err && err.message) || err)}`,
+                                evidence: [],
+                              },
+                            ]),
+                          )
+                        })
+                      },
+                    }, asking ? '…' : '发送')),
+                  h('div', { className: 'va-hint' },
+                    'Ctrl / ⌘ + Enter 发送 · 回答只引用当前对象的指标；没有数据支撑会说样本不足，不会编'))),
+          h('div', {
+            className: 'va-resize',
+            'aria-hidden': 'true',
+            onMouseDown: beginAssistResize,
+            title: '拖动右下角调整大小',
+          }),
         )
       }
 
@@ -4094,6 +4666,49 @@ window.__ModuleLoader__.load({
             h('div', { className: 'mft' },
               h('button', { type: 'button', className: 'xhy-btn', onClick: () => setConfirmDel(null) }, '取消'),
               h('button', { type: 'button', className: 'xhy-btn danger', onClick: () => deleteSubject(s) }, '确认删除'))),
+        )
+      }
+
+      /* 扫码登录弹窗：二维码 + 状态 + 取消 */
+      function renderLoginModal() {
+        if (!login.open) return null
+        const st = login.status
+        const tip = st === 'starting' ? '正在唤起登录流程…'
+          : st === 'waiting' ? '用闲鱼 App 扫一扫下面的二维码'
+          : st === 'error' ? login.error || '登录失败'
+          : st === 'done' ? `${login.nick || '账号'} 登录成功`
+          : ''
+        return h(
+          React.Fragment,
+          null,
+          h('div', { className: 'xhy-scrim', key: 'lsc' }),
+          h('div', { className: 'xhy-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '扫码登录', key: 'lmd' },
+            h('div', { className: 'mhd' },
+              '扫码登录闲鱼',
+              h('div', { className: 'sub' },
+                st === 'error' ? null : '登录成功后账号会自动加入采集池，与闲鱼客服插件共用。')),
+            h('div', { style: { padding: '18px 22px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 } },
+              login.qr
+                ? h('img', {
+                    src: login.qr,
+                    alt: '登录二维码',
+                    style: { width: 200, height: 200, borderRadius: 8, background: '#fff', padding: 8 },
+                  })
+                : st !== 'error'
+                  ? h('div', {
+                      style: {
+                        width: 200, height: 200, borderRadius: 8,
+                        background: 'var(--xhy-l2,#f2f4f7)',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        color: 'var(--xhy-t3,#98a2b3)', fontSize: 12.5,
+                      },
+                    }, '正在获取二维码…')
+                  : null,
+              h('div', { style: { fontSize: 12.5, color: st === 'error' ? '#f04438' : 'var(--xhy-t2,#667085)', textAlign: 'center', lineHeight: 1.6 } }, tip)),
+            h('div', { className: 'mft' },
+              h('button', { type: 'button', className: 'xhy-btn', onClick: cancelLogin },
+                st === 'error' ? '关闭' : '取消')),
+          ),
         )
       }
 
@@ -4220,15 +4835,31 @@ window.__ModuleLoader__.load({
          ========================================================== */
 
       return h(
-        'div',
-        { ref: rootRef, className: `xhy-root${compact ? ' compact' : ''}`, 'data-plugin': 'dsh-vyra-xianyu-hunter' },
-        renderTop(),
-        h('div', { className: 'xhy-body', key: 'body' }, renderRail(), renderMain(), renderAside()),
-        renderAsk(),
-        renderModal(),
-        renderForm(),
-        renderDrawer(),
-        toastMsg ? h('div', { className: 'xhy-toast', key: 'toast', role: 'status' }, toastMsg) : null,
+        React.Fragment,
+        null,
+        h(
+          'div',
+          { ref: rootRef, className: `xhy-root${compact ? ' compact' : ''}`, 'data-plugin': 'dsh-vyra-xianyu-hunter' },
+          renderTop(),
+          h('div', { className: 'xhy-body', key: 'body' }, renderRail(), renderMain(), renderAside()),
+          renderModal(),
+          renderForm(),
+          renderDrawer(),
+          renderLoginModal(),
+          toastMsg ? h('div', { className: 'xhy-toast', key: 'toast', role: 'status' }, toastMsg) : null,
+        ),
+        h('style', { key: 'assist-css' }, ASSIST_CSS),
+        askOpen
+          ? renderAsk()
+          : h('button', {
+              key: 'assist-launch',
+              type: 'button',
+              className: 'va-launch',
+              title: '打开闲鱼猎手 AI 助手（真实的 DSH 会话）',
+              onClick: () => setAskOpen(true),
+            },
+              h(AssistIcon, { size: 15 }),
+              h('span', null, '助手')),
       )
     }
 
@@ -4284,9 +4915,22 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function hostSessions(ctx) {
+      try {
+        if (ctx && typeof ctx.get === 'function') {
+          const got = ctx.get('sessions')
+          if (got) return got
+        }
+        return (ctx && ctx.sessions) || null
+      } catch {
+        return null
+      }
+    }
+
     return {
-      inject: ['slots'],
+      inject: ['slots', 'sessions'],
       apply(ctx) {
+        const sessions = hostSessions(ctx)
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'xianyu-hunter', order: 62, label: () => '闲鱼猎手' },
@@ -4294,8 +4938,14 @@ window.__ModuleLoader__.load({
           ))
         ctx.slots.inject('main', () =>
           ctx.slots.register(
-            { name: 'main', key: 'xianyu-hunter' },
-            (props = {}) => h(Panel, props),
+            {
+              name: 'main',
+              key: 'xianyu-hunter',
+              // 声明一个 session 作用域子座位，宿主才会把 SessionProvider /
+              // renderFactorySlot 交给面板；少了它问 AI 浮窗嵌不了会话正文。
+              children: { 'xianyu-hunter.assistant': { kind: 'single', scope: 'session' } },
+            },
+            (props = {}) => h(Panel, { ...props, sessions: sessions || (props && props.sessions) || null }),
           ))
       },
     }

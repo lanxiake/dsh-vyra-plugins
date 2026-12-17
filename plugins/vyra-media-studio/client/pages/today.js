@@ -248,7 +248,7 @@ export function TodayPage({ state, reload, toast, go }) {
         : h(Pill, { tone: 'ok' }, '没有积压'),
     },
     h('div', { className: 'ms-grid three', style: { marginBottom: 16 } },
-      h(Stat, { label: '在制品', value: String(total), foot: '六步里还没走完的' }),
+      h(Stat, { label: '在制品', value: String(total), foot: '八步里还没走完的' }),
       h(Stat, {
         label: '最该动手的一步',
         value: bottleneck ? bottleneck.step.label : '—',

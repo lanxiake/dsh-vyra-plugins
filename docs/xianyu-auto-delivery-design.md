@@ -709,3 +709,22 @@ plugins/vyra-xianyu-delivery/
 - 自动评价 / 求小红花 / 擦亮（风控噪音源，第一版不做）
 - 多级代理与卡券对接结算
 - 关闭订单后补卡券（容易造成卖家双重损失）
+
+## 附录 C：后续演进（2026-12）
+
+以下能力在主设计落地后补上，记录在此以免与旧设计的单账号 / 仅界面假设混淆：
+
+### C.1 多账号与登录态
+
+- 每次扫码登录成功后，cookie 与昵称归档到 `~/.goofish-cli/accounts/<unb>.json`；面板顶部账号下拉框在已归档账号间切换（覆盖活动 `cookies.json`、清 IM token、重启监听），数据按 `account_id` 隔离
+- 退出登录删除活动 cookie / IM token 并停止监听，不会被后台 worker 自动登回；已归档账号保留为快捷登录入口
+- 闲鱼猎手插件复用同一账号归档目录与登录 worker，扫码一次两边共用
+
+### C.2 闲鱼管家（AI 助手浮窗）
+
+- 插件注册独立预设 `xianyu-butler`（persona + 限定技能目录 + 预设作用域内的全量 `xianyu_*` 工具）。工具面收在预设里，买家消息触发的客服 Agent 仍只拿只读工具，避免通过买家输入越权调用写工具
+- 浮窗不是自制聊天框，而是宿主 `sessionController` 创建的真实 DSH 会话；输入框与正文直接用宿主 `SessionProvider` / `renderFactorySlot` 组件
+- 开场白通过 `agent.inject` 以非 user source 注入并通过哨兵隐藏；拿不到 agent 时退回 `prompt`
+- 会话按账号持久化：当前会话 `butler.session.<account>`，历史清单 `butler.history`（记建过/用过的会话 id，防止改标题后丢失），模型 `butler.model`
+- 浮窗右上角「历史」调用 `butlerSessions`（宿主 `sessionController.list` 过滤为管家预设/标题/已知 id，排除 `agent-team-*` 定时任务会话）并可用 `butlerUse` 切换；「新建会话」调用 `butlerSession` 建新会话，旧会话不删除
+- 与「内容决策」「闲鱼猎手」共用右下角悬浮窗口几何、图标、拖动、缩放与双击回位；尺寸记忆带版本号（v2），旧版 320×360 记录自动迁移为新默认尺寸

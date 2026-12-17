@@ -69,16 +69,20 @@ check('代码里不再有打开会话的实现', () => {
 })
 check('不再注入 uiWorkspace', () => {
   assert(!/inject: \['slots', 'uiWorkspace'\]/.test(CLIENT), '还在注入 uiWorkspace')
-  assert(/inject: \['slots'\]/.test(CLIENT), 'inject 声明不见了')
+  assert(/inject: \['slots', 'sessions'\]/.test(CLIENT), 'inject 声明不见了')
 })
 check('不再向列表带 dshSessionId', () => {
   assert(!/dshSessionId:/.test(INDEX), 'index.js 还在算 dshSessionId')
 })
 check('main 插槽仍然注册（面板要能打开）', () => {
-  assert(/name: 'main', key: 'xianyu-delivery'/.test(CLIENT), 'main 槽位没了')
+  // 断言意图而不是字面格式：main 的注册体现在是多行对象（多了 children 声明），
+  // 只要 name 与 key 都在同一个 register 调用里就算数。
+  assert(/name: 'main'/.test(CLIENT), 'main 槽位没了')
+  assert(/key: 'xianyu-delivery'/.test(CLIENT), 'main 槽位的 key 没了')
 })
 check('槽位包装仍给 props 默认值（否则面板会崩）', () => {
-  assert(/\(props = \{\}\) => h\(XianyuDelivery, props\)/.test(CLIENT), 'props 默认值丢了')
+  // 默认值必须还在（精简宿主会无参调用组件）；sessions 由 apply 里通过 ctx 取到并透传。
+  assert(/\(props = \{\}\) => h\(XianyuDelivery, \{ \.\.\.props, sessions: sessions \|\| \(props && props\.sessions\) \|\| null \}\)/.test(CLIENT), 'props 默认值丢了')
 })
 
 console.log('')

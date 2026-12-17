@@ -31,6 +31,18 @@ function splitMessages(text) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** sendRich 的返回值里挑出服务端拒收的原因（限流/风控）。 */
+function sendRejectOf(sent) {
+  const list = Array.isArray(sent?.results) ? sent.results : (sent ? [sent] : [])
+  for (const item of list) {
+    const ack = item?.ack || item
+    if (!ack) continue
+    if (ack.flow) return 'flow_controlled'
+    if (ack.reject) return String(ack.reject)
+  }
+  return ''
+}
+
 // 这些失败没有发出任何东西，补好配置后应当允许重试。
 const RETRYABLE = /^(no_card|card_exhausted|ambiguous_card|generate_|invalid_content|verify_|path_|auth_)/
 // 所有「没发出去」的失败都要提醒卖家，否则它只是库里一个状态，没人会看到。
@@ -99,12 +111,15 @@ export function createDispatcher({
     const parts = splitMessages(text)
     for (let i = 0; i < parts.length; i += 1) {
       await guard.wait()
-      await (im ? im.sendRich({ toid, itemId, text: parts[i] }) : cli.send({ toid, itemId, text: parts[i] }))
+      const sent = await (im ? im.sendRich({ toid, itemId, text: parts[i] }) : cli.send({ toid, itemId, text: parts[i] }))
+      // 服务端可能在 code=200 的同时给出 rejectReason（限流/风控拦下）。
+      // 这时候买家其实没收到，不能记 success，也不该继续发后面几条。
+      const reject = sendRejectOf(sent)
+      if (reject) throw Object.assign(new Error(`send_rejected:${reject}`), { code: 'send_rejected' })
       if (i < parts.length - 1) await sleep(multiMessageDelayMs)
     }
     return parts
   }
-
   async function retryConfirm(orderNo, delivered) {
     try {
       const result = await cli.confirm(orderNo)
@@ -127,6 +142,10 @@ export function createDispatcher({
    * 生成型：必须由 links 从网盘路径生成，失败抛带 code 的 Error。
    */
   async function generateContent(card, order) {
+    // 只有 generate 型才需要网盘路径。
+    // 注意这里必须**先判 mode，再判 path**：以前是反过来的，
+    // 结果任何「没填网盘路径」的商品（比如纯卡密、表情包素材包）都会在
+    // 生成这一步被 path_required 拦下，明明卡券内容（pool 里的卡密）早就配好了。
     if (card.mode !== 'generate') {
       const content = store.consumeCard(card.id)
       if (content == null) throw Object.assign(new Error('card_exhausted'), { code: 'card_exhausted' })
@@ -134,14 +153,22 @@ export function createDispatcher({
     }
     if (!links) throw Object.assign(new Error('generate_unavailable'), { code: 'generate_unavailable' })
     const source = card.source_id ? store.getCardSourceById?.(card.source_id) : null
-    const path = String(card.source_path || source?.path || '').trim()
+    // 网盘页保存的是 card_sources（按商品+规格），并不会回填 cards.source_id，
+    // 所以 generate 卡券的 source_id 天然是 0。必须能按 (商品, 规格) 找回那条路径，
+    // 否则网盘面板显示「已配置」，发货却永远 path_required。
+    const fallbackSource = source || store.getCardSourceBySpec?.(order.item_id, order.spec_value || '', account()) || null
+    const path = String(card.source_path || fallbackSource?.path || '').trim()
     if (!path) throw Object.assign(new Error('path_required'), { code: 'path_required' })
+    // 用哪家网盘由这条来源自己说了算：同一商品可以同时配夸克和百度，
+    // 配在哪家就从哪家取链接，不要统一落到默认网盘上。
+    const provider = String(card.source_provider || fallbackSource?.provider || '').trim()
     const out = await links.obtain({
       itemId: order.item_id,
       specValue: order.spec_value || '',
       path,
-      strategy: card.strategy || source?.strategy || 'reuse',
-      expireDays: Number(card.expire_days || source?.expire_days || 7),
+      provider,
+      strategy: card.strategy || fallbackSource?.strategy || 'reuse',
+      expireDays: Number(card.expire_days || fallbackSource?.expire_days || 7),
       orderNo: order.order_no,
     })
     return out.text
@@ -188,6 +215,19 @@ export function createDispatcher({
     const expireDays = Number(card.expire_days || 7)
     const provider = card.provider || 'quark'
 
+    // 策略冲突：卡片写「复用」，可它挂的网盘来源写「每单新建」（或反过来）。
+    // 两处配置各说各话时，实际执行的是卡片那份——现场就出现过「来源配了 fresh、
+    // 发货却一直复用同一条链接」，面板上看不出谁说了算。这里记一条，方便排障。
+    try {
+      const src = card.source_id ? store.getCardSourceById?.(card.source_id) : null
+      const srcStrategy = String(src?.strategy || '')
+      if (srcStrategy && srcStrategy !== String(card.strategy || 'reuse')) {
+        logger(`order ${order.order_no}: 策略冲突（卡片 ${card.strategy} / 来源 ${srcStrategy}），按卡片设置执行`)
+      }
+    } catch {
+      // 读不到来源不影响发货
+    }
+
     if (confirmFirst) {
       const confirmed = await cli.confirm(order.order_no)
       if (!confirmed?.ok) {
@@ -204,9 +244,13 @@ export function createDispatcher({
       content = await generateContent(card, order)
     } catch (err) {
       const code = err?.code || 'generate_failed'
+      // code 和 message 经常是同一个词（path_required 抛的 Error.message 也是
+      // 'path_required'），直接拼会得到 `path_required:path_required` 这种没有信息量的
+      // 原因，面板上根本看不出到底缺什么。相同就不重复拼接。
+      const detail = String(err?.message || err || '')
       const reason = code === 'card_exhausted'
         ? 'card_exhausted'
-        : `${RETRYABLE.test(code) ? code : 'generate_failed'}:${err?.message || err}`
+        : (RETRYABLE.test(code) ? code : 'generate_failed') + (detail && detail !== code ? `:${detail}` : '')
       return fail(order, reason, 0, { itemTitle: item?.title })
     }
 
@@ -214,7 +258,19 @@ export function createDispatcher({
     // 网盘类走 link 校验（必须有链接+提取码），卡密类走 code 校验（占位词/广告照样拦）。
     const rawCheck = validateDelivery(content, { provider, expireDays, mode: validationModeFor(card) })
     if (!rawCheck.ok) {
-      return fail(order, `invalid_content:${rawCheck.errors.join('|')}`, 0, { itemTitle: item?.title })
+      const reason = `invalid_content:${rawCheck.errors.join('|')}`
+      // 闸门拦下的内容也要留痕：以前只写一条 pending_tasks，deliveries 里什么都
+      // 没有，事后只能看到「这单没发成」，看不出「当时生成的是什么、为什么被拦」。
+      // 记成 failed（不是 success），补发时人工一眼能看到原文。
+      try {
+        store.addDelivery({
+          orderNo: order.order_no, accountId: account(), cardId: card.id, seq: 1,
+          content, state: 'failed', error: reason,
+        })
+      } catch (err) {
+        logger(`order ${order.order_no}: 记录被拦内容失败 ${err?.message || err}`)
+      }
+      return fail(order, reason, 0, { itemTitle: item?.title })
     }
 
     // 只有批量数据卡券支持多数量；text/image 重复发同样的内容是噪音。

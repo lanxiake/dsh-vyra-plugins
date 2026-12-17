@@ -33,6 +33,12 @@
  */
 export const SETUP_SENTINEL = '[[media-studio-panel]]'
 
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+/** 非 user 的消息来源：宿主据此把开场白当成上下文，而不是用户气泡。 */
+export const SETUP_CONTEXT_SOURCE = 'media-studio-panel'
+
 /**
  * Host-injected context that arrives as a `user/message` but is not the user.
  *
@@ -120,6 +126,7 @@ export function messagesOf(records) {
     const text = textOf(data.message?.content ?? data.content).trim()
     if (text === '') continue
     if (text.startsWith(SETUP_SENTINEL)) continue
+    if (type === 'user/message' && data.message?.source?.kind === SETUP_CONTEXT_SOURCE) continue
     // Host-injected context rides the user channel; drawing it would put words
     // in the reader's mouth that they never typed.
     if (type === 'user/message' && isHostContext(text)) continue
@@ -173,15 +180,75 @@ function titleFor(accountName) {
   return name === '' ? '内容决策里那个助手在跟你说什么' : `「${name}」的助手对话`
 }
 
+/** 这条会话的标题是不是面板给助手起的（用于历史列表筛选）。 */
+export function isPanelTitle(title) {
+  const text = typeof title === 'string' ? title.trim() : ''
+  if (text === '') return false
+  return text === '内容决策里那个助手在跟你说什么'
+    || (text.startsWith('「') && text.endsWith('」的助手对话'))
+}
+
+/** 会话列表项 → 历史列表统一形状。 */
+function sessionEntryOf(item) {
+  const values = item && item.projections && item.projections.values && typeof item.projections.values === 'object'
+    ? item.projections.values
+    : {}
+  const meta = values.sessionListMetadata && typeof values.sessionListMetadata === 'object' ? values.sessionListMetadata : {}
+  const updated = Number(meta.lastPromptAt ?? item?.updatedAt)
+  return {
+    sessionId: String(item?.sessionId || ''),
+    title: String(values.title ?? item?.title ?? '').trim(),
+    updatedAt: Number.isFinite(updated) ? updated : 0,
+    running: item?.running === true,
+  }
+}
+
 /**
  * Bind the panel to one host context.
  *
  * @param {object} deps
  * @param {object} deps.controller - the host `sessionController` service.
+ * @param {object} [deps.agents] - the host `agents` service (for system injection).
  * @param {() => string | undefined} [deps.cwd] - the directory a new session runs in.
  * @param {(message: string, error?: unknown) => void} [deps.log]
  */
-export function createPanelChat({ controller, cwd, log = () => {} }) {
+export function createPanelChat({ controller, agents, cwd, log = () => {}, stateFile = '' }) {
+  /**
+   * Seed the session with the panel's setup context.
+   *
+   * Prefer `agent.inject` with a non-user source kind (the host renders it as
+   * context, never as a user bubble). Fall back to `controller.prompt` for
+   * hosts that do not expose `agents`; the sentinel still lets the panel hide it.
+   */
+  async function seed(sessionId) {
+    let injected = false
+    try {
+      const agent = agents?.get?.(sessionId) || null
+      if (agent && typeof agent.inject === 'function') {
+        agent.inject({
+          id: `media-studio-setup-${Date.now().toString(36)}`,
+          role: 'user',
+          content: [{ type: 'text', text: setupMessage() }],
+          source: { kind: SETUP_CONTEXT_SOURCE },
+        })
+        injected = true
+      }
+    } catch (error) {
+      log('media-studio: the panel could not inject its setup context', error)
+    }
+    if (!injected) {
+      await controller.prompt(
+        {
+          requestId: nextRequestId(),
+          sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text: setupMessage() }],
+        },
+        live(),
+      )
+    }
+  }
+
   /**
    * One session per studio account.
    *
@@ -192,6 +259,65 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
    * @type {Map<string, string>}
    */
   const sessions = new Map()
+
+  /** 从磁盘读回来的账号→会话 映射（验证会话还在之后才提升进 sessions）。 */
+  const remembered = new Map()
+  /** 面板建过/用过的会话 id：用户改标题后仍能在历史里找回来。 */
+  const known = new Set()
+
+  function loadPersisted() {
+    if (!stateFile) return
+    try {
+      const parsed = JSON.parse(readFileSync(stateFile, 'utf8'))
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.accounts && typeof parsed.accounts === 'object') {
+          for (const [accountId, sessionId] of Object.entries(parsed.accounts)) {
+            if (typeof sessionId === 'string' && sessionId !== '') remembered.set(String(accountId), sessionId)
+          }
+        }
+        if (Array.isArray(parsed.known)) {
+          for (const id of parsed.known) if (typeof id === 'string' && id !== '') known.add(id)
+        }
+      }
+    } catch (error) {
+      // 文件不存在 / 损坏都从空白开始，不阻塞面板打开。
+      if (error?.code !== 'ENOENT') log('media-studio: could not read the panel session file', error)
+    }
+  }
+
+  function persist() {
+    if (!stateFile) return
+    try {
+      mkdirSync(dirname(stateFile), { recursive: true })
+      const accounts = {}
+      const merged = new Map(remembered)
+      for (const [accountId, sessionId] of sessions) merged.set(accountId, sessionId)
+      for (const [accountId, sessionId] of merged) accounts[accountId] = sessionId
+      writeFileSync(stateFile, `${JSON.stringify({
+        accounts,
+        known: [...known].slice(-100),
+      }, null, 2)}\n`, 'utf8')
+    } catch (error) {
+      log('media-studio: could not save the panel session file', error)
+    }
+  }
+
+  loadPersisted()
+
+  async function hostHasSession(sessionId) {
+    try {
+      const listed = await controller.list({}, live())
+      return (listed?.items ?? []).some((item) => item?.sessionId === sessionId)
+    } catch {
+      // 读不到列表时不把旧会话判死：后面的 events 读取会给出真实错误。
+      return true
+    }
+  }
+
+  async function hostSessions() {
+    const listed = await controller.list({}, live())
+    return (Array.isArray(listed?.items) ? listed.items : []).map(sessionEntryOf).filter((x) => x.sessionId)
+  }
 
   /** A fresh request id per prompt, so two identical messages are two turns. */
   let requests = 0
@@ -217,33 +343,50 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
     const existing = sessions.get(accountId)
     if (existing) return existing
 
+    // 重启后先尝试接回上次的会话；已经被删了就照常新建一条。
+    const savedId = remembered.get(accountId)
+    if (savedId && await hostHasSession(savedId)) {
+      sessions.set(accountId, savedId)
+      persist()
+      return savedId
+    }
+    if (savedId) remembered.delete(accountId)
+
     // Only fields that have a value are sent. The Remote gateway serializes the
     // request, and an `undefined` field is not "absent" there — it is a key with
     // no value, which the host's own request schema rejects.
-    const request = { title: titleFor(accountName) }
+    //
+    // `create` takes no title: the host ignores an unsupported field, so the
+    // title has to be applied through its own `rename` call below.
+    const request = {}
     const directory = cwd?.()
     if (typeof directory === 'string' && directory !== '') request.cwd = directory
 
-    const created = await controller.create(request)
+    const created = await controller.create(request, live())
     const sessionId = created?.sessionId
     if (typeof sessionId !== 'string' || sessionId === '') {
       throw new Error('宿主没有返回会话 id')
     }
     sessions.set(accountId, sessionId)
+    remembered.set(accountId, sessionId)
+    known.add(sessionId)
+    persist()
+
+    // Name the session in the host's list. Failing to rename must not lose the
+    // conversation: the session is already created and usable.
+    try {
+      if (typeof controller.rename === 'function') {
+        await controller.rename({ sessionId, title: titleFor(accountName) }, live())
+      }
+    } catch (error) {
+      log('media-studio: the panel could not name its session', error)
+    }
 
     // The setup message is a real turn, so it also warms the session; a failure
     // here is reported but does not make the panel unusable — the user's own
     // first message would still arrive.
     try {
-      await controller.prompt(
-        {
-          requestId: nextRequestId(),
-          sessionId,
-          mode: 'queue',
-          content: [{ type: 'text', text: setupMessage() }],
-        },
-        live(),
-      )
+      await seed(sessionId)
     } catch (error) {
       log('media-studio: the panel could not send its setup message', error)
     }
@@ -339,11 +482,48 @@ export function createPanelChat({ controller, cwd, log = () => {} }) {
    *
    * @param {string} accountId
    */
-  function reset(accountId) {
-    const sessionId = sessions.get(accountId)
-    sessions.delete(accountId)
-    return { ok: true, forgotten: sessionId ?? null }
+  async function list(accountId) {
+    const currentId = sessions.get(accountId) || remembered.get(accountId) || null
+    const items = await hostSessions()
+    const rows = items
+      .filter((x) => known.has(x.sessionId) || isPanelTitle(x.title))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 50)
+      .map((x) => ({ ...x, current: x.sessionId === currentId }))
+    return { ok: true, current: currentId, items: rows }
   }
 
-  return { state, send, stop, reset, sessionIdOf: (accountId) => sessions.get(accountId) ?? null }
+  async function use(accountId, sessionId) {
+    const id = String(sessionId || '').trim()
+    if (id === '') return { ok: false, errors: ['缺少会话 id'] }
+    const items = await hostSessions()
+    const hit = items.find((x) => x.sessionId === id)
+    if (!hit) return { ok: false, errors: ['没有找到这条会话，可能已被删除'] }
+    if (!known.has(id) && !isPanelTitle(hit.title)) {
+      return { ok: false, errors: ['这不是内容决策助手的会话'] }
+    }
+    sessions.set(accountId, id)
+    remembered.set(accountId, id)
+    known.add(id)
+    persist()
+    return { ok: true, sessionId: id, title: hit.title }
+  }
+
+  function reset(accountId) {
+    const sessionId = sessions.get(accountId) ?? remembered.get(accountId) ?? null
+    sessions.delete(accountId)
+    remembered.delete(accountId)
+    persist()
+    return { ok: true, forgotten: sessionId }
+  }
+
+  return {
+    state,
+    send,
+    stop,
+    reset,
+    list,
+    use,
+    sessionIdOf: (accountId) => sessions.get(accountId) ?? remembered.get(accountId) ?? null,
+  }
 }

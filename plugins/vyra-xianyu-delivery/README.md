@@ -64,6 +64,27 @@ uvx goofish-cli auth status --format json
 
 **数据按账号隔离**：卡券、订单、发货记录、商品技能绑定都带 `account_id`，切换后只看到当前账号的数据。升级前写入的旧记录 `account_id` 为空，作为共享历史对所有账号可见，不会被隐藏。
 
+## 闲鱼管家（AI 助手浮窗）
+
+面板右下角的「助手」按钮（或顶部的「闲鱼管家」入口）打开一个常驻浮窗，和「内容决策」「闲鱼猎手」共用同一套浮窗形态：统一图标、可拖动标题栏、右下角缩放、双击回右下角，位置尺寸记在 `localStorage`（`dsh.vyra.assist.xianyu.box.v1`）。默认尺寸比早期版本放大约 20%，旧版 320×360 的本地记录按 v2 重新落位。
+
+浮窗背后是一条**真实的 DSH 会话**，不是插件自制的聊天框：
+
+- 会话由宿主 `sessionController` 创建，挂在「闲鱼管家」预设（`xianyu-butler`）下；标题是「闲鱼管家」或带时间的「闲鱼管家 · HH:MM」，在左侧会话列表里也能找到
+- 预设给管家完整 `xianyu_*` 工具面（查会话、读聊天、看订单、管卡券、发布/改价/下架、发货等），技能限定为客服 / 夸克网盘 / 百度网盘三个内置技能
+- 管家面向**卖家本人**，开场提示和能力卡片只是上下文，不画成用户气泡；真正操作由模型调用工具完成，不可逆操作会在人格提示里先说明再执行
+- 正文和输入框直接用宿主会话组件，模型选择、上传、停止、流式输出都由宿主提供
+
+**会话按登录账号持久化**在插件库的 `settings` 里（`butler.session.<account>`），历史清单在 `butler.history`，选中的模型在 `butler.model`。关闭客户端或重启 DSH 后再打开浮窗，会自动接回该账号上次的会话；如果会话在宿主里已不存在，会提示并在右侧「新建会话」重开。
+
+浮窗右上角：
+
+- **历史**：列出管家相关的真实 DSH 会话（预设为 `xianyu-butler`、标题符合「闲鱼管家」且非定时任务会话、或插件记录过的会话），按最后发言时间排序，显示当前 / 运行中 / 时间；点一条即可切回并在同一条会话里继续
+- **新建会话**：创建一条新的管家会话并切换；旧会话不删除，仍在历史与左侧列表里
+- 切换闲鱼账号时按账号各用各的映射，不会把 A 账号的管家会话带给 B 账号
+
+> 需要宿主支持 `agentPresets`（DSH 0.2.2+）与 `sessionController`；不满足时浮窗会显示具体原因，不会假装打开。
+
 ## 单实例
 
 插件只允许一个常驻 IM 进程（`worker.py serve`）。它用 `~/.goofish-cli/serve.pid` + `serve.lock` 做单例：后启动的实例若发现已有活跃 serve（30 秒内有心跳），会安静让位退出，而不是再连一条 IM。
@@ -255,11 +276,24 @@ ai:
   provider: ''         # 留空用 profile 默认模型
   model: ''
   skillsDir: ''        # 默认 ~/.dsh/skills
+  extraSkillDirs: ''   # 额外技能目录，逗号/分号分隔（见下）
   cooldownSeconds: 8
   maxRepliesPerChat: 8
 ```
 
-技能扫描：`~/.dsh/skills`、`~/.dsh/market/skills`、`~/.agents/skills`、`~/.claude/skills`，以及插件自带的 `builtin-skills/`。
+技能扫描：`~/.dsh/skills`、`~/.dsh/market/skills`、`~/.agents/skills`、`~/.claude/skills`、
+`extraSkillDirs` 里列的目录，以及插件自带的 `builtin-skills/`。
+
+**`extraSkillDirs`** 用来扫散落在各个项目仓库里的技能，不必复制进 `~/.dsh/skills`：
+
+```yaml
+  extraSkillDirs: 'D:\work\my-skills, ~/notes/skills; %USERPROFILE%\shared\skills'
+```
+
+- 分隔符：逗号、分号、换行都行；空项自动忽略
+- 支持 `~`（展开成用户主目录）和 `%ENV%`（Windows 环境变量）
+- 面板「客服」页的技能列表**和 Agent 读技能用的是同一组目录** —— 所以这里加的目录里
+  的技能，勾选了就一定读得到，不会出现「面板能选、Agent 找不到」
 
 ### 内置技能
 

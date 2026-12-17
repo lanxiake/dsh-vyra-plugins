@@ -20,22 +20,24 @@
 ## 怎么接的
 
 ```
-浏览器 ──HTTP──> lib/api.js 四条路由 ──> lib/chat.js ──> ctx.sessionController
+浏览器 ──HTTP──> lib/api.js 六条路由 ──> lib/chat.js ──> ctx.sessionController
                                                               │
-                                                        create / prompt
-                                                        events / cancel
+                                                 create / list / rename
+                                                 prompt / events / cancel
 ```
 
-四条路由：
+六条路由：
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
 | GET | `/chat/state` | 读当前对话（消息列表 + 是否在回复中） |
 | POST | `/chat/send` | 把一句话投进会话 |
 | POST | `/chat/stop` | 中止正在跑的回合 |
-| POST | `/chat/reset` | 换一段新对话 |
+| POST | `/chat/reset` | 换一段新对话（只解除映射，不删旧会话） |
+| GET | `/chat/sessions` | 列出这个面板建过/用过的历史会话 |
+| POST | `/chat/use` | 把面板切到某条历史会话 |
 
-`sessionController` 是宿主自带的会话服务，Web 主界面的输入框走的也是它。插件注入它（`inject = [..., 'sessionController']`），宿主没有这个服务时四条路由统一回 `unavailable`，面板显示「暂不可用」而不是报错。
+`sessionController` 是宿主自带的会话服务，Web 主界面的输入框走的也是它。插件注入它（`inject = [..., 'sessionController']`），宿主没有这个服务时这六条路由统一回 `unavailable`，面板显示「暂不可用」而不是报错。
 
 ### 会话怎么来的
 
@@ -44,6 +46,8 @@
 建好之后立刻发一条 setup 消息（`[[media-studio-panel]]` 开头），告诉 Agent 三件它无法自己推断的事：这段对话从插件浮层来、插件工具是 `media_studio_` 前缀、相关技能是哪两个。
 
 setup 消息是**真消息**，Agent 读得到；但面板不画它，按前缀过滤。这样断言真相只有一处：会话日志。如果另存一个「隐藏」标记，它迟早会和日志漂移。
+
+宿主提供 `SessionProvider`/`renderFactorySlot` 时，浮窗正文和输入框直接用宿主会话组件，**流式输出由宿主自己完成**；面板仍保留轮询 `/chat/state` 的降级渲染，给拿不到宿主组件的宿主用。
 
 ### 面板怎么画
 
@@ -63,6 +67,22 @@ setup 消息是**真消息**，Agent 读得到；但面板不画它，按前缀�
 
 `shell.overlay` 和插件页面是两棵不共享的树，所以插件页面挂载时调 `setPanelHosted(true)`，卸载时调 `false`；面板据此决定自己出不出现。不在插件页面时不显示:一个盖在所有屏幕上的全局悬浮按钮是请求里没要的东西。
 
+## 历史会话与跨重启恢复
+
+面板不是一次性的聊天框。映射和清单落在**插件条目目录下的 `media-studio-panel-sessions.json`**：
+
+```json
+{
+  "accounts": { "<accountId>": "<sessionId>" },
+  "known": ["<sessionId>", "..."]
+}
+```
+
+- `accounts` 记每个账号当前选中的会话，宿主重启后先 `controller.list` 确认它还在，再直接接回；已经被删掉才新建一条。
+- `known` 记面板建过或选过的会话 id（最多 100 条）。用户在左侧把会话改名之后，历史列表仍能把它找回来；标题符合面板命名规则的会话也会列出。
+- 浮窗右上角「历史」按钮调用 `GET /chat/sessions`，按最后发言时间倒序显示，带「当前 / 运行中」和时间；点一条调用 `POST /chat/use` 切换。切换只更新映射，不删旧会话。
+- 「新对话」调用 `/chat/reset`，只清当前账号映射并持久化，旧会话仍在宿主里，随时能从历史或左侧列表打开。
+
 ## 边界
 
 - **自动改数据，改完告诉用户。** 这是用户选的：不逐条确认。参数和工具调用在气泡下方以工具名栏展示，事后可见。
@@ -74,23 +94,25 @@ setup 消息是**真消息**，Agent 读得到；但面板不画它，按前缀�
 
 | 层 | 怎么验 | 结果 |
 |---|---|---|
-| 纯函数 | `test/chat.test.mjs`，14 项 | 通过 |
-| 路由（有会话服务） | `test/host-chat.mjs`，10 项断言 | 通过 |
+| 纯函数 | `test/chat.test.mjs` | 通过（含持久化映射、历史筛选与 `/chat/use` 校验） |
+| 路由（有会话服务） | `test/host-chat.mjs` | 通过 |
 | 路由（无会话服务） | `test/host-runtime.mjs`，走降级路径 | 通过 |
-| 打包接线 | `scripts/audit-wiring.mjs`，11 条新检查 | 通过 |
-| 全量 | `node --test "test/*.test.mjs"`，314 项 | 通过 |
+| 打包接线 | `scripts/audit-wiring.mjs` | 3 条旧 `.ms-assist-*` 样式名断言未更新（历史遗留）；`audit-css` / `audit-structure` 通过 |
+| 全量 | `node --test "test/*.test.mjs"` | 通过 |
+| 真宿主 | CDP：历史列表 / 切换 / 重启后保持选中 / 继续同一会话 | 三个插件联合实测通过 |
 
 `test/chat.test.mjs` 里有一个用例是实测抓出来的 bug：最初用 `data.message.role` 判断角色，而宿主的 `user/message` 把 role 放在 `data.role`，所有用户消息都被画成了助手。现在角色由**事件类型**决定，不猜字段。
 
 ## 已知限制
 
-- **面板像一只眼睛，不是新的一扇门**：它只驱动**自己创建的那个**会话。你不能把左侧已有的某段对话「放进」面板。
-- **宿主重启后，面板会开一段新对话。** sessionId 存在内存里的映射表中，不落盘。要做持久化得把这层映射写进插件库，还没做。
-- **流式是轮询，不是真推送。** 面板每 1.4 秒读一次 `events`，所以回复是**一段一段蹦出来**的，不是逐字机打。宿主有 `observeEvent`/`follow` 这类 `mode: 'stream'` 的 Remote，走它可以做到逐字，但要处理重连和背压；当前这版没做。
+- **历史列表只收面板自己的会话**：由面板创建过的 id，或标题符合面板命名的会话。不能把左侧任意一段无关对话「放进」面板。
+- **映射按账号保存，不随 DSH 账号同步**：换机器或清掉插件目录后会从新会话开始，旧会话仍在宿主里可手动找到。
+- **降级轮询不是逐字流式**：没有宿主会话组件时，面板每 1.4 秒读一次 `events`，回复一段一段出现。宿主组件可用时走宿主自己的流式输出。
+- **历史文件随插件目录**：`media-studio-panel-sessions.json` 是运行期状态文件，不应提交到仓库。
 
-## 窗口形态：中间的可拖可缩放浮窗
+## 窗口形态：右下角可拖可缩放浮窗
 
-和「闲鱼猎手」的 `问 AI` 一致，不是右边一条抽屉。
+和「闲鱼猎手」「闲鱼管家」共用同一套浮窗几何、图标与样式：右下角悬浮按钮打开，标题栏可拖动，双击标题栏回到右下角，右下角可调整大小；默认尺寸比早期版本放大约 20%（视口 48%×80%，上限 648×744，下限 384×432），旧版 320×360 的 `localStorage` 记录按版本号 2 重新落位。
 
 **位置和尺寸由 state 驱动**，不用 CSS `resize: both`。理由：原生缩放角拿不回自己的尺寸，下次打开不知道用户调过多大；写成 state 就一个真相，关掉再开还在原处（同一会话内）。
 
@@ -98,7 +120,7 @@ setup 消息是**真消息**，Agent 读得到；但面板不画它，按前缀�
 
 **监听器挂在 `window` 上**，不是元素上：快速拖动时指针会跑出把手，挂在元素上的 `mousemove` 当场就收不到了。同时监听 `blur`，防止切走窗口后残留一个粘在鼠标上的窗口。
 
-**下限 320×260，并保证不出屏**。窗口被拖到边上之后缩小浏览器，`resize` 会重新夹紧，不会剩半个在外面。
+**下限 384×432，并保证不出屏**。窗口被拖到边上之后缩小浏览器，`resize` 会重新夹紧，不会剩半个在外面。
 
 ## 输入框：直接嵌宿主的，不复刻
 
@@ -131,25 +153,17 @@ h(SessionProvider, null,
     variant: 'embedded', phase: 'active', hero: false }))
 ```
 
-### 不要传 `session`
+### 显式传 `session`，并 retain 引用
 
-`SessionProvider` 的源码是 `const explicit = Object.hasOwn(props, 'session')`，不传就**继承外层作用域**。
+浮窗不属于某个固定页面会话，而是要显示「当前账号选中的那条会话」，所以不能继承页面作用域的会话。面板通过 `sessions.retain(sessionId, { source: 'mediaStudioAssistant' })` 取得会话引用，再把它作为 `session` 显式传给 `SessionProvider`。
 
-浮窗渲染在工作室页面里，而页面本身已经在会话作用域下，所以不传 `session` 就自动绑到当前会话——不需要 `sessions.retain()`，不需要管引用的生命周期。
+试过的坑：
 
-我一开始走了 `retain` 那条路，卡了两轮才明白：`sessions` 不在 props 里（props 只有 `useSessions` hook），而 retain 出来的引用还要 release，等于自己造了一个需要同步的生命周期。**继承既简单又不会漂。**
+1. 以为 `shell.overlay` 能拿到 kit → 不能，它是 root 作用域，拿不到 `SessionProvider`/`renderFactorySlot`。现在 `shell.overlay` 只登记一个空座位，浮窗本体画在拿到 kit 的 `MediaStudioApp` 树里。
+2. 以为改 `children` 声明就够了 → 不够，还要在 `package.json` 的 `dsh.client.inject` 声明 `dsh-client-ui-conversation`、`dsh-client-ui-session` 和 `dsh-api-session-controller`。
+3. 曾经不传 `session` 继承外层作用域 → 只有在页面固定会话时成立；一旦要切换历史会话，显式 `session` + `sessions.retain` 才是正确形态。
 
-只有一种情况需要显式传：插件要显示**和它所在页面不同**的会话。这个浮窗不属于那种情况。
-
-### 这一步卡住的时间值得记下来
-
-先后试错三个假设：
-
-1. 以为 `shell.overlay` 能拿到 kit → 不能，它是 root 作用域
-2. 以为改 `children` 声明就够了 → 不够，还要 `inject`
-3. 以为要 `sessions.retain()` 拿引用 → 不用，`session` 参数本来就可选
-
-诊断方法是**在浏览器里读 `MediaStudioApp` 的 fiber props**：`hasSessionProvider: true`、`hasFactory: true` 一出来，就说明 kit 早就到了，问题在我怎么用它。
+诊断方法是**在浏览器里读 `MediaStudioApp` 的 fiber props**：`hasSessionProvider: true`、`hasFactory: true` 一出来，就说明 kit 早就到了，问题在怎么用它。
 
 ## 两个前端坑，都表现为「明明改了没生效」
 

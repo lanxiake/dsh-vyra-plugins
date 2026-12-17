@@ -33,6 +33,10 @@ import {
   clearOverrides,
 } from './item-overrides.js'
 import { runResearch, askOnce } from './research-runner.js'
+import {
+  listAccounts, readAccountState, writeAccountState, decorateAccounts,
+  startLoginQr, archiveAccount, removeAccount, probeAccount, findWorker,
+} from './account.js'
 
 /** 拿 llm 服务与默认路由；任一缺失返回 null，让筛选退回规则模式 */
 async function classifyWithCtx(ctx, keyword, items) {
@@ -51,10 +55,15 @@ async function classifyWithCtx(ctx, keyword, items) {
   }
   return classifyItems(llm, route, keyword, items)
 }
-import { runCollect, cooldownLeftMs } from './collect.js'
+import { runCollect, cooldownLeftMs, dueSubjects, cadenceMsOf, healthOf } from './collect.js'
 
 export const name = 'dsh-vyra-xianyu-hunter'
-export const inject = ['tools']
+export const inject = ['tools', 'sessionController', 'agents']
+
+/** 问 AI 浮窗那条 DSH 会话的标题。 */
+const ASSISTANT_TITLE = '闲鱼猎手 · AI 助手'
+const ASSISTANT_SETUP_SENTINEL = '[[xianyu-hunter-panel]]'
+const ASSISTANT_CONTEXT_SOURCE = 'xianyu-hunter-panel'
 
 const DEFAULTS = {
   dataDir: '',
@@ -66,6 +75,10 @@ const DEFAULTS = {
   scanCooldownMinutes: 30,
   scanTimeoutMs: 180000,
   maxSubjects: 30,
+  accountDailyLimit: 50,
+  accountGapMin: 8,
+  accountGapMax: 15,
+  accountCooldownMinutes: 30,
   alertThrottleMinutes: 360,
   engineBaseUrl: 'http://127.0.0.1:8899',
   licenseWhitelist: ['MIT', 'Apache-2.0', 'Apache', 'BSD', 'BSD-3-Clause'],
@@ -214,6 +227,110 @@ export function apply(ctx, config = {}) {
   const inventory = createInventory({ file: cfg.inventoryFile })
   const researchStore = createResearchStore({ dataDir: cfg.dataDir })
 
+  /** 读一个宿主服务：ctx 直接属性与 ctx.get 两条路都试。 */
+  function hostService(name) {
+    try {
+      if (ctx && typeof ctx.get === 'function') {
+        const found = ctx.get(name)
+        if (found) return found
+      }
+    } catch {
+      /* 未声明的服务在部分宿主上会抛错，继续试直接属性 */
+    }
+    try {
+      return ctx ? ctx[name] : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  function assistantSetupText() {
+    const context = state.assistant().context || null
+    const lines = [
+      ASSISTANT_SETUP_SENTINEL,
+      '这句话来自「闲鱼猎手」插件的问 AI 浮窗。',
+      '',
+      '你可以使用 xianyu_hunter_* 工具读取研究对象、快照、报告和方案，再回答问题。',
+      '只引用真实数据；没有数据就说样本不足或查不到，不要编。回答用中文。',
+    ]
+    if (context && String(context.name || '').trim()) {
+      lines.push('', `面板当前选中的研究对象：${String(context.name).trim()}${context.id ? `（id: ${String(context.id)}）` : ''}。`)
+    }
+    return lines.join('\n')
+  }
+
+  let assistantRequestSeq = 0
+  const nextAssistantRequestId = () => `xianyu-hunter-${Date.now().toString(36)}-${(assistantRequestSeq += 1).toString(36)}`
+  const liveSignal = () => new AbortController().signal
+
+  /** 会话列表项 → 历史列表统一形状（标题优先取投影，时间取最后发言）。 */
+  function sessionEntryOf(item) {
+    const values = item && item.projections && item.projections.values && typeof item.projections.values === 'object'
+      ? item.projections.values
+      : {}
+    const meta = values.sessionListMetadata && typeof values.sessionListMetadata === 'object' ? values.sessionListMetadata : {}
+    const updated = Number(meta.lastPromptAt ?? item?.updatedAt)
+    return {
+      sessionId: String(item?.sessionId || ''),
+      title: String(values.title ?? item?.title ?? '').trim(),
+      updatedAt: Number.isFinite(updated) ? updated : 0,
+      running: item?.running === true,
+    }
+  }
+
+  function assistantHistoryIds() {
+    const saved = state.assistant()
+    return Array.isArray(saved.history) ? saved.history.map(String).filter(Boolean) : []
+  }
+
+  /** 记下我们建过/选过的会话 id：用户给会话改名后仍能从历史里找回来。 */
+  function rememberAssistantSession(sessionId) {
+    const id = String(sessionId || '').trim()
+    if (!id) return
+    const history = [id, ...assistantHistoryIds().filter((x) => x !== id)].slice(0, 100)
+    state.saveAssistant({ sessionId: id, history })
+  }
+
+  async function assistantSessionsOnHost() {
+    const controller = hostService('sessionController')
+    if (!controller || typeof controller.list !== 'function') {
+      throw new Error('这个宿主没把会话列表交给插件（sessionController.list 不在）')
+    }
+    const listed = await controller.list({}, liveSignal())
+    return (Array.isArray(listed?.items) ? listed.items : []).map(sessionEntryOf).filter((x) => x.sessionId)
+  }
+
+  // ---- 账号池（多账号轮换采集，见 lib/account.js 与 collector/collect.py）----
+  // 扫码登录一次只允许一个流程在跑：面板上同一时间只有一张二维码。
+  const accountDailyLimit = Math.max(1, Number(cfg.accountDailyLimit) || 50)
+  const accountGapMin = Math.max(0, Number(cfg.accountGapMin) || 0)
+  const accountGapMax = Math.max(accountGapMin, Number(cfg.accountGapMax) || accountGapMin)
+  const accountCooldownMinutes = Math.max(0, Number(cfg.accountCooldownMinutes) || 0)
+  let loginProc = null
+  let loginToken = null
+  // 登录事件流：SSE 订阅者 + 最近一条事件缓存（轮询兜底）
+  const loginListeners = new Set()
+  let lastLoginEvent = null
+  function emitLogin(ev) {
+    lastLoginEvent = { ...ev, ts: Date.now() }
+    for (const fn of loginListeners) {
+      try { fn(ev) } catch { /* 单个监听器挂了不影响别的 */ }
+    }
+  }
+
+  async function accountView() {
+    const [accounts, st] = await Promise.all([
+      listAccounts(),
+      readAccountState(cfg.dataDir),
+    ])
+    return {
+      ok: true,
+      worker: Boolean(findWorker()),
+      dailyLimit: accountDailyLimit,
+      accounts: decorateAccounts(accounts, st, { dailyLimit: accountDailyLimit }),
+    }
+  }
+
   /**
    * 研究流程用：搜完一个词后立刻取回它今天最新的一条快照。
    * 用原始的 items（含 item_id / original_price），交给下游统一规整。
@@ -348,6 +465,7 @@ export function apply(ctx, config = {}) {
       },
       snapshot: snaps.meta(),
       inventory: { missing: inventory.missing, keywords: Object.keys(inventory.keywords || {}) },
+      panelContext: state.assistant().context || null,
       generatedAt: new Date().toISOString(),
     }
   }
@@ -455,6 +573,10 @@ export function apply(ctx, config = {}) {
       maxSubjects: cfg.maxSubjects,
       stateFile: state.files.collect,
       cooldownMinutes: cfg.scanCooldownMinutes,
+      accountDailyLimit,
+      accountGapMin,
+      accountGapMax,
+      accountCooldownMinutes,
     }
   }
 
@@ -465,7 +587,51 @@ export function apply(ctx, config = {}) {
     const targets = wanted.filter((s) => s.type === 'keyword') // 商品/卖家靠关键词快照派生
     if (!targets.length) throw new Error('没有可采集的关键词对象（商品/卖家对象从关键词快照派生）')
     const result = await runCollect({ subjects: targets, config: collectConfig() })
+    // 冷却从「真的采到了」算起；全部失败不算，否则一次失败会被冷却 30 分钟。
+    const firstOk = (result?.results || []).find((r) => r.status === 'ok' || r.status === 'partial')
+    if (firstOk) {
+      const prev = state.collectState() || {}
+      const perSubject = { ...(prev.perSubject || {}) }
+      const stamp = new Date().toISOString()
+      for (const r of result.results || []) {
+        if (r.status === 'skipped') continue
+        perSubject[r.id] = { ...(perSubject[r.id] || {}), ...(r.health || {}), lastAttemptAt: stamp }
+      }
+      state.saveCollectState({ ...prev, lastScanAt: Date.now(), perSubject })
+    }
     return result
+  }
+
+  /** 自动采集：到点的对象各自按 cadence 触发，手动对象不碰。 */
+  let autoTimer = null
+  function nextDueAt() {
+    const cs = state.collectState() || {}
+    const now = Date.now()
+    let next = null
+    for (const s of subjects()) {
+      const period = cadenceMsOf(s.cadence)
+      if (period === null) continue
+      const h = healthOf(cs.perSubject?.[s.id])
+      if (h.consecutiveFailures >= 3) continue
+      const last = h.lastOkAt ? Date.parse(h.lastOkAt) : NaN
+      const at = Number.isFinite(last) ? last + period : now
+      if (next === null || at < next) next = at
+    }
+    return next
+  }
+  async function autoCollectTick() {
+    try {
+      const cs = state.collectState() || {}
+      const due = dueSubjects(subjects(), Date.now(), cs.perSubject)
+      if (!due.length) return
+      if (cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes) > 0) return
+      await collectRun(due.map((s) => s.id))
+      evaluateAll()
+      await dispatchPending()
+      log(`自动采集完成：${due.map((s) => s.name).join('、')}`)
+    } catch (err) {
+      log(`自动采集跳过：${String(err?.message || err)}`)
+    }
   }
 
   /* ---------------- 告警 ---------------- */
@@ -512,6 +678,11 @@ export function apply(ctx, config = {}) {
       subjectsWithErrors: errs,
       lastCollectAt: cs.lastScanAt || null,
       cooldownLeftMs: cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes),
+      autoCollect: {
+        enabled: true,
+        intervalMinutes: 10,
+        nextDueAt: nextDueAt(),
+      },
     }
   }
 
@@ -902,6 +1073,177 @@ export function apply(ctx, config = {}) {
         const disp = await dispatchPending()
         return { ...result, alertsCreated: ev.created, dispatch: disp }
       }
+      // ---- 账号池：列表 / 扫码登录 / 探测 / 删除 ----
+      // 登录事件（含二维码）走 SSE：/api/xianyu-hunter/login-events
+      case 'account.list':
+        return accountView()
+      case 'account.loginStart': {
+        if (loginProc) return { ok: false, error: '已有一个扫码登录在进行中' }
+        lastLoginEvent = null // 新一轮：清掉上一次的二维码缓存
+        const token = Symbol('login')
+        loginToken = token
+        loginProc = startLoginQr({
+          timeoutSeconds: Math.max(30, Number(body.timeout) || 180),
+          onEvent: (ev) => {
+            emitLogin(ev)
+            // 扫码流程结束（成功/失败/进程退出）后释放单例，否则第二次
+            // 「扫码添加账号」会一直报「已有一个扫码登录在进行中」。
+            if (loginToken === token && ev && (ev.event === 'done' || ev.event === 'error' || ev.event === 'exit')) {
+              loginProc = null
+              loginToken = null
+            }
+          },
+          logger: (msg) => log(`login: ${msg}`),
+        })
+        if (!loginProc.ok) { loginProc = null; loginToken = null; return loginProc }
+        return { ok: true }
+      }
+      case 'account.loginPoll': {
+        // 轮询兜底（SSE 不可用时）：返回最近一条事件
+        return { ok: true, running: Boolean(loginProc), last: lastLoginEvent }
+      }
+      case 'account.loginCancel': {
+        if (loginProc?.kill) { loginProc.kill(); loginProc = null; loginToken = null }
+        return { ok: true }
+      }
+      case 'account.archive': {
+        // 把当前全局登录态归档成一个账号（面板「保存当前登录态」按钮）
+        const r = await archiveAccount(String(body.unb || ''), String(body.nick || ''))
+        return r
+      }
+      case 'account.probe': {
+        const unb = String(body.unb || '')
+        const accounts = await listAccounts()
+        const hit = accounts.find((a) => a.unb === unb)
+        if (!hit) throw new Error(`没有账号 ${unb}`)
+        const r = await probeAccount(hit.cookiePath)
+        return { ...r, unb }
+      }
+      case 'account.remove':
+        return removeAccount(String(body.unb || ''))
+      case 'assistant.state': {
+        return {
+          ok: true,
+          sessionId: String(state.assistant().sessionId || ''),
+          title: ASSISTANT_TITLE,
+        }
+      }
+      case 'assistant.select': {
+        state.saveAssistant({
+          context: {
+            id: String(body.id || '').trim(),
+            name: String(body.name || '').trim(),
+          },
+        })
+        return { ok: true }
+      }
+      case 'assistant.sessions': {
+        const current = String(state.assistant().sessionId || '')
+        let items
+        try {
+          items = await assistantSessionsOnHost()
+        } catch (err) {
+          return { ok: false, current, items: [], reason: String(err?.message || err) }
+        }
+        const known = new Set(assistantHistoryIds())
+        const rows = items
+          .filter((x) => x.title.startsWith(ASSISTANT_TITLE) || known.has(x.sessionId))
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 50)
+          .map((x) => ({ ...x, current: x.sessionId === current }))
+        return { ok: true, current, items: rows }
+      }
+      case 'assistant.use': {
+        const sessionId = String(body.sessionId || '').trim()
+        if (!sessionId) throw new Error('缺少会话 id')
+        const items = await assistantSessionsOnHost()
+        const hit = items.find((x) => x.sessionId === sessionId)
+        if (!hit) throw new Error('没有找到这条会话，可能已被删除')
+        rememberAssistantSession(sessionId)
+        return { ok: true, sessionId, title: hit.title }
+      }
+      case 'assistant.session': {
+        // 由宿主建真会话：浏览器的 ISessions.create 会静默丢掉 agentPreset 等字段，
+        // 所以跟内容决策/闲鱼管家一样走 host sessionController。
+        const controller = hostService('sessionController')
+        if (!controller || typeof controller.create !== 'function') {
+          throw new Error('这个宿主没把会话服务交给插件（sessionController 不在），建不出 AI 会话')
+        }
+        try {
+          mkdirSync(cfg.dataDir, { recursive: true })
+        } catch { /* 建不出目录时仍交给宿主判断 cwd */ }
+        const created = await controller.create({ cwd: cfg.dataDir }, liveSignal())
+        const sessionId = created?.sessionId
+        if (typeof sessionId !== 'string' || sessionId === '') {
+          throw new Error('宿主没有返回会话 id')
+        }
+        let renamed = false
+        try {
+          if (typeof controller.rename === 'function') {
+            await controller.rename({ sessionId, title: ASSISTANT_TITLE }, liveSignal())
+            renamed = true
+          }
+        } catch (err) {
+          log(`AI 会话改名失败：${String(err?.message || err)}`)
+        }
+        // 空会话在会话列表里不可见，客户端 retain 也拿不到 binding；
+        // 先注入一条设置上下文，让它成为一条正常的会话。
+        // 优先走 agent.inject + 非 user source：宿主把它当上下文折叠，不会
+        // 冒充成用户气泡；拿不到 agent 再退回 controller.prompt。
+        let seeded = false
+        try {
+          const agents = hostService('agents')
+          const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : null
+          if (agent && typeof agent.inject === 'function') {
+            agent.inject({
+              id: `xianyu-hunter-setup-${Date.now().toString(36)}`,
+              role: 'user',
+              content: [{ type: 'text', text: assistantSetupText() }],
+              source: { kind: ASSISTANT_CONTEXT_SOURCE },
+            })
+            seeded = true
+          }
+        } catch (err) {
+          log(`AI 会话设置上下文注入失败，尝试退回 prompt：${String(err?.message || err)}`)
+        }
+        if (!seeded) {
+          try {
+            await controller.prompt({
+              requestId: nextAssistantRequestId(),
+              sessionId,
+              mode: 'queue',
+              content: [{ type: 'text', text: assistantSetupText() }],
+            }, liveSignal())
+            seeded = true
+          } catch (err) {
+            log(`AI 会话开场消息发送失败：${String(err?.message || err)}`)
+          }
+        }
+        rememberAssistantSession(sessionId)
+        return { ok: true, sessionId, title: ASSISTANT_TITLE, renamed, seeded }
+      }
+      case 'assistant.prompt': {
+        const controller = hostService('sessionController')
+        if (!controller || typeof controller.prompt !== 'function') {
+          throw new Error('这个宿主没把会话服务交给插件（sessionController 不在），发不了消息')
+        }
+        const text = String(body.text || '').trim()
+        if (!text) throw new Error('说点什么再发')
+        const sessionId = String(body.sessionId || state.assistant().sessionId || '').trim()
+        if (!sessionId) throw new Error('还没有 AI 会话，请先新建会话')
+        if (body.id || body.name) {
+          state.saveAssistant({
+            context: { id: String(body.id || ''), name: String(body.name || '') },
+          })
+        }
+        await controller.prompt({
+          requestId: nextAssistantRequestId(),
+          sessionId,
+          mode: 'queue',
+          content: [{ type: 'text', text }],
+        }, new AbortController().signal)
+        return { ok: true, sessionId }
+      }
       case 'ai.ask': {
         const s = subjectOf(body.id)
         if (!s) throw new Error(`没有对象 ${body.id}`)
@@ -1145,6 +1487,21 @@ export function apply(ctx, config = {}) {
     }),
   ]
 
+  // 自动采集：按对象的 cadence（daily / 6h）到点就采；manual 不动。
+  // 每 10 分钟看一眼「有没有到点的对象」，没有就什么也不做。
+  ctx.effect(() => {
+    const tick = () => {
+      autoCollectTick().catch(() => {})
+    }
+    tick()
+    autoTimer = setInterval(tick, 10 * 60 * 1000)
+    if (typeof autoTimer.unref === 'function') autoTimer.unref()
+    return () => {
+      if (autoTimer) clearInterval(autoTimer)
+      autoTimer = null
+    }
+  }, 'xianyu-hunter.auto-collect')
+
   ctx.effect(() => {
     const disposers = tools.map((d) => ctx.tools.register(d))
     log(`已注册 ${disposers.length} 个工具`)
@@ -1190,5 +1547,47 @@ export function apply(ctx, config = {}) {
       'xianyu-hunter.rpc',
     )
     log('已挂载 /api/xianyu-hunter/rpc')
+  })
+
+  // 扫码登录事件流（SSE）：面板用 EventSource 接收二维码和结果。
+  // 只回本机回环；一条连接一个订阅者，断开自动清理。
+  ctx.inject(['webServer'], (owner) => {
+    owner.effect(
+      () =>
+        owner.webServer.register({
+          kind: 'exact',
+          path: '/api/xianyu-hunter/login-events',
+          handler: async (req, res) => {
+            const remote = req.socket?.remoteAddress
+            if (!isLoopback(remote)) {
+              res.writeHead(403, { 'content-type': 'text/plain' })
+              res.end('forbidden')
+              return
+            }
+            res.writeHead(200, {
+              'content-type': 'text/event-stream; charset=utf-8',
+              'cache-control': 'no-cache',
+              connection: 'keep-alive',
+            })
+            // 已有缓存事件先补发（二维码可能早就出来了）
+            if (lastLoginEvent) {
+              res.write(`data: ${JSON.stringify(lastLoginEvent)}\n\n`)
+            }
+            const onEv = (ev) => {
+              try { res.write(`data: ${JSON.stringify(ev)}\n\n`) } catch { /* 断开 */ }
+            }
+            loginListeners.add(onEv)
+            const ping = setInterval(() => {
+              try { res.write(': ping\n\n') } catch { /* 断开 */ }
+            }, 15000)
+            req.on('close', () => {
+              clearInterval(ping)
+              loginListeners.delete(onEv)
+            })
+          },
+        }),
+      'xianyu-hunter.login-sse',
+    )
+    log('已挂载 /api/xianyu-hunter/login-events')
   })
 }

@@ -10,6 +10,15 @@ window.__ModuleLoader__.load({
 
     const RPC = '/api/xianyu-delivery/rpc'
 
+    /** 历史会话列表里的时间：短格式，空值不显示。 */
+    function assistTimeText(ms) {
+      const n = Number(ms)
+      if (!Number.isFinite(n) || n <= 0) return ''
+      const d = new Date(n)
+      const p = (x) => String(x).padStart(2, '0')
+      return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+
     const S = {
       // 页面根容器：必须和宿主主窗口严格同高，既不超长也不变短。
       //  - boxSizing: border-box —— 否则 height:100% + 上下 padding 会高出父级 44px，右侧多出滚动条
@@ -1004,8 +1013,13 @@ window.__ModuleLoader__.load({
     }
 
     // 发布新商品。核心两条：自动存草稿（关掉再回来还在）+ 预检随打随算。
-    function PublishDialog({ onClose, onPublished, onNotice }) {
-      const [id, setId] = useState(0)
+    // draftId：点商品列表里的草稿卡片进来时带上，表单按它恢复，保存时续用同一条草稿。
+    function PublishDialog({ onClose, onPublished, onNotice, draftId = 0 }) {
+      const [id, setId] = useState(Number(draftId) || 0)
+      // 自动存草稿的句柄。必须在下面的「恢复草稿」effect 之前声明——
+      // 那段 effect 要写 saveRef.current.id，声明在后面就是 TDZ，组件一挂就抛错。
+      const saveRef = useRef({ id: Number(draftId) || 0, timer: null })
+      const [restoring, setRestoring] = useState(Boolean(draftId))
       const [f, setF] = useState({
         title: '', desc: '', images: [], price: '', original_price: '',
         delivery: '无需邮寄', post_price: '', cat_id: '', cat_name: '', channel_cat_id: '', tb_cat_id: '',
@@ -1014,6 +1028,25 @@ window.__ModuleLoader__.load({
       const [pre, setPre] = useState({ ok: false, blocking: [], warning: [] })
       const [busy, setBusy] = useState('')
       const set = (k, v) => setF((cur) => ({ ...cur, [k]: v }))
+
+      // 从草稿进来才读；新建时保持空白。
+      useEffect(() => {
+        if (!draftId) return undefined
+        let alive = true
+        rpc({ op: 'draftDetail', id: Number(draftId) }, 20000)
+          .then((d) => {
+            if (!alive || !d || d.ok === false) return
+            const fx = d.fields || {}
+            // 只覆盖草稿里有的字段：老草稿可能缺某个键，不能把它清成空串。
+            setF((cur) => ({ ...cur, ...fx }))
+            // 续用同一条草稿：再保存时是 UPDATE，不是又插一条新的。
+            saveRef.current.id = Number(d.id) || 0
+            setId(Number(d.id) || 0)
+          })
+          .catch((err) => onNotice && onNotice('草稿打不开：' + String(err.message || err)))
+          .finally(() => { if (alive) setRestoring(false) })
+        return () => { alive = false }
+      }, [draftId])
 
       const recompute = (current, draftId) => {
         if (!draftId) {
@@ -1026,7 +1059,6 @@ window.__ModuleLoader__.load({
       }
 
       // 自动存草稿：800ms 防抖，首次保存拿到 id 之后原地更新。
-      const saveRef = useRef({ id: 0, timer: null })
       const scheduleSave = (next) => {
         if (saveRef.current.timer) clearTimeout(saveRef.current.timer)
         saveRef.current.timer = setTimeout(async () => {
@@ -1096,9 +1128,14 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // 发布前有未配置项时要二次确认。原来的 window.confirm 在 WebView 里可能被
+      // 宿主屏蔽（返回 false 或直接不弹），表现为「点发布没反应」——改成内联确认条。
+      const [pendingWarn, setPendingWarn] = useState(null)
+
       const doPublish = async (confirmWarnings) => {
         if (!saveRef.current.id) { onNotice && onNotice('先填点内容'); return }
         setBusy('publish')
+        setPendingWarn(null)
         try {
           const r = await rpc({ op: 'draftPublish', id: saveRef.current.id, confirmWarnings: Boolean(confirmWarnings) }, 180000)
           if (r.ok) {
@@ -1108,19 +1145,15 @@ window.__ModuleLoader__.load({
             return
           }
           if (r.needsConfirm) {
-            const lines = (r.warning || []).map((w) => '· ' + w.message).join(NL)
-            if (window.confirm('还有 ' + r.warning.length + ' 项没配好：' + NL + lines + NL + NL + '仍然要发布吗？')) {
-              await doPublish(true)
-              return
-            }
-          } else {
-            const msg = (r.blocking || []).map((b) => '· ' + b.message).join(NL)
-            setPre({ ok: false, blocking: r.blocking || [], warning: r.warning || [] })
-            if (r.status === 'unknown') {
-              window.alert('结果未知：请求超时，商品可能已经发出去了。' + NL + '请先到闲鱼 App 确认，不要直接重试。')
-            } else if (msg) {
-              onNotice && onNotice('还不能发布：' + ((r.blocking || [])[0] || {}).message)
-            }
+            setPendingWarn(r.warning || [])
+            return
+          }
+          const msg = (r.blocking || []).map((b) => '· ' + b.message).join(NL)
+          setPre({ ok: false, blocking: r.blocking || [], warning: r.warning || [] })
+          if (r.status === 'unknown') {
+            onNotice && onNotice('结果未知：请求超时，商品可能已经发出去了。请先到闲鱼 App 确认，不要直接重试。')
+          } else if (msg) {
+            onNotice && onNotice('还不能发布：' + ((r.blocking || [])[0] || {}).message)
           }
         } catch (err) {
           onNotice && onNotice('发布出错：' + String(err.message || err))
@@ -1148,11 +1181,17 @@ window.__ModuleLoader__.load({
             h('div', { style: { fontSize: '11.5px', opacity: 0.5, textAlign: 'right' } }, (f.desc.length + ' / 1500')),
             h('label', { style: { ...S.label, marginTop: '12px' } }, ('图片（' + f.images.length + ' / 9，第一张是首图）')),
             h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
-              f.images.map((p, i) => h('div', {
+              f.images.map((p, i) => h(ImageThumb, {
                 key: p + i,
-                style: { width: '64px', height: '64px', borderRadius: '8px', background: 'rgba(127,127,127,.12)', position: 'relative', fontSize: '10px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-                title: p,
-              }, i + 1),
+                path: p,
+                index: i,
+                removable: true,
+                onRemove: (idx) => {
+                  const next = { ...f, images: f.images.filter((_, k) => k !== idx) }
+                  setF(next)
+                  scheduleSave(next)
+                },
+              }),
               f.images.length < 9 ? h('label', {
                 style: { width: '64px', height: '64px', borderRadius: '8px', border: '1.5px dashed rgba(127,127,127,.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', fontSize: '20px', opacity: 0.6 },
               }, '+', h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: addImages })) : null),
@@ -1187,6 +1226,25 @@ window.__ModuleLoader__.load({
                   pre.blocking.map((b, i) => h('div', { key: 'b' + i, style: { fontSize: '12.5px', color: '#dc2626', padding: '2px 0' } }, ('✕ ' + b.message))),
                   pre.warning.map((w, i) => h('div', { key: 'w' + i, style: { fontSize: '12.5px', color: '#d97706', padding: '2px 0' } }, ('! ' + w.message))),
                 ])),
+          // 有未配置项时的二次确认（替代 window.confirm，WebView 里更可靠）
+          pendingWarn && pendingWarn.length ? h('div', {
+            style: {
+              marginTop: '10px', padding: '10px 12px', borderRadius: '10px',
+              background: 'rgba(217,119,6,.10)', border: '1px solid rgba(217,119,6,.35)',
+            },
+          },
+            h('div', { style: { fontSize: '12.5px', fontWeight: 700, color: '#b45309', marginBottom: '6px' } },
+              ('还有 ' + pendingWarn.length + ' 项没配好，确定要发布吗？')),
+            pendingWarn.map((w, i) => h('div', { key: 'pw' + i, style: { fontSize: '12px', color: '#92400e', lineHeight: 1.6 } },
+              ('· ' + w.message))),
+            h('div', { style: { display: 'flex', gap: '8px', marginTop: '8px' } },
+              h('button', {
+                style: { ...S.btn, background: '#d97706', color: '#fff', border: 'none', fontWeight: 600 },
+                disabled: busy === 'publish',
+                onClick: () => doPublish(true),
+              }, busy === 'publish' ? '发布中…' : '仍然发布'),
+              h('button', { style: S.btn, onClick: () => setPendingWarn(null) }, '先去配好')),
+          ) : null,
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' } },
             h('span', { style: { fontSize: '11.5px', opacity: 0.5 } },
               (pre.warning.length ? (pre.warning.length + ' 项未配置') : '预检通过')),
@@ -1275,6 +1333,8 @@ window.__ModuleLoader__.load({
 
     function ItemDetailDialog({ item, onClose }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
+      // 点击图片放大：{ list, index }
+      const [lightbox, setLightbox] = useState(null)
       useEffect(() => {
         let alive = true
         rpc({ op: 'itemDetail', itemId: item.item_id }, 60000)
@@ -1285,7 +1345,9 @@ window.__ModuleLoader__.load({
       const d = state.data || {}
       const raw = (d.raw && d.raw.data) || {}
       const it = raw.itemDO || {}
-      const img = (it.imageInfos && it.imageInfos[0] && it.imageInfos[0].url) || item.image_url || ''
+      // 详情里所有图（平台返回 imageInfos，可能有多张）
+      const imgs = ((it.imageInfos || []).map((x) => x && x.url).filter(Boolean))
+      const firstImg = imgs[0] || item.image_url || ''
       return h('div', { style: S.mask, onClick: onClose },
         h('div', {
           style: { ...S.modal, width: 'min(760px, 92vw)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', textAlign: 'left' },
@@ -1300,16 +1362,69 @@ window.__ModuleLoader__.load({
               ? h('div', { style: { color: '#dc2626', fontSize: '13px' } }, state.error)
               : h('div', { style: { overflow: 'auto' } },
                 h('div', { style: { display: 'flex', gap: '14px' } },
-                  img ? h('img', { src: img, alt: d.title, style: { width: '220px', height: '220px', objectFit: 'cover', borderRadius: '10px', flex: 'none' } }) : null,
+                  firstImg
+                    ? h('img', {
+                      src: firstImg, alt: d.title,
+                      onClick: () => setLightbox({ list: imgs.length ? imgs : [firstImg], index: 0 }),
+                      style: { width: '220px', height: '220px', objectFit: 'cover', borderRadius: '10px', flex: 'none', cursor: 'zoom-in' },
+                    })
+                    : null,
                   h('div', { style: { flex: 1, minWidth: 0 } },
                     h('div', { style: { fontSize: '16px', fontWeight: 700, lineHeight: 1.4 } }, d.title || item.title),
                     h('div', { style: { color: '#ff5000', fontSize: '22px', fontWeight: 700, marginTop: '8px' } }, d.price ? `¥${d.price}` : ''),
                     h('div', { style: { ...S.muted, marginTop: '6px' } }, [d.status, d.category, d.location].filter(Boolean).join(' · ')),
                     h('div', { style: { ...S.muted, marginTop: '4px' } },
                       `库存 ${it.quantity ?? '-'} · 想要 ${it.wantCnt ?? 0} · 浏览 ${it.browseCnt ?? 0}`))),
+                // 多图：全部列出，点任意一张进灯箱
+                imgs.length > 1 ? h('div', { style: { marginTop: '12px' } },
+                  h('div', { style: { fontSize: '12px', opacity: 0.6, marginBottom: '6px' } }, `商品图片（${imgs.length} 张，点击放大）`),
+                  h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: '8px' } },
+                    imgs.map((u, i) => h('img', {
+                      key: 'im' + i, src: u, alt: '图' + (i + 1),
+                      onClick: () => setLightbox({ list: imgs, index: i }),
+                      style: { width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: '8px', cursor: 'zoom-in' },
+                    })))) : null,
                 h('div', { style: { marginTop: '14px', fontSize: '13px', lineHeight: 1.7, whiteSpace: 'pre-wrap', color: 'var(--dsw-alias-label-primary)' } },
                   d.description || it.desc || '暂无描述'))
-        ))
+        ),
+        lightbox ? h(Lightbox, { list: lightbox.list, index: lightbox.index, onIndex: (i) => setLightbox((s) => ({ ...s, index: i })), onClose: () => setLightbox(null) }) : null)
+    }
+    // 全屏看图：点击放大、左右翻页、ESC 关闭
+    function Lightbox({ list, index, onIndex, onClose }) {
+      const total = list.length
+      const go = (delta) => onIndex((index + delta + total) % total)
+      useEffect(() => {
+        const onKey = (e) => {
+          if (e.key === 'Escape') onClose()
+          else if (e.key === 'ArrowLeft') go(-1)
+          else if (e.key === 'ArrowRight') go(1)
+        }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+      })
+      return h('div', {
+        style: {
+          position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.88)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+        },
+        onClick: onClose,
+      },
+        total > 1 ? h('button', {
+          style: { ...S.btn, position: 'absolute', left: '24px', fontSize: '28px', padding: '8px 18px', background: 'rgba(255,255,255,.15)', color: '#fff', border: 'none' },
+          onClick: (e) => { e.stopPropagation(); go(-1) },
+        }, '‹') : null,
+        h('img', {
+          src: list[index], alt: '预览',
+          onClick: (e) => e.stopPropagation(),
+          style: { maxWidth: '88vw', maxHeight: '86vh', objectFit: 'contain', borderRadius: '6px' },
+        }),
+        total > 1 ? h('button', {
+          style: { ...S.btn, position: 'absolute', right: '24px', fontSize: '28px', padding: '8px 18px', background: 'rgba(255,255,255,.15)', color: '#fff', border: 'none' },
+          onClick: (e) => { e.stopPropagation(); go(1) },
+        }, '›') : null,
+        h('div', { style: { position: 'absolute', bottom: '20px', color: '#fff', fontSize: '13px', opacity: 0.8 } },
+          `${index + 1} / ${total}  ·  点击空白处或按 ESC 关闭`),
+      )
     }
     function OrderDetailDialog({ orderId, onClose }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
@@ -3108,7 +3223,615 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
       }
     }
 
+    // 一张商品图。存的是本地路径（worker 拿路径去上传），浏览器不能直接显示，
+    // 所以过 imagePreview 换成 dataURL。按路径缓存，反复开关表单不必重读磁盘。
+    const thumbCache = new Map()
+    function ImageThumb({ path, index, removable, onRemove }) {
+      const [src, setSrc] = useState(() => thumbCache.get(path) || '')
+      const [err, setErr] = useState(false)
+      // 点缩略图放大。宿主没有 portal，直接用 fixed 覆盖层。
+      const [big, setBig] = useState('')
+      useEffect(() => {
+        if (!path) return undefined
+        if (thumbCache.has(path)) { setSrc(thumbCache.get(path)); return undefined }
+        let alive = true
+        rpc({ op: 'imagePreview', path }, 30000)
+          .then((r) => {
+            const url = (r && r.dataUrl) || ''
+            thumbCache.set(path, url)
+            if (alive) setSrc(url)
+          })
+          .catch(() => { if (alive) setErr(true) })
+        return () => { alive = false }
+      }, [path])
+      return h('div', {
+        style: { width: '96px', height: '96px', borderRadius: '8px', background: 'rgba(127,127,127,.12)', position: 'relative', overflow: 'hidden', flex: 'none' },
+        title: path + '（点击放大）',
+      },
+        src
+          ? h('img', {
+            src, alt: '', loading: 'lazy',
+            onClick: () => setBig(src),
+            style: { width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' },
+          })
+          : h('div', { style: { width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', opacity: 0.5 } }, err ? '读不到' : '…'),
+        h('span', {
+          style: { position: 'absolute', left: '3px', top: '3px', padding: '0 4px', borderRadius: '4px', background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: '10px', lineHeight: '14px', pointerEvents: 'none' },
+        }, index === 0 ? '首图' : String(index + 1)),
+        removable
+          ? h('button', { type: 'button', title: '移除这张', onClick: () => onRemove(index),
+              style: { position: 'absolute', right: '2px', top: '2px', width: '18px', height: '18px', borderRadius: '50%', border: 'none', cursor: 'pointer', background: 'rgba(0,0,0,.6)', color: '#fff', fontSize: '12px', lineHeight: '16px', padding: 0 },
+            }, '×')
+          : null,
+        // 点开后覆盖整个窗口的大图
+        big
+          ? h('div', {
+            style: {
+              position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,.88)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out',
+            },
+            onClick: (e) => { e.stopPropagation(); setBig('') },
+          },
+          h('img', { src: big, alt: '预览', style: { maxWidth: '92vw', maxHeight: '92vh', objectFit: 'contain', borderRadius: '6px' } }),
+          h('div', { style: { position: 'absolute', bottom: '24px', color: '#fff', fontSize: '13px', opacity: 0.75 } }, '点击任意处关闭'))
+          : null)
+    }
+
+    // ───────────────────────── 闲鱼管家浮窗 ─────────────────────────
+    //
+    // 一个常驻右下角的助手窗口。它背后是一条**真实的 DSH 会话**，不是插件自己画的对话：
+    // 所以输入框、模型选择、上传、流式都是宿主原生的——插件只负责把哪条会话塞给它。
+
+    /** 三个 Vyra 助手共用的浮窗几何、图标与样式（与内容决策、闲鱼猎手保持一致）。 */
+    const ASSIST_MIN_W = 384
+    const ASSIST_MIN_H = 432
+    const ASSIST_EDGE = 12
+    const ASSIST_DOCK = 24
+    const ASSIST_BOX_KEY = 'dsh.vyra.assist.xianyu.box.v1'
+    // 旧版存下来的尺寸（320×360）重新打开还是小的：版本号不匹配就按新默认尺寸重新落位。
+    const ASSIST_BOX_VERSION = 2
+
+    function assistInitialBox() {
+      const vw = typeof window === 'undefined' ? 1200 : (window.innerWidth || 1200)
+      const vh = typeof window === 'undefined' ? 800 : (window.innerHeight || 800)
+      const width = Math.max(ASSIST_MIN_W, Math.min(648, Math.round(vw * 0.48)))
+      const height = Math.max(ASSIST_MIN_H, Math.min(744, Math.round(vh * 0.8)))
+      return {
+        left: Math.max(ASSIST_EDGE, vw - width - ASSIST_DOCK),
+        top: Math.max(ASSIST_EDGE, vh - height - ASSIST_DOCK - 56),
+        width,
+        height,
+      }
+    }
+    function assistClampBox(next) {
+      const vw = window.innerWidth
+      const vh = window.innerHeight
+      const width = Math.max(ASSIST_MIN_W, Math.min(next.width, vw - ASSIST_EDGE * 2))
+      const height = Math.max(ASSIST_MIN_H, Math.min(next.height, vh - ASSIST_EDGE * 2))
+      return {
+        left: Math.max(ASSIST_EDGE, Math.min(next.left, vw - width - ASSIST_EDGE)),
+        top: Math.max(ASSIST_EDGE, Math.min(next.top, vh - height - ASSIST_EDGE)),
+        width,
+        height,
+      }
+    }
+    function AssistIcon({ size = 15 } = {}) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': 'true', focusable: 'false', className: 'va-icon',
+      },
+      h('path', { d: 'M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1L12 19.5l-2.1-6.4L3.5 11l6.4-2.1z' }),
+      h('path', { d: 'M19 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z' }))
+    }
+    function assistHideSetup(container, markers) {
+      if (!container) return () => {}
+      const hide = () => {
+        const nodes = container.querySelectorAll('[data-slot="conversation.chat.node"], [data-message-bubble], [data-context-source]')
+        for (const node of nodes) {
+          if (!node || node.nodeType !== 1) continue
+          let row = null
+          if (node.matches && node.matches('[data-slot="conversation.chat.node"]')) row = node
+          else if (node.closest) row = node.closest('[data-slot="conversation.chat.node"]') || node.closest('[data-message-bubble]')
+          if (!row) continue
+          const sourceEl = row.querySelector('[data-context-source]')
+          const sourceText = sourceEl
+            ? `${sourceEl.getAttribute('data-context-source') || ''} ${sourceEl.textContent || ''}`
+            : ''
+          const text = (row.textContent || '').slice(0, 4000)
+          const hit = markers.some((m) => m.kind && sourceText.includes(m.kind))
+            || markers.some((m) => m.text && text.includes(m.text))
+          if (hit) {
+            row.setAttribute('data-va-hidden', '1')
+            row.style.setProperty('display', 'none', 'important')
+          }
+        }
+      }
+      hide()
+      const observer = new MutationObserver(hide)
+      observer.observe(container, { childList: true, subtree: true, characterData: true })
+      return () => observer.disconnect()
+    }
+    const BUTLER_HIDE_MARKERS = [
+      { kind: 'xianyu-butler-panel' },
+      { text: '[[xianyu-butler-panel]]' },
+      { text: '管家已就位。' },
+    ]
+
+    const ASSIST_CSS = `
+.va-launch, .va-panel {
+  --va-bg: var(--dsw-alias-bg-layer-2, #ffffff);
+  --va-bg-soft: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08));
+  --va-ink: var(--dsw-alias-label-primary, #1f2328);
+  --va-ink-2: var(--dsw-alias-label-secondary, #57606a);
+  --va-ink-3: var(--dsw-alias-label-tertiary, #8b949e);
+  --va-line: var(--dsw-alias-border-l1, rgba(127,127,127,.26));
+  --va-line-soft: var(--dsw-alias-border-l2, rgba(127,127,127,.15));
+  --va-accent: var(--dsw-alias-link, #2563eb);
+  --va-on-accent: var(--dsw-alias-label-on-color, #ffffff);
+  --va-ok: var(--dsw-alias-state-success-primary, #16a34a);
+  --va-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --va-radius: var(--dsw-radius-lg, 14px);
+  --va-radius-sm: var(--dsw-radius-md, 10px);
+}
+.va-launch { position: fixed; right: 24px; bottom: 24px; z-index: 905; pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px;
+  border-radius: 999px; border: 1px solid var(--va-line); background: var(--va-bg); color: var(--va-ink);
+  font-family: var(--va-font); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0,0,0,.18); transition: transform 120ms ease, box-shadow 120ms ease; }
+.va-launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.24); }
+.va-launch:focus-visible { outline: 2px solid var(--va-accent); outline-offset: 2px; }
+.va-panel { position: fixed; z-index: 905; pointer-events: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; min-width: 384px; min-height: 432px;
+  background: var(--va-bg); border: 1px solid var(--va-line); border-radius: var(--va-radius);
+  box-shadow: 0 18px 56px rgba(0,0,0,.28); font-family: var(--va-font); color: var(--va-ink); overflow: hidden; }
+.va-head { display: flex; align-items: center; gap: 8px; padding: 11px 12px;
+  border-bottom: 1px solid var(--va-line-soft); flex: none; min-width: 0;
+  cursor: move; user-select: none; background: var(--va-bg); }
+.va-icon { display: block; flex: none; }
+.va-head-title { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.va-head-sub { font-size: 11px; color: var(--va-ink-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-head-fill { flex: 1; min-width: 4px; }
+.va-head-btn { border: 1px solid transparent; background: none; color: var(--va-ink-2);
+  font-family: inherit; font-size: 12px; line-height: 1.2; padding: 5px 8px;
+  border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.va-head-btn:hover { background: var(--va-bg-soft); color: var(--va-ink); }
+.va-head-btn:disabled { opacity: .5; cursor: default; }
+.va-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--va-ink-3); flex: none; }
+.va-dot.is-live { background: var(--va-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--va-ok) 18%, transparent); }
+.va-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 12px;
+  display: flex; flex-direction: column; gap: 8px; }
+.va-welcome { border: 1px solid var(--va-line-soft); background: var(--va-bg-soft);
+  border-radius: var(--va-radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; flex: none; }
+.va-welcome-title { font-size: 12.5px; font-weight: 700; color: var(--va-ink); }
+.va-welcome-text { font-size: 11.5px; line-height: 1.5; color: var(--va-ink-2); }
+.va-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.va-chip { border: 1px solid var(--va-line-soft); background: var(--va-bg); color: var(--va-ink-2);
+  font-family: inherit; font-size: 11.5px; line-height: 1.35; padding: 4px 8px;
+  border-radius: 999px; cursor: pointer; text-align: left; }
+.va-chip:hover { border-color: var(--va-accent); color: var(--va-accent); }
+.va-chip:disabled { opacity: .5; cursor: default; }
+.va-host { flex: 1 1 0; min-height: 140px; display: flex; flex-direction: column; overflow: hidden; }
+.va-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 2px; }
+.va-note { font-size: 12.5px; line-height: 1.7; color: var(--va-ink-2); background: var(--va-bg-soft);
+  border-radius: var(--va-radius-sm); padding: 10px 12px; }
+.va-row { display: flex; }
+.va-row.is-user { justify-content: flex-end; }
+.va-bubble { max-width: 88%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word; background: var(--va-bg-soft); color: var(--va-ink); }
+.va-row.is-user .va-bubble { background: color-mix(in srgb, var(--va-accent) 14%, var(--va-bg)); }
+.va-tool { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px;
+  color: var(--va-ink-3); background: var(--va-bg-soft); border-radius: 999px; padding: 3px 9px; }
+.va-history { position: absolute; top: 56px; right: 10px; left: 10px; z-index: 8;
+  max-height: 62%; overflow-y: auto; background: var(--va-bg); border: 1px solid var(--va-line);
+  border-radius: var(--va-radius-sm); box-shadow: 0 14px 36px rgba(0,0,0,.24);
+  padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.va-history-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px;
+  font-size: 11.5px; font-weight: 700; color: var(--va-ink-2); }
+.va-history-head span { flex: 1; min-width: 0; }
+.va-history-item { display: flex; flex-direction: column; gap: 2px; align-items: stretch;
+  text-align: left; width: 100%; border: 1px solid transparent; background: none;
+  color: var(--va-ink); font-family: inherit; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.va-history-item:hover { background: var(--va-bg-soft); }
+.va-history-item.is-current { border-color: var(--va-accent); background: var(--va-bg-soft); }
+.va-history-title { font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.va-history-meta { font-size: 10.5px; color: var(--va-ink-3); }
+.va-history-empty { font-size: 11.5px; color: var(--va-ink-3); padding: 8px 6px; }
+.va-compose { border-top: 1px solid var(--va-line-soft); padding: 10px 12px 12px; flex: none; }
+.va-input { width: 100%; resize: none; padding: 9px 11px; font-family: inherit; font-size: 13px; line-height: 1.55;
+  color: var(--va-ink); background: var(--va-bg-soft); border: 1px solid var(--va-line); border-radius: var(--va-radius-sm); }
+.va-input:focus { outline: 2px solid var(--va-accent); outline-offset: -1px; }
+.va-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.va-hint { font-size: 11px; color: var(--va-ink-3); }
+.va-send { margin-left: auto; border: none; cursor: pointer; padding: 7px 16px; border-radius: var(--va-radius-sm);
+  font-family: inherit; font-size: 12.5px; font-weight: 600; background: var(--va-accent); color: var(--va-on-accent); }
+.va-send:disabled { opacity: .5; cursor: not-allowed; }
+.va-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 3;
+  background: linear-gradient(135deg, transparent 50%, var(--va-line) 50%); opacity: .7; }
+.va-resize:hover { opacity: 1; }
+`
+
+    /**
+     * 把会话正文渲染进浮窗。
+     *
+     * SessionProvider 的源码是 `const explicit = Object.hasOwn(props, "session")`：
+     * **没有 session 这个键**时不报错，而是继承外层作用域的会话——也就是你最近打开的那条。
+     * 所以「先渲染一帧、等 retain 好了再换」是错的：那一帧显示的是别人的对话。
+     * 正确做法是没有 reference、或会话还没 open 完，就根本不渲染它。
+     */
+    function ButlerHost({ SessionProvider, renderFactorySlot, reference, ready, error }) {
+      const noKit = typeof SessionProvider !== 'function' || typeof renderFactorySlot !== 'function'
+      if (noKit) {
+        return h('div', { className: 'va-note' },
+          '这个宿主没把会话正文交给插件，浮窗里嵌不了输入框。',
+          h('br'),
+          '可以在左侧会话列表里找到「闲鱼管家」那条，直接在那里说话。')
+      }
+      if (error) {
+        return h('div', { className: 'va-note' }, error)
+      }
+      if (!reference || !ready) {
+        return h('div', { className: 'va-note' }, '正在打开管家会话…')
+      }
+      return h(SessionProvider, { session: reference },
+        renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false }))
+    }
+
+    /** 管家开场提示：每次打开浮窗都显示，点一句直接发进真实会话。 */
+    function ButlerWelcome({ onPick, disabled }) {
+      const rows = [
+        ['查', '今天有几个买家在等回复', '读会话、聊天记录、未读'],
+        ['单', '昨天那笔订单发货了没有', '查订单、发货记录、卡券余额'],
+        ['货', '这个商品为什么没自动发货', '查卡券配置、网盘路径、健康检查'],
+        ['品', '帮我把这个商品的价格改成 1.9', '改价、改描述、改图片、上下架'],
+      ]
+      return h('div', { className: 'va-welcome' },
+        h('div', { className: 'va-welcome-title' }, '闲鱼管家'),
+        h('div', { className: 'va-welcome-text' },
+          '直接说你想干什么就行。界面上点得到的事，它都能替你点——发货、改价、下架前它会先说一句要做什么，你回「行」它就做。'),
+        h('div', { className: 'va-chips' },
+          rows.map(([k, q, what]) => h('button', {
+            key: k,
+            type: 'button',
+            className: 'va-chip',
+            disabled,
+            title: `${what} · 点一下直接发出去`,
+            onClick: () => onPick && onPick(q),
+          }, q))))
+    }
+
+    /** 浮窗本体。 */
+    function ButlerPanel({ onClose, SessionProvider, renderFactorySlot, sessions }) {
+      const [info, setInfo] = useState({ loading: true, available: false, reason: '', sessionId: '', presets: [], model: '' })
+      const [reference, setReference] = useState(null)
+      // 会话 open 落定没有。没落定就不渲染 SessionProvider（见 ButlerHost 注释）。
+      const [ready, setReady] = useState(false)
+      const [openError, setOpenError] = useState('')
+      const [starting, setStarting] = useState(false)
+      // 自动建会话只试一次：建失败时不能每帧重试，否则会刷出一串空会话。
+      const autoTried = useRef(false)
+      const [asking, setAsking] = useState(false)
+      const [notice, setNotice] = useState('')
+      const [history, setHistory] = useState({ open: false, loading: false, error: '', items: [] })
+      // startSession 定义在 loadInfo 之前，通过 ref 拿最新的那个。
+      const loadInfoRef = useRef(async () => {})
+
+      const loadHistory = useCallback(async () => {
+        setHistory((h) => ({ ...h, loading: true, error: '' }))
+        try {
+          const r = await rpc({ op: 'butlerSessions' }, 30000)
+          if (r && r.ok === false) throw new Error(r.reason || r.error || '读取历史会话失败')
+          const items = Array.isArray(r && r.items) ? r.items : []
+          setHistory((h) => ({ ...h, loading: false, error: '', items }))
+        } catch (err) {
+          setHistory((h) => ({
+            ...h,
+            loading: false,
+            error: `读取历史会话失败：${String(err.message || err)}`,
+          }))
+        }
+      }, [])
+
+      const useSession = useCallback(async (sessionId) => {
+        const id = String(sessionId || '')
+        if (!id) return
+        try {
+          const r = await rpc({ op: 'butlerUse', sessionId: id }, 30000)
+          if (r && r.ok === false) throw new Error(r.reason || r.error || '切换会话失败')
+          setNotice('')
+          setInfo((prev) => ({ ...prev, sessionId: id }))
+          setHistory((h) => ({ ...h, open: false, error: '' }))
+        } catch (err) {
+          setHistory((h) => ({ ...h, error: `打开历史会话失败：${String(err.message || err)}` }))
+        }
+      }, [])
+
+      const startSession = useCallback(async () => {
+        setStarting(true)
+        setNotice('')
+        try {
+          const r = await rpc({ op: 'butlerSession', model: info.model || '' }, 120000)
+          if (!r || r.ok === false) {
+            setNotice(r && r.reason ? r.reason : '建会话失败')
+            return false
+          }
+          setHistory((h) => ({ ...h, open: false }))
+          await loadInfoRef.current()
+          return true
+        } catch (err) {
+          setNotice(String(err.message || err))
+          return false
+        } finally {
+          setStarting(false)
+        }
+      }, [info.model])
+
+      const loadInfo = useCallback(async () => {
+        try {
+          const r = await rpc({ op: 'butlerState' }, 30000)
+          const next = r || {}
+          setInfo({
+            loading: false,
+            available: next.available !== false,
+            reason: String(next.reason || ''),
+            sessionId: String(next.sessionId || ''),
+            presets: Array.isArray(next.presets) ? next.presets : [],
+            model: String(next.model || ''),
+          })
+        } catch (err) {
+          setInfo((prev) => ({ ...prev, loading: false, available: false, reason: String(err.message || err) }))
+        }
+      }, [])
+      useEffect(() => { loadInfoRef.current = loadInfo }, [loadInfo])
+      useEffect(() => { void loadInfo() }, [loadInfo])
+
+      // 打开就建：第一次用管家的人不该先去找「新建会话」在哪。
+      useEffect(() => {
+        if (info.loading || !info.available || info.sessionId || autoTried.current) return
+        autoTried.current = true
+        void startSession()
+      }, [info.loading, info.available, info.sessionId, startSession])
+
+      const sessionId = info.sessionId || ''
+      useEffect(() => {
+        if (!sessionId) {
+          setReference(null)
+          setReady(false)
+          setOpenError('')
+          return undefined
+        }
+        if (!sessions || typeof sessions.retain !== 'function') {
+          setReference(null)
+          setReady(false)
+          setOpenError('这个宿主没有把会话服务交给插件，浮窗打不开管家会话。')
+          return undefined
+        }
+        let held = null
+        let alive = true
+        setReference(null)
+        setReady(false)
+        setOpenError('')
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+        const acquire = async () => {
+          let lastError = null
+          // 刚由宿主建好的会话，客户端的会话目录不一定马上有它。refresh 列表再给
+          // 目录一点同步时间，不能只试一次就把 unknown session 当成会话已经没了。
+          for (let attempt = 0; attempt < 8 && alive; attempt += 1) {
+            if (typeof sessions.refresh === 'function') {
+              try { await sessions.refresh() } catch (err) { lastError = lastError || err }
+            }
+            if (!alive) return
+            try {
+              held = sessions.retain(sessionId, { source: 'xianyuButler' })
+              setReference(held)
+              try {
+                // reference.ready 是这次 open 尝试的落定信号。只看 retain 返回了对象不够。
+                await Promise.resolve(held && held.ready)
+              } catch (readyError) {
+                if (!alive) return
+                try { held && held.release && held.release() } catch { /* 释放失败不阻塞报错 */ }
+                held = null
+                setReference(null)
+                setReady(false)
+                setOpenError('这条管家会话打不开了（可能已被删除），点右上角「新建会话」重开一条。')
+                return
+              }
+              if (alive) setReady(true)
+              return
+            } catch (err) {
+              lastError = err
+              if (!/unknown session/i.test(String((err && err.message) || err))) break
+              await pause(180)
+            }
+          }
+          if (!alive) return
+          setReference(null)
+          setReady(false)
+          const detail = lastError ? String((lastError && lastError.message) || lastError) : '会话没有出现在会话列表里'
+          setOpenError(`这条管家会话打不开了（${detail}），点右上角「新建会话」重开一条。`)
+        }
+        void acquire()
+        return () => {
+          alive = false
+          setReady(false)
+          setReference(null)
+          try { held && held.release && held.release() } catch { /* 还不回去不该影响关闭 */ }
+        }
+      }, [sessionId, sessions])
+
+      // 点能力卡片 = 把这句话当成卖家说的发进管家会话。
+      // 走 RPC butlerAsk（宿主半调 sessionController.prompt），不自己拼消息、不自己发。
+      const ask = useCallback(async (text) => {
+        const body = String(text || '').trim()
+        if (!body || !sessionId || asking) return
+        setNotice('')
+        setAsking(true)
+        try {
+          const r = await rpc({ op: 'butlerAsk', text: body }, 120000)
+          if (r && r.ok === false) setNotice(String(r.reason || r.error || '没发出去'))
+        } catch (err) {
+          setNotice(String(err.message || err))
+        } finally {
+          setAsking(false)
+        }
+      }, [sessionId, asking])
+
+      const [box, setBox] = useState(() => {
+        try {
+          const raw = window.localStorage.getItem(ASSIST_BOX_KEY)
+          if (raw) {
+            const parsed = JSON.parse(raw)
+            if (parsed && parsed.v === ASSIST_BOX_VERSION) return assistClampBox(parsed)
+          }
+        } catch { /* 读写失败不影响浮窗 */ }
+        return assistInitialBox()
+      })
+      const hostRef = useRef(null)
+      const dragRef = useRef(null)
+
+      useEffect(() => {
+        if (!sessionId || !ready) return undefined
+        return assistHideSetup(hostRef.current, BUTLER_HIDE_MARKERS)
+      }, [sessionId, ready, openError, notice])
+
+      const follow = useCallback((compute) => {
+        const onMove = (event) => {
+          if (!dragRef.current) return
+          event.preventDefault()
+          setBox(assistClampBox(compute(dragRef.current.start, event)))
+        }
+        const onUp = () => {
+          dragRef.current = null
+          window.removeEventListener('mousemove', onMove)
+          window.removeEventListener('mouseup', onUp)
+          window.removeEventListener('blur', onUp)
+          document.body.style.userSelect = ''
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+        window.addEventListener('blur', onUp)
+        document.body.style.userSelect = 'none'
+      }, [])
+
+      const beginDrag = useCallback((event) => {
+        if (event.button !== 0) return
+        if (event.target && event.target.closest && event.target.closest('button')) return
+        event.preventDefault()
+        dragRef.current = { start: { ...box, x: event.clientX, y: event.clientY } }
+        follow((start, now) => ({
+          ...start,
+          left: start.left + (now.clientX - start.x),
+          top: start.top + (now.clientY - start.y),
+        }))
+      }, [box, follow])
+
+      const beginResize = useCallback((event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        dragRef.current = { start: { ...box, x: event.clientX, y: event.clientY } }
+        follow((start, now) => ({
+          ...start,
+          width: start.width + (now.clientX - start.x),
+          height: start.height + (now.clientY - start.y),
+        }))
+      }, [box, follow])
+
+      const dock = useCallback(() => setBox(assistInitialBox()), [])
+
+      useEffect(() => {
+        const onResize = () => setBox((current) => assistClampBox(current))
+        window.addEventListener('resize', onResize)
+        try { window.localStorage.setItem(ASSIST_BOX_KEY, JSON.stringify({ ...box, v: ASSIST_BOX_VERSION })) } catch { /* ignore */ }
+        return () => window.removeEventListener('resize', onResize)
+      }, [box])
+
+      return h('div', {
+        className: 'va-panel',
+        role: 'dialog',
+        'aria-label': '闲鱼管家',
+        'aria-modal': 'false',
+        style: { left: box.left, top: box.top, width: box.width, height: box.height, boxSizing: 'border-box' },
+      },
+        h('style', null, ASSIST_CSS),
+        h('header', {
+          className: 'va-head',
+          onMouseDown: beginDrag,
+          onDoubleClick: dock,
+          title: '拖动标题栏移动，双击回到右下角',
+        },
+        h(AssistIcon, { size: 15 }),
+        h('div', { style: { minWidth: 0 } },
+          h('div', { className: 'va-head-title' },
+            '闲鱼管家',
+            (starting || asking) ? h('span', { className: 'va-dot is-live', title: '正在处理' }) : null),
+          h('div', { className: 'va-head-sub' }, '后台是一条真实的 DSH 会话，能做界面上能做的事')),
+        h('span', { className: 'va-head-fill' }),
+        h('button', {
+          type: 'button', className: 'va-head-btn',
+          title: '查看并继续历史会话',
+          'data-assist-history': '1',
+          onClick: () => {
+            setHistory((h) => {
+              const open = !h.open
+              if (open) void loadHistory()
+              return { ...h, open }
+            })
+          },
+        }, '历史'),
+        h('button', { type: 'button', className: 'va-head-btn', onClick: () => { void startSession() }, disabled: starting }, starting ? '开会话中…' : '新建会话'),
+        h('button', { type: 'button', className: 'va-head-btn', onClick: onClose }, '关闭')),
+        history.open ? h('div', { className: 'va-history', role: 'list', 'aria-label': '历史会话' },
+          h('div', { className: 'va-history-head' },
+            h('span', null, '历史会话'),
+            h('button', {
+              type: 'button', className: 'va-head-btn',
+              disabled: history.loading,
+              onClick: () => { void loadHistory() },
+            }, history.loading ? '刷新中…' : '刷新')),
+          history.error ? h('div', { className: 'va-history-empty' }, history.error) : null,
+          history.loading && !history.items.length
+            ? h('div', { className: 'va-history-empty' }, '正在读取历史会话…')
+            : history.items.length
+              ? history.items.map((it) => h('button', {
+                  key: it.sessionId,
+                  type: 'button',
+                  role: 'listitem',
+                  'data-session-id': it.sessionId,
+                  className: `va-history-item${it.sessionId === sessionId ? ' is-current' : ''}`,
+                  onClick: () => { void useSession(it.sessionId) },
+                },
+                  h('span', { className: 'va-history-title' }, it.title || '未命名会话'),
+                  h('span', { className: 'va-history-meta' },
+                    [
+                      it.sessionId === sessionId ? '当前' : '',
+                      it.running ? '运行中' : '',
+                      assistTimeText(it.updatedAt),
+                    ].filter(Boolean).join(' · '))))
+              : (history.error ? null : h('div', { className: 'va-history-empty' }, '还没有历史会话')),
+        ) : null,
+        h('div', { className: 'va-body' },
+          h(ButlerWelcome, {
+            disabled: asking || !sessionId || starting,
+            onPick: (q) => { void ask(q) },
+          }),
+          notice ? h('div', { className: 'va-note' }, notice) : null,
+          info.reason ? h('div', { className: 'va-note' }, info.reason) : null,
+          h('div', { className: 'va-host', ref: hostRef },
+            sessionId
+              ? h(ButlerHost, { SessionProvider, renderFactorySlot, reference, ready, error: openError })
+              : h('div', { className: 'va-note' },
+                  starting ? '正在开一条管家会话…' : '正在准备管家会话…'))),
+        h('div', {
+          className: 'va-resize',
+          'aria-hidden': 'true',
+          onMouseDown: beginResize,
+          title: '拖动右下角调整大小',
+        }))
+    }
+
     function XianyuDelivery(props = {}) {
+      // 宿主在 main 座位里交给我们的会话能力（声明了 session 子座位才有）。
+      const { SessionProvider, renderFactorySlot, sessions } = props || {}
       const [tab, setTab] = useState('start')
       const autoJumped = useRef(false)
       // 面板每次切页回来都会重新挂载组件，所有 state 归零。
@@ -3319,7 +4042,13 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
       function openOrderDetail(order) { setOrderDetailId(order.order_no) }
 
       function openItemDetail(item) { setItemDetailItem(item) }
-    function openProduct(row) { setProductOpen(row || { kind: 'new' }) }
+      function openProduct(row) {
+        if (row && row.kind === 'draft' && row.draftId) {
+          setProductOpen({ kind: 'draft', draftId: Number(row.draftId) })
+          return
+        }
+        setProductOpen(row || { kind: 'new' })
+      }
 
       function editCard(card) {
         setEditingCard(card.id)
@@ -3710,6 +4439,9 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
 
       // 发货记录同样分页：数据量会随发货增长。
       const [deliveryPaged, setDeliveryPaged] = useState(null)
+      // 管家浮窗开关。放在这一串的最后：test/message-render 按 useState 的调用序号
+      // 定位状态，插在中间会把后面所有序号顶掉，症状是「消息渲染不出正文」。
+      const [butlerOpen, setButlerOpen] = useState(false)
       const loadDeliveryPage = useCallback(async (page) => {
         try {
           const data = await rpc({ op: 'deliveries', page, pageSize: 20 }, 30000)
@@ -3983,12 +4715,15 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
         loginOpen ? h(LoginDialog, { login, onClose: closeLogin }) : null,
         orderDetailId ? h(OrderDetailDialog, { orderId: orderDetailId, onClose: () => setOrderDetailId(null) }) : null,
         itemDetailItem ? h(ItemDetailDialog, { item: itemDetailItem, onClose: () => setItemDetailItem(null) }) : null,
-        productOpen && productOpen.kind === 'new' ? h(PublishDialog, {
+        // new = 空白新商品；draft = 从草稿继续编辑。两者是同一个对话框——
+        // 草稿就是「没发出去的商品」，只差一个 itemId，没必要画两套表单。
+        productOpen && (productOpen.kind === 'new' || productOpen.kind === 'draft') ? h(PublishDialog, {
+          draftId: productOpen.kind === 'draft' ? productOpen.draftId : 0,
           onClose: () => setProductOpen(null),
           onPublished: () => { setProductOpen(null); refresh() },
           onNotice: setNotice,
         }) : null,
-        productOpen && productOpen.kind !== 'new' ? h(ProductDialog, {
+        productOpen && productOpen.kind !== 'new' && productOpen.kind !== 'draft' ? h(ProductDialog, {
           row: productOpen,
           services,
           onClose: () => setProductOpen(null),
@@ -4023,7 +4758,28 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
           current: items.find((x) => x.item_id === bindItem.item_id) || {},
           onSave: bindService,
           onClose: () => setBindItem(null),
-        }) : null
+        }) : null,
+
+        // 管家：右下角统一浮窗入口。
+        !butlerOpen
+          ? h(React.Fragment, null,
+              h('style', null, ASSIST_CSS),
+              h('button', {
+                type: 'button',
+                className: 'va-launch',
+                title: '打开闲鱼管家（真实的 DSH 会话）',
+                'aria-label': '打开闲鱼管家',
+                onClick: () => setButlerOpen(true),
+              }, h(AssistIcon, { size: 15 }), h('span', null, '助手')))
+          : null,
+        butlerOpen
+          ? h(ButlerPanel, {
+              SessionProvider,
+              renderFactorySlot,
+              sessions,
+              onClose: () => setButlerOpen(false),
+            })
+          : null
       )
     }
 
@@ -4037,10 +4793,23 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
       h('path', { d: 'M8 12h8M8 16h5' }))
     }
 
+    function hostSessions(ctx) {
+      try {
+        if (ctx && typeof ctx.get === 'function') {
+          const got = ctx.get('sessions')
+          if (got) return got
+        }
+        return (ctx && ctx.sessions) || null
+      } catch {
+        return null
+      }
+    }
+
     return {
-      // 只依赖插槽：回复走 llm 直连，不再需要 DSH 的 uiWorkspace / 会话。
-      inject: ['slots'],
+      // slots：注册入口；sessions：管家浮窗 retain 会话用的宿主服务。
+      inject: ['slots', 'sessions'],
       apply(ctx) {
+        const sessions = hostSessions(ctx)
         ctx.slots.inject('sidebar.panellist', () =>
           ctx.slots.register(
             { name: 'sidebar.panellist', id: 'xianyu-delivery', order: 60, label: () => '闲鱼客服' },
@@ -4050,8 +4819,20 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
         ctx.slots.inject('main', () =>
           // 包装只为给 props 一个默认值：精简宿主/test 替身会无参调用组件，
           // 展开 undefined 会把整个面板打崩。
-          ctx.slots.register({ name: 'main', key: 'xianyu-delivery' },
-            (props = {}) => h(XianyuDelivery, props)))
+          //
+          // children 里这条声明是管家浮窗能不能嵌宿主输入框的关键：
+          // 只要有一个孩子声明了非 root 的 scope，宿主就会把 SessionProvider 和
+          // renderFactorySlot 放进 props。少了它，浮窗里只剩一句「嵌不了输入框」。
+          ctx.slots.register({
+            name: 'main',
+            key: 'xianyu-delivery',
+            children: { 'xianyu-delivery.butler': { kind: 'single', scope: 'session' } },
+          },
+            (props = {}) => h(XianyuDelivery, { ...props, sessions: sessions || (props && props.sessions) || null })))
+        // shell.overlay 只登记座位、不渲染：真正的浮窗画在 main 里，
+        // 因为只有 session 作用域拿得到 SessionProvider（overlay 是 root 作用域）。
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register({ name: 'shell.overlay', id: 'xianyu-delivery-butler' }, () => null))
       },
     }
   },

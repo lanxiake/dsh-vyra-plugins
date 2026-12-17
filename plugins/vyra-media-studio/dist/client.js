@@ -1310,17 +1310,26 @@ function GuideDialog({ onClose, go: go2 }) {
 // client/panel/panel.js
 var import_react3 = require("react");
 var POLL_MS = 1400;
-var MIN_WIDTH = 320;
-var MIN_HEIGHT = 260;
-var EDGE = 8;
+function assistTimeText(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  const d = new Date(n);
+  const p = (x) => String(x).padStart(2, "0");
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+var MIN_WIDTH = 384;
+var MIN_HEIGHT = 432;
+var EDGE = 12;
+var DOCK = 24;
+var BOX_VERSION = 2;
 function initialBox() {
   const viewportWidth = typeof window === "undefined" ? 1200 : window.innerWidth || 1200;
   const viewportHeight = typeof window === "undefined" ? 800 : window.innerHeight || 800;
-  const width = Math.max(MIN_WIDTH, Math.min(560, Math.round(viewportWidth * 0.42)));
-  const height = Math.max(MIN_HEIGHT, Math.min(640, Math.round(viewportHeight * 0.62)));
+  const width = Math.max(MIN_WIDTH, Math.min(648, Math.round(viewportWidth * 0.48)));
+  const height = Math.max(MIN_HEIGHT, Math.min(744, Math.round(viewportHeight * 0.8)));
   return {
-    left: Math.max(EDGE, Math.round((viewportWidth - width) / 2)),
-    top: Math.max(EDGE, Math.round((viewportHeight - height) / 2)),
+    left: Math.max(EDGE, viewportWidth - width - DOCK),
+    top: Math.max(EDGE, viewportHeight - height - DOCK - 56),
     width,
     height
   };
@@ -1337,10 +1346,85 @@ function clampBox(next) {
     height
   };
 }
-var BUBBLE = {
-  user: { background: "var(--gh-sky-soft)", color: "var(--gh-ink)" },
-  assistant: { background: "var(--gh-fill)", color: "var(--gh-ink)" }
-};
+function AssistIcon({ size = 15 }) {
+  return (0, import_react3.createElement)(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.8,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      focusable: "false",
+      className: "va-icon"
+    },
+    (0, import_react3.createElement)("path", { d: "M12 2.5l2.1 6.4 6.4 2.1-6.4 2.1L12 19.5l-2.1-6.4L3.5 11l6.4-2.1z" }),
+    (0, import_react3.createElement)("path", { d: "M19 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" })
+  );
+}
+function hideSetupRows(container, markers) {
+  if (!container) return () => {
+  };
+  const hide = () => {
+    const nodes = container.querySelectorAll('[data-slot="conversation.chat.node"], [data-message-bubble], [data-context-source]');
+    for (const node of nodes) {
+      if (!node || node.nodeType !== 1) continue;
+      let row = null;
+      if (node.matches && node.matches('[data-slot="conversation.chat.node"]')) row = node;
+      else if (node.closest) row = node.closest('[data-slot="conversation.chat.node"]') || node.closest("[data-message-bubble]");
+      if (!row) continue;
+      const sourceEl = row.querySelector("[data-context-source]");
+      const sourceText = sourceEl ? `${sourceEl.getAttribute("data-context-source") || ""} ${sourceEl.textContent || ""}` : "";
+      const text = (row.textContent || "").slice(0, 4e3);
+      const hit = markers.some((m) => m.kind && sourceText.includes(m.kind)) || markers.some((m) => m.text && text.includes(m.text));
+      if (hit) {
+        row.setAttribute("data-va-hidden", "1");
+        row.style.setProperty("display", "none", "important");
+      }
+    }
+  };
+  hide();
+  const observer = new MutationObserver(hide);
+  observer.observe(container, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
+}
+var MEDIA_HIDE_MARKERS = [
+  { kind: "media-studio-panel" },
+  { text: "[[media-studio-panel]]" }
+];
+function WelcomeCard({ onPick, disabled }) {
+  const chips = [
+    "\u4ECA\u5929\u8BE5\u505A\u4EC0\u4E48\uFF1F",
+    "\u8FD9\u6761\u7EBF\u7D22\u503C\u4E0D\u503C\u5F97\u62C6\uFF1F",
+    "\u628A\u6211\u521A\u91C7\u7684\u4E1C\u897F\u5199\u6210\u9009\u9898",
+    "\u6709\u54EA\u4E9B\u5361\u70B9\u8FD8\u6CA1\u89E3\u51B3\uFF1F"
+  ];
+  return (0, import_react3.createElement)(
+    "div",
+    { className: "va-welcome" },
+    (0, import_react3.createElement)("div", { className: "va-welcome-title" }, "\u5185\u5BB9\u51B3\u7B56 \xB7 AI \u52A9\u624B"),
+    (0, import_react3.createElement)(
+      "div",
+      { className: "va-welcome-text" },
+      "\u95EE\u5B83\u4EC0\u4E48\u90FD\u884C\uFF1A\u4ECA\u5929\u8BE5\u505A\u4EC0\u4E48\u3001\u8FD9\u6761\u7EBF\u7D22\u503C\u4E0D\u503C\u5F97\u62C6\u3001\u628A\u6211\u521A\u91C7\u7684\u4E1C\u897F\u5199\u6210\u9009\u9898\u3002\u5B83\u8C03\u7528\u7684\u662F\u63D2\u4EF6\u81EA\u5DF1\u7684\u5DE5\u5177\uFF0C\u548C\u4F60\u5728\u5DE6\u4FA7\u770B\u5230\u7684\u662F\u540C\u4E00\u6279\u6570\u636E\u3002"
+    ),
+    (0, import_react3.createElement)(
+      "div",
+      { className: "va-chips" },
+      chips.map((text) => (0, import_react3.createElement)("button", {
+        key: text,
+        type: "button",
+        className: "va-chip",
+        disabled,
+        onClick: () => onPick(text)
+      }, text))
+    )
+  );
+}
 function isHostContext(text) {
   const head = text.trimStart().slice(0, 40).toLowerCase();
   if (head.startsWith("<system") || head.startsWith("<turn")) return true;
@@ -1360,44 +1444,103 @@ function HostConversation({ SessionProvider, renderFactorySlot, session }) {
   if (typeof SessionProvider !== "function" || typeof renderFactorySlot !== "function") {
     return (0, import_react3.createElement)(
       "div",
-      { className: "ms-assist-note", style: { margin: 16 } },
+      { className: "va-note" },
       "\u8FD9\u4E2A\u5BBF\u4E3B\u6CA1\u6709\u628A\u4F1A\u8BDD\u6B63\u6587\u4EA4\u7ED9\u63D2\u4EF6\uFF0C\u6D6E\u7A97\u91CC\u5D4C\u4E0D\u4E86\u8F93\u5165\u6846\u3002",
       (0, import_react3.createElement)("br"),
       "\u53EF\u4EE5\u76F4\u63A5\u5728\u8FD9\u91CC\u63D0\u95EE\uFF0C\u56DE\u7B54\u4F1A\u4EE5\u6587\u5B57\u663E\u793A\u3002"
     );
   }
-  const props = session ? { session } : {};
+  if (!session) {
+    return (0, import_react3.createElement)("div", { className: "va-note" }, "\u52A9\u624B\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u6253\u5F00\u3002");
+  }
   return (0, import_react3.createElement)(
     SessionProvider,
-    props,
-    // `variant: 'embedded'` keeps the host's own spacing and scroll behaviour for
-    // a panel-sized frame instead of a full-page one; `hero: false` drops the
-    // blank-session greeting, which belongs to the main view.
+    { session },
     renderFactorySlot("conversation.content", { variant: "embedded", phase: "active", hero: false })
   );
 }
 function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions }) {
   const [open, setOpen] = (0, import_react3.useState)(false);
-  const [box, setBox] = (0, import_react3.useState)(initialBox);
+  const [box, setBox] = (0, import_react3.useState)(() => {
+    try {
+      const raw = window.localStorage.getItem("dsh.vyra.assist.media.box.v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.v === BOX_VERSION) return clampBox(parsed);
+      }
+    } catch {
+    }
+    return initialBox();
+  });
   const [sessionId, setSessionId] = (0, import_react3.useState)(null);
   const [reference, setReference] = (0, import_react3.useState)(null);
-  const [ownNotice, setOwnNotice] = (0, import_react3.useState)(null);
+  const [ready, setReady] = (0, import_react3.useState)(false);
+  const [ownError, setOwnError] = (0, import_react3.useState)(null);
   (0, import_react3.useEffect)(() => {
-    if (!open || !sessionId) return void 0;
-    if (!sessions || typeof sessions.retain !== "function") {
-      setOwnNotice("\u62FF\u4E0D\u5230\u5BBF\u4E3B\u7684\u4F1A\u8BDD\u670D\u52A1\uFF0C\u8FD9\u4E2A\u6D6E\u7A97\u6682\u65F6\u501F\u7528\u4F60\u5F53\u524D\u9875\u9762\u7684\u4F1A\u8BDD\u3002");
+    if (!open || !sessionId) {
+      setReference(null);
+      setReady(false);
+      setOwnError(null);
       return void 0;
     }
-    let held;
-    try {
-      held = sessions.retain(sessionId, { source: RETAIN_SOURCE });
-      setReference(held);
-      setOwnNotice(null);
-    } catch (error) {
+    if (!sessions || typeof sessions.retain !== "function") {
       setReference(null);
-      setOwnNotice("\u8FD9\u4E2A\u4F1A\u8BDD\u6CA1\u6CD5\u5355\u72EC\u6253\u5F00\uFF0C\u6D6E\u7A97\u6682\u65F6\u501F\u7528\u4F60\u5F53\u524D\u9875\u9762\u7684\u4F1A\u8BDD\u3002");
+      setReady(false);
+      setOwnError("\u62FF\u4E0D\u5230\u5BBF\u4E3B\u7684\u4F1A\u8BDD\u670D\u52A1\uFF0C\u8FD9\u4E2A\u6D6E\u7A97\u6253\u4E0D\u5F00\u72EC\u7ACB\u4F1A\u8BDD\u3002");
+      return void 0;
     }
+    let held = null;
+    let alive = true;
+    setReference(null);
+    setReady(false);
+    setOwnError(null);
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const acquire = async () => {
+      let lastError = null;
+      for (let attempt = 0; attempt < 8 && alive; attempt += 1) {
+        if (typeof sessions.refresh === "function") {
+          try {
+            await sessions.refresh();
+          } catch (error) {
+            lastError = lastError || error;
+          }
+        }
+        if (!alive) return;
+        try {
+          held = sessions.retain(sessionId, { source: RETAIN_SOURCE });
+          setReference(held);
+          try {
+            await Promise.resolve(held && held.ready);
+          } catch (error) {
+            if (!alive) return;
+            try {
+              held?.release?.();
+            } catch {
+            }
+            held = null;
+            setReference(null);
+            setReady(false);
+            setOwnError("\u8FD9\u4EFD\u52A9\u624B\u4F1A\u8BDD\u6253\u4E0D\u5F00\u4E86\uFF08\u53EF\u80FD\u5DF2\u88AB\u5220\u9664\uFF09\uFF0C\u70B9\u300C\u65B0\u5BF9\u8BDD\u300D\u91CD\u65B0\u5F00\u4E00\u4EFD\u3002");
+            return;
+          }
+          if (alive) setReady(true);
+          return;
+        } catch (error) {
+          lastError = error;
+          if (!/unknown session/i.test(String(error?.message || error))) break;
+          await pause(180);
+        }
+      }
+      if (!alive) return;
+      setReference(null);
+      setReady(false);
+      const detail = lastError ? String(lastError?.message || lastError) : "\u4F1A\u8BDD\u6CA1\u6709\u51FA\u73B0\u5728\u4F1A\u8BDD\u5217\u8868\u91CC";
+      setOwnError(`\u8FD9\u4EFD\u52A9\u624B\u4F1A\u8BDD\u6253\u4E0D\u5F00\u4E86\uFF08${detail}\uFF09\uFF0C\u70B9\u300C\u65B0\u5BF9\u8BDD\u300D\u91CD\u65B0\u5F00\u4E00\u4EFD\u3002`);
+    };
+    void acquire();
     return () => {
+      alive = false;
+      setReady(false);
       setReference(null);
       try {
         held?.release?.();
@@ -1411,8 +1554,10 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
   const [draft, setDraft] = (0, import_react3.useState)("");
   const [sending, setSending] = (0, import_react3.useState)(false);
   const [unavailable, setUnavailable] = (0, import_react3.useState)(null);
+  const [history, setHistory] = (0, import_react3.useState)({ open: false, loading: false, error: "", items: [] });
   const scroller = (0, import_react3.useRef)(null);
-  const load = (0, import_react3.useCallback)(async () => {
+  const hostRef = (0, import_react3.useRef)(null);
+  const load = (0, import_react3.useCallback)(async (replace = false) => {
     const answer = await get("/chat/state");
     if (answer?.unavailable) {
       setUnavailable((answer.errors ?? ["\u6D6E\u5C42\u5BF9\u8BDD\u4E0D\u53EF\u7528"])[0]);
@@ -1425,8 +1570,49 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
     setUnavailable(null);
     setRunning(answer.running === true);
     setSessionId(answer.sessionId ?? null);
-    setMessages((previous) => merge(previous, answer.messages ?? []));
+    const incoming = answer.messages ?? [];
+    if (replace) setMessages(incoming);
+    else setMessages((previous) => merge(previous, incoming));
   }, []);
+  const loadHistory = (0, import_react3.useCallback)(async () => {
+    setHistory((h20) => ({ ...h20, loading: true, error: "" }));
+    const answer = await get("/chat/sessions");
+    if (answer?.unavailable || answer?.ok === false) {
+      setHistory((h20) => ({
+        ...h20,
+        loading: false,
+        error: answer && answer.errors && answer.errors[0] || "\u8BFB\u53D6\u5386\u53F2\u4F1A\u8BDD\u5931\u8D25"
+      }));
+      return;
+    }
+    setHistory((h20) => ({
+      ...h20,
+      loading: false,
+      error: "",
+      items: Array.isArray(answer?.items) ? answer.items : []
+    }));
+  }, []);
+  const useSession = (0, import_react3.useCallback)(async (sessionId2) => {
+    const id = String(sessionId2 || "");
+    if (id === "") return;
+    const answer = await post("/chat/use", { sessionId: id });
+    if (answer?.unavailable || answer?.ok === false) {
+      setHistory((h20) => ({
+        ...h20,
+        error: answer && answer.errors && answer.errors[0] || "\u6253\u5F00\u5386\u53F2\u4F1A\u8BDD\u5931\u8D25"
+      }));
+      return;
+    }
+    setHistory((h20) => ({ ...h20, open: false, error: "" }));
+    setUnavailable(null);
+    setRunning(false);
+    setMessages([]);
+    setSessionId(null);
+    setReference(null);
+    setReady(false);
+    setOwnError(null);
+    await load(true);
+  }, [load]);
   (0, import_react3.useEffect)(() => {
     if (!open || unavailable) return void 0;
     load();
@@ -1437,11 +1623,15 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
     const element = scroller.current;
     if (element) element.scrollTop = element.scrollHeight;
   }, [messages, running]);
-  const send = (0, import_react3.useCallback)(async () => {
-    const text = draft.trim();
+  (0, import_react3.useEffect)(() => {
+    if (!open || !ready) return void 0;
+    return hideSetupRows(hostRef.current, MEDIA_HIDE_MARKERS);
+  }, [open, ready, reference, ownError, unavailable]);
+  const sendText = (0, import_react3.useCallback)(async (raw) => {
+    const text = String(raw ?? "").trim();
     if (text === "" || sending) return;
     setSending(true);
-    setDraft("");
+    if (raw === draft) setDraft("");
     const answer = await post("/chat/send", { text });
     setSending(false);
     if (answer?.ok === false) {
@@ -1451,14 +1641,20 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
     }
     load();
   }, [draft, sending, load]);
+  const send = (0, import_react3.useCallback)(() => sendText(draft), [draft, sendText]);
   const stop = (0, import_react3.useCallback)(async () => {
     await post("/chat/stop", {});
     load();
   }, [load]);
   const restart = (0, import_react3.useCallback)(async () => {
+    setReference(null);
+    setReady(false);
+    setOwnError(null);
+    setSessionId(null);
     await post("/chat/reset", {});
+    setHistory((h20) => ({ ...h20, open: false }));
     setMessages([]);
-    load();
+    await load(true);
   }, [load]);
   const follow = (0, import_react3.useCallback)((compute) => {
     const onMove = (event) => {
@@ -1480,7 +1676,7 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
   }, []);
   const beginDrag = (0, import_react3.useCallback)((event) => {
     if (event.button !== 0) return;
-    if (event.target.closest("button")) return;
+    if (event.target && event.target.closest && event.target.closest("button")) return;
     event.preventDefault();
     drag.current = { start: { ...box, x: event.clientX, y: event.clientY } };
     follow((start, now) => ({
@@ -1499,82 +1695,81 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
       height: start.height + (now.clientY - start.y)
     }));
   }, [box, follow]);
-  const centre = (0, import_react3.useCallback)(() => setBox(initialBox()), []);
+  const dock = (0, import_react3.useCallback)(() => setBox(initialBox()), []);
   const hostUi = typeof SessionProvider === "function" && typeof renderFactorySlot === "function";
   (0, import_react3.useEffect)(() => {
     if (!open) return void 0;
     const onResize = () => setBox((current) => clampBox(current));
     window.addEventListener("resize", onResize);
+    try {
+      window.localStorage.setItem("dsh.vyra.assist.media.box.v1", JSON.stringify({ ...box, v: BOX_VERSION }));
+    } catch {
+    }
     return () => window.removeEventListener("resize", onResize);
-  }, [open]);
+  }, [open, box]);
   if (!open) {
     return (0, import_react3.createElement)(
       "div",
       null,
-      // The stylesheet has to be in **every** branch, not just the open one.
-      // Rendering it only beside the drawer left the launcher unstyled while
-      // closed: `position` fell back to `static`, so the button shrank to its
-      // text size in the top-left corner and disappeared under whatever the
-      // shell drew there. It looked like the assistant had never been installed.
       (0, import_react3.createElement)("style", null, ASSIST_CSS),
       (0, import_react3.createElement)("button", {
         type: "button",
-        className: "ms-assist-launch",
+        className: "va-launch",
         onClick: () => setOpen(true),
-        title: "\u6253\u5F00 AI \u52A9\u624B\uFF08\u548C\u4F60\u5BF9\u8BDD\u7684\u662F\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF09",
-        "aria-label": "\u6253\u5F00 AI \u52A9\u624B"
-      }, (0, import_react3.createElement)("span", { "aria-hidden": "true" }, "\u2726"), (0, import_react3.createElement)("span", null, "\u52A9\u624B"))
+        title: "\u6253\u5F00\u5185\u5BB9\u51B3\u7B56 AI \u52A9\u624B\uFF08\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF09",
+        "aria-label": "\u6253\u5F00\u5185\u5BB9\u51B3\u7B56 AI \u52A9\u624B"
+      }, (0, import_react3.createElement)(AssistIcon, { size: 15 }), (0, import_react3.createElement)("span", null, "\u52A9\u624B"))
     );
   }
   return (0, import_react3.createElement)(
     "div",
     {
-      className: "ms-assist",
+      className: "va-panel",
       role: "dialog",
-      "aria-label": "AI \u52A9\u624B",
+      "aria-label": "\u5185\u5BB9\u51B3\u7B56 AI \u52A9\u624B",
       "aria-modal": "false",
-      // `box-sizing` is inline, not in the stylesheet, because the host ships a
-      // global reset with a more specific selector than a bare class: the window
-      // computed as `content-box` and ended up 2px larger than the size the handle
-      // wrote, so the floor could never be reached exactly. An inline value wins
-      // regardless of what the shell later declares.
-      style: {
-        left: box.left,
-        top: box.top,
-        width: box.width,
-        height: box.height,
-        boxSizing: "border-box"
-      }
+      style: { left: box.left, top: box.top, width: box.width, height: box.height, boxSizing: "border-box" }
     },
     (0, import_react3.createElement)("style", null, ASSIST_CSS),
-    // The header is the drag handle. `onMouseDown` on the header only, so
-    // dragging a message or the textarea never moves the window.
     (0, import_react3.createElement)(
       "header",
       {
-        className: "ms-assist-head",
+        className: "va-head",
         onMouseDown: beginDrag,
-        onDoubleClick: centre,
-        title: "\u62D6\u52A8\u6807\u9898\u680F\u53EF\u4EE5\u79FB\u52A8\uFF0C\u53CC\u51FB\u56DE\u5230\u4E2D\u95F4"
+        onDoubleClick: dock,
+        title: "\u62D6\u52A8\u6807\u9898\u680F\u79FB\u52A8\uFF0C\u53CC\u51FB\u56DE\u5230\u53F3\u4E0B\u89D2"
       },
-      (0, import_react3.createElement)("span", { className: "ms-assist-grip", "aria-hidden": "true" }, "\u283F"),
+      (0, import_react3.createElement)(AssistIcon, { size: 15 }),
       (0, import_react3.createElement)(
         "div",
         { style: { minWidth: 0 } },
         (0, import_react3.createElement)(
           "div",
-          { style: { display: "flex", alignItems: "center", gap: 6, fontSize: 14, fontWeight: 600 } },
-          "AI \u52A9\u624B",
-          running ? (0, import_react3.createElement)("span", { className: "ms-assist-dot is-live", title: "\u6B63\u5728\u56DE\u590D" }) : null
+          { className: "va-head-title" },
+          "\u5185\u5BB9\u51B3\u7B56 \xB7 AI \u52A9\u624B",
+          running ? (0, import_react3.createElement)("span", { className: "va-dot is-live", title: "\u6B63\u5728\u56DE\u590D" }) : null
         ),
-        (0, import_react3.createElement)("div", { className: "ms-assist-sub" }, "\u4E00\u4E2A\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF0C\u80FD\u6539\u63D2\u4EF6\u91CC\u7684\u6570\u636E")
+        (0, import_react3.createElement)("div", { className: "va-head-sub" }, "\u540E\u53F0\u662F\u4E00\u6761\u771F\u5B9E\u7684 DSH \u4F1A\u8BDD\uFF0C\u80FD\u6539\u63D2\u4EF6\u91CC\u7684\u6570\u636E")
       ),
-      (0, import_react3.createElement)("span", { style: { flex: 1 } }),
-      running ? (0, import_react3.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: stop }, "\u505C\u4E0B") : null,
-      (0, import_react3.createElement)("button", { type: "button", className: "ms-assist-ghost", onClick: restart, title: "\u5F00\u4E00\u6BB5\u65B0\u5BF9\u8BDD" }, "\u65B0\u5BF9\u8BDD"),
+      (0, import_react3.createElement)("span", { className: "va-head-fill" }),
+      running ? (0, import_react3.createElement)("button", { type: "button", className: "va-head-btn", onClick: stop }, "\u505C\u4E0B") : null,
       (0, import_react3.createElement)("button", {
         type: "button",
-        className: "ms-assist-ghost",
+        className: "va-head-btn",
+        title: "\u67E5\u770B\u5E76\u7EE7\u7EED\u5386\u53F2\u4F1A\u8BDD",
+        "data-assist-history": "1",
+        onClick: () => {
+          setHistory((h20) => {
+            const next = !h20.open;
+            if (next) void loadHistory();
+            return { ...h20, open: next };
+          });
+        }
+      }, "\u5386\u53F2"),
+      (0, import_react3.createElement)("button", { type: "button", className: "va-head-btn", onClick: restart, title: "\u5F00\u4E00\u6BB5\u65B0\u5BF9\u8BDD" }, "\u65B0\u5BF9\u8BDD"),
+      (0, import_react3.createElement)("button", {
+        type: "button",
+        className: "va-head-btn",
         onClick: () => {
           setOpen(false);
           onClose?.();
@@ -1582,70 +1777,91 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
         "aria-label": "\u5173\u95ED\u52A9\u624B"
       }, "\u5173\u95ED")
     ),
+    history.open ? (0, import_react3.createElement)(
+      "div",
+      { className: "va-history", role: "list", "aria-label": "\u5386\u53F2\u4F1A\u8BDD" },
+      (0, import_react3.createElement)(
+        "div",
+        { className: "va-history-head" },
+        (0, import_react3.createElement)("span", null, "\u5386\u53F2\u4F1A\u8BDD"),
+        (0, import_react3.createElement)("button", {
+          type: "button",
+          className: "va-head-btn",
+          disabled: history.loading,
+          onClick: () => {
+            void loadHistory();
+          }
+        }, history.loading ? "\u5237\u65B0\u4E2D\u2026" : "\u5237\u65B0")
+      ),
+      history.error ? (0, import_react3.createElement)("div", { className: "va-history-empty" }, history.error) : null,
+      history.loading && !history.items.length ? (0, import_react3.createElement)("div", { className: "va-history-empty" }, "\u6B63\u5728\u8BFB\u53D6\u5386\u53F2\u4F1A\u8BDD\u2026") : history.items.length ? history.items.map((it) => (0, import_react3.createElement)(
+        "button",
+        {
+          key: it.sessionId,
+          type: "button",
+          role: "listitem",
+          "data-session-id": it.sessionId,
+          className: `va-history-item${it.sessionId === sessionId ? " is-current" : ""}`,
+          onClick: () => {
+            void useSession(it.sessionId);
+          }
+        },
+        (0, import_react3.createElement)("span", { className: "va-history-title" }, it.title || "\u672A\u547D\u540D\u4F1A\u8BDD"),
+        (0, import_react3.createElement)(
+          "span",
+          { className: "va-history-meta" },
+          [
+            it.sessionId === sessionId ? "\u5F53\u524D" : "",
+            it.running ? "\u8FD0\u884C\u4E2D" : "",
+            assistTimeText(it.updatedAt)
+          ].filter(Boolean).join(" \xB7 ")
+        )
+      )) : history.error ? null : (0, import_react3.createElement)("div", { className: "va-history-empty" }, "\u8FD8\u6CA1\u6709\u5386\u53F2\u4F1A\u8BDD")
+    ) : null,
     (0, import_react3.createElement)(
       "div",
-      { className: "ms-assist-body", ref: scroller },
-      // The host's own transcript and composer win whenever the kit is present:
-      // they carry uploads, model switching, the permission control and real
-      // streaming, none of which a hand-built bubble list can offer. The renderer
-      // below stays for hosts that do not hand over the kit.
-      hostUi ? (0, import_react3.createElement)("div", { className: "ms-assist-host" }, (0, import_react3.createElement)(HostConversation, {
-        SessionProvider,
-        renderFactorySlot,
-        session: reference
-      })) : null,
-      // A panel that quietly shows someone else's conversation is worse than one
-      // that says it is sharing. This line appears only when the panel could not
-      // claim a session of its own.
-      hostUi && ownNotice ? (0, import_react3.createElement)("div", { className: "ms-assist-share" }, ownNotice) : null,
-      hostUi ? null : unavailable ? (0, import_react3.createElement)("div", { className: "ms-assist-note" }, unavailable) : null,
-      hostUi ? null : messages.length === 0 && !unavailable ? (0, import_react3.createElement)(
+      { className: "va-body" },
+      (0, import_react3.createElement)(WelcomeCard, {
+        disabled: sending || unavailable !== null || !sessionId,
+        onPick: (text) => {
+          void sendText(text);
+        }
+      }),
+      hostUi ? unavailable ? (0, import_react3.createElement)("div", { className: "va-note" }, unavailable) : ownError ? (0, import_react3.createElement)("div", { className: "va-note" }, ownError) : !reference || !ready ? (0, import_react3.createElement)("div", { className: "va-note" }, sessionId ? "\u6B63\u5728\u6253\u5F00\u52A9\u624B\u4F1A\u8BDD\u2026" : "\u6B63\u5728\u51C6\u5907\u52A9\u624B\u4F1A\u8BDD\u2026") : (0, import_react3.createElement)(
         "div",
-        { className: "ms-assist-note" },
-        "\u95EE\u5B83\u4EC0\u4E48\u90FD\u884C\uFF1A\u4ECA\u5929\u8BE5\u505A\u4EC0\u4E48\u3001\u8FD9\u6761\u7EBF\u7D22\u503C\u4E0D\u503C\u5F97\u62C6\u3001\u628A\u6211\u521A\u91C7\u7684\u4E1C\u897F\u5199\u6210\u9009\u9898\u3002",
-        (0, import_react3.createElement)("br"),
-        "\u5B83\u548C\u4F60\u5728\u5DE6\u4FA7\u770B\u5230\u7684\u662F\u540C\u4E00\u6279\u6570\u636E\u3002\u5B83\u8C03\u7528\u7684\u662F\u63D2\u4EF6\u81EA\u5DF1\u7684\u5DE5\u5177\uFF0C\u4E0D\u8D70\u53E6\u4E00\u5957\u903B\u8F91\u3002"
-      ) : null,
-      hostUi ? null : messages.map((message) => message.role === "tool" ? (0, import_react3.createElement)(
+        { className: "va-host", ref: hostRef },
+        (0, import_react3.createElement)(HostConversation, { SessionProvider, renderFactorySlot, session: reference })
+      ) : (0, import_react3.createElement)(
         "div",
-        { key: message.seq, className: "ms-assist-tool" },
-        (0, import_react3.createElement)("span", { "aria-hidden": "true" }, "\u2699"),
-        (0, import_react3.createElement)("span", null, message.text.replace(/^media_studio_/, ""))
-      ) : (0, import_react3.createElement)("div", {
-        key: message.seq,
-        className: `ms-assist-row ${message.role === "user" ? "is-user" : "is-bot"}`
-      }, (0, import_react3.createElement)("div", {
-        className: "ms-assist-bubble",
-        style: BUBBLE[message.role] ?? BUBBLE.assistant
-      }, message.text))),
-      hostUi || !running ? null : (0, import_react3.createElement)(
-        "div",
-        { className: "ms-assist-row is-bot" },
-        (0, import_react3.createElement)(
+        { className: "va-scroll", ref: scroller },
+        unavailable ? (0, import_react3.createElement)("div", { className: "va-note" }, unavailable) : messages.length === 0 ? (0, import_react3.createElement)("div", { className: "va-note" }, "\u52A9\u624B\u4F1A\u8BDD\u8FD8\u6CA1\u6709\u6D88\u606F\uFF0C\u70B9\u4E0A\u9762\u4EFB\u4E00\u53E5\u5F00\u573A\uFF0C\u6216\u5728\u4E0B\u9762\u8F93\u5165\u3002") : null,
+        messages.map((message) => message.role === "tool" ? (0, import_react3.createElement)(
           "div",
-          { className: "ms-assist-bubble", style: BUBBLE.assistant },
-          (0, import_react3.createElement)("span", { className: "ms-assist-pending" }, "\u6B63\u5728\u5904\u7406\u2026")
+          { key: message.seq, className: "va-tool" },
+          (0, import_react3.createElement)("span", { "aria-hidden": "true" }, "\u2699"),
+          (0, import_react3.createElement)("span", null, message.text.replace(/^media_studio_/, ""))
+        ) : (0, import_react3.createElement)("div", {
+          key: message.seq,
+          className: `va-row ${message.role === "user" ? "is-user" : "is-bot"}`
+        }, (0, import_react3.createElement)("div", { className: "va-bubble" }, message.text))),
+        !running ? null : (0, import_react3.createElement)(
+          "div",
+          { className: "va-row is-bot" },
+          (0, import_react3.createElement)("div", { className: "va-bubble" }, "\u6B63\u5728\u5904\u7406\u2026")
         )
       )
     ),
-    // The resize grip. A native CSS `resize: both` corner cannot report its own
-    // size back, so the window would jump on the next open; a handle that writes
-    // to state keeps one source of truth for where the box is and how big.
     (0, import_react3.createElement)("div", {
-      className: "ms-assist-resize",
+      className: "va-resize",
       "aria-hidden": "true",
       onMouseDown: beginResize,
       title: "\u62D6\u52A8\u53F3\u4E0B\u89D2\u8C03\u6574\u5927\u5C0F"
     }),
-    // The hand-built composer is rendered **only** when the host's own could not
-    // be. Both were showing at once after the embed landed, which put a second
-    // input box under the real one — the panel looked like it had two ways to
-    // send and the reader had to guess which worked.
     hostUi ? null : (0, import_react3.createElement)(
       "div",
-      { className: "ms-assist-compose" },
+      { className: "va-compose" },
       (0, import_react3.createElement)("textarea", {
-        className: "ms-assist-input",
+        className: "va-input",
         value: draft,
         rows: 3,
         placeholder: "\u8DDF\u5B83\u8BF4\u8981\u505A\u4EC0\u4E48\uFF0CEnter \u53D1\u9001\uFF0CShift+Enter \u6362\u884C",
@@ -1660,11 +1876,11 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
       }),
       (0, import_react3.createElement)(
         "div",
-        { className: "ms-assist-actions" },
-        (0, import_react3.createElement)("span", { className: "ms-assist-hint" }, unavailable ? "\u6682\u4E0D\u53EF\u7528" : "\u5B83\u4F1A\u76F4\u63A5\u6539\u6570\u636E\uFF0C\u6539\u5B8C\u544A\u8BC9\u4F60"),
+        { className: "va-actions" },
+        (0, import_react3.createElement)("span", { className: "va-hint" }, unavailable ? "\u6682\u4E0D\u53EF\u7528" : "\u5B83\u4F1A\u76F4\u63A5\u6539\u6570\u636E\uFF0C\u6539\u5B8C\u544A\u8BC9\u4F60"),
         (0, import_react3.createElement)("button", {
           type: "button",
-          className: "ms-assist-send",
+          className: "va-send",
           onClick: send,
           disabled: sending || unavailable !== null || draft.trim() === ""
         }, sending ? "\u53D1\u9001\u4E2D" : "\u53D1\u9001")
@@ -1673,151 +1889,108 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
   );
 }
 var ASSIST_CSS = `
-/* The plugin's tokens are declared on the studio page's root element, and the
-   overlay lives outside that element. Every theme variable below therefore had
-   no value here: the drawer and the launcher came out with a transparent
-   background and invisible hairlines. The panel carries its own copy of the
-   mapping, scoped to its two roots. Host tokens are global, so this needs no
-   knowledge of the page. */
-.ms-assist, .ms-assist-launch {
-  --gh-surface: var(--dsw-alias-bg-layer-2);
-  --gh-wash: var(--dsw-alias-interactive-bg-hover);
-  --gh-fill: var(--dsw-alias-interactive-bg-active);
-  --gh-hover: var(--gh-wash);
-  --gh-ink: var(--dsw-alias-label-primary);
-  --gh-ink-2: var(--dsw-alias-label-secondary);
-  --gh-ink-3: var(--dsw-alias-label-tertiary);
-  --gh-line: var(--dsw-alias-border-l1);
-  --gh-line-soft: var(--dsw-alias-border-l2);
-  --gh-line-strong: var(--dsw-alias-border-l2);
-  --gh-accent: var(--dsw-alias-link);
-  --gh-on-accent: var(--dsw-alias-label-on-color);
-  --gh-ok: var(--dsw-alias-state-success-primary);
-  --gh-mint-soft: var(--dsw-alias-interactive-bg-hover);
-  --gh-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --gh-ease: cubic-bezier(.4, 0, .2, 1);
-  --gh-shadow: var(--dsw-elevation-soft);
-  --gh-shadow-hover: var(--dsw-elevation-prominent);
-  --gh-radius-card: var(--dsw-radius-lg);
-  --gh-radius-input: var(--dsw-radius-md);
+.va-launch, .va-panel {
+  --va-bg: var(--dsw-alias-bg-layer-2, #ffffff);
+  --va-bg-soft: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08));
+  --va-ink: var(--dsw-alias-label-primary, #1f2328);
+  --va-ink-2: var(--dsw-alias-label-secondary, #57606a);
+  --va-ink-3: var(--dsw-alias-label-tertiary, #8b949e);
+  --va-line: var(--dsw-alias-border-l1, rgba(127,127,127,.26));
+  --va-line-soft: var(--dsw-alias-border-l2, rgba(127,127,127,.15));
+  --va-accent: var(--dsw-alias-link, #2563eb);
+  --va-on-accent: var(--dsw-alias-label-on-color, #ffffff);
+  --va-ok: var(--dsw-alias-state-success-primary, #16a34a);
+  --va-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --va-radius: var(--dsw-radius-lg, 14px);
+  --va-radius-sm: var(--dsw-radius-md, 10px);
 }
-
-/* The host's overlay layer is click-through: the layer itself ignores pointer
-   events so it never blocks the app behind it, and each entry opts back in.
-   Without this the button draws but cannot be pressed, and the drawer would let
-   every click fall through to the page underneath. */
-.ms-assist-launch {
-  position: fixed; right: 24px; bottom: 24px; z-index: 70;
-  pointer-events: auto;
-  display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 15px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--gh-line);
-  background-color: var(--gh-surface); color: var(--gh-ink);
-  font: inherit; font-size: 13px; font-weight: 600;
-  box-shadow: var(--gh-shadow);
-  transition: transform 120ms var(--gh-ease), box-shadow 120ms var(--gh-ease);
+.va-launch {
+  position: fixed; right: 24px; bottom: 24px; z-index: 905; pointer-events: auto;
+  display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px;
+  border-radius: 999px; border: 1px solid var(--va-line);
+  background: var(--va-bg); color: var(--va-ink);
+  font-family: var(--va-font); font-size: 13px; font-weight: 600; line-height: 1;
+  cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+  transition: transform 120ms ease, box-shadow 120ms ease;
 }
-.ms-assist-launch:hover { transform: translateY(-2px); box-shadow: var(--gh-shadow-hover); }
-
-.ms-assist {
-  position: fixed; z-index: 70;
-  pointer-events: auto;
-  /* Without this the width written by the resize handle counts content only,
-     and the 1px border adds 2px on top: the window stops 2px short of the
-     floor it was given, and the clamp keeps correcting for a gap it cannot
-     see. The inline style on the element is what actually wins \u2014 this line is
-     the documented intent, not the mechanism. */
-  box-sizing: border-box;
-  display: flex; flex-direction: column;
-  min-width: 320px; min-height: 260px;
-  background-color: var(--gh-surface);
-  border: 1px solid var(--gh-line);
-  border-radius: var(--gh-radius-card);
-  box-shadow: var(--gh-shadow-hover);
-  font-family: var(--gh-font);
-  color: var(--gh-ink);
-  /* The box position comes from state, which drives left/top/width/height
-     inline; no transition, because a transition turns a drag into a rubber
-     band that lags behind the cursor. */
-  overflow: hidden;
+.va-launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.24); }
+.va-launch:focus-visible { outline: 2px solid var(--va-accent); outline-offset: 2px; }
+.va-panel {
+  position: fixed; z-index: 905; pointer-events: auto; box-sizing: border-box;
+  display: flex; flex-direction: column; min-width: 384px; min-height: 432px;
+  background: var(--va-bg); border: 1px solid var(--va-line);
+  border-radius: var(--va-radius); box-shadow: 0 18px 56px rgba(0,0,0,.28);
+  font-family: var(--va-font); color: var(--va-ink); overflow: hidden;
 }
-
-.ms-assist-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 14px; border-bottom: 1px solid var(--gh-line-soft);
-  cursor: move; user-select: none;
-  flex: none;
+.va-head {
+  display: flex; align-items: center; gap: 8px; padding: 11px 12px;
+  border-bottom: 1px solid var(--va-line-soft); flex: none; min-width: 0;
+  cursor: move; user-select: none; background: var(--va-bg);
 }
-.ms-assist-grip { color: var(--gh-ink-4); letter-spacing: -2px; flex: none; }
-.ms-assist-share {
-  margin: 0 14px 8px; padding: 7px 11px; border-radius: var(--gh-radius-input);
-  background-color: var(--gh-wash); color: var(--gh-ink-2);
-  font-size: 12px; line-height: 1.6;
+.va-icon { display: block; flex: none; }
+.va-head-title { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.va-head-sub { font-size: 11px; color: var(--va-ink-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-head-fill { flex: 1; min-width: 4px; }
+.va-head-btn {
+  border: 1px solid transparent; background: none; color: var(--va-ink-2);
+  font-family: inherit; font-size: 12px; line-height: 1.2; padding: 5px 8px;
+  border-radius: 999px; cursor: pointer; white-space: nowrap;
 }
-.ms-assist-host { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ms-assist-resize {
-  position: absolute; right: 0; bottom: 0; width: 16px; height: 16px;
-  cursor: nwse-resize; z-index: 2;
-  background: linear-gradient(135deg, transparent 50%, var(--gh-line-strong) 50%);
-  opacity: .55;
+.va-head-btn:hover { background: var(--va-bg-soft); color: var(--va-ink); }
+.va-head-btn:disabled { opacity: .5; cursor: default; }
+.va-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--va-ink-3); flex: none; }
+.va-dot.is-live { background: var(--va-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--va-ok) 18%, transparent); }
+.va-body {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 12px;
+  display: flex; flex-direction: column; gap: 8px;
 }
-.ms-assist-resize:hover { opacity: 1; }
-.ms-assist-sub { font-size: 11.5px; color: var(--gh-ink-3); margin-top: 3px; }
-.ms-assist-dot {
-  width: 7px; height: 7px; border-radius: 50%;
-  background-color: var(--gh-line-strong);
+.va-welcome {
+  border: 1px solid var(--va-line-soft); background: var(--va-bg-soft);
+  border-radius: var(--va-radius-sm); padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 5px; flex: none;
 }
-.ms-assist-dot.is-live { background-color: var(--gh-ok); box-shadow: 0 0 0 3px var(--gh-mint-soft); }
-.ms-assist-ghost {
-  border: 1px solid transparent; background: none; color: var(--gh-ink-2);
-  font: inherit; font-size: 12px; padding: 5px 9px; border-radius: 999px; cursor: pointer;
+.va-welcome-title { font-size: 12.5px; font-weight: 700; color: var(--va-ink); }
+.va-welcome-text { font-size: 11.5px; line-height: 1.5; color: var(--va-ink-2); }
+.va-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.va-chip {
+  border: 1px solid var(--va-line-soft); background: var(--va-bg); color: var(--va-ink-2);
+  font-family: inherit; font-size: 11.5px; line-height: 1.35; padding: 4px 8px;
+  border-radius: 999px; cursor: pointer; text-align: left;
 }
-.ms-assist-ghost:hover { background-color: var(--gh-hover); color: var(--gh-ink); }
-
-.ms-assist-body {
-  flex: 1; min-height: 0; overflow-y: auto;
-  padding: 16px; display: flex; flex-direction: column; gap: 10px;
-}
-.ms-assist-note {
-  font-size: 13px; line-height: 1.75; color: var(--gh-ink-2);
-  background-color: var(--gh-wash); border-radius: var(--gh-radius-card);
-  padding: 12px 14px;
-}
-.ms-assist-row { display: flex; }
-.ms-assist-row.is-user { justify-content: flex-end; }
-.ms-assist-bubble {
-  max-width: 88%; padding: 9px 13px; border-radius: 13px;
-  font-size: 13.5px; line-height: 1.7;
-  white-space: pre-wrap; word-break: break-word;
-}
-.ms-assist-pending { color: var(--gh-ink-3); }
-.ms-assist-tool {
-  align-self: flex-start;
-  display: inline-flex; align-items: center; gap: 5px;
-  font-size: 11.5px; color: var(--gh-ink-3);
-  background-color: var(--gh-wash); border-radius: 999px;
-  padding: 3px 9px;
-}
-
-.ms-assist-compose { border-top: 1px solid var(--gh-line-soft); padding: 12px 14px 14px; }
-.ms-assist-input {
-  width: 100%; box-sizing: border-box; resize: none;
-  padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.6;
-  color: var(--gh-ink); background-color: var(--gh-wash);
-  border: 1px solid var(--gh-line); border-radius: var(--gh-radius-input);
-}
-.ms-assist-input:focus { outline: 2px solid var(--gh-accent); outline-offset: -1px; }
-.ms-assist-actions { display: flex; align-items: center; gap: 10px; margin-top: 9px; }
-.ms-assist-hint { font-size: 11.5px; color: var(--gh-ink-3); }
-.ms-assist-send {
-  margin-left: auto; border: none; cursor: pointer;
-  padding: 8px 18px; border-radius: var(--gh-radius-input);
-  font: inherit; font-size: 13px; font-weight: 600;
-  background-color: var(--gh-accent); color: var(--gh-on-accent);
-  transition: transform 120ms var(--gh-ease);
-}
-.ms-assist-send:hover:not(:disabled) { transform: translateY(-1px); }
-.ms-assist-send:disabled { opacity: .5; cursor: not-allowed; }
+.va-chip:hover { border-color: var(--va-accent); color: var(--va-accent); }
+.va-chip:disabled { opacity: .5; cursor: default; }
+.va-host { flex: 1 1 0; min-height: 140px; display: flex; flex-direction: column; overflow: hidden; }
+.va-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; padding: 2px; }
+.va-note { font-size: 12.5px; line-height: 1.7; color: var(--va-ink-2); background: var(--va-bg-soft); border-radius: var(--va-radius-sm); padding: 10px 12px; }
+.va-row { display: flex; }
+.va-row.is-user { justify-content: flex-end; }
+.va-bubble { max-width: 88%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; background: var(--va-bg-soft); color: var(--va-ink); }
+.va-row.is-user .va-bubble { background: color-mix(in srgb, var(--va-accent) 14%, var(--va-bg)); }
+.va-tool { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--va-ink-3); background: var(--va-bg-soft); border-radius: 999px; padding: 3px 9px; }
+.va-history { position: absolute; top: 56px; right: 10px; left: 10px; z-index: 8;
+  max-height: 62%; overflow-y: auto; background: var(--va-bg); border: 1px solid var(--va-line);
+  border-radius: var(--va-radius-sm); box-shadow: 0 14px 36px rgba(0,0,0,.24);
+  padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.va-history-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px;
+  font-size: 11.5px; font-weight: 700; color: var(--va-ink-2); }
+.va-history-head span { flex: 1; min-width: 0; }
+.va-history-item { display: flex; flex-direction: column; gap: 2px; align-items: stretch;
+  text-align: left; width: 100%; border: 1px solid transparent; background: none;
+  color: var(--va-ink); font-family: inherit; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+.va-history-item:hover { background: var(--va-bg-soft); }
+.va-history-item.is-current { border-color: var(--va-accent); background: var(--va-bg-soft); }
+.va-history-title { font-size: 12px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.va-history-meta { font-size: 10.5px; color: var(--va-ink-3); }
+.va-history-empty { font-size: 11.5px; color: var(--va-ink-3); padding: 8px 6px; }
+.va-compose { border-top: 1px solid var(--va-line-soft); padding: 10px 12px 12px; flex: none; }
+.va-input { width: 100%; resize: none; padding: 9px 11px; font-family: inherit; font-size: 13px; line-height: 1.55; color: var(--va-ink); background: var(--va-bg-soft); border: 1px solid var(--va-line); border-radius: var(--va-radius-sm); }
+.va-input:focus { outline: 2px solid var(--va-accent); outline-offset: -1px; }
+.va-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.va-hint { font-size: 11px; color: var(--va-ink-3); }
+.va-send { margin-left: auto; border: none; cursor: pointer; padding: 7px 16px; border-radius: var(--va-radius-sm); font-family: inherit; font-size: 12.5px; font-weight: 600; background: var(--va-accent); color: var(--va-on-accent); }
+.va-send:disabled { opacity: .5; cursor: not-allowed; }
+.va-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; z-index: 3; background: linear-gradient(135deg, transparent 50%, var(--va-line) 50%); opacity: .7; }
+.va-resize:hover { opacity: 1; }
 `;
 
 // client/pages/account.js
@@ -3206,7 +3379,7 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
       (0, import_react8.createElement)("span", { className: "ms-spacer" }),
       (0, import_react8.createElement)(Button, { small: true, variant: "danger", onClick: removeTeardown }, "\u5220\u9664")
     ),
-    current && draft ? (0, import_react8.createElement)(
+    current ? draft ? (0, import_react8.createElement)(
       "div",
       { style: { display: "flex", gap: 12, alignItems: "flex-start" } },
       (0, import_react8.createElement)(
@@ -3267,7 +3440,7 @@ function TeardownPage({ state, reload, toast, focus, go: go2 }) {
           )
         ) : null
       )
-    ) : null,
+    ) : (0, import_react8.createElement)(Card, null, (0, import_react8.createElement)(Empty, null, "\u6B63\u5728\u8BFB\u8FD9\u6761\u62C6\u89E3\u7684\u8349\u7A3F\u2026")) : null,
     splitOpen && current ? (0, import_react8.createElement)(SplitDialog, {
       accountId,
       teardownId: current.id,
@@ -4914,7 +5087,7 @@ function TodayPage({ state, reload, toast, go: go2 }) {
       (0, import_react13.createElement)(
         "div",
         { className: "ms-grid three", style: { marginBottom: 16 } },
-        (0, import_react13.createElement)(Stat, { label: "\u5728\u5236\u54C1", value: String(total), foot: "\u516D\u6B65\u91CC\u8FD8\u6CA1\u8D70\u5B8C\u7684" }),
+        (0, import_react13.createElement)(Stat, { label: "\u5728\u5236\u54C1", value: String(total), foot: "\u516B\u6B65\u91CC\u8FD8\u6CA1\u8D70\u5B8C\u7684" }),
         (0, import_react13.createElement)(Stat, {
           label: "\u6700\u8BE5\u52A8\u624B\u7684\u4E00\u6B65",
           value: bottleneck ? bottleneck.step.label : "\u2014",
@@ -6423,14 +6596,8 @@ var NAV = [
   {
     section: "\u600E\u4E48\u7528",
     items: [
-      { id: "loop", label: "\u95ED\u73AF", glyph: "\u25CD" }
-    ]
-  },
-  {
-    section: "\u73B0\u5728",
-    items: [
-      { id: "today", label: "\u4ECA\u65E5", glyph: "\u25CE" },
-      { id: "calendar", label: "\u6392\u4EA7", glyph: "\u25A6" }
+      { id: "loop", label: "\u95ED\u73AF", glyph: "\u25CD" },
+      { id: "today", label: "\u4ECA\u65E5", glyph: "\u25CE" }
     ]
   },
   {
@@ -6447,6 +6614,7 @@ var NAV = [
     items: [
       { id: "drafts", label: "\u5DE5\u5355", glyph: "\u270E", count: "drafts" },
       { id: "packages", label: "\u53D1\u5E03\u5305", glyph: "\u25A6", count: "packages" },
+      { id: "calendar", label: "\u6392\u4EA7", glyph: "\u25A4" },
       { id: "review", label: "\u590D\u76D8", glyph: "\u25D4", count: "publishes" }
     ]
   },
@@ -6735,6 +6903,6 @@ function apply(ctx) {
   ));
   if (typeof dispose === "function") ctx.effect(() => dispose, "dsh-vyra-media-studio: sidebar entry");
 }
-var inject = ["slots"];
+var inject = ["slots", "sessions"];
 
 return module.exports}})

@@ -76,6 +76,7 @@ export function createState({ dataDir }) {
     collect: join(dataDir, 'collect-state.json'),
     relevance: join(dataDir, 'relevance-cache.json'),
     itemOverrides: join(dataDir, 'item-overrides.json'),
+    assistant: join(dataDir, 'assistant.json'),
   }
 
   const read = (key, fallback) => readJson(files[key], fallback)
@@ -112,6 +113,16 @@ export function createState({ dataDir }) {
       added: value.added || {},
       updatedAt: new Date().toISOString(),
     }),
+    /** 问 AI 浮窗绑定的 DSH 会话，以及面板当前选中的研究对象。 */
+    assistant: () => read('assistant', { sessionId: '', context: null }),
+    saveAssistant: (value) => {
+      const prev = readJson(files.assistant, { sessionId: '', context: null })
+      writeJson(files.assistant, {
+        ...prev,
+        ...(value && typeof value === 'object' ? value : {}),
+        updatedAt: new Date().toISOString(),
+      })
+    },
   }
 }
 

@@ -38,27 +38,21 @@ import { LoopPage } from './pages/loop.js'
 /**
  * The navigation, grouped the way the workflow actually runs.
  *
- * A glyph in front of each label is not decoration: the workflow is long, and
- * "采集 → 拆解 → 研究 → 选题 → 加工 → 发布 → 复盘" is easier to remember as a
- * shape than as a list of nouns.
+ * The menu follows the eight-step loop the 闭环 page teaches: 账号画像 → 发现 →
+ * 拆解 → 研究 → 选题 → 工单 → 发布包 → 排产 → 复盘. 排产 is 发布 — it was listed
+ * up top next to 今日 before this order was written, which read as a second
+ * dashboard rather than the last step of the line.
  *
- * The groups are the two halves of the loop: **输入** takes things in and turns
- * them into a decision, **产出** turns the decision into something shipped, and
- * **底座** is what both stand on. 研究 sits between them because it is the edge
- * that makes the loop a loop rather than a line.
+ * 资产库 and 采集设置 sit under 底座: they are not steps you walk every time,
+ * they are where the reusable parts and the outside world are configured.
+ * 回收站 is the bin and stays at the very bottom.
  */
 const NAV = [
   {
     section: '怎么用',
     items: [
       { id: 'loop', label: '闭环', glyph: '◍' },
-    ],
-  },
-  {
-    section: '现在',
-    items: [
       { id: 'today', label: '今日', glyph: '◎' },
-      { id: 'calendar', label: '排产', glyph: '▦' },
     ],
   },
   {
@@ -75,6 +69,7 @@ const NAV = [
     items: [
       { id: 'drafts', label: '工单', glyph: '✎', count: 'drafts' },
       { id: 'packages', label: '发布包', glyph: '▦', count: 'packages' },
+      { id: 'calendar', label: '排产', glyph: '▤' },
       { id: 'review', label: '复盘', glyph: '◔', count: 'publishes' },
     ],
   },
