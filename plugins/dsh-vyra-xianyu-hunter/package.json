@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-xianyu-hunter",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "闲鱼猎手：卖家视角的选品情报面板。AI 拆词搜索、相关性筛选、机会洞察，并从真实高想要商品仿写标题与介绍。只读研究，不发布。",
   "keywords": [
     "dsh",
@@ -30,7 +30,9 @@
   },
   "files": [
     "lib",
-    "collector",
+    "collector/collect.py",
+    "collector/relevance.py",
+    "collector/search_test.py",
     "icon.svg",
     "cordis.patch.yml",
     "README.md",

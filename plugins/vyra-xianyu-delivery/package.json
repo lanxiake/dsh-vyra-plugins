@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-xianyu-delivery",
-  "version": "0.11.12",
+  "version": "0.11.13",
   "icon": "./icon.svg",
   "type": "module",
   "description": "闲鱼虚拟商品自动客服：实时监听买家消息，自动发货，并用 DSH agent + 技能回答买家问题",
@@ -13,7 +13,7 @@
     "index.js",
     "client.js",
     "lib",
-    "vendor",
+    "vendor/worker.py",
     "assets/qq-group.png",
     "icon.svg",
     "cordis.patch.yml",
