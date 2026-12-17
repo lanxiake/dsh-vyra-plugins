@@ -1264,6 +1264,17 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 管家浮窗改用真实 DSH 会话与闲鱼管家预设；
+        // 三个助手统一右下角浮窗（可拖拽缩放、历史会话与重启恢复）。
+        '0.11.12': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         '0.11.11': {
           publishTimestamp: 1796688000,
           source: {
@@ -3613,6 +3624,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— 助手浮窗接入真实 DSH 会话：历史会话浏览、
+        // 继续上次会话、跨重启恢复，统一右下角可拖拽缩放的浮窗形态。
+        '0.3.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         '0.2.2': {
           // 2026-12-10 00:00 UTC —— Agent Reach 桥接重做 + 起草助手面板。
           publishTimestamp: 1796860800,
@@ -4218,6 +4240,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— AI 助手改用真实 DSH 会话并支持历史恢复；
+        // 移除深度研究；新增多账号扫码登录、账号管理与轮换防风控。
+        '0.5.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         '0.4.0': {
           // 2026-12-11 02:45 UTC —— 方案改为从真实高想要商品仿写；
           // 采集器补抓详情页完整描述；AI 拆词加预览勾选。

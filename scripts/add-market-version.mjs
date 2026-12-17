@@ -45,19 +45,14 @@ if (!/^[0-9a-f]{40}$/.test(commit ?? '')) {
  * `pkg` = `package.json` 里的 `name`（也就是索引里的名字）；
  * `dir` = 插件目录（安装源里的 `path`）。
  *
- * `publishTimestamp` 用 2026-12-08 00:00 UTC —— 与既有条目同一个口径（"这一版切出来的那天"）。
+ * `publishTimestamp` 用 2026-12-17 00:00 UTC —— 与既有条目同一个口径（"这一版切出来的那天"）。
  * 用固定值而不是 `Date.now()`：同一批发布应当有同一个时间戳，重建索引才会字节一致。
  */
-const PUBLISH_TS = 1796688000
+const PUBLISH_TS = 1797465600
 const TARGETS = [
-  { pkg: 'dsh-expert-orchestrator', dir: 'plugins/dsh-expert-orchestrator', version: '2.14.3' },
-  { pkg: 'dsh-vyra-agent-team', dir: 'plugins/dsh-vyra-agent-team', version: '0.2.0' },
-  { pkg: 'dsh-vyra-dsh-console', dir: 'plugins/vyra-dsh-console', version: '0.4.2' },
-  { pkg: 'dsh-vyra-file-manager', dir: 'plugins/vyra-file-manager', version: '0.5.2' },
-  { pkg: 'dsh-vyra-free-theme', dir: 'plugins/vyra-free-theme', version: '0.2.0' },
-  { pkg: 'dsh-vyra-screen-recorder', dir: 'plugins/vyra-screen-recorder', version: '0.5.1' },
-  { pkg: 'dsh-vyra-skill-mcp-manager', dir: 'plugins/vyra-skill-mcp-manager', version: '1.5.1' },
-  { pkg: 'dsh-vyra-xianyu-delivery', dir: 'plugins/vyra-xianyu-delivery', version: '0.11.11' },
+  { pkg: 'dsh-vyra-xianyu-hunter', dir: 'plugins/dsh-vyra-xianyu-hunter', version: '0.5.0' },
+  { pkg: 'dsh-vyra-media-studio', dir: 'plugins/vyra-media-studio', version: '0.3.0' },
+  { pkg: 'dsh-vyra-xianyu-delivery', dir: 'plugins/vyra-xianyu-delivery', version: '0.11.12' },
 ]
 
 let text = readFileSync(file, 'utf8')

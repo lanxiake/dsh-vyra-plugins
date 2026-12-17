@@ -1191,6 +1191,16 @@
       },
       "versions": [
         {
+          "version": "0.11.12",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "e04ef0206e762d14cfab16f702e23ca0e06a5913",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
+        {
           "version": "0.11.11",
           "publishTimestamp": 1796688000,
           "source": {
@@ -3471,6 +3481,19 @@
       },
       "versions": [
         {
+          "version": "0.3.0",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "e04ef0206e762d14cfab16f702e23ca0e06a5913",
+            "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
+        {
           "version": "0.2.2",
           "publishTimestamp": 1796860800,
           "source": {
@@ -4131,6 +4154,16 @@
         "directory": "plugins/dsh-vyra-xianyu-hunter"
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "e04ef0206e762d14cfab16f702e23ca0e06a5913",
+            "path": "plugins/dsh-vyra-xianyu-hunter"
+          }
+        },
         {
           "version": "0.4.0",
           "publishTimestamp": 1796966700,
