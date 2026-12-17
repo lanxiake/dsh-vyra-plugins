@@ -1,6 +1,6 @@
 # dsh-vyra-plugin-market · 插件市场
 
-**左侧栏里的插件市场，同时也是插件页的一个标签页。** 苹果式卡片、多源聚合、批量安装。
+**左侧栏里的插件市场，同时也是插件页的一个标签页。** Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，苹果式卡片展示 star 与 npm 下载量，支持批量安装、更新、卸载、启停，附带 `vyra-market` CLI。
 
 ## 它解决什么问题
 
