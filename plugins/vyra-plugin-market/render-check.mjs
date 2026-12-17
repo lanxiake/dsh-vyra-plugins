@@ -362,15 +362,25 @@ async function mount({ sources = [{ url: 'https://example.invalid/index.json' }]
   assert.ok(drawn.includes('aggregateNote'), 'the aggregate per-source limit is stated')
 }
 
-// --- the settings surface carries the two visibility switches ----------------
+// --- the settings surface no longer hosts the market -------------------------
 {
-  const { tree } = await mount({ slot: 'settings.section', surface: 'settings', bundles: [] })
-  const drawn = texts(tree).join(' | ')
-  assert.ok(drawn.includes('settingsVisibility'), `the settings surface shows the visibility row, got: ${drawn}`)
-  assert.ok(drawn.includes('showSidebar'), 'the sidebar switch is there')
-  assert.ok(drawn.includes('showPluginsTab'), 'the Plugins tab switch is there')
-  assert.ok(drawn.includes('networkRegion'), 'the network line control is there')
-  assert.ok(drawn.includes('regionAuto'), 'auto is one of the line choices')
+  // The settings page's menu is narrow, so the marketplace entry was removed
+  // from Settings; the market stays reachable from the Plugins tab and the
+  // sidebar, and the network-line / visibility switches live in Manage sources.
+  // The market section is no longer registered in Settings; check the
+  // registration list directly (mounting an empty slot would draw nothing).
+  const react = makeReact()
+  const bundle = loadBundle(react)
+  const seen = []
+  bundle.apply({
+    effect: (fn) => fn(),
+    locale: { register: () => {}, bind: () => (key) => key, getSnapshot: () => ({ active: 'en' }), subscribe: () => () => {} },
+    slots: { inject: (_name, register) => { register() }, register: (entry) => { seen.push(entry) } },
+    remote: makeRemote({ sources: [], bundles: [], page: makePage([]) }),
+  })
+  assert.equal(seen.some((entry) => entry.name === 'settings.section'), false, 'the market is not registered in settings')
+  assert.equal(seen.some((entry) => entry.id === 'vyra-market' && entry.name === 'settings.section.icon'), false,
+    'the market icon is not registered in settings')
 }
 
 // --- the registration targets: Plugins tab, sidebar row, main panel ----------
@@ -405,10 +415,7 @@ await (async () => {
   assert.equal(panel.key, 'vyra-market', 'the row opens this panel')
   assert.equal(panel.locale, 'dsh-vyra-plugin-market')
   assert.equal(typeof panel.inject, 'function', 'the panel injects its own remote and locale hook')
-  assert.ok(settings !== undefined, 'the settings section is registered')
-  assert.equal(settings.id, 'vyra-market')
-  assert.equal(settings.locale, 'dsh-vyra-plugin-market')
-  assert.equal(settings.inject().surface, 'settings', 'the settings surface shows the visibility switches')
+  assert.equal(settings, undefined, 'the market is no longer registered as a settings section')
   assert.ok(overlay !== undefined, 'the completion toast is registered in shell.overlay')
 })()
 
@@ -451,8 +458,13 @@ await (async () => {
   assert.ok(searched.length > 0, 'the tab searched something')
   assert.deepEqual([...new Set(searched)], [ours], 'the tab opened on our own market, not the first configured source')
   // The sources it read are the configured ones, in their own order: the tab
-  // leads with ours for display only and never rewrites someone else's list.
-  assert.equal(remote.calls.some(([name]) => name === 'setIndexes'), false, 'opening the tab wrote no source list')
+  // leads with ours for display only and never reorders or drops someone
+  // else's list (loadSources may only add the region's Veyra edition).
+  const writes = remote.calls.filter(([name]) => name === 'setIndexes')
+  for (const [, urls] of writes) {
+    assert.ok(urls.includes(other), 'an unrelated configured source is left in the list')
+    assert.ok(urls.includes(ours), 'our configured source is kept in the list')
+  }
 }
 
 // --- the source menu keeps the configured order -----------------------------

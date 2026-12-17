@@ -674,6 +674,73 @@ assert.equal(region.snapshot().active, 'domestic')
   )
 }
 
+// --- perform: a refused updateBundle falls back to remove + install --------
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async (name, version, options) => {
+        calls.push(['updateBundle', name, version, options])
+        return {
+          ok: true,
+          value: {
+            from: '0.9.0', to: version, step: 'check',
+            result: { changed: false, application: 'failed', error: { code: 'invalid-spec', diagnostic: `${name} is not a version newer than the installed 1.0.0` } },
+          },
+        }
+      },
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec, options) => {
+        calls.push(['installBundle', spec, options])
+        return { ok: true, value: { application: 'applied' } }
+      },
+      listBundles: async () => ({ ok: true, value: [{ name: 'upd', enabled: true, removable: true, version: '1.0.0' }] }),
+    },
+  }
+  const order = {
+    action: 'update', entry: { name: 'upd' }, version: { version: '1.1.0', install: { spec: 'upd@1.1.0' } },
+    bundle: { name: 'upd', version: '1.0.0', source: 'upd@1.0.0' },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.deepEqual(calls.map(([name]) => name), ['updateBundle', 'removeBundle', 'installBundle'], 'a refused update falls back to remove + install')
+  assert.equal(calls[2][1], 'upd@1.1.0', 'the fallback installs the target spec')
+  assert.equal(runner.get().outcome.ok, 1, 'the fallback reports success')
+}
+
+// --- perform: a fallback that cannot install restores the old spec ---------
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async () => ({
+        ok: true,
+        value: { from: '0.9.0', to: '1.1.0', step: 'check', result: { changed: false, application: 'failed', error: { code: 'invalid-spec', diagnostic: 'not in the repository directory' } } },
+      }),
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec) => {
+        calls.push(['installBundle', spec])
+        return spec === 'upd@1.1.0'
+          ? { ok: true, value: { application: 'failed', error: { diagnostic: 'ERR_PNPM_FETCH_404' }, packageResult: { output: 'fetch failed' } } }
+          : { ok: true, value: { application: 'applied' } }
+      },
+      listBundles: async () => ({ ok: true, value: [] }),
+    },
+  }
+  const order = {
+    action: 'update', entry: { name: 'upd' }, version: { version: '1.1.0', install: { spec: 'upd@1.1.0' } },
+    bundle: { name: 'upd', version: '1.0.0', source: 'upd@1.0.0' },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.deepEqual(calls.map(([name, spec]) => `${name}:${spec ?? ''}`), [
+    'removeBundle:upd', 'installBundle:upd@1.1.0', 'installBundle:upd@1.0.0',
+  ], 'a failed fallback re-installs the previous spec')
+  assert.equal(runner.get().outcome.failed, 1, 'the failure is still reported')
+}
+
 // --- the inlined workbench layer is the module's behaviour --------------------
 {
   // `client.js` cannot import `workbench/*.mjs` (the Host evaluates the bundle
