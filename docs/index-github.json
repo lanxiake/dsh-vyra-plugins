@@ -1191,6 +1191,16 @@
       },
       "versions": [
         {
+          "version": "0.11.13",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "d793eaff4f3c634a078d8cb6a48976b3efa422f0",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
+        {
           "version": "0.11.12",
           "publishTimestamp": 1797465600,
           "source": {
@@ -1939,6 +1949,16 @@
         "directory": "plugins/vyra-plugin-market"
       },
       "versions": [
+        {
+          "version": "0.7.9",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "d793eaff4f3c634a078d8cb6a48976b3efa422f0",
+            "path": "plugins/vyra-plugin-market"
+          }
+        },
         {
           "version": "0.7.8",
           "publishTimestamp": 1796458800,
@@ -3481,6 +3501,19 @@
       },
       "versions": [
         {
+          "version": "0.4.0",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "d793eaff4f3c634a078d8cb6a48976b3efa422f0",
+            "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
+        {
           "version": "0.3.0",
           "publishTimestamp": 1797465600,
           "source": {
@@ -4154,6 +4187,16 @@
         "directory": "plugins/dsh-vyra-xianyu-hunter"
       },
       "versions": [
+        {
+          "version": "0.5.1",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "d793eaff4f3c634a078d8cb6a48976b3efa422f0",
+            "path": "plugins/dsh-vyra-xianyu-hunter"
+          }
+        },
         {
           "version": "0.5.0",
           "publishTimestamp": 1797465600,

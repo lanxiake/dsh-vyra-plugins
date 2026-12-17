@@ -1264,6 +1264,16 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
+        '0.11.13': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 2026-12-17 00:00 UTC —— 管家浮窗改用真实 DSH 会话与闲鱼管家预设；
         // 三个助手统一右下角浮窗（可拖拽缩放、历史会话与重启恢复）。
         '0.11.12': {
@@ -2049,6 +2059,16 @@ export const manifest: MarketManifest = {
       },
       icon: PLUGIN_MARKET_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 包内容与 0.7.8 之后的 CLI 修复对齐，发布到 npm。
+        '0.7.9': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
         // 0.7.8 points the two jsDelivr fallbacks at a fixed commit instead of
         // @master. Measured on 2026-12-05: @master still served the previous
         // index (30 plugins, xianyu 0.11.1, no dsh-vyra-agent-team) while the
@@ -3624,6 +3644,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— npm 发布整理：补上根 client.js；内容同 0.3.0。
+        '0.4.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         // 2026-12-17 00:00 UTC —— 助手浮窗接入真实 DSH 会话：历史会话浏览、
         // 继续上次会话、跨重启恢复，统一右下角可拖拽缩放的浮窗形态。
         '0.3.0': {
@@ -4240,6 +4270,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
+        '0.5.1': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         // 2026-12-17 00:00 UTC —— AI 助手改用真实 DSH 会话并支持历史恢复；
         // 移除深度研究；新增多账号扫码登录、账号管理与轮换防风控。
         '0.5.0': {

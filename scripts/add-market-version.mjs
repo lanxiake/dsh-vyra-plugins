@@ -50,9 +50,10 @@ if (!/^[0-9a-f]{40}$/.test(commit ?? '')) {
  */
 const PUBLISH_TS = 1797465600
 const TARGETS = [
-  { pkg: 'dsh-vyra-xianyu-hunter', dir: 'plugins/dsh-vyra-xianyu-hunter', version: '0.5.0' },
-  { pkg: 'dsh-vyra-media-studio', dir: 'plugins/vyra-media-studio', version: '0.3.0' },
-  { pkg: 'dsh-vyra-xianyu-delivery', dir: 'plugins/vyra-xianyu-delivery', version: '0.11.12' },
+  { pkg: 'dsh-vyra-plugin-market', dir: 'plugins/vyra-plugin-market', version: '0.7.9' },
+  { pkg: 'dsh-vyra-xianyu-hunter', dir: 'plugins/dsh-vyra-xianyu-hunter', version: '0.5.1' },
+  { pkg: 'dsh-vyra-media-studio', dir: 'plugins/vyra-media-studio', version: '0.4.0' },
+  { pkg: 'dsh-vyra-xianyu-delivery', dir: 'plugins/vyra-xianyu-delivery', version: '0.11.13' },
 ]
 
 let text = readFileSync(file, 'utf8')
