@@ -1264,6 +1264,16 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：多账号、闲鱼管家浮窗与最新面板功能。
+        '0.11.14': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
         '0.11.13': {
           publishTimestamp: 1797465600,
@@ -2059,6 +2069,16 @@ export const manifest: MarketManifest = {
       },
       icon: PLUGIN_MARKET_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：多源聚合、跨源搜索与 vyra-market CLI。
+        '0.7.10': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
         // 2026-12-17 00:00 UTC —— 包内容与 0.7.8 之后的 CLI 修复对齐，发布到 npm。
         '0.7.9': {
           publishTimestamp: 1797465600,
@@ -3644,6 +3664,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：AI 助手浮窗与历史/重启恢复。
+        '0.4.1': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         // 2026-12-17 00:00 UTC —— npm 发布整理：补上根 client.js；内容同 0.3.0。
         '0.4.0': {
           publishTimestamp: 1797465600,
@@ -4270,6 +4300,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：AI 助手浮窗与多账号轮换采集。
+        '0.5.2': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
         '0.5.1': {
           publishTimestamp: 1797465600,

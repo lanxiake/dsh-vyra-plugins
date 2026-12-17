@@ -1179,8 +1179,8 @@
         "zh": "闲鱼自动客服"
       },
       "description": {
-        "en": "An automatic customer-service desk for virtual goods on Xianyu (Goofish): watch buyer messages in real time, ship the card stock the moment an order is placed, and answer questions through the DSH agent with per-item skills. Ships with a panel for cards, orders, delivery logs and skill binding.",
-        "zh": "闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH 的 agent 与技能回答买家问题。附带卡券、订单、发货记录与技能绑定面板。"
+        "en": "An automatic customer-service desk for virtual goods on Xianyu (Goofish): watch buyer messages in real time, deliver card stock on order, and answer questions with DSH agents and per-item skills. Multi-account login management, product/draft management, netdisk delivery, and the floating Xianyu Butler AI assistant backed by a real DSH session with history resume. Ships a panel for cards, orders, delivery logs and skill binding.",
+        "zh": "闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH Agent 与技能回答买家问题；支持多账号与登录态管理、商品/草稿管理、网盘自动发货，并内置「闲鱼管家」AI 助手浮窗（真实 DSH 会话、历史会话恢复）。附带卡券、订单、发货记录与技能绑定面板。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZjlkNmUiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNmZmYiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMTMgMjRsMTktMTAgMTkgMTB2MTlhNSA1IDAgMCAxLTUgNUgxOGE1IDUgMCAwIDEtNS01eiIvPjxwYXRoIGQ9Ik0yNCAzNGgxNk0yNCA0MmgxMCIvPjwvZz48L3N2Zz4K",
       "author": "lanxiake",
@@ -1190,6 +1190,16 @@
         "directory": "plugins/vyra-xianyu-delivery"
       },
       "versions": [
+        {
+          "version": "0.11.14",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "77b3e43bc3383fcefb53fbf941371d212841a4b0",
+            "path": "plugins/vyra-xianyu-delivery"
+          }
+        },
         {
           "version": "0.11.13",
           "publishTimestamp": 1797465600,
@@ -1938,8 +1948,8 @@
         "zh": "插件市场"
       },
       "description": {
-        "en": "A card-style market tab beside Installed: switch between index sources, search, and install, update, uninstall, enable or disable many plugins in one batch. It reads and changes plugins through the client's own Remote interfaces, so the source list is the same one Settings edits.",
-        "zh": "在「已安装」旁边多一个卡片式市场标签页：切换市场源、搜索，并批量安装、更新、卸载、启用或停用。读取与改动都走客户端自己的 Remote 接口，所以源列表就是「设置 → 插件 → 索引源」那一份。"
+        "en": "Plugin market in the sidebar and Plugins tab: aggregate Veyra, dsh.so, dshmarket.com, DSH Open Market and DSH Go Market with cross-source search, card metrics (stars and npm downloads), batch install / update / uninstall / enable / disable, and the vyra-market CLI for agents. The source list is the same one Settings edits.",
+        "zh": "左侧栏与插件页里的插件市场：Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，卡片展示 star 与 npm 下载量；支持批量安装、更新、卸载、启用或停用，并附带 Agent 可用的 vyra-market CLI。源列表与「设置 → 插件 → 索引源」是同一份。"
       },
       "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSI+CiAgPHBhdGggZD0iTTMgOS41IDEyIDRsOSA1LjV2NUwxMiAyMGwtOS01LjV2LTVaIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KICA8cGF0aCBkPSJNMyA5LjUgMTIgMTVsOS01LjUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjEuNiIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIvPgogIDxwYXRoIGQ9Ik0xMiAyMHYtNSIgc3Ryb2tlPSJjdXJyZW50Q29sb3IiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz4KICA8cGF0aCBkPSJNNy42IDYuOSAxNi40IDEyIiBzdHJva2U9ImN1cnJlbnRDb2xvciIgc3Ryb2tlLXdpZHRoPSIxLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
       "author": "lanxiake",
@@ -1949,6 +1959,16 @@
         "directory": "plugins/vyra-plugin-market"
       },
       "versions": [
+        {
+          "version": "0.7.10",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "77b3e43bc3383fcefb53fbf941371d212841a4b0",
+            "path": "plugins/vyra-plugin-market"
+          }
+        },
         {
           "version": "0.7.9",
           "publishTimestamp": 1797465600,
@@ -3490,8 +3510,8 @@
         "zh": "内容工作室"
       },
       "description": {
-        "en": "A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution, all sourced from one account profile. Audience, angle, hook and series accumulate as four kinds of reusable assets instead of being re-invented per post, so the next topic starts from what already worked.",
-        "zh": "面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产，而不是每篇重想一遍——下一个选题从\"已经验证过的\"开始。"
+        "en": "A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution from one account profile. Audience, angle, hook and series accumulate as reusable assets. The floating AI assistant is backed by a real DSH session with history browsing and restart resume.",
+        "zh": "面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产；右下角 AI 助手浮窗走真实 DSH 会话，支持历史会话与重启恢复。"
       },
       "author": "lanxiake",
       "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
@@ -3500,6 +3520,19 @@
         "directory": "plugins/vyra-media-studio"
       },
       "versions": [
+        {
+          "version": "0.4.1",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "77b3e43bc3383fcefb53fbf941371d212841a4b0",
+            "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
         {
           "version": "0.4.0",
           "publishTimestamp": 1797465600,
@@ -4177,8 +4210,8 @@
         "zh": "闲鱼猎手"
       },
       "description": {
-        "en": "A seller-side intelligence panel for Xianyu: split a requirement into usable search terms, filter results by real relevance, then draft your listing by imitating what the high-demand listings in that niche actually write. Read-only research — it never publishes, reprices or delists for you.",
-        "zh": "卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，用相关性把不相干的剔掉，再照着同类高想要商品的真实写法仿写标题和介绍。全程只读研究，不替你发布、改价或下架。"
+        "en": "A seller-side intelligence panel for Xianyu: split a requirement into search terms, filter by real relevance, then draft listings by imitating high-demand competitors. Includes a real-DSH-session AI assistant (floating window with history resume) and multi-account QR login with rotation and risk-control cooldowns. Read-only research — it never publishes, reprices or delists for you.",
+        "zh": "卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，按相关性筛选，再参照同类高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗（历史会话恢复）与多账号扫码登录、轮换采集防风控。全程只读研究，不替你发布、改价或下架。"
       },
       "author": "lanxiake",
       "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
@@ -4187,6 +4220,16 @@
         "directory": "plugins/dsh-vyra-xianyu-hunter"
       },
       "versions": [
+        {
+          "version": "0.5.2",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "77b3e43bc3383fcefb53fbf941371d212841a4b0",
+            "path": "plugins/dsh-vyra-xianyu-hunter"
+          }
+        },
         {
           "version": "0.5.1",
           "publishTimestamp": 1797465600,
