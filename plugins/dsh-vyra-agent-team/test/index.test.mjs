@@ -1504,11 +1504,19 @@ test('★ 岗位心跳：手摇一拍 → 到期的成员收到 followup，不�
       [SESSION_ALICE, SESSION_BOB].sort(),
       '★ 两个到期的成员各收到一条',
     )
-    assert.match(
-      deliveries.find((item) => item.sessionId === SESSION_ALICE).message.content,
-      /闲鱼/u,
-      '投的是他自己的岗位提示词',
-    )
+    {
+      // content 现在是块数组（宿主 v4 形状），文本拼出来再断言。
+      const delivered = deliveries.find((item) => item.sessionId === SESSION_ALICE).message
+      const text = Array.isArray(delivered.content)
+        ? delivered.content.map((block) => block?.text ?? '').join('')
+        : delivered.content
+      assert.match(text, /闲鱼/u, '投的是他自己的岗位提示词')
+      // ★ 消息必须是合法 v4 UserMessage：缺 id / source 会把会话写成
+      //   「stored log is corrupt: format v4 message requires a producer-owned source kind」。
+      assert.ok(typeof delivered.id === 'string' && delivered.id.length > 0, '心跳消息必须带非空 id')
+      assert.ok(delivered.source && typeof delivered.source.kind === 'string' && delivered.source.kind.length > 0, '心跳消息必须带 source.kind')
+      assert.notEqual(delivered.source.kind, 'plugin', 'v4 拒绝 plugin 来源')
+    }
 
     // 第 2 拍（同一时刻）：`lastBeat` 刚写过，两个都还没到期 → 一个都不该叫醒。
     deliveries.length = 0

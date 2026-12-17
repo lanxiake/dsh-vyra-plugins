@@ -136,6 +136,7 @@ function fakeAgentCtx({ global = GLOBAL_TOOLS, session = {} } = {}) {
  */
 function fakeAgents({ sessions = [SESSION_1, SESSION_2], setupMode = 'sync', failCreate = false, onCreate, onSetup } = {}) {
   const calls = []
+  const resumes = []
   const live = new Map()
   const disposed = []
   const followups = []
@@ -172,6 +173,26 @@ function fakeAgents({ sessions = [SESSION_1, SESSION_2], setupMode = 'sync', fai
       if (failCreate) throw new Error('host refused: quota')
       return this.call(options)
     },
+    /**
+     * 模拟宿主 `agents.resume({ resumeSessionId, agentOptions, setup })`：
+     * 复用那条**已有会话**（不再消耗新 id），并记录一次 resume。
+     */
+    async resume(options) {
+      const call = { options, sessionId: options.resumeSessionId, ctx: undefined, finished: false }
+      calls.push(call)
+      resumes.push(options.resumeSessionId)
+      const made = fakeAgentCtx({ session: { id: call.sessionId } })
+      call.ctx = made.ctx
+      if (typeof onCreate === 'function') await onCreate(call.ctx)
+      await options.setup?.(call.ctx, { id: call.sessionId })
+      call.finished = true
+      if (typeof onSetup === 'function') await onSetup(call.ctx, call.sessionId)
+      const agent = makeAgent(call.sessionId)
+      const handle = { agent, dispose: async () => { disposed.push(call.sessionId); live.delete(call.sessionId) } }
+      live.set(call.sessionId, agent)
+      return handle
+    },
+    resumes,
     get(sessionId) {
       return live.get(sessionId)
     },
@@ -493,20 +514,43 @@ test('I-8 没有 agents.get 时：复用仍然成立，但结果显式标 verifi
   assert.match(again.warnings.join('\n'), /无法确认/)
 })
 
-test('会话已经不在了：定义没变也重建（不能拿一个死 sessionId 去投递），且不发 note', async () => {
+test('会话已经不在了（重启）：先 resume 那条旧会话，而不是新建一条', async () => {
   const agents = fakeAgents()
   const { rt, root } = await setupTeam({ agents })
   const first = await materialize(rt, TEAM, MEMBER)
   assert.equal(first.ok, true)
 
-  agents.drop(SESSION_1) // 宿主重启：活体注册表空了。
+  agents.drop(SESSION_1) // 宿主重启：活体注册表空了，但盘上的会话日志还在。
+
   const second = await materialize(rt, TEAM, MEMBER)
   assert.equal(second.ok, true, JSON.stringify(second))
-  assert.equal(second.sessionId, SESSION_2)
-  assert.equal(second.reused, false)
-  assert.equal(agents.calls.length, 2)
+  assert.equal(second.sessionId, SESSION_1, '★ 必须恢复名册里那条旧会话，不能换新 id')
+  assert.equal(second.reused, true, 'resume 成功 = 沿用旧会话（等价于复用）')
+  assert.deepEqual(agents.resumes, [SESSION_1], '先试 resume')
+  assert.equal(agents.calls.length, 2, '只 resume 了一次，没有新建')
+  assert.equal(agents.calls[1].options.resumeSessionId, SESSION_1)
+  assert.equal((await onDisk(root)).agents[MEMBER].sessionId, SESSION_1)
+  assert.deepEqual(agents.followups, [], '旧会话被恢复成活体，没有"换地方"的说明')
+})
+
+test('resume 明确说会话不存在：回落到新建一条', async () => {
+  const agents = fakeAgents()
+  const missing = Object.assign(Object.create(agents), {
+    async resume() {
+      const error = new Error('session "s_old" not found')
+      error.code = 'SESSION_QUERY_SESSION_NOT_FOUND'
+      throw error
+    },
+  })
+  const { rt, root } = await setupTeam({ agents: missing })
+  const first = await materialize(rt, TEAM, MEMBER)
+  assert.equal(first.ok, true)
+
+  agents.drop(SESSION_1)
+  const second = await materialize(rt, TEAM, MEMBER)
+  assert.equal(second.ok, true, JSON.stringify(second))
+  assert.equal(second.sessionId, SESSION_2, '会话确实没了 → 才新建')
   assert.equal((await onDisk(root)).agents[MEMBER].sessionId, SESSION_2)
-  assert.deepEqual(agents.followups, [], '死会话不是"旧会话"：没有听众就不发')
 })
 
 // ---------------------------------------------------------------------------
@@ -545,7 +589,11 @@ test('C-1 说明的措辞只说本模块做到的事：不承诺 stopping 已写
 })
 
 test('C-1 宿主在第 3 次重建时拒绝建会话：旧会话**没有**收到"已重启"的说明', async () => {
+  // 重启后应先 resume 那条旧会话（不当成"死会话→新建"）。这条用例要测的是
+  // "建会话失败"分支：所以 fakeAgents 不给 resume，让它走 create 路径，
+  // 且只有两个 session id 可用 —— 第三次重建时无 id 可给。
   const agents = fakeAgents({ sessions: [SESSION_1, SESSION_2] })
+  delete agents.resume
   const { rt, root } = await setupTeam({ agents })
   assert.equal((await materialize(rt, TEAM, MEMBER)).ok, true)
   agents.drop(SESSION_1)

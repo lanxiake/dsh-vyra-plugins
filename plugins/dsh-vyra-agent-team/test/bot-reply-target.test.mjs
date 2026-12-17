@@ -131,4 +131,27 @@ describe('replyToLead：投递目标优先问注册表', () => {
     assert.equal(result.delivered, true, '注册表故障不该让成员"白干一场"')
     assert.equal(rig.follows[0].sessionId, 's_only')
   })
+
+  test('回递消息是合法 v4 UserMessage：带非空 id 与生产者 source.kind', async () => {
+    const { replyToLead } = await import('../lib/tools/member.js')
+    const rig = makeRig({ rosterSessionId: 's_only', registrySessionId: 's_new' })
+
+    const result = await replyToLead(rig.rt, {
+      team: rig.team,
+      taskId: 'k_1',
+      agentId: 'a_bob',
+      status: 'completed',
+      summary: '做完了',
+      workId: 'w_1',
+    })
+
+    assert.equal(result.delivered, true)
+    const m = rig.follows[0].message
+    assert.equal(typeof m.id, 'string')
+    assert.ok(m.id.length > 0, '缺 id 会让宿主 inbox 去重把消息拒掉')
+    assert.equal(m.role, 'user')
+    assert.ok(Array.isArray(m.content))
+    assert.equal(m.source.kind, 'agent-team')
+    assert.notEqual(m.source.kind, 'plugin', 'v4 拒绝 plugin 来源')
+  })
 })

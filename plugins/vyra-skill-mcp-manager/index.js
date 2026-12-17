@@ -3,7 +3,7 @@
 // registers the LobeHub market client. dsh-skill-mcp-market tries to do it itself, but its
 // Windows command quoting splits `--name "DSH Market"` into two arguments, so the CLI rejects it.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { apply as applyMarketHost } from './vendor/dsh-skill-mcp-market/market-host.js'
@@ -113,18 +113,116 @@ async function previewRemote(item) {
   return result
 }
 
-// Local SKILL.md of an installed skill; restricted to the two skill roots, read only.
-const LOCAL_ROOTS = [join(homedir(), '.agents', 'skills'), join(homedir(), '.dsh', 'market', 'skills')]
+// Local SKILL.md of an installed skill; restricted to skill roots, read only.
+// BUG FIX (2026-12-17): this was the two market roots only, so 预览 failed with
+// "只允许读取技能目录下的 SKILL.md" for every plugin-provided / host-bundled skill
+// — 346 of the 349 rows the panel itself lists.
+const LOCAL_ROOTS = [join(homedir(), '.agents', 'skills'), join(homedir(), '.dsh', 'skills'), join(homedir(), '.dsh', 'market', 'skills')]
+
+/** Skill roots under the active profile's node_modules (one level of skills). */
+function profileSkillRoots() {
+  const profile = process.env.DSH_PROFILE || 'desktop'
+  const nm = join(homedir(), '.dsh', 'profiles', profile, 'node_modules')
+  if (!existsSync(nm)) return []
+  const roots = []
+  const isRoot = (dir) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true }).some((e) => e.isDirectory() && existsSync(join(dir, e.name, 'SKILL.md')))
+    } catch {
+      return false
+    }
+  }
+  const walk = (dir, depth) => {
+    if (depth > 5) return
+    if (isRoot(dir)) {
+      roots.push(dir)
+      return
+    }
+    let entries = []
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name === 'node_modules' || e.name === '.git') continue
+      walk(join(dir, e.name), depth + 1)
+    }
+  }
+  for (const entry of readdirSync(nm, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    walk(join(nm, entry.name), 0)
+  }
+  return roots
+}
+
+const skillRoots = () => {
+  if (!profileSkillRoots.cache) {
+    try {
+      profileSkillRoots.cache = [...LOCAL_ROOTS, ...profileSkillRoots()]
+    } catch {
+      profileSkillRoots.cache = [...LOCAL_ROOTS]
+    }
+  }
+  return profileSkillRoots.cache
+}
 
 async function previewLocal(path) {
   const { resolve, basename, sep } = await import('node:path')
   const { readFile, stat } = await import('node:fs/promises')
   const full = resolve(String(path || ''))
-  const allowed = LOCAL_ROOTS.some((root) => full.toLowerCase().startsWith(resolve(root).toLowerCase() + sep))
+  const allowed = skillRoots().some((root) => full.toLowerCase().startsWith(resolve(root).toLowerCase() + sep))
   if (!allowed || basename(full) !== 'SKILL.md') return { ok: false, error: '只允许读取技能目录下的 SKILL.md' }
   const info = await stat(full)
   if (info.size > PREVIEW_CAP) return { ok: false, error: '文件过大' }
   return { ok: true, path: full, content: await readFile(full, 'utf8') }
+}
+
+const HAS_CJK = /[\u4e00-\u9fff]/
+const MYMEMORY_DEPLETED = /MYMEMORY WARNING/i
+
+/**
+ * 翻译一条文本。返回 `{ text, engine }`；`text` 为空串表示没有译文（本来就是中文、
+ * 或者所有引擎都失败）。绝不把原文当译文返回 —— 调用方会把非空结果写进缓存。
+ */
+async function translateOne(ctx, raw) {
+  const text = String(raw ?? '').trim()
+  if (text === '' || HAS_CJK.test(text)) return { text: '', engine: 'skip' }
+
+  // 1) DSH 自带 translator：匿名 google / bing，走宿主网络，不受浏览器跨域限制。
+  const translator = typeof ctx.get === 'function' ? ctx.get('translator') : undefined
+  if (translator && typeof translator.resolve === 'function' && typeof translator.translate === 'function') {
+    for (const provider of ['bing', 'google']) {
+      try {
+        const spec = translator.resolve({ text, targetLanguage: 'zh-Hans', sourceLanguage: 'en', provider })
+        const translated = await translator.translate(spec, AbortSignal.timeout(10000))
+        if (typeof translated === 'string' && translated.trim() !== '' && HAS_CJK.test(translated)) {
+          return { text: translated.trim(), engine: 'host' }
+        }
+      } catch {
+        /* 换下一个 provider */
+      }
+    }
+  }
+
+  // 2) MyMemory 兜底。额度用完时会返回一段警告文本，或直接 429，都必须当成失败。
+  try {
+    const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=en|zh-CN`, {
+      signal: AbortSignal.timeout(8000),
+    })
+    if (res.status === 429) return { text: '', engine: 'quota' }
+    if (res.ok) {
+      const data = await res.json()
+      const out = data?.responseData?.translatedText
+      if (typeof out === 'string' && MYMEMORY_DEPLETED.test(out)) return { text: '', engine: 'quota' }
+      if (typeof out === 'string' && out.trim() !== '' && HAS_CJK.test(out)) {
+        return { text: out.trim(), engine: 'mymemory' }
+      }
+    }
+  } catch {
+    /* 两个引擎都不可用 */
+  }
+  return { text: '', engine: 'none' }
 }
 
 async function readJson(req) {
@@ -585,6 +683,24 @@ function applyPanel(ctx) {
     route(webServer, ctx, '/api/skill-mcp-manager/mcp-config', 'skill-mcp-manager.mcp-config', async (body) => {
       if (body.action === 'write') return writeMcpConfig(body.path, body.content)
       return readMcpConfig(body.path)
+    })
+    // 翻译：优先 DSH 自带的 translator 服务（google / bing，走宿主网络，不进浏览器
+    // CORS），再回落到 MyMemory。MyMemory 的免费额度每天会耗尽并返回 "MYMEMORY
+    // WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY" —— 那种情况必须
+    // 报成「额度用尽」，否则前端只会看到"翻了一批但列表没变"。
+    route(webServer, ctx, '/api/skill-mcp-manager/translate', 'skill-mcp-manager.translate', async (body) => {
+      const texts = Array.isArray(body.texts) ? body.texts.map((t) => String(t)) : []
+      if (texts.length === 0) return { ok: true, translations: [] }
+      if (texts.length > 40) throw new Error('一次最多翻译 40 条')
+      const out = await Promise.all(texts.map((t) => translateOne(ctx, t)))
+      const engines = out.map((r) => r.engine)
+      return {
+        ok: true,
+        // `from` 原样回传：前端按它把译文对回原来的列表项，不靠顺序。
+        translations: out.map((row, i) => ({ from: texts[i], text: row.text, engine: row.engine })),
+        engine: engines.includes('host') ? 'host' : engines.includes('mymemory') ? 'mymemory' : engines.includes('quota') ? 'quota' : 'none',
+        reason: engines.includes('quota') ? '免费翻译额度已用尽' : engines.every((e) => e === 'none' || e === 'skip') ? '没有可用的翻译引擎' : undefined,
+      }
     })
     ctx.effect(
       () =>

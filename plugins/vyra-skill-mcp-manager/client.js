@@ -134,31 +134,71 @@ window.__ModuleLoader__.load({
       setStore(TRANSLATE_CACHE_KEY, JSON.stringify(trimmed));
     }
 
-    /** 免费公共接口把英文译成中文；Google gtx 优先，MyMemory 兜底，失败返回空串。 */
+    /**
+     * 免费公共接口把英文译成中文；MyMemory 优先、Google gtx 兜底，失败返回空串。
+     *
+     * 顺序不能反（2026-12-17 实测）：translate.googleapis.com 在部分网络下**完全不通**，
+     * 请求会一直挂到超时。原先 Google 在前 + 12s 超时 + 逐条串行，20 张卡片要先白等
+     * 一分多钟才有第一行译文 —— 就是"点了没反应"。第一次超时后本次运行不再走 Google。
+     *
+     * 现在优先走宿主 `/api/skill-mcp-manager/translate`：那里用 DSH 自带的 translator
+     * 服务（bing/google，走宿主网络），不受浏览器跨域限制，也不吃 MyMemory 的每日额度。
+     * 浏览器直连只在宿主路由不可用时兜底。
+     */
+    let googleBlocked = false
+    const TRANSLATE_TIMEOUT_MS = 6000
+
+    async function translateViaHost(texts) {
+      const response = await fetch('/api/skill-mcp-manager/translate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ texts }),
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(30000),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json()
+      if (!data || !data.ok || !Array.isArray(data.translations)) throw new Error(data?.error || '宿主翻译不可用')
+      translateViaHost.lastReason = data.reason || ''
+      return data.translations.map((row) => ({ from: row.from, text: row.text || '' }))
+    }
+
     async function translateText(text) {
-      const trimmed = String(text ?? '').trim();
-      if (trimmed === '' || hasCjk(trimmed)) return trimmed;
+      const trimmed = String(text ?? '').trim()
+      // 返回空串表示“没有译文”，绝不要把原文当译文返回：调用方把任何非空结果
+      // 都当成译文写进缓存，原文进了缓存就会把译文位占掉，看起来就是“翻完了但没变”。
+      if (trimmed === '' || hasCjk(trimmed)) return ''
       try {
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(trimmed)}`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
-        if (response.ok) {
-          const data = await response.json();
-          const out = Array.isArray(data?.[0])
-            ? data[0].map((segment) => (Array.isArray(segment) ? segment[0] ?? '' : '')).join('')
-            : '';
-          if (out.trim() !== '') return out;
-        }
-      } catch { /* 下一个镜像 */ }
+        const rows = await translateViaHost([trimmed])
+        const hit = rows[0]
+        if (hit && hit.text !== '' && hasCjk(hit.text)) return hit.text
+        return ''
+      } catch {
+        /* 宿主路由不可用，走浏览器直连兜底 */
+      }
       try {
-        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=en|zh-CN`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=en|zh-CN`
+        const response = await fetch(url, { signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) })
         if (response.ok) {
-          const data = await response.json();
-          const out = data?.responseData?.translatedText;
-          if (typeof out === 'string' && out.trim() !== '' && !/MYMEMORY WARNING/i.test(out)) return out;
+          const data = await response.json()
+          const out = data?.responseData?.translatedText
+          if (typeof out === 'string' && out.trim() !== '' && !/MYMEMORY WARNING/i.test(out) && hasCjk(out)) return out
         }
-      } catch { /* 两镜像都不可用，保留英文 */ }
-      return '';
+      } catch { /* 走兜底 */ }
+      if (googleBlocked) return ''
+      try {
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(trimmed)}`
+        const response = await fetch(url, { signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) })
+        if (!response.ok) return ''
+        const data = await response.json()
+        const out = Array.isArray(data?.[0])
+          ? data[0].map((segment) => (Array.isArray(segment) ? segment[0] ?? '' : '')).join('')
+          : ''
+        return out.trim()
+      } catch {
+        googleBlocked = true
+        return ''
+      }
     }
     const CheckIcon = ({ size = 12 }) => h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', strokeWidth: 3, strokeLinecap: 'round', strokeLinejoin: 'round' },
       h('polyline', { points: '20 6 9 17 4 12' })
@@ -304,10 +344,50 @@ window.__ModuleLoader__.load({
       return blocks;
     }
 
+    /**
+     * 详情里的「翻译」：把一段英文描述译成中文，带缓存与加载态。
+     * 复用列表的同一份缓存（按原文做 key），所以列表翻过的这里直接出结果。
+     */
+    function useDescriptionTranslation(text) {
+      const original = String(text ?? '');
+      const [state, setState] = useState(() => {
+        const cache = readTranslationCache();
+        return { text: cache[original] || '', loading: false, failed: false };
+      });
+      useEffect(() => {
+        const cache = readTranslationCache();
+        setState({ text: cache[original] || '', loading: false, failed: false });
+      }, [original]);
+      const run = useCallback(async () => {
+        const trimmed = original.trim();
+        if (trimmed === '' || hasCjk(trimmed)) return;
+        setState((prev) => ({ ...prev, loading: true, failed: false }));
+        let out = '';
+        try {
+          const rows = await translateViaHost([trimmed]);
+          const hit = rows[0];
+          if (hit && hit.text && hasCjk(hit.text)) out = hit.text;
+        } catch {
+          out = await translateText(trimmed);
+        }
+        if (out && hasCjk(out)) {
+          const cache = readTranslationCache();
+          cache[trimmed] = out;
+          writeTranslationCache(cache);
+          setState({ text: out, loading: false, failed: false });
+        } else {
+          setState({ text: '', loading: false, failed: true });
+        }
+      }, [original]);
+      return { ...state, run, translatable: original.trim() !== '' && !hasCjk(original) };
+    }
+
     function PreviewModal({ view, onClose, onInstall, onUninstall, busy }) {
       const { item, loading, error, data, installed } = view;
       const [mode, setMode] = useState('rendered');
       const [copied, setCopied] = useState(false);
+      const { item: previewItem } = view;
+      const [showTranslated, setShowTranslated] = useState(true);
 
       useEffect(() => {
         const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -318,6 +398,54 @@ window.__ModuleLoader__.load({
       const parsed = useMemo(() => (data && data.content ? parseFrontmatter(data.content) : null), [data]);
       const title = item.name || item.slug;
       const description = (parsed && parsed.meta.description) || item.description || '';
+      const translation = useDescriptionTranslation(description);
+      // 正文翻译：独立一份状态，按行翻、按行拼回，代码块不动。
+      const bodyRows = useMemo(() => (parsed ? extractTranslatableLines(parsed.body) : []), [parsed]);
+      const [bodyTranslation, setBodyTranslation] = useState({ map: {}, loading: false, failed: false, done: 0, total: 0, shown: true });
+      useEffect(() => {
+        setBodyTranslation({ map: {}, loading: false, failed: false, done: 0, total: bodyRows.length, shown: true });
+      }, [data]);
+      const translateBody = useCallback(async () => {
+        if (bodyTranslation.loading || bodyRows.length === 0) return;
+        setBodyTranslation((prev) => ({ ...prev, loading: true, failed: false, done: 0, total: bodyRows.length }));
+        const cache = readTranslationCache();
+        const map = {};
+        const pending = [];
+        for (const row of bodyRows) {
+          const hit = cache[row.text];
+          if (typeof hit === 'string' && hit !== '') map[row.text] = hit;
+          else if (!pending.includes(row.text)) pending.push(row.text);
+        }
+        const commit = () => {
+          writeTranslationCache({ ...readTranslationCache(), ...map });
+          setBodyTranslation((prev) => ({ ...prev, map: { ...map }, loading: false, done: bodyRows.length }));
+        };
+        if (pending.length === 0) { commit(); return; }
+        // 分批送宿主：一次 20 条，既快又不会撞单次上限
+        try {
+          for (let i = 0; i < pending.length; i += 20) {
+            const batch = pending.slice(i, i + 20);
+            const rows = await translateViaHost(batch);
+            for (const row of rows) if (row.text && hasCjk(row.text)) map[row.from] = row.text;
+            setBodyTranslation((prev) => ({ ...prev, map: { ...map }, done: Math.min(i + batch.length, pending.length) }));
+          }
+          commit();
+          if (pending.every((text) => !map[text])) {
+            setBodyTranslation((prev) => ({ ...prev, loading: false, failed: true }));
+          }
+        } catch {
+          // 宿主不可用：逐条兜底
+          let done = 0;
+          for (const text of pending) {
+            const translated = await translateText(text);
+            if (translated) map[text] = translated;
+            done += 1;
+            setBodyTranslation((prev) => ({ ...prev, map: { ...map }, done }));
+          }
+          commit();
+          if (pending.every((text) => !map[text])) setBodyTranslation((prev) => ({ ...prev, loading: false, failed: true }));
+        }
+      }, [bodyRows, bodyTranslation.loading]);
       const link = (data && data.url) || item.homepage || '';
       const slug = item.slug;
       const isBusy = busy.includes(slug);
@@ -353,20 +481,50 @@ window.__ModuleLoader__.load({
             h('div', { style: { display: 'flex', alignItems: 'flex-start', gap: '12px' } },
               h('div', { style: { flex: 1, minWidth: 0 } },
                 h('div', { style: { fontSize: '18px', fontWeight: 700, color: 'var(--dsw-alias-label-primary)', wordBreak: 'break-word' } }, title),
-                description && h('div', { style: { marginTop: '6px', fontSize: '13px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } }, description)
+                description && h('div', { style: { marginTop: '6px', fontSize: '13px', lineHeight: 1.6, color: 'var(--dsw-alias-label-secondary)' } },
+                  showTranslated && translation.text ? translation.text : description
+                ),
+                description && translation.translatable && h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' } },
+                  h('button', {
+                    style: S.chip(false),
+                    disabled: translation.loading,
+                    title: '把这段英文描述翻译成中文',
+                    onClick: () => { void translation.run(); },
+                  }, translation.loading ? '翻译中…' : (translation.text ? '重新翻译' : '翻译描述')),
+                  translation.text && h('button', {
+                    style: S.chip(false),
+                    onClick: () => setShowTranslated((v) => !v),
+                  }, showTranslated ? '看原文' : '看译文'),
+                  translation.failed && h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, '翻译引擎暂不可用')
+                )
               ),
               h('button', { 'aria-label': '关闭', title: '关闭', onClick: onClose, style: { background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--dsw-alias-label-secondary)', padding: '4px' } }, h(XIcon, { size: 18 }))
             ),
             chips.length > 0 && h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' } }, chips)
           ),
+          view.kind === 'mcp' ? null :
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 22px', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
             h('button', { style: S.chip(mode === 'rendered'), onClick: () => setMode('rendered') }, '预览'),
             h('button', { style: S.chip(mode === 'source'), onClick: () => setMode('source') }, '源码'),
             h('div', { style: { flex: 1 } }),
+            bodyRows.length > 0 && mode === 'rendered' && h('button', {
+              style: { ...S.btn('default', false), flex: 'none' },
+              disabled: bodyTranslation.loading,
+              title: '把正文的英文翻译成中文（代码块保持原样，结果会缓存）',
+              onClick: () => { void translateBody(); },
+            }, bodyTranslation.loading
+              ? `翻译中 ${bodyTranslation.done}/${bodyTranslation.total}`
+              : bodyTranslation.failed ? '翻译失败'
+                : Object.keys(bodyTranslation.map).length > 0 ? '重新翻译正文' : '翻译正文'),
+            Object.keys(bodyTranslation.map).length > 0 && mode === 'rendered' && h('button', {
+              style: { ...S.btn('default', false), flex: 'none' },
+              onClick: () => setBodyTranslation((prev) => ({ ...prev, shown: !prev.shown })),
+            }, bodyTranslation.shown ? '看原文' : '看译文'),
             data && data.content && h('button', { style: { ...S.btn('default', false), flex: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }, onClick: copy }, h(CopyIcon), copied ? '已复制' : '复制'),
             link && h('a', { href: link, target: '_blank', rel: 'noopener noreferrer', style: { ...S.btn('default', false), flex: 'none', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h(ExternalIcon), '来源页')
           ),
           h('div', { style: { flex: 1, overflow: 'auto', padding: '8px 22px 18px', minHeight: '180px', color: 'var(--dsw-alias-label-primary)', fontSize: '14px' } },
+            view.kind === 'mcp' ? h(McpDetail, { item, installed }) :
             loading ? h('div', { style: S.loading }, '正在读取 SKILL.md ...') :
             error ? h('div', { style: { ...S.empty, height: 'auto', padding: '40px 0' } },
               h('span', null, error),
@@ -374,7 +532,7 @@ window.__ModuleLoader__.load({
             ) :
             mode === 'source' ? h('pre', { style: { ...MD.pre, margin: '10px 0' } }, data.content) :
             h('div', null,
-              renderMarkdown(parsed ? parsed.body : ''),
+              renderMarkdown(parsed ? (bodyTranslation.shown ? applyTranslatedLines(parsed.body, bodyRows, bodyTranslation.map) : parsed.body) : ''),
               h('div', { style: { marginTop: '22px', paddingTop: '16px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
                 h('div', { style: { fontSize: '13px', color: 'var(--dsw-alias-label-secondary)', lineHeight: 1.7 } },
                   '有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。')
@@ -389,6 +547,64 @@ window.__ModuleLoader__.load({
               h('button', { style: { ...S.btn('primary', isBusy), flex: 'none' }, disabled: isBusy, onClick: () => onInstall(item) }, isBusy ? '安装中...' : '安装')
           )
         )
+      );
+    }
+
+    /**
+     * 正文（SKILL.md 的 markdown）翻译：逐行翻、保结构。
+     *
+     * 不能整篇丢给翻译接口：正文常有几千字，会撞长度上限，而且段落/列表/代码块的
+     * 结构会被打散。这里按行收集"有英文、且不是代码块"的行，去掉 markdown 前缀
+     * （#、-、*、数字.、>）后送翻，再按原前缀拼回去；代码块原样保留。
+     */
+    const MD_PREFIX_RE = /^(\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)?)(.*)$/;
+
+    /** 把 markdown 拆成可翻译的行清单（保留行号与前缀，拼回时不丢结构）。 */
+    function extractTranslatableLines(body) {
+      const lines = String(body ?? '').split('\n');
+      const rows = [];
+      let inFence = false;
+      for (let i = 0; i < lines.length; i += 1) {
+        const line = lines[i];
+        if (/^\s*(```|~~~)/.test(line)) { inFence = !inFence; continue; }
+        if (inFence) continue;
+        const m = MD_PREFIX_RE.exec(line);
+        const prefix = m[1] || '';
+        const text = (m[2] || '').trim();
+        // 纯链接行、分隔行、本来就含中文的行都不用翻
+        if (text === '' || hasCjk(text) || /^[[!]?\(?https?:\/\//.test(text) || /^[-|:\s]+$/.test(text)) continue;
+        if (!/[A-Za-z]{3,}/.test(text)) continue;
+        rows.push({ index: i, prefix, text });
+      }
+      return rows;
+    }
+
+    /** 用译文行替换原文行，其余行（含代码块）原样返回。 */
+    function applyTranslatedLines(body, rows, translations) {
+      const lines = String(body ?? '').split('\n');
+      for (const row of rows) {
+        const translated = translations[row.text];
+        if (typeof translated === 'string' && translated !== '') lines[row.index] = `${row.prefix}${translated}`;
+      }
+      return lines.join('\n');
+    }
+
+    /** MCP 条目的详情：没有 SKILL.md，展示连接方式与必填环境变量。 */
+    function McpDetail({ item, installed }) {
+      const rows = [
+        ['服务器名', item.serverName || item.slug],
+        ['传输方式', item.transport],
+        item.command ? ['启动命令', [item.command, ...(item.args || [])].join(' ')] : null,
+        item.url ? ['地址', item.url] : null,
+        ['必填环境变量', Array.isArray(item.envRequired) && item.envRequired.length > 0 ? item.envRequired.join(', ') : '无'],
+        ['来源', item.source],
+        ['状态', installed ? '已安装' : '未安装'],
+      ].filter(Boolean);
+      return h('div', { style: { paddingTop: '10px' } },
+        rows.map(([label, value]) => h('div', { key: label, style: { display: 'flex', gap: '12px', padding: '7px 0', borderBottom: '1px solid var(--dsw-alias-border-l1)' } },
+          h('span', { style: { width: '110px', flex: 'none', fontSize: '13px', color: 'var(--dsw-alias-label-secondary)' } }, label),
+          h('span', { style: { fontSize: '13px', wordBreak: 'break-all' } }, String(value ?? '—'))
+        ))
       );
     }
 
@@ -719,12 +935,17 @@ window.__ModuleLoader__.load({
       const [mcps, setMcps] = useState([]);
       const [installed, setInstalled] = useState([]);
       const [mounted, setMounted] = useState([]);
+      // `null` until the first loadInstalled settles. Without it the "my" tabs paint
+      // their empty state ("还没有安装任何技能") on every reopen before the RPC lands —
+      // on a 349-skill profile that reads as "everything is gone".
+      const [installedLoaded, setInstalledLoaded] = useState(false);
       
       const [searchQuery, setSearchQuery] = useState('');
       const debouncedQuery = useDebounce(searchQuery, 500);
       // 一键翻译：结果按英文原文缓存，跨页复用。
       const [translations, setTranslations] = useState(() => readTranslationCache());
       const [translating, setTranslating] = useState(false);
+      const [translateProgress, setTranslateProgress] = useState('');
       
       // Aggregated by default: the market queries every built-in source in one go, so
       // the user no longer has to pick a market before anything shows up. The pills
@@ -734,6 +955,9 @@ window.__ModuleLoader__.load({
       const [aggregateSummary, setAggregateSummary] = useState(null);
       
       const [category, setCategory] = useState('all');
+      // 调用次数筛选 / 排序（技能与 MCP 通用）
+      const [usageFilter, setUsageFilter] = useState('all');
+      const [sortBy, setSortBy] = useState('default');
       const [disabledSkills, setDisabledSkills] = useState([]);
       
       const [page, setPage] = useState(1);
@@ -786,6 +1010,8 @@ window.__ModuleLoader__.load({
           setDisabledSkills(disabled.map((x) => String(x).toLowerCase()));
         } catch (e) {
           console.error('加载已安装列表失败:', e);
+        } finally {
+          setInstalledLoaded(true);
         }
         try {
           const u = await post('/api/skill-mcp-manager/usage', {}, AbortSignal.timeout(15000));
@@ -1385,7 +1611,17 @@ window.__ModuleLoader__.load({
       const installedMcpSet = useMemo(() => new Set(mounted.map(m => m.serverName)), [mounted]);
 
       const openPreview = useCallback((item) => {
-        setPreviewView({ item, loading: true, error: null, data: null, installed: installedSkillSet.has(item.slug) });
+        const isMcpItem = item.type === 'mcp' || (!item.type && item.serverName !== undefined) || Boolean(item.transport);
+        // MCP 条目没有 SKILL.md 可读：直接给元信息详情，别去打远端预览再失败。
+        setPreviewView({
+          item,
+          kind: isMcpItem ? 'mcp' : 'skill',
+          loading: !isMcpItem,
+          error: null,
+          data: null,
+          installed: isMcpItem ? installedMcpSet.has(item.serverName) : installedSkillSet.has(item.slug),
+        });
+        if (isMcpItem) return;
         post('/api/skill-mcp-manager/skill-preview', item.path ? { path: item.path } : { item }, AbortSignal.timeout(60000))
           .then((r) => {
             if (r.ok) {
@@ -1397,7 +1633,19 @@ window.__ModuleLoader__.load({
           .catch((e) => {
             setPreviewView((prev) => prev && prev.item === item ? { ...prev, loading: false, error: String(e.message || e) } : prev);
           });
-      }, [installedSkillSet]);
+      }, [installedSkillSet, installedMcpSet]);
+
+      // 一条记录的调用次数。技能按 slug 计；MCP 按 serverName 计并带 .total。
+      // 筛选、排序、卡片展示共用同一口径，避免出现"筛了但数字对不上"。
+      const usageCountOf = useCallback((item) => {
+        if (item.type === 'mcp' || item.serverName !== undefined) {
+          const key = item.serverName || item.slug;
+          const bucket = usage.mcp && usage.mcp[key];
+          return bucket && typeof bucket.total === 'number' ? bucket.total : 0;
+        }
+        const n = usage.skills && usage.skills[item.slug];
+        return typeof n === 'number' ? n : 0;
+      }, [usage]);
 
       const displayItems = useMemo(() => {
         // 中英混合分词：中文按双字滑窗、英文按词，各词项都要命中。既处理"我的"
@@ -1423,11 +1671,30 @@ window.__ModuleLoader__.load({
 
         items = items.filter(match);
         if (category !== 'all') items = items.filter(item => String(item.categoryLabel || item.category || '').trim() === category);
+        // 调用次数筛选：0 次的条目也参与（"从未调用"是用户真正想找的那批）
+        if (usageFilter !== 'all') items = items.filter((item) => {
+          const n = usageCountOf(item);
+          if (usageFilter === 'never') return n === 0;
+          if (usageFilter === 'used') return n > 0;
+          if (usageFilter === 'hot') return n >= 5;
+          return true;
+        });
+        // 排序：调用次数升/降；其余排序在 useMemo 外已由宿主决定，这里不动
+        if (sortBy === 'usage-desc' || sortBy === 'usage-asc') {
+          const dir = sortBy === 'usage-desc' ? -1 : 1;
+          items = [...items].sort((a, b) => {
+            const diff = usageCountOf(a) - usageCountOf(b);
+            if (diff !== 0) return diff * dir;
+            return String(a.name || a.slug || '').localeCompare(String(b.name || b.slug || ''));
+          });
+        }
 
         return items;
-      }, [tab, isMySkills, isMyMcp, isSkillMarket, isMarket, skills, mcps, installed, mounted, customItems, searchQuery, category, disabledSkills, installedSkillSet, installedMcpSet]);
+      }, [tab, isMySkills, isMyMcp, isSkillMarket, isMarket, skills, mcps, installed, mounted, customItems, searchQuery, category, disabledSkills, installedSkillSet, installedMcpSet, usageCountOf, usageFilter, sortBy]);
 
       // 一键翻译当前列表的英文描述：跳过中文、命中缓存直接用、只翻未缓存的，译完写回缓存。
+      // 先整批交给宿主（一次请求，宿主用 DSH 自带 translator），失败再逐条浏览器兜底。
+      // 译文按 `from` 回填，不依赖返回顺序，也不依赖当前是哪个 tab。
       const translatePage = useCallback(async () => {
         if (translating) return;
         const cache = readTranslationCache();
@@ -1437,13 +1704,47 @@ window.__ModuleLoader__.load({
         if (pending.length === 0) { setTranslations(cache); return; }
         setTranslating(true);
         const next = { ...cache };
-        for (const original of pending) {
-          const translated = await translateText(original);
-          if (translated !== '') next[original] = translated;
+        setTranslateProgress(`翻译中 0/${pending.length}`);
+        try {
+          let hostOk = false;
+          try {
+            const rows = await translateViaHost(pending);
+            for (const row of rows) {
+              if (row.text && hasCjk(row.text)) next[row.from] = row.text;
+            }
+            hostOk = true;
+          } catch {
+            hostOk = false;
+          }
+          const left = pending.filter((original) => next[original] === undefined);
+          if (!hostOk || left.length > 0) {
+            // shortcut: 宿主整批失败时退回逐条 3 路并发；只用于宿主不可用的降级路径
+            let done = pending.length - left.length;
+            const queue = [...left];
+            const worker = async () => {
+              for (;;) {
+                const original = queue.shift();
+                if (original === undefined) return;
+                const translated = await translateText(original);
+                done += 1;
+                if (translated) next[original] = translated;
+                setTranslations({ ...next });
+                setTranslateProgress(`翻译中 ${done}/${pending.length}`);
+              }
+            };
+            await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+          }
+          // 一条都没译出来：说明引擎全都不可用（常见是免费额度用尽），必须说出来，
+          // 否则用户只看到"翻过了但列表没变"。
+          if (pending.every((original) => next[original] === undefined)) {
+            setNotice(`翻译失败：${translateViaHost.lastReason || '翻译引擎当前不可用'}，列表保持原文`);
+          }
+        } finally {
+          writeTranslationCache(next);
+          setTranslations(next);
+          setTranslateProgress('');
+          setTranslating(false);
         }
-        writeTranslationCache(next);
-        setTranslations(next);
-        setTranslating(false);
       }, [translating, displayItems]);
 
       // Skills and MCP servers are classified with the SkillNet standard on the host;
@@ -1503,7 +1804,7 @@ window.__ModuleLoader__.load({
                 disabled: translating || displayItems.length === 0,
                 title: '把列表里的英文描述翻译成中文（结果会缓存）',
                 onClick: () => { void translatePage(); },
-              }, translating ? '翻译中…' : '一键翻译'),
+              }, translating ? (translateProgress || '翻译中…') : '一键翻译'),
               isSkillMarket && h('div', { style: S.filterChips },
                 [['all', '全部来源'], ['skillhub', 'SkillHub'], ['browse.sh', 'browse.sh'], ['clawhub', 'ClawHub'], ['skills.sh', 'skills.sh']].map(([src, label]) =>
                   h('button', {
@@ -1519,6 +1820,26 @@ window.__ModuleLoader__.load({
                     key: src,
                     style: S.chip(mcpSource === src && !customItems),
                     onClick: () => { setCustomMcpMarket(''); setCustomItems(null); setMcpSource(src) }
+                  }, label)
+                )
+              ),
+              h('div', { style: S.filterChips },
+                [['all', '全部次数'], ['used', '用过'], ['never', '从未调用'], ['hot', '高频(≥5)']].map(([value, label]) =>
+                  h('button', {
+                    key: value,
+                    style: S.chip(usageFilter === value),
+                    title: '按调用次数筛选',
+                    onClick: () => setUsageFilter(value),
+                  }, label)
+                )
+              ),
+              h('div', { style: S.filterChips },
+                [['default', '默认排序'], ['usage-desc', '调用最多'], ['usage-asc', '调用最少']].map(([value, label]) =>
+                  h('button', {
+                    key: value,
+                    style: S.chip(sortBy === value),
+                    title: '按调用次数排序',
+                    onClick: () => setSortBy(value),
                   }, label)
                 )
               )
@@ -1646,6 +1967,7 @@ window.__ModuleLoader__.load({
 
             h('div', { style: S.content },
               loading && page === 1 ? h('div', { style: S.loading }, '加载中...') :
+              !installedLoaded && (isMySkills || isMyMcp) ? h('div', { style: S.loading }, '加载中...') :
               displayItems.length === 0 ? h('div', { style: S.empty },
                 h('span', null, isMySkills ? '还没有安装任何技能，可以在上方上传，或到技能市场安装' :
                              isMyMcp ? '还没有配置任何 MCP，可以手动配置，或到 MCP 市场安装' :
@@ -1673,7 +1995,9 @@ window.__ModuleLoader__.load({
                     onClick: () => {
                       if (isMySkills) openDir(item, 'skill');
                       else if (isMyMcp) openDir(item, 'mcp');
-                      else if (isSkill) openPreview(item); // 未安装的技能也能点开详情
+                      // 技能和 MCP 的市场条目都能点开详情（MCP 没有 SKILL.md，
+                      // 详情里就只有名称/描述/传输方式，描述同样可翻译）。
+                      else openPreview(item);
                     },
                     onMouseEnter: (e) => { 
                       e.currentTarget.style.transform = 'translateY(-2px)'; 
@@ -1698,13 +2022,7 @@ window.__ModuleLoader__.load({
                     ),
                     h('div', { style: S.itemDesc }, translations[descriptionSource(item)] || item.description || '暂无描述'),
                     h('div', { style: { display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center', marginTop: 'auto' } },
-                      h('span', { style: S.usageTag },
-                        '调用 ',
-                        String(isSkill
-                          ? (usage.skills && usage.skills[item.slug]) || 0
-                          : (usage.mcp && usage.mcp[item.serverName || item.slug] && usage.mcp[item.serverName || item.slug].total) || 0),
-                        ' 次'
-                      ),
+                      h('span', { style: S.usageTag }, '调用 ', String(usageCountOf(item)), ' 次'),
                       (item.categoryLabel || item.category) && h('span', { style: S.usageTag }, item.categoryLabel || item.category),
                       item.source && h('span', { style: S.usageTag },
                         item.sourceLabel || item.source,

@@ -12,10 +12,10 @@
  * misreport what happened.
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { readFile, readdir, writeFile, mkdir, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 
 import { CATEGORIES, categoryId, classify } from './lib/classify.mjs'
 import { mergeItems, decorateSkills, summarize } from './lib/aggregate.mjs'
@@ -33,7 +33,85 @@ const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
 const AGENTS_HOME = process.env.DSH_AGENTS_HOME || join(homedir(), '.agents')
 
 function defaultSkillDirs() {
-  return [join(AGENTS_HOME, 'skills'), join(DSH_HOME, 'market', 'skills')]
+  // BUG FIX (2026-12-17): this used to be only $AGENTS_HOME/skills +
+  // $DSH_HOME/market/skills, so `vyra-skill list` reported 5 skills on a profile
+  // where the 技能 & MCP panel showed 349: every plugin-provided and host-bundled
+  // skill was invisible. Mirror the panel's root order (collectSkillRoots):
+  // user dirs (200) → custom install dirs (300) → profile node_modules (500).
+  const dirs = [join(AGENTS_HOME, 'skills'), join(DSH_HOME, 'skills'), join(DSH_HOME, 'market', 'skills')]
+  for (const d of shallowSkillRoots(profileSkillRoots())) dirs.push(d)
+  return dirs
+}
+
+/**
+ * Enumerate roots that hold skills. `listInstalledSkills` scans exactly ONE level
+ * (`<root>/<name>/SKILL.md`), so a nested `<pkg>/skills/x/SKILL.md` is only visible
+ * when `<pkg>/skills` is listed itself — hence the parent candidate below.
+ */
+function profileSkillRoots() {
+  const profile = process.env.DSH_PROFILE || 'desktop'
+  const nm = join(DSH_HOME, 'profiles', profile, 'node_modules')
+  if (!existsSync(nm)) return []
+  const roots = []
+  const walk = (dir, depth) => {
+    if (depth > 6) return
+    let entries = []
+    try {
+      entries = readdirSync(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    // A directory whose CHILDREN hold SKILL.md is itself a root.
+    if (entries.some((e) => e.isDirectory() && existsSync(join(dir, e.name, 'SKILL.md')))) roots.push(dir)
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name === 'node_modules' || e.name === '.git') continue
+      walk(join(dir, e.name), depth + 1)
+    }
+  }
+  // Match the host's findSkillDirs: any `skills` or `design-system-skills`
+  // directory a plugin ships. A matched dir is scanned for roots and NOT
+  // descended into again (descending would re-register each child as a root).
+  const SKILL_DIR_NAMES = new Set(['skills', 'design-system-skills'])
+  const scanPkg = (pkg) => {
+    const find = (dir, depth) => {
+      if (depth > 4) return
+      let entries = []
+      try {
+        entries = readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const e of entries) {
+        if (!e.isDirectory() || e.name === 'node_modules' || e.name === '.git') continue
+        const next = join(dir, e.name)
+        if (SKILL_DIR_NAMES.has(e.name)) walk(next, 0)
+        else find(next, depth + 1)
+      }
+    }
+    find(pkg, 0)
+  }
+  for (const entry of readdirSync(nm, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const base = join(nm, entry.name)
+    if (entry.name.startsWith('@')) {
+      let scoped = []
+      try {
+        scoped = readdirSync(base, { withFileTypes: true }).filter((s) => s.isDirectory()).map((s) => join(base, s.name))
+      } catch {
+        continue
+      }
+      for (const pkg of scoped) scanPkg(pkg)
+    } else {
+      scanPkg(base)
+    }
+  }
+  return shallowSkillRoots(roots)
+}
+
+/** Drop a root nested inside another root so no skill is counted twice. */
+function shallowSkillRoots(roots) {
+  const norm = roots.map((d) => resolve(d).toLowerCase())
+  return roots.filter((d, i) => !norm.some((other, j) => j !== i && norm[i].startsWith(`${other}${sep}`)))
 }
 
 function defaultMcpDir() {
