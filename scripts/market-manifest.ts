@@ -873,64 +873,6 @@ export const manifest: MarketManifest = {
       },
     },
     {
-      name: 'dsh-vyra-free-theme',
-      title: {
-        en: 'Free Theme',
-        zh: '自由主题',
-      },
-      description: {
-        en: 'Replaces the client appearance with a whole theme: colours, shape, sidebar treatment and a wallpaper that can be an image, a looping video or code. Ships several finished themes, and a CLI plus skill so an agent can build, check and switch them. The wallpaper can cover the left menu or stay in the conversation area.',
-        zh: '把客户端外观整体换掉：配色、圆角、左侧菜单样式，以及一张可以是图片、无缝循环视频或代码的壁纸。自带几套成品主题，并提供 CLI 与技能，让 Agent 能自己建主题、检配色、切换。壁纸可以选择覆盖左侧菜单，或只留在对话区。',
-      },
-      author: 'lanxiake',
-      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
-      repository: {
-        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
-        directory: 'plugins/vyra-free-theme',
-      },
-      icon: FREE_THEME_ICON,
-      versions: {
-        '0.2.0': {
-          publishTimestamp: 1796688000,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        // 0.1.2 adds tests for the art recipe branches, the CLI surface and the
-        // colour presets that shipped without coverage.
-        '0.1.2': {
-          publishTimestamp: 1796454000,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '40be138d3184e83a1e1fc62f932a32f90e5b7b0b',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        '0.1.1': {
-          publishTimestamp: 1795679994,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '4f4d01ffe5612461d706874dabe66996ad306cda',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        '0.1.0': {
-          publishTimestamp: 1795449013,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '0b99710f38803c1700e036f5fb6093eb6da7491b',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-      },
-    },
-    {
       name: 'dsh-vyra-wechat-local',
       title: {
         en: 'PC WeChat',
