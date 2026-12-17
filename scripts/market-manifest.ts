@@ -3958,6 +3958,15 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
       versions: {
+        '2.8.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '59be23618110c5ef22823aa74460daf06c623da2',
+            path: 'plugins/vyra-media-desk',
+          },
+        },
         '2.7.3': {
           publishTimestamp: 1796004039,
           source: {

@@ -50,8 +50,7 @@ if (!/^[0-9a-f]{40}$/.test(commit ?? '')) {
  */
 const PUBLISH_TS = 1797465600
 const TARGETS = [
-  { pkg: 'dsh-vyra-file-manager', dir: 'plugins/vyra-file-manager', version: '0.6.0' },
-  { pkg: 'dsh-vyra-screen-recorder', dir: 'plugins/vyra-screen-recorder', version: '0.8.2' },
+  { pkg: 'dsh-vyra-media-desk', dir: 'plugins/vyra-media-desk', version: '2.8.0' },
 ]
 
 let text = readFileSync(file, 'utf8')
