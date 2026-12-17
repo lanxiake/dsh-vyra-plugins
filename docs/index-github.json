@@ -2607,6 +2607,16 @@
       },
       "versions": [
         {
+          "version": "0.8.2",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "66715d0c369e7f6ec685d05a075ce50ece7b8014",
+            "path": "plugins/vyra-screen-recorder"
+          }
+        },
+        {
           "version": "0.8.1",
           "publishTimestamp": 1797292800,
           "source": {
@@ -3255,6 +3265,16 @@
         "directory": "plugins/vyra-file-manager"
       },
       "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1797465600,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "66715d0c369e7f6ec685d05a075ce50ece7b8014",
+            "path": "plugins/vyra-file-manager"
+          }
+        },
         {
           "version": "0.5.2",
           "publishTimestamp": 1796688000,

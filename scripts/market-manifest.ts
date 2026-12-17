@@ -2783,6 +2783,15 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        '0.8.2': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '66715d0c369e7f6ec685d05a075ce50ece7b8014',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.8.1 stamps the client bundle with its version so a stale bundle can
         // be told apart from a missing feature.
         '0.8.1': {
@@ -3377,6 +3386,15 @@ export const manifest: MarketManifest = {
       },
       icon: FILE_MANAGER_ICON,
       versions: {
+        '0.6.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '66715d0c369e7f6ec685d05a075ce50ece7b8014',
+            path: 'plugins/vyra-file-manager',
+          },
+        },
         '0.5.2': {
           publishTimestamp: 1796688000,
           source: {
