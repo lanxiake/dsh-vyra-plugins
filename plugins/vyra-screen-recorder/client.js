@@ -6091,7 +6091,9 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       return h('div', { className: 'vsr-overlay', onMouseDown: event => { if (event.target === event.currentTarget) closePicker() } },
         h('div', { className: 'vsr-modal' },
           h('div', { className: 'vsr-modal-head' },
-            h('strong', null, isShot ? S.shotPickerTitle : S.pickerTitle),
+            h('strong', null,
+              (isShot ? S.shotPickerTitle : S.pickerTitle),
+              h('span', { className: 'vsr-version' }, 'v' + VSR_VERSION)),
             h('button', { type: 'button', className: 'vsr-x', onClick: closePicker, 'aria-label': S.close }, '×')),
           h('div', { className: 'vsr-scroll' },
             row('desktop', desktopChoice, S.desktop, virtual.w + ' × ' + virtual.h, { x: virtual.x, y: virtual.y, w: virtual.w, h: virtual.h },
@@ -7292,6 +7294,7 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-modal { width: 420px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #1f2329); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.38); overflow: hidden; }
 .vsr-modal-narrow { width: 360px; }
 .vsr-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; font-size: 14px; }
+.vsr-version { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--dsw-alias-label-secondary, #9ca3af); }
 .vsr-x { border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; opacity: .55; padding: 0 3px; }
 .vsr-x:hover { opacity: 1; }
 .vsr-scroll { overflow: auto; padding: 0 10px 8px; }
@@ -7542,6 +7545,8 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
     exports.inject = ['slots']
     exports.__test = {
       getState, setState, attachFile, findComposerFileInput,
+      // 录屏/截图的入口：给 UI 冒烟测试直接驱动，不必真的点开工具条。
+      prepareRecording, captureSourceNow, closeRecordSetup, startFromSetup, openPicker,
       // 框选浮层的几何：命中判断与缩放换算（测试直接调用，避免只断言源码文本）。
       hitSelection, resizeSelection, handleRect, HANDLES,
       // 画面效果：全部纯函数，测试直接喂时间轴断言结果。
