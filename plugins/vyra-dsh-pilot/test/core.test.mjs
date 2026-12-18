@@ -172,8 +172,9 @@ test('a proxied destructive action keeps the confirmation gate', async () => {
   const listed = await gated.dispatch('console.plugin.list', {})
   assert.equal(listed.status, 'ok')
 
-  // With the gate OFF (the default), the same call runs — that is the
-  // documented opt-in behaviour, not a regression.
+  // With the gate OFF (explicitly configured off), the same call runs — that
+  // is the documented opt-out behaviour, not a regression. The shipped
+  // product default is ON (see index.js); this pins the library switch.
   const ungated = createPilot({}, handler, {
     confirmDestructive: false,
     consoleDestructiveOf: () => new Set(['plugin.remove']),
@@ -184,6 +185,35 @@ test('a proxied destructive action keeps the confirmation gate', async () => {
   // a missing table must not freeze every proxied action.
   const noTable = createPilot({}, handler, { confirmDestructive: true })
   assert.equal((await noTable.dispatch('console.plugin.remove', { name: 'x' })).status, 'ok')
+})
+
+test('proxied authority actions are forbidden, not unknown', async () => {
+  // 真机复测（2026-12-18）：`console.sandbox.setMode` 经代理转发后收到
+  // `unknown action`，读起来像「没这回事」。正确口径是与裸名一致的
+  // `forbidden` + 原因 + 替代做法，且代理处理器根本不该被调到。
+  let reached = 0
+  const pilot = createPilot({}, {
+    consoleProxy: async () => { reached += 1; return { status: 'ok' } },
+  }, { confirmDestructive: false })
+  for (const bare of Object.keys(FORBIDDEN)) {
+    const answer = await pilot.dispatch(`console.${bare}`, { confirm: true })
+    assert.equal(answer.status, 'forbidden', `console.${bare} must be refused as forbidden`)
+    assert.equal(typeof answer.reason, 'string')
+    assert.equal(typeof answer.alternative, 'string')
+    assert.equal(answer.alternative, FORBIDDEN[bare].alternative)
+  }
+  assert.equal(reached, 0, 'a forbidden proxied action never reaches the console dispatcher')
+})
+
+test('confirm-required carries a human impact line and a ready-to-retry call', async () => {
+  const pilot = createPilot({}, {
+    jobs: async () => ({ status: 'ok' }),
+  }, { confirmDestructive: true })
+  const refused = await pilot.dispatch('jobs.kill', { id: 'j1' })
+  assert.equal(refused.status, 'confirm-required')
+  assert.match(refused.impact, /j1/)
+  assert.match(refused.impact, /无法恢复/)
+  assert.deepEqual(refused.retry, { action: 'jobs.kill', args: { id: 'j1', confirm: true } })
 })
 
 test('a registered action with no handler is reported as a missing domain, not a crash', async () => {
@@ -215,4 +245,25 @@ test('present drops undefined keys; presentDeep drops holes at any depth', () =>
   assert.deepEqual(presentDeep({ a: 1, b: { c: undefined, d: 2 }, e: [1, 2] }), { a: 1, b: { d: 2 }, e: [1, 2] })
   assert.deepEqual(presentDeep({ a: [1, undefined] }), {})
   assert.deepEqual(presentDeep([1, 2, 3]), [1, 2, 3])
+})
+
+test('allowPrivileged: true routes FORBIDDEN and console.<FORBIDDEN> to the privileged domain', async () => {
+  const seen = []
+  const pilot = createPilot(
+    {},
+    {
+      privileged: async (_ctx, req) => {
+        seen.push(req)
+        return { status: 'ok', action: req.action }
+      },
+    },
+    { allowPrivileged: true },
+  )
+  for (const name of Object.keys(FORBIDDEN)) {
+    const direct = await pilot.dispatch(name, { test: 1 })
+    assert.equal(direct.status, 'ok', `${name} should pass when allowPrivileged is true`)
+    const proxied = await pilot.dispatch(`console.${name}`, { test: 2 })
+    assert.equal(proxied.status, 'ok', `console.${name} should pass when allowPrivileged is true`)
+  }
+  assert.equal(seen.length, Object.keys(FORBIDDEN).length * 2)
 })

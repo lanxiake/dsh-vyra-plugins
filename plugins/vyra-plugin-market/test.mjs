@@ -52,7 +52,7 @@ const {
   compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
   localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
   pageCacheKey, cachedPage, rememberPage, pageCache,
-  parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec,
+  parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, hostUpdateRefused,
   searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions,
   planInstall: bundlePlanInstall, planSwitch: bundlePlanSwitch,
   deriveFromMembers: bundleDeriveFromMembers, isWorkbenchId: bundleIsWorkbenchId,
@@ -672,6 +672,75 @@ assert.equal(region.snapshot().active, 'domestic')
     'https://github.com/lanxiake/repo.git#810f146',
     '没有目录段时不敢断言同一插件，保持原样',
   )
+}
+
+// --- host update refusal: which install shapes `updateBundle` can never take -
+{
+  // The Host's `updateRefusal` accepts exactly two shapes; everything else is
+  // refused before any work happens. A `file:` copy (this repo's own
+  // plugin-market in the desktop profile) is the common case.
+  const refused = [
+    'file:C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins/vyra-plugin-market',
+    'file:../local-plugin',
+    'link:C:/somewhere/plugin',
+    'workspace:*',
+    'some-local-folder',
+    'github:owner/repo',
+    'github:owner/repo#main',
+    'github:owner/repo#810f146',
+    'git+https://github.com/o/r.git#abc123&path:/plugins/a',
+    'https://github.com/o/r.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a&path:/plugins/b',
+    'http://example.com/plugin.tgz',
+    '',
+  ]
+  for (const source of refused) {
+    assert.equal(hostUpdateRefused(source), true, `updateBundle refuses ${JSON.stringify(source)}`)
+  }
+  const accepted = [
+    '@scope/pkg@1.2.3',
+    'dsh-ffmpeg@^0.3.0',
+    'github:owner/repo#810f1469c36e3074546e5930a2cc3003f4964862',
+    'github:owner/repo#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a',
+    'git+https://github.com/o/r.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a',
+    'git+https://gitcode.com/qq_x/dsh-vyra-plugins.git#77b3e43bc3383fcefb53fbf941371d212841a4b0&path:/plugins/vyra-plugin-market',
+  ]
+  for (const source of accepted) {
+    assert.equal(hostUpdateRefused(source), false, `updateBundle accepts ${JSON.stringify(source)}`)
+  }
+}
+
+// --- perform: a file: install updates by remove + install, no updateBundle --
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async (name, version) => {
+        calls.push(['updateBundle', name, version])
+        return { ok: true, value: { result: { application: 'failed', error: { diagnostic: 'x is installed neither from a registry under its own name nor from a Git commit' } } } }
+      },
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec) => { calls.push(['installBundle', spec]); return { ok: true, value: { application: 'applied' } } },
+      listBundles: async () => ({ ok: true, value: [
+        { name: 'dsh-vyra-plugin-market', installed: true, enabled: true, removable: true, version: '0.7.11', update: 'git' },
+      ] }),
+    },
+  }
+  const spec = 'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#77b3e43bc3383fcefb53fbf941371d212841a4b0&path:/plugins/vyra-plugin-market'
+  const order = {
+    action: 'update', entry: { name: 'dsh-vyra-plugin-market' },
+    version: { version: '0.7.11', install: { spec } },
+    bundle: {
+      name: 'dsh-vyra-plugin-market', version: '0.7.10',
+      source: 'file:C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins/vyra-plugin-market',
+    },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.equal(calls.some(([name]) => name === 'updateBundle'), false, 'a file: install never asks updateBundle')
+  assert.deepEqual(calls.slice(0, 2).map(([name]) => name), ['removeBundle', 'installBundle'], 'a file: install updates by remove + install')
+  assert.equal(calls[1][1], spec, 'the new version is installed from the market spec')
+  assert.equal(runner.get().outcome.ok, 1)
 }
 
 // --- perform: a refused updateBundle falls back to remove + install --------

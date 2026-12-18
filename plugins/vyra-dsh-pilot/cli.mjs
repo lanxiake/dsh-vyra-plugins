@@ -67,12 +67,19 @@ Commands:
   actions                    List every action the pilot registers
   status                     Where the Host is and whether it answers
   call <action> [args-json]  Dispatch one action (args-json defaults to {})
+                            Tip (PowerShell): instead of quoting JSON, use --arg (below)
   run <steps.json|->         Execute a replayable walkthrough, one step per line
 
 Options:
   --url=<origin>             Target Host origin, e.g. http://127.0.0.1:49503
   --token=<launch-token>     The ?token= value dsh web printed. Exchanged once
                              for a cookie cached under $DSH_HOME/pilot/cookie.json
+  --arg <key=value>          Set one arg without JSON quoting (repeatable).
+                             Value is parsed as JSON when possible (numbers,
+                             booleans, objects), otherwise kept as a string.
+                             e.g. --arg target=settings --arg count=3
+  --args-file=<path>         Read the args object from a JSON file (same
+                             content as the args-json positional)
   --confirm                  Set confirm: true on the action (destructive gate)
   --timeout=<ms>             Per-request timeout (default: 120000)
   --json                     Machine-readable output on stdout
@@ -99,12 +106,14 @@ Examples:
   vyra-pilot call session.list
   vyra-pilot call session.create --json
   vyra-pilot call session.prompt '{"sessionId":"s_abc","content":"hello"}'
+  vyra-pilot call session.prompt --arg sessionId=s_abc --arg content=hello
+  vyra-pilot call console.ui.open --arg target=settings
   vyra-pilot call console.map
   vyra-pilot run ./walkthrough.json --report=./out`
 }
 
 function parseArgs(argv) {
-  const options = { url: undefined, token: undefined, json: false, quiet: false, confirm: false, timeout: 120000, report: undefined, help: false }
+  const options = { url: undefined, token: undefined, json: false, quiet: false, confirm: false, timeout: 120000, report: undefined, help: false, argList: [], argsFile: undefined }
   const positional = []
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -112,13 +121,27 @@ function parseArgs(argv) {
     const eq = arg.indexOf('=')
     const key = eq === -1 ? arg.slice(2) : arg.slice(2, eq)
     let value = eq === -1 ? undefined : arg.slice(eq + 1)
-    if (value === undefined && ['url', 'timeout', 'report'].includes(key)) {
+    if (value === undefined && ['url', 'token', 'timeout', 'report', 'arg', 'args-file'].includes(key)) {
       value = argv[i + 1]
       i += 1
     }
     switch (key) {
       case 'url': options.url = value; break
       case 'token': options.token = value; break
+      case 'arg': {
+        if (value === undefined || value === '') {
+          throw new UsageError('--arg needs key=value, e.g. --arg target=settings')
+        }
+        options.argList.push(value)
+        break
+      }
+      case 'args-file': {
+        if (value === undefined || value === '') {
+          throw new UsageError('--args-file needs a path, e.g. --args-file=./args.json')
+        }
+        options.argsFile = value
+        break
+      }
       case 'timeout': {
         const parsed = Number(value)
         if (!Number.isFinite(parsed) || parsed <= 0) throw new UsageError('--timeout needs a positive number of milliseconds')
@@ -134,6 +157,89 @@ function parseArgs(argv) {
     }
   }
   return { command: positional.shift(), args: positional, options }
+}
+
+/**
+ * Parse one `--arg` value: JSON when it parses, raw string otherwise.
+ *
+ * `--arg count=3` should send a number, `--arg target=settings` a string,
+ * `--arg payload={"a":1}` an object. Trying JSON.parse first and falling back
+ * to the raw text gives all three, and a value that merely looks numeric with
+ * a leading zero (`0123`) stays a string because JSON rejects it.
+ *
+ * @param text - the part after the first `=`.
+ * @returns the parsed value, or the raw string.
+ */
+export function parseArgValue(text) {
+  const raw = String(text ?? '')
+  if (raw === '') return ''
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return raw
+  }
+}
+
+/**
+ * Assemble the args object for `call` from the three supported spellings.
+ *
+ * Precedence (later wins): `--args-file` contents, then the positional
+ * args-json, then each `--arg` in order. This exists because PowerShell eats
+ * the double quotes in `'{"target":"settings"}'` before Node ever sees them
+ * (measured 2026-12-18: the README example failed verbatim). `--arg
+ * target=settings` survives PowerShell untouched, and `--args-file` moves the
+ * JSON into a file where no shell quoting is involved at all.
+ *
+ * @param raw - the positional args-json string, or undefined.
+ * @param options - parsed CLI options (`argList`, `argsFile`).
+ * @param deps - test seams (`fs.readFileSync` override).
+ * @returns the merged args object.
+ */
+export function buildCallArgs(raw, options = {}, deps = {}) {
+  const read = deps.fs?.readFileSync ?? readFileSync
+  let out = {}
+  if (options.argsFile !== undefined && options.argsFile !== '') {
+    let text
+    try {
+      text = read(options.argsFile, 'utf8')
+    } catch (error) {
+      throw new UsageError(`cannot read --args-file ${options.argsFile}: ${String(error?.message ?? error)}`)
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(text)
+    } catch (error) {
+      throw new UsageError(`--args-file ${options.argsFile} is not valid JSON: ${String(error?.message ?? error)}`)
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new UsageError(`--args-file ${options.argsFile} must contain a JSON object`)
+    }
+    out = { ...parsed }
+  }
+  if (raw !== undefined) {
+    let parsed
+    try {
+      parsed = JSON.parse(raw)
+    } catch (error) {
+      throw new UsageError(
+        `the args argument must be JSON: ${String(error?.message ?? error)} `
+        + '(PowerShell strips the quotes — use --arg key=value or --args-file instead, '
+        + 'e.g. vyra-pilot call console.ui.open --arg target=settings)',
+      )
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new UsageError('the args argument must be a JSON object')
+    }
+    out = { ...out, ...parsed }
+  }
+  for (const entry of options.argList ?? []) {
+    const eq = String(entry).indexOf('=')
+    if (eq < 1) {
+      throw new UsageError(`--arg needs key=value, got "${String(entry)}"; example: --arg target=settings`)
+    }
+    out[String(entry).slice(0, eq)] = parseArgValue(String(entry).slice(eq + 1))
+  }
+  return out
 }
 
 /**
@@ -618,18 +724,8 @@ async function main(argv) {
     if (command === 'call') {
       const action = args.shift()
       if (action === undefined) throw new UsageError('call needs an action, e.g. vyra-pilot call session.list')
-      let actionArgs = {}
       const raw = args.shift()
-      if (raw !== undefined) {
-        try {
-          actionArgs = JSON.parse(raw)
-        } catch (error) {
-          throw new UsageError(`the args argument must be JSON: ${String(error?.message ?? error)}`)
-        }
-        if (actionArgs === null || typeof actionArgs !== 'object' || Array.isArray(actionArgs)) {
-          throw new UsageError('the args argument must be a JSON object')
-        }
-      }
+      const actionArgs = buildCallArgs(raw, options)
       const resolved = resolveOrigin(options)
       const body = { action, args: actionArgs }
       if (options.confirm) body.confirm = true
@@ -698,6 +794,7 @@ export {
   resolveOrigin,
   post,
   parseArgs,
+  // buildCallArgs / parseArgValue are exported at their declarations.
   usage,
   discoveryPath,
 }

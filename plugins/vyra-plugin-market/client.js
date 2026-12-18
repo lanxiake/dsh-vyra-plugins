@@ -1325,6 +1325,44 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Whether the Host's `updateBundle` would refuse the installed copy before
+     * doing anything.
+     *
+     * `updateRefusal` accepts exactly two shapes: a registry dependency named
+     * by the package itself, or a Git dependency pinned to a full commit with at
+     * most one `path:` directory (`pinnedGitOrigin`). A local `file:` / `link:`
+     * directory (this repo's own plugin-market is one), a bare name, or a Git
+     * ref that is not a 40-char commit cannot go through `updateBundle` at all,
+     * so the caller must fall back to remove + install instead of asking and
+     * letting it fail with "installed neither from a registry under its own name
+     * nor from a Git commit".
+     *
+     * @param {string} [source] - the bundle's recorded dependency value.
+     * @returns {boolean} true when the Host is expected to refuse `updateBundle`.
+     */
+    function hostUpdateRefused(source) {
+      const text = String(source ?? '').trim()
+      if (text === '') return true
+      if (/^(?:file|link|workspace|catalog):/i.test(text)) return true
+      if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^(?:git\+|github:|gitlab:|bitbucket:|gist:)/i.test(text)) return true
+      if (/^(?:git\+)?[a-z]+:\/\//i.test(text) || /^git@[^:]+:/i.test(text) || /^(?:github|gitlab|bitbucket|gist):/i.test(text)) {
+        const hash = text.indexOf('#')
+        if (hash === -1) return true
+        const parts = text.slice(hash + 1).split('&')
+        const paths = parts.filter((part) => part.startsWith('path:'))
+        const others = parts.filter((part) => !part.startsWith('path:'))
+        return paths.length > 1 || others.length !== 1 || !/^[0-9a-f]{40}$/i.test(others[0])
+      }
+      // A registry dependency or alias: a plain `name` or `name@range`.
+      // A bare name is only "registry-shaped": `parsedForRegistry`'s refusal
+      // path would hand it back as a registry name the wrong way, so an
+      // installed copy saved without a version range is the Host's
+      // "installed neither from a registry under its own name ..." refusal.
+      if (!/^@?[a-z0-9][a-z0-9._/-]*(?:@.+)?$/i.test(text)) return true
+      return !text.includes('@')
+    }
+
+    /**
      * Match a market entry to the profile's installed bundle even when the two
      * names differ (scoped vs short, GitHub vs a GitCode mirror, a display name
      * vs the package name). Keys are tried strongest first; a key shared by
@@ -2116,7 +2154,7 @@ window.__ModuleLoader__.load({
             if (result.step === 'check') return true
             if (result.application === 'applied' || result.application === 'restart-required') return false
             const diagnostic = String(result.error?.diagnostic ?? '')
-            return /not in the repository directory|is not a version newer|installed from Git and updates only|invalid-spec/.test(diagnostic)
+            return /not in the repository directory|is not a version newer|installed from Git and updates only|neither from a registry|invalid-spec/.test(diagnostic)
           }
           const installFresh = async () => {
             // 退路：先卸载再装新 spec。若新 spec 没装上（例如目标地址取不到），
@@ -2146,6 +2184,12 @@ window.__ModuleLoader__.load({
             return { pass: true, result: installed.value }
           }
           if (order.bundle !== undefined && order.bundle.name !== order.entry.name) {
+            return installFresh()
+          }
+          // The Host refuses a `file:`/`link:` install, a bare name, or a Git
+          // ref without a full commit before touching anything, so skip the
+          // doomed `updateBundle` call and go straight to remove + install.
+          if (hostUpdateRefused(order.bundle?.source)) {
             return installFresh()
           }
           answer = await remote.pluginManager.updateBundle(order.entry.name, order.version.version, {
@@ -6968,7 +7012,7 @@ window.__ModuleLoader__.load({
         compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
         localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
         pageCacheKey, cachedPage, rememberPage, pageCache,
-        parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
+        parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, hostUpdateRefused, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
         planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
         // The same three functions `workbench/api.mjs` exports: the page reads

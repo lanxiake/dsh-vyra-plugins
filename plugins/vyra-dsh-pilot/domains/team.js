@@ -127,8 +127,29 @@ export async function teamDomain(ctx, { action, args }, deps = {}) {
     return { status: 'unavailable', action, reason: 'the web server origin is not known yet; retry once it is up' }
   }
 
+  if (action === 'team.list') {
+    const outcome = await teamPost(fetcher, origin, 'list-teams', args ?? {})
+    if (outcome.reason !== undefined) return present({ ...outcome, action })
+    return fromEnvelope(action, outcome.parsed, outcome.httpStatus)
+  }
+
   if (action === 'team.snapshot') {
-    const outcome = await teamPost(fetcher, origin, 'snapshot', args ?? {})
+    // 缺 teamId 时服务端只回一句「缺少 teamId」，调用方还要再猜下一步。
+    // 在本地先拦下并写清流程：先 team.list 拿 id，再带 teamId 调快照。
+    const teamId = typeof args?.teamId === 'string' && args.teamId !== ''
+      ? args.teamId
+      : (typeof args?.id === 'string' && args.id !== '' ? args.id : undefined)
+    if (teamId === undefined) {
+      return {
+        status: 'error',
+        action,
+        reason: 'team.snapshot needs a teamId; call team.list first to get one',
+        teamCode: 'invalid',
+        fix: '先调 team.list 列出团队拿到 id，再调 team.snapshot {"teamId":"t_…"}',
+        example: { teamId: 't_1a2b3c4d' },
+      }
+    }
+    const outcome = await teamPost(fetcher, origin, 'snapshot', { ...(args ?? {}), teamId })
     if (outcome.reason !== undefined) return present({ ...outcome, action })
     return fromEnvelope(action, outcome.parsed, outcome.httpStatus)
   }

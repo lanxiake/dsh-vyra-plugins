@@ -127,7 +127,19 @@ export function createChannel({ timeoutMs = 5000 } = {}) {
     // string, a client that answered a different question — is a refusal, never
     // an assumed success.
     if (reply.ok !== true) {
-      return settle(id, { status: 'error', reason: String(reply?.error ?? 'client refused'), op: entry.op })
+      // A refusal may still carry diagnostic detail (the Client sends its
+      // `value` on error replies too — e.g. ui.batch's per-step results or a
+      // pipeline's failedAt). It rides under `detail`, NOT `value`: `value`
+      // stays success-only, so no consumer can mistake a browser-supplied
+      // payload on a refusal for a successful outcome. `status`/`op` remain
+      // authoritative here regardless of what the detail contains. Cleaned
+      // the same way as a success value; omitted entirely when absent.
+      return settle(id, present({
+        status: 'error',
+        reason: String(reply?.error ?? 'client refused'),
+        detail: reply.value === undefined ? undefined : presentDeep(reply.value),
+        op: entry.op,
+      }))
     }
     // Two separate jobs, and `presentDeep` alone only does one of them.
     //

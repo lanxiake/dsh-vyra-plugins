@@ -1,4 +1,4 @@
-import { ACTIONS, FORBIDDEN, present } from '../core.js'
+import { ACTIONS, FORBIDDEN, actionMeta, present } from '../core.js'
 
 /**
  * The console describing itself.
@@ -20,15 +20,15 @@ import { ACTIONS, FORBIDDEN, present } from '../core.js'
  * `Object.entries(ACTIONS).map(([name, spec]) => ({ name, ...spec }))`.
  */
 
-/** One callable action row, carrying the exact spec `dispatch()` reads. */
+/**
+ * One callable action row, carrying the exact spec `dispatch()` reads.
+ *
+ * Delegates to {@link actionMeta} — the same builder `listActions()` uses —
+ * so this answer and the in-process listing can never drift apart when a
+ * field (summary, example, riskLevel…) is added to the row shape.
+ */
 function actionRow(name, spec) {
-  return present({
-    name,
-    domain: spec.domain,
-    mutating: spec.mutating,
-    destructive: spec.destructive,
-    requiresClient: spec.requiresClient,
-  })
+  return actionMeta(name, spec)
 }
 
 /** One refused action, with the reason and the user-facing alternative. */

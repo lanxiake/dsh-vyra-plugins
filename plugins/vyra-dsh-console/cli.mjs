@@ -977,7 +977,7 @@ const ACTION_SERVICES = {
   // The interface's own surfaces: the slot ledger, the frame's panel selection,
   // the right drawer and the command catalogue. All Client-realm, so none of
   // them can ever be declared by a profile package.
-  slots: { package: null, actions: ['ui.list', 'ui.state', 'ui.open', 'ui.close', 'ui.snapshot', 'ui.act'] },
+  slots: { package: null, actions: ['ui.list', 'ui.state', 'ui.open', 'ui.close', 'ui.snapshot', 'ui.act', 'ui.batch', 'ui.screenshot'] },
   shortcuts: { package: null, actions: ['ui.invoke'] },
   // A recorded walkthrough reaches the screen-recorder over this host's own web
   // server, so that is the service it depends on — and the plugin that has to be

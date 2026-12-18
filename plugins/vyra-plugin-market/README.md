@@ -178,7 +178,7 @@ node plugins/vyra-plugin-market/cli.mjs uninstall <package-name> --json # 输出
 ## 边界
 
 - **索引是第三方内容**：标题、图标、安装来源都由索引自己声明，客户端只校验格式。只添加你信任的源
-- **更新只对 Git 安装的插件生效**：`updateBundle` 只接受宿主标记 `update: true` 的版本（即同一仓库目录的另一个提交）；npm 装的插件在客户端里没有原地升级的通道，需要先卸载再安装
+- **更新只对 Git 安装的插件生效**：`updateBundle` 只接受宿主标记 `update: true` 的版本（即同一仓库目录的另一个提交）；对本地 `file:`/`link:` 目录安装、npm 包名装的、或没有完整 commit 的 Git 安装，宿主在动手前就拒绝，市场会自动改为「卸载旧版本 + 安装市场索引里该条目的新版本」，安装失败时再装回旧版本
 - **客户端自带（provided）的插件不会出现在卸载按钮上**——它不是这个 profile 装的，不该由这里删
 
 ## 安装

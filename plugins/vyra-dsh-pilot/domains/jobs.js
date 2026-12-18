@@ -33,7 +33,8 @@ export async function jobsDomain(ctx, { action, args }) {
     status: 'unavailable',
     action,
     reason: 'background jobs are owned by the session that started them; pass sessionId to look at its jobs',
-    fix: 'Call jobs.list with {"sessionId": "<id>"} — a caller-less list only sees unowned jobs, which is usually none.',
+    fix: '先调 session.list 拿到 sessionId，再调 jobs.list {"sessionId":"<id>"} — 无会话归属的列表通常看不到任何任务，这不等于「没有任务在跑」。',
+    example: { sessionId: '<会话id（先用 session.list 查）>' },
   }
 
   switch (action) {

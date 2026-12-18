@@ -1,3 +1,7 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+
 import { present } from '../core.js'
 import { runRecordedWalkthrough } from './pipeline.js'
 
@@ -67,11 +71,47 @@ function openProblem(args) {
 
 /** Every action this domain serves. */
 const CLIENT_ACTIONS = new Set([
-  'ui.list', 'ui.state', 'ui.open', 'ui.close', 'ui.invoke', 'ui.snapshot', 'ui.act',
+  'ui.list', 'ui.state', 'ui.open', 'ui.close', 'ui.invoke', 'ui.snapshot', 'ui.act', 'ui.batch', 'ui.screenshot',
   // `ui.record` is Host-orchestrated: the steps still run in the page, but the
   // recording around them is started and stopped here.
   'ui.record',
 ])
+
+/** Verbs `ui.act` accepts — the client implements exactly this set. */
+const ACT_VERBS = new Set(['click', 'type', 'select', 'key', 'scroll', 'hover', 'dblclick', 'rightclick', 'clear'])
+
+/** Steps `ui.batch` may contain. Nesting a batch, or driving the host-orchestrated record/pipeline steps, is refused. */
+const BATCH_ACTIONS = new Set(['ui.open', 'ui.close', 'ui.act', 'ui.snapshot', 'ui.state', 'ui.list', 'ui.invoke'])
+
+/**
+ * Why a `ui.batch` request cannot be forwarded at all.
+ *
+ * @returns a reason naming what is wrong (with a copyable example), or `undefined`.
+ */
+function batchProblem(args) {
+  const example = 'example: {"steps":[{"action":"ui.open","args":{"target":"settings"}},{"action":"ui.act","args":{"name":"模型","action":"click"}}]}'
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    return `ui.batch needs an args object with a steps array; ${example}`
+  }
+  if (!Array.isArray(args.steps) || args.steps.length === 0) {
+    return `ui.batch needs steps to be a non-empty array; ${example}`
+  }
+  if (args.steps.length > 50) {
+    return 'ui.batch accepts at most 50 steps per call; split the work into several batches'
+  }
+  for (const [index, step] of args.steps.entries()) {
+    if (step === null || typeof step !== 'object' || Array.isArray(step)) {
+      return `ui.batch step ${index} must be an object like {"action":"ui.act","args":{…}}`
+    }
+    if (typeof step.action !== 'string' || !BATCH_ACTIONS.has(step.action)) {
+      return `ui.batch step ${index} action "${String(step.action)}" is not allowed; allowed: ${[...BATCH_ACTIONS].join(', ')} (no nested ui.batch)`
+    }
+    if (step.args !== undefined && (step.args === null || typeof step.args !== 'object' || Array.isArray(step.args))) {
+      return `ui.batch step ${index} args must be a JSON object when present`
+    }
+  }
+  return undefined
+}
 
 /**
  * Run a recorded walkthrough.
@@ -171,28 +211,65 @@ function problemWith(action, args) {
         ? undefined
         : 'ui.invoke needs a non-empty command id (see ui.list for the ids)'
     case 'ui.act': {
-      const action = args?.action
-      if (!['click', 'type', 'select', 'key'].includes(String(action))) {
-        return 'ui.act needs action of "click", "type", "select" or "key"'
+      const verb = args?.action
+      if (!ACT_VERBS.has(String(verb))) {
+        return `ui.act needs action of ${[...ACT_VERBS].join(', ')}; example: {"name":"保存","action":"click"}`
       }
-      if (action === 'key') {
+      if (verb === 'key') {
         return typeof args.key === 'string' && args.key !== ''
           ? undefined
           : 'ui.act action "key" needs a key'
       }
-      if (typeof args.ref !== 'string' || args.ref === '') {
-        return 'ui.act needs a ref from ui.list'
+      // 按名直达：name 与 ref 二选一。两者都没有时说清两种拿法，而不是只认 ref
+      // （ref 必须先花一轮快照换取，是「操作慢、步骤多」的主要来源之一）。
+      const hasRef = typeof args.ref === 'string' && args.ref !== ''
+      const hasName = typeof args.name === 'string' && args.name !== ''
+      if (!hasRef && !hasName) {
+        return 'ui.act needs a ref (from ui.snapshot) or a name to find the element by its label; example: {"name":"保存","action":"click"}'
       }
-      if (action === 'type' && typeof args.text !== 'string') {
+      if (args.ref !== undefined && !hasRef) {
+        return 'ui.act ref must be a non-empty string when supplied (or omit ref and use name)'
+      }
+      if (args.name !== undefined && !hasName) {
+        return 'ui.act name must be a non-empty string when supplied (or omit name and use ref)'
+      }
+      if (verb === 'type' && typeof args.text !== 'string') {
         return 'ui.act action "type" needs text'
       }
-      if (action === 'select' && args.value === undefined && args.label === undefined) {
+      if (verb === 'select' && args.value === undefined && args.label === undefined) {
         return 'ui.act action "select" needs value or label'
       }
       return undefined
     }
-    case 'ui.snapshot':
+    case 'ui.batch':
+      return batchProblem(args)
+    case 'ui.screenshot': {
+      if (args?.scope !== undefined && (typeof args.scope !== 'string' || args.scope === '')) {
+        return 'ui.screenshot scope must be a non-empty string when supplied ("modal" 或 CSS 选择器)'
+      }
+      if (args?.path !== undefined && (typeof args.path !== 'string' || args.path === '')) {
+        return 'ui.screenshot path must be a non-empty file path string when supplied'
+      }
+      if (args?.inline !== undefined && typeof args.inline !== 'boolean') {
+        return 'ui.screenshot inline must be a boolean when supplied'
+      }
       return undefined
+    }
+    case 'ui.snapshot': {
+      if (args?.query !== undefined && typeof args.query !== 'string') {
+        return 'ui.snapshot query must be a string when supplied, e.g. {"query":"保存"}'
+      }
+      if (args?.scope !== undefined && (typeof args.scope !== 'string' || args.scope === '')) {
+        return 'ui.snapshot scope must be a non-empty string when supplied ("modal" 只看弹窗内，或 CSS 选择器)'
+      }
+      if (args?.compact !== undefined && typeof args.compact !== 'boolean') {
+        return 'ui.snapshot compact must be a boolean when supplied'
+      }
+      if (args?.limit !== undefined && !(typeof args.limit === 'number' && Number.isFinite(args.limit) && args.limit > 0)) {
+        return 'ui.snapshot limit must be a positive number when supplied'
+      }
+      return undefined
+    }
     default:
       return undefined
   }
@@ -218,5 +295,35 @@ export async function uiDomain(ctx, { action, args }) {  if (!CLIENT_ACTIONS.has
       reason: 'no interface is connected; open the DSH Web UI and retry',
     })
   }
-  return channel.request(action, args ?? {})
+  const reply = await channel.request(action, args ?? {})
+  if (action !== 'ui.screenshot' || reply?.status !== 'ok') return reply
+  const dataUrl = reply?.value?.dataUrl
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) {
+    return reply
+  }
+  const base64 = dataUrl.slice('data:image/png;base64,'.length)
+  const buffer = Buffer.from(base64, 'base64')
+  const filePath = typeof args?.path === 'string' && args.path !== ''
+    ? args.path
+    : join(tmpdir(), `dsh-screenshot-${Date.now()}.png`)
+  try {
+    mkdirSync(dirname(filePath), { recursive: true })
+    writeFileSync(filePath, buffer)
+  } catch (err) {
+    return present({
+      status: 'error',
+      action,
+      reason: `ui.screenshot could not write "${filePath}": ${String(err?.message ?? err)}`,
+    })
+  }
+  const { dataUrl: _omitted, ...restValue } = reply.value
+  return present({
+    ...reply,
+    value: present({
+      ...restValue,
+      path: filePath,
+      bytes: buffer.length,
+      dataUrl: args?.inline === true ? dataUrl : undefined,
+    }),
+  })
 }

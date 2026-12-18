@@ -3768,8 +3768,8 @@ export const manifest: MarketManifest = {
         zh: 'DSH 控制台',
       },
       description: {
-        en: 'A console for the harness itself: read and switch models, read and write settings, enable or disable plugins and MCP servers, and change the theme and layout — from an agent tool or from a sidebar panel, both dispatching through one action registry. Its point is its boundary as much as its reach: sandbox mode, permission presets, approval answers and credential writes are refused for every caller, with the reason and who should do it instead shown rather than hidden.',
-        zh: '面向 harness 自身的控制台：查看与切换模型、读写设置、启停插件与 MCP、调整主题与布局，Agent 工具与侧栏面板共用同一张动作注册表。这个插件同样在意「不能做什么」：沙箱模式、权限预设、审批应答与凭据写入对任何调用方都永久拒绝，并把拒绝原因与该由谁来做摊开显示。',
+        en: 'Let the AI inside DSH operate DSH itself like a human: open settings and plugin panels, click UI elements, switch models/themes/layouts, and manage plugins & MCP (focused on self-operation). Also includes a sidebar management panel sharing the same actions. Sensitive permission and credential changes are permanently refused.',
+        zh: '让 DSH 里的 AI 像人一样操作 DSH 自己：打开设置页与插件界面、点击按钮、切换模型/主题/布局、管理插件与 MCP（主打「自己操作自己」）。同时提供侧栏管理面板，与 AI 工具共用同一套能力；涉及沙箱权限、审批与凭据的敏感操作会永久拒绝。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -4285,8 +4285,8 @@ export const manifest: MarketManifest = {
         zh: 'DSH 遥控领航员',
       },
       description: {
-        en: 'Drive a real, running DeepSeek Harness from outside the window: a vyra-pilot CLI plus a dsh_pilot tool that create and prompt sessions, operate the console surface, call agent teams, inspect jobs, and replay asserted walkthroughs. Ships an agent skill so the model discovers the capability on its own, and applies the host auth fence rather than trusting loopback alone.',
-        zh: '从外部驱动真实运行的 DeepSeek Harness：vyra-pilot 命令行加 dsh_pilot 工具，可建会话并对话、操作整机控制台、调用 Agent 团队、查看后台任务，并把一串操作写成可回放的断言脚本。自带 Agent 技能，模型能自己发现这套能力；端点走宿主鉴权栅栏，而不是只凭「本机就是可信」。',
+        en: 'Let external tools or other AI clients (e.g. Claude Code, Cursor) remotely control a running DSH via the vyra-pilot CLI: create and prompt sessions, drive the UI (with DSH Console), call agent teams, manage background jobs, and replay walkthrough scripts (focused on external control).',
+        zh: '让外部工具或其他 AI 客户端（如 Claude Code、Cursor 等）通过命令行（vyra-pilot）远程操作正在运行的 DSH：发起对话、操作界面（需配合 DSH Console）、调用 Agent 团队、管理后台任务及回放自动化脚本（主打「别人操作自己」）。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',

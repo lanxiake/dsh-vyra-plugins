@@ -41,6 +41,13 @@ export async function pilotDomain(ctx, { action, args, spec }, deps = {}) {
       mutating: entry.mutating,
       destructive: entry.destructive,
       requiresClient: entry.requiresClient,
+      // 说明与示例：entry 来自 core 的 actionMeta，已带 riskLevel/confirmation；
+      // 这里逐字段转发（present 丢 undefined），不另拼一份形状。
+      summary: entry.summary,
+      example: entry.example,
+      target: entry.target,
+      riskLevel: entry.riskLevel,
+      confirmation: entry.confirmation,
     })),
     domains,
     degraded,

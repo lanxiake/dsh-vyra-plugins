@@ -72,9 +72,15 @@ model answered well.
 `ui.*` drives the real browser page and needs one to be open:
 
 ```
-console.ui.snapshot   → { snapshotId, elements: [{ ref, role, name, x, y, w, h }] }
-console.ui.act        { "action": "click", "ref": "e9" }
+console.ui.snapshot   { "query": "保存" }  → only elements whose name contains 保存
+console.ui.act        { "action": "click", "name": "保存" }   ← by name, no snapshot round-trip
+console.ui.act        { "action": "click", "ref": "e9" }     ← by ref from a snapshot
+console.ui.batch      { "steps": [ {"action":"ui.open","args":{"target":"settings"}}, {"action":"ui.act","args":{"name":"模型","action":"click"}} ] }
 ```
+
+- Verbs: `click`, `type`, `select`, `key`, `scroll`, `hover`, `dblclick`,
+  `rightclick`, `clear`. With a dialog open, `ui.snapshot` defaults to the
+  dialog's elements only; pass `limit`/`offset`/`scope` for the full page.
 
 - `snapshotId` is **not** required for `ui.act` — a plain `ref` works and the
   answer reports `verified: true` with the element it resolved. Pass the
@@ -184,9 +190,11 @@ instance (`--url`).
   `credentials.set` are **forbidden for every caller**. Ask the user to change
   them in the UI; no config makes them confirmable. The refusal carries an
   `alternative` telling you what to tell the user.
-- `jobs.kill` and `plugin.remove` are destructive. They run immediately unless
-  the profile sets `confirmDestructive: true`, in which case pass
-  `confirm: true` **only after the user agreed**.
+- `jobs.kill` and `plugin.remove` are destructive and **confirm by default**:
+  without `confirm: true` they answer `confirm-required` with a plain-language
+  `impact` line and a ready-to-retry `retry` call. Relay the impact to the user
+  and pass `confirm: true` **only after the user agreed**. (A profile may set
+  `confirmDestructive: false` to opt out; do not assume it has.)
 - `host.relaunch` refuses on a desktop-shell-hosted instance and returns the
   official guidance. It never kills or spawns there.
 

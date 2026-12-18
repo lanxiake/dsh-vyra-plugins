@@ -187,7 +187,7 @@ test('team.op posts the op and unwraps the team envelope', async () => {
 })
 
 test('team reports non-JSON answers as a clear error instead of guessing', async () => {
-  const answer = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: {} }, {
+  const answer = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: { teamId: 't_1' } }, {
     fetch: async () => new Response('not found', { status: 404 }),
     originOf: () => 'http://127.0.0.1:1',
   })
@@ -220,11 +220,41 @@ test('team.snapshot reads the BARE snapshot document, not an envelope', async ()
   assert.equal(refused.teamCode, 'invalid')
 })
 
+test('team.snapshot without a teamId says to call team.list first, without fetching', async () => {
+  // 真机复测：无参数调用只拿到服务端一句「缺少 teamId」，调用方还要猜下一步。
+  // 本地先拦下并给出完整流程，且不发网络请求。
+  let fetched = 0
+  const answer = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: {} }, {
+    fetch: async () => { fetched += 1; throw new Error('must not be called') },
+    originOf: () => 'http://127.0.0.1:1',
+  })
+  assert.equal(answer.status, 'error')
+  assert.match(answer.reason, /team\.list/)
+  assert.match(answer.fix, /team\.list/)
+  assert.deepEqual(answer.example, { teamId: 't_1a2b3c4d' })
+  assert.equal(fetched, 0)
+})
+
+test('team.list posts the list-teams op and unwraps the envelope', async () => {
+  const requests = []
+  const answer = await teamDomain(ctxWith({}), { action: 'team.list', args: {} }, {
+    fetch: async (url, init) => {
+      requests.push({ url: String(url), init })
+      return new Response(JSON.stringify({ ok: true, value: { teams: [{ id: 't_1' }] } }), { status: 200 })
+    },
+    originOf: () => 'http://127.0.0.1:49503',
+  })
+  assert.equal(answer.status, 'ok')
+  assert.deepEqual(answer.value, { teams: [{ id: 't_1' }] })
+  assert.equal(requests[0].url, 'http://127.0.0.1:49503/api/agent-team/list-teams')
+})
+
 test('team without an origin or fetch is unavailable, not a crash', async () => {
-  const noOrigin = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: {} }, { fetch: async () => { throw new Error('x') } })
+  // 带 teamId 过本地参数校验，走到传输层才测不可达（缺参拦截在更前面）。
+  const noOrigin = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: { teamId: 't_1' } }, { fetch: async () => { throw new Error('x') } })
   assert.equal(noOrigin.status, 'unavailable')
-  const noFetch = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: {} }, { fetch: undefined, originOf: () => 'http://127.0.0.1:1' })
-  assert.equal(noFetch.status, 'unavailable')
+  const unreachable = await teamDomain(ctxWith({}), { action: 'team.snapshot', args: { teamId: 't_1' } }, { fetch: async () => { throw new Error('ECONNREFUSED') }, originOf: () => 'http://127.0.0.1:1' })
+  assert.equal(unreachable.status, 'unavailable')
 })
 
 test('the origin resolver reads the webServer SERVICE, not a context property', async () => {

@@ -1617,6 +1617,26 @@ test('console.actions reports the same rows as listActions, from one source of t
   assert.equal(result.actions.length, Object.keys(ACTIONS).length)
 })
 
+test('every action row carries a plain-language summary and a derived risk level', async () => {
+  // 操作说明是给普通用户看的：每个动作必须有一句人话说明，风险等级由
+  // destructive/mutating 派生（high=不可逆需确认、medium=会改动、low=只读），
+  // 不可逆动作必须带 confirmation 提示。
+  const console_ = createConsole(bareCtx(), { console: consoleDomain })
+  const result = await console_.dispatch('console.actions', {})
+  for (const row of result.actions) {
+    assert.equal(typeof row.summary, 'string', `${row.name} needs a summary`)
+    assert.ok(row.summary.length > 0, `${row.name} summary must be non-empty`)
+    const expected = row.destructive === true ? 'high' : row.mutating === true ? 'medium' : 'low'
+    assert.equal(row.riskLevel, expected, `${row.name} riskLevel`)
+    if (row.destructive === true) {
+      assert.match(row.confirmation, /confirm: true/)
+    }
+  }
+  const byName = Object.fromEntries(result.actions.map((row) => [row.name, row]))
+  assert.deepEqual(byName['ui.act'].example, { name: '保存', action: 'click' })
+  assert.equal(byName['plugin.remove'].riskLevel, 'high')
+})
+
 test('console.actions names every forbidden action with a reason and an alternative', async () => {
   // This list is how the agent learns what it may not do, so it has to be
   // present and complete — not merely the callable actions.
@@ -1784,15 +1804,17 @@ function schemaStub() {
   }
 }
 
-test('buildConfigSchema declares confirmDestructive defaulting to false', async () => {
+test('buildConfigSchema declares confirmDestructive defaulting to true', async () => {
   // Driven through the exported builder with an injected stub, so this executes
   // the real schema code rather than reading a `Config` that is `undefined` in
   // this environment. Mutation-tested: making buildConfigSchema return
   // `undefined` unconditionally makes this fail.
+  // 默认开启（2026-12-18）：真实环境复测发现默认关时闸门从不触发、破坏性
+  // 操作静默直行；改为默认开、显式 false 才关。
   const { buildConfigSchema } = await import('../index.js')
   const schema = await buildConfigSchema(async () => ({ default: schemaStub() }))
   assert.ok(schema, 'the builder must produce a schema when schemastery resolves')
-  assert.equal(schema({}).confirmDestructive, false, 'the default must be false')
+  assert.equal(schema({}).confirmDestructive, true, 'the default must be true')
   assert.equal(schema({ confirmDestructive: true }).confirmDestructive, true, 'a supplied value wins')
   assert.equal(schema({ confirmDestructive: false }).confirmDestructive, false)
 })
@@ -1905,7 +1927,7 @@ test('the schema builder reads no binding that is still in its temporal dead zon
     const out = execFileSync(process.execPath, [probePath], { encoding: 'utf8', stdio: 'pipe' })
     assert.equal(
       out.trim(),
-      '{"confirmDestructive":false,"clientTimeoutMs":5000,"longPollMs":25000}',
+      '{"confirmDestructive":true,"clientTimeoutMs":5000,"longPollMs":25000}',
       'a Host that ships schemastery must get a real schema, not a swallowed initialization failure',
     )
   } finally {
@@ -1951,7 +1973,7 @@ test('buildConfigSchema survives a schemastery whose decoration throws', async (
   assert.equal(schema, undefined, 'a throwing decoration degrades to no settings page, not a failed load')
 })
 
-test('the plugin exports a Config schema whose confirmDestructive defaults to false', async () => {
+test('the plugin exports a Config schema whose confirmDestructive defaults to true', async () => {
   // The top-level export is `undefined` whenever schemastery cannot be resolved
   // from this checkout — the loader then shows no settings page and still
   // starts the plugin. The builder is covered directly above, so this test
@@ -1961,7 +1983,7 @@ test('the plugin exports a Config schema whose confirmDestructive defaults to fa
     assert.equal(typeof mod.apply, 'function', 'apply must survive an absent schema')
     return
   }
-  assert.equal(mod.Config({}).confirmDestructive, false)
+  assert.equal(mod.Config({}).confirmDestructive, true)
   assert.equal(mod.Config({}).clientTimeoutMs, 5000)
   assert.equal(mod.Config({ confirmDestructive: true }).confirmDestructive, true)
 })
@@ -1989,14 +2011,14 @@ test('the same config lets plugin.remove through when confirm is supplied', asyn
   assert.equal(result.target, 'pkg-a')
 })
 
-test('an absent config leaves the confirmation gate off', async () => {
-  // The default is false, so a profile that never sets the option must behave
-  // exactly as it did before this task: destructive actions proceed.
+test('an absent config leaves the confirmation gate ON (the shipped default)', async () => {
+  // 默认开启（2026-12-18 复测结论）：没设过该选项的 profile 也必须先确认。
+  // 旧断言「缺省关闭」正是真实环境里闸门从不触发、plugin.remove 静默直行的根因。
   const result = await applyAndDispatch('plugin.remove', {
     services: { pluginManager: pluginManagerStub() },
     args: { name: 'pkg-a' },
   })
-  assert.equal(result.status, 'ok')
+  assert.equal(result.status, 'confirm-required')
 })
 
 test('an explicit false config leaves the confirmation gate off', async () => {
@@ -2010,28 +2032,59 @@ test('an explicit false config leaves the confirmation gate off', async () => {
 
 test('a config for another plugin cannot open or close this gate', async () => {
   // Cordis passes each entry its own config. A neighbouring key must not be
-  // mistaken for confirmDestructive.
+  // mistaken for confirmDestructive: stray keys do not turn the (default-on)
+  // gate off, and an explicit literal false still wins over the noise.
   const withNoise = await applyAndDispatch('plugin.remove', {
-    config: { confirmDestroy: true, confirmDestructive: undefined, other: 1 },
+    config: { confirmDestroy: false, other: 1 },
     services: { pluginManager: pluginManagerStub() },
     args: { name: 'pkg-a' },
   })
-  assert.equal(withNoise.status, 'ok', 'an unrelated key must not enable the gate')
+  assert.equal(withNoise.status, 'confirm-required', 'an unrelated key must not disable the gate')
+  const explicitOff = await applyAndDispatch('plugin.remove', {
+    config: { confirmDestroy: true, confirmDestructive: false, other: 1 },
+    services: { pluginManager: pluginManagerStub() },
+    args: { name: 'pkg-a' },
+  })
+  assert.equal(explicitOff.status, 'ok', 'only the literal confirmDestructive: false disables the gate')
 })
 
-test('only a literal true opens the gate, never a truthy stand-in', async () => {
-  // The option guards an irreversible action, so it is read with `=== true`
-  // rather than for truthiness: a `"true"` string, a `1`, or an object from a
-  // hand-edited config file must not be read as consent. Mutation-tested —
-  // loosening `=== true` to `Boolean(...)` in index.js makes this fail.
-  for (const value of ['true', 'yes', 1, {}, []]) {
+test('only a literal false closes the gate, never a truthy stand-in', async () => {
+  // The gate is ON by default now, so the dangerous misread flipped: a
+  // hand-edited `"false"` string, a `0`, or an object must not be read as
+  // opting out. Mutation-tested — loosening `!== false` to a truthiness
+  // test in index.js makes this fail.
+  for (const value of ['false', 'true', 'yes', 0, 1, {}, []]) {
     const result = await applyAndDispatch('plugin.remove', {
       config: { confirmDestructive: value },
       services: { pluginManager: pluginManagerStub() },
       args: { name: 'pkg-a' },
     })
-    assert.equal(result.status, 'ok', `confirmDestructive: ${JSON.stringify(value)} must not open the gate`)
+    assert.equal(result.status, 'confirm-required', `confirmDestructive: ${JSON.stringify(value)} must not close the gate`)
   }
+})
+
+test('confirm-required carries a human impact line and a ready-to-retry call', async () => {
+  // 闸门回答必须能直接转述给用户做决定、并能原样重试：影响要点名对象，
+  // retry 是带 confirm:true 的完整调用，模型无需再猜一遍参数。
+  const result = await applyAndDispatch('plugin.remove', {
+    config: { confirmDestructive: true },
+    services: { pluginManager: pluginManagerStub() },
+    args: { name: 'pkg-a' },
+  })
+  assert.equal(result.status, 'confirm-required')
+  assert.match(result.impact, /pkg-a/)
+  assert.match(result.impact, /不可逆/)
+  assert.deepEqual(result.retry, { action: 'plugin.remove', args: { name: 'pkg-a', confirm: true } })
+})
+
+test('a destructive call that names no target reports the missing field, not the gate', async () => {
+  // 没写要卸载哪个包时，先报「缺 name」而不是「请确认」：确认了也只是把
+  // 参数错误推迟一遍（与 pilot 的 jobs.kill 守卫同口径）。
+  const ctx = { get: (k) => (k === 'pluginManager' ? pluginManagerStub() : undefined) }
+  const console_ = createConsole(ctx, { plugin: pluginDomain }, { confirmDestructive: true })
+  const result = await console_.dispatch('plugin.remove', {})
+  assert.equal(result.status, 'error')
+  assert.match(result.reason, /name/)
 })
 
 test('confirmDestructive does not cover a non-destructive action through apply()', async () => {
@@ -2256,7 +2309,7 @@ test('every ui action is marked as needing the interface', async () => {
   assert.ok(rows.every((row) => row.requiresClient === true))
   assert.deepEqual(
     rows.filter((row) => row.mutating).map((row) => row.name).sort(),
-    ['ui.act', 'ui.close', 'ui.invoke', 'ui.open', 'ui.record'],
+    ['ui.act', 'ui.batch', 'ui.close', 'ui.invoke', 'ui.open', 'ui.record'],
     'the reads are non-mutating; the surface changes and element actions are not',
   )
 })

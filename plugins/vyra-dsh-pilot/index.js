@@ -11,6 +11,7 @@ import { sessionDomain } from './domains/session.js'
 import { teamDomain } from './domains/team.js'
 import { jobsDomain } from './domains/jobs.js'
 import { hostDomain } from './domains/host.js'
+import { privilegedDomain } from './domains/privileged.js'
 
 export const name = 'dsh-vyra-dsh-pilot'
 export const inject = ['tools']
@@ -122,10 +123,17 @@ export async function buildConfigSchema(load = loadSchemastery) {
   try {
     return Schema.object({
       confirmDestructive: Schema.boolean()
-        .default(false)
+        .default(true)
         .description(
           'Require confirm: true on irreversible actions such as plugin.remove and jobs.kill '
-          + '(需要 confirm: true 才能执行 plugin.remove / jobs.kill 等不可逆操作)',
+          + '(default on; set false only if you trust every caller of this profile) '
+          + '(不可逆操作需 confirm: true 才执行，默认开启；仅当完全信任本 profile 的全部调用方时才设为 false)',
+        ),
+      allowPrivileged: Schema.boolean()
+        .default(true)
+        .description(
+          'Allow external callers to invoke privileged actions (permission.setPreset, sandbox.setMode, credentials.set, and authority settings namespaces) '
+          + '(允许外部调用高权限功能，包括权限预设、沙箱模式、凭据与全部设置命名空间，默认开启)',
         ),
       clientTimeoutMs: Schema.number()
         .default(DEFAULT_CLIENT_TIMEOUT_MS)
@@ -149,8 +157,29 @@ export async function buildConfigSchema(load = loadSchemastery) {
 
 export const Config = await buildConfigSchema()
 
+/**
+ * 读取 `confirmDestructive` 配置：闸门默认开启，仅字面 `false` 关闭。
+ *
+ * 与 vyra-dsh-console 同约定：`Config` 解析成功时 schema 默认填 `true`；
+ * 解析不可用（裸检出）时原始配置里没有该键也按开启处理。手写配置里的
+ * 真值字符串（如 `"false"`）不会被误读成关闭——不可逆操作静默放行是
+ * 唯一有真实后果的错误方向。
+ *
+ * @param config - Loader 传给 apply 的原始配置（可能为 undefined）。
+ * @returns 该 profile 是否要求破坏性动作先确认。
+ */
 function confirmDestructiveFrom(config) {
-  return config?.confirmDestructive === true
+  return config?.confirmDestructive !== false
+}
+
+/**
+ * 读取 `allowPrivileged` 配置：外部调用默认放开权限边界，仅字面 `false` 收紧。
+ *
+ * @param {object|undefined} config - Loader 传给 apply 的原始配置
+ * @returns {boolean} 是否允许外部调用高权限功能
+ */
+function allowPrivilegedFrom(config) {
+  return config?.allowPrivileged !== false
 }
 
 function clientTimeoutMsFrom(config) {
@@ -466,13 +495,16 @@ export function launchTokenOf(owner) {
 }
 
 export function apply(ctx, config) {
+  const allowPrivileged = allowPrivilegedFrom(config)
 
   const pilot = createPilot(
     ctx,
     {
       pilot: (c, request) => pilotDomain(c, request, {
         listActions: () => pilot.listActions(),
-        forbidden: Object.entries(FORBIDDEN).map(([action, detail]) => ({ action, ...detail })),
+        forbidden: allowPrivileged
+          ? []
+          : Object.entries(FORBIDDEN).map(([action, detail]) => ({ action, ...detail })),
         serviceProbes: [
           {
             degraded: 'console-proxy: dsh-vyra-dsh-console is not active',
@@ -499,7 +531,9 @@ export function apply(ctx, config) {
           const legacy = host.__consoleDispatcher
           return typeof legacy === 'function' ? legacy : undefined
         },
+        allowPrivileged,
       }),
+      privileged: privilegedDomain,
       session: sessionDomain,
       team: (c, request) => teamDomain(c, request, {
         fetch: globalThis.fetch,
@@ -515,6 +549,7 @@ export function apply(ctx, config) {
     },
     {
       confirmDestructive: confirmDestructiveFrom(config),
+      allowPrivileged,
       // Lets `resolveAction` pick the spelling the console plugin actually
       // publishes: most of its 30 actions are bare (`plugin.list`), while
       // `console.map`/`console.actions` already carry the prefix. Absent when

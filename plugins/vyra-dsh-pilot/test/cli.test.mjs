@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { buildReport, captureValue, parseArgs, resolveOrigin, runSteps, substitute, usage, post } from '../cli.mjs'
+import { buildCallArgs, buildReport, captureValue, parseArgValue, parseArgs, resolveOrigin, runSteps, substitute, usage, post } from '../cli.mjs'
 
 // --- argument parsing ----------------------------------------------------
 
@@ -29,6 +29,41 @@ test('cli flags: url, timeout, report, confirm and the positional command', () =
 test('cli flags: an invalid timeout or unknown flag is a usage error', () => {
   assert.throws(() => parseArgs(['status', '--timeout=abc']), /positive number/)
   assert.throws(() => parseArgs(['status', '--bogus']), /unknown option --bogus/)
+})
+
+test('cli flags: --arg accumulates in both spellings, --args-file is captured', () => {
+  // PowerShell 会吞掉 JSON 的双引号（2026-12-18 真机复测的头号痛点），所以
+  // --arg key=value 是文档里的首选写法；两种等号写法都必须被接受。
+  const spaced = parseArgs(['call', 'console.ui.open', '--arg', 'target=settings', '--arg', 'section=models'])
+  assert.deepEqual(spaced.options.argList, ['target=settings', 'section=models'])
+  assert.deepEqual(spaced.args, ['console.ui.open'], '--arg values are options, never positionals')
+  const joined = parseArgs(['call', 'console.ui.open', '--arg=target=settings', '--args-file=./args.json'])
+  assert.deepEqual(joined.options.argList, ['target=settings'])
+  assert.equal(joined.options.argsFile, './args.json')
+})
+
+test('buildCallArgs: --arg values keep their JSON types, raw text stays a string', () => {
+  assert.deepEqual(
+    buildCallArgs(undefined, { argList: ['target=settings', 'count=3', 'flag=true', 'ratio=1.5', 'code=0123', 'payload={"a":1}'] }),
+    { target: 'settings', count: 3, flag: true, ratio: 1.5, code: '0123', payload: { a: 1 } },
+  )
+  assert.equal(parseArgValue('s_abc'), 's_abc')
+  assert.equal(parseArgValue(''), '')
+})
+
+test('buildCallArgs: file < positional JSON < --arg precedence', () => {
+  const seen = []
+  const fs = { readFileSync: (path) => { seen.push(path); return '{"a":1,"b":1}' } }
+  const merged = buildCallArgs('{"b":2,"c":2}', { argsFile: './a.json', argList: ['c=3', 'd=4'] }, { fs })
+  assert.deepEqual(seen, ['./a.json'])
+  assert.deepEqual(merged, { a: 1, b: 2, c: 3, d: 4 })
+})
+
+test('buildCallArgs: malformed inputs are usage errors that name the fix', () => {
+  assert.throws(() => buildCallArgs(undefined, { argList: ['noequals'] }), /--arg needs key=value/)
+  assert.throws(() => buildCallArgs('{oops', {}), /--arg key=value/, 'the PowerShell quote-eating failure must point at --arg')
+  assert.throws(() => buildCallArgs(undefined, { argsFile: './missing.json' }, { fs: { readFileSync: () => { throw new Error('ENOENT') } } }), /cannot read --args-file/)
+  assert.throws(() => buildCallArgs(undefined, { argsFile: './a.json' }, { fs: { readFileSync: () => '[1,2]' } }), /must contain a JSON object/)
 })
 
 test('usage documents exit codes and the discovery file', () => {

@@ -673,13 +673,14 @@ await (async () => {
 {
   // The very failure this plugin hid before: the Host answers `failed` with a
   // diagnostic and the run's own output, and the card has to carry both.
+  // A failing fallback surfaces on the card as the failed tag.
   const reason = "Duplicate type name 'POINT'"
   const output = 'dsh: warning: 1 entry did not activate'
   const { tree, settle } = await mount({
     entries: [entry('alpha', { installation: { status: 'installed' }, versions: [{ version: '2.0.0', publishTimestamp: 1, source: { type: 'git', url: 'https://e/r.git', commit: 'a'.repeat(40) }, install: { spec: 'git+https://e/r.git#aaa' }, compatibility: { compatible: true }, update: true }] })],
-    bundles: [{ name: 'alpha', installed: true, enabled: true, removable: true, update: 'git', rows: [], overrides: [] }],
+    bundles: [{ name: 'alpha', installed: true, enabled: true, removable: true, version: '1.0.0', update: 'git', source: 'github:o/r#' + 'b'.repeat(40) + '&path:/plugins/alpha', rows: [], overrides: [] }],
     answers: {
-      updateBundle: Promise.resolve({ ok: true, value: { result: { application: 'failed', error: { diagnostic: reason, code: 'operation-error' }, packageResult: { output } } } }),
+      installBundle: Promise.resolve({ ok: true, value: { application: 'failed', error: { diagnostic: reason, code: 'operation-error' }, packageResult: { output } } }),
     },
   })
   const update = buttonByText(tree, 'update')
@@ -687,7 +688,7 @@ await (async () => {
   update.props.onClick()
   const after = await settle()
   const tag = findAll(after, (node) => node.type === 'button' && typeof node.props.title === 'string' && node.props.title.includes(reason))[0]
-  assert.ok(tag !== undefined, 'the card carries a tag whose tooltip holds the failure')
+  assert.ok(tag !== undefined, 'the card carries a tag whose tooltip holds the failure; texts=' + JSON.stringify(texts(after).slice(0,60)))
   assert.ok(tag.props.title.includes(output), 'the tooltip holds the run output too, not just the code')
   assert.ok(texts(tag).join('').includes('failedTag'), 'the tag renders the Failed label')
 }

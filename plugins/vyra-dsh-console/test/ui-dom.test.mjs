@@ -1181,3 +1181,178 @@ test('a covered element sorts behind a reachable one', async () => {
   const result = await run('ui.snapshot', {}, { document })
   assert.deepEqual(result.elements.map((element) => element.name), ['A', 'B'])
 })
+
+// ---------------------------------------------------------------------------
+// 按名直达、裁剪快照与批量执行（2026-12-18 效率优化）。
+//
+// 真机基线：整页快照 24KB/120 元素、打开设置 4.5s、一件事要 5~6 轮工具调用。
+// 这组用例钉住新路径：name 直达免快照往返、query/compact/modal 裁剪体积、
+// ui.batch 一次多步；同时钉住按名命中有歧义时宁可停下也不乱点。
+// ---------------------------------------------------------------------------
+
+/** 造一个会「点出效果」的按钮：点击后在页面上加一行，满足 click 的变更校验。 */
+function effectiveButton(document, name) {
+  const button = uiEl('button', {}, [el('span', { 'data-text': name })])
+  button.onClick = () => {
+    const row = uiEl('button', {}, [el('span', { 'data-text': `${name}·已触发` })])
+    row.parent = document.body
+    document.body.children.push(row)
+  }
+  button.parent = document.body
+  document.body.children.push(button)
+  return button
+}
+
+test('ui.act clicks by name without a prior snapshot round-trip', async () => {
+  const document = makeDocument()
+  const button = effectiveButton(document, '保存')
+  const result = await run('ui.act', { action: 'click', name: '保存' }, { document })
+  assert.equal(result.status, 'ok', JSON.stringify(result))
+  assert.equal(result.verified, true)
+  assert.equal(button.clicks, 1)
+  assert.equal(result.resolved.element.name, '保存')
+  assert.equal(result.resolved.element.by, 'name')
+  // 成功自带页面摘要，调用方无需再调 ui.state。
+  assert.ok('page' in result && typeof result.page === 'object')
+})
+
+test('ui.act by name refuses an ambiguous match and clicks nothing', async () => {
+  const document = makeDocument()
+  const first = effectiveButton(document, '设置')
+  const second = effectiveButton(document, '设置')
+  const result = await run('ui.act', { action: 'click', name: '设置' }, { document })
+  assert.equal(result.status, 'error')
+  assert.equal(result.code, 'ambiguous')
+  assert.equal(result.available.length, 2, '候选附上，让调用方加 role/scope 或改用 ref')
+  assert.equal(first.clicks + second.clicks, 0, '歧义时一个都不点')
+})
+
+test('ui.act by name reports not_found with the query to check next', async () => {
+  const document = makeDocument()
+  effectiveButton(document, '存在')
+  const result = await run('ui.act', { action: 'click', name: '不存在的按钮' }, { document })
+  assert.equal(result.status, 'error')
+  assert.equal(result.code, 'not_found')
+  assert.match(result.reason, /query/)
+})
+
+test('ui.act scroll brings the named element into view', async () => {
+  const document = makeDocument()
+  const target = uiEl('button', {}, [el('span', { 'data-text': '远处的按钮' })])
+  let scrolled = false
+  target.scrollIntoView = () => { scrolled = true }
+  target.parent = document.body
+  document.body.children.push(target)
+  const result = await run('ui.act', { action: 'scroll', name: '远处的按钮' }, { document })
+  assert.equal(result.status, 'ok', JSON.stringify(result))
+  assert.equal(scrolled, true)
+})
+
+test('ui.act clear empties a field through the type path', async () => {
+  const document = makeDocument()
+  const input = uiEl('input', { type: 'text', placeholder: '搜索' })
+  input.value = '旧内容'
+  input.parent = document.body
+  document.body.children.push(input)
+  const byName = await run('ui.act', { action: 'clear', name: '搜索' }, { document })
+  assert.equal(byName.status, 'ok', JSON.stringify(byName))
+  assert.equal(input.value, '')
+  assert.equal(byName.resolved.value, '')
+})
+
+test('ui.snapshot query keeps only matching names and counts only them', async () => {
+  const document = makeDocument()
+  for (const name of ['保存', '取消', '保存并关闭']) {
+    const node = uiEl('button', {}, [el('span', { 'data-text': name })])
+    node.parent = document.body
+    document.body.children.push(node)
+  }
+  const result = await run('ui.snapshot', { query: '保存' }, { document })
+  assert.equal(result.status, 'ok')
+  assert.deepEqual(result.elements.map((element) => element.name).sort(), ['保存', '保存并关闭'])
+  assert.equal(result.total, 2, 'total 是过滤后的集合大小，不是整页元素数')
+})
+
+test('ui.snapshot compact omits coordinates but keeps handles', async () => {
+  const document = makeDocument()
+  const node = uiEl('button', {}, [el('span', { 'data-text': '小节按钮' })])
+  node.parent = document.body
+  document.body.children.push(node)
+  const result = await run('ui.snapshot', { compact: true }, { document })
+  assert.equal(result.status, 'ok')
+  assert.equal(result.elements.length, 1)
+  assert.match(result.elements[0].ref, /^e\d+$/u)
+  assert.equal('x' in result.elements[0], false)
+})
+
+test('ui.snapshot defaults to the dialog when one is open and no range was asked', async () => {
+  const document = makeDocument()
+  const behind = uiEl('button', {}, [el('span', { 'data-text': '背景按钮' })])
+  behind.parent = document.body
+  document.body.children.push(behind)
+  const inside = uiEl('button', {}, [el('span', { 'data-text': '弹窗按钮' })])
+  inside.parent = document.body
+  const dialog = el('div', { 'data-shortcut-modal': 'settings' }, [inside])
+  inside.parent = dialog
+  document.body.children.push(dialog)
+
+  const slim = await run('ui.snapshot', {}, { document })
+  assert.deepEqual(slim.elements.map((element) => element.name), ['弹窗按钮'], '默认只看弹窗，背景不占体积')
+
+  // 调用方显式要范围时仍能看到全页（保留既有的全页排序/分页语义）。
+  const full = await run('ui.snapshot', { limit: 10 }, { document })
+  assert.ok(full.elements.some((element) => element.name === '背景按钮'))
+  assert.equal(full.elements[0].name, '弹窗按钮', '弹窗元素仍排在最前')
+
+  const scoped = await run('ui.snapshot', { scope: 'modal' }, { document })
+  assert.deepEqual(scoped.elements.map((element) => element.name), ['弹窗按钮'], 'scope:"modal" 语义名等价')
+})
+
+test('ui.batch runs several steps in one call and stops at the failure by default', async () => {
+  const document = makeDocument()
+  const a = effectiveButton(document, '甲')
+  const b = effectiveButton(document, '乙')
+  const result = await run('ui.batch', {
+    steps: [
+      { action: 'ui.act', args: { name: '甲', action: 'click' } },
+      { action: 'ui.act', args: { name: '不存在', action: 'click' } },
+      { action: 'ui.act', args: { name: '乙', action: 'click' } },
+    ],
+  }, { document })
+  assert.equal(result.status, 'error')
+  assert.equal(result.failedAt, 1)
+  // `reason` 摘要必须在失败信封顶层：通道错误应答只带 reason 字符串时，
+  // 调用方也要能一眼看到停在哪一步、为什么停。
+  assert.match(result.reason, /step 1/)
+  assert.match(result.reason, /ui\.act/)
+  assert.equal(result.completed, 1)
+  assert.equal(a.clicks, 1)
+  assert.equal(b.clicks, 0, '默认停在失败步：后面的步骤不再执行')
+  assert.ok('page' in result, '顶层带页面摘要，不必再调 ui.state')
+})
+
+test('ui.batch with stopOnError:false runs to the end and reports every step', async () => {
+  const document = makeDocument()
+  const a = effectiveButton(document, '甲')
+  const result = await run('ui.batch', {
+    stopOnError: false,
+    steps: [
+      { action: 'ui.act', args: { name: '甲', action: 'click' } },
+      { action: 'ui.act', args: { name: '不存在', action: 'click' } },
+    ],
+  }, { document })
+  assert.equal(result.status, 'error')
+  assert.equal(result.results.length, 2)
+  assert.equal(result.results[0].status, 'ok')
+  assert.equal(result.results[1].status, 'error')
+  assert.equal(a.clicks, 1)
+})
+
+test('ui.batch refuses a nested batch instead of recursing', async () => {
+  const document = makeDocument()
+  const result = await run('ui.batch', {
+    steps: [{ action: 'ui.batch', args: { steps: [] } }],
+  }, { document })
+  assert.equal(result.status, 'error')
+  assert.match(result.results[0].reason, /nested/)
+})
