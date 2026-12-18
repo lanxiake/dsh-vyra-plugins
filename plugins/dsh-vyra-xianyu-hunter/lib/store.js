@@ -162,6 +162,8 @@ export function createState({ dataDir }) {
     topics: join(dataDir, 'topics.json'),
     judgeCache: join(dataDir, 'judge-cache.json'),
     judgeOverrides: join(dataDir, 'judge-overrides.json'),
+    deliveryCache: join(dataDir, 'delivery-cache.json'),
+    topicPlans: join(dataDir, 'topic-plans.json'),
   }
 
   const read = (key, fallback) => readJson(files[key], fallback)
@@ -218,6 +220,12 @@ export function createState({ dataDir }) {
     /** 手动改判：{ topicId: { itemId: { class, reason, at } } }，跨意图修改保留 */
     judgeOverrides: () => read('judgeOverrides', { items: {} }).items || {},
     saveJudgeOverrides: (items) => writeJson(files.judgeOverrides, { items, updatedAt: new Date().toISOString() }),
+    /** 交付方式 AI 归类：{ topicId: { 卖家名: { delivery, pitch[] } } } */
+    deliveryCache: () => read('deliveryCache', { items: {} }).items || {},
+    saveDeliveryCache: (items) => writeJson(files.deliveryCache, { items, updatedAt: new Date().toISOString() }),
+    /** 课题方案（最近一次生成）：{ topicId: 方案 } —— 重新进入方案页不重复调模型 */
+    topicPlans: () => read('topicPlans', { items: {} }).items || {},
+    saveTopicPlans: (items) => writeJson(files.topicPlans, { items, updatedAt: new Date().toISOString() }),
   }
 }
 

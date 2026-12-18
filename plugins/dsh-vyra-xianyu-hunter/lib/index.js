@@ -13,16 +13,22 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { createDetails, createInventory, createSnapshots, createState } from './store.js'
-import { buildReport, summarizeSnapshot } from './metrics.js'
+import { buildReport, percentile, summarizeSnapshot } from './metrics.js'
 import { buildTopicAnalysis, deriveItem } from './analysis.js'
 import { pickDetailTargets } from './details.js'
-import { createTopicJobs } from './topic-jobs.js'
+import { createTopicJobs, pickAutoRun } from './topic-jobs.js'
 import { normalizeSubject, metricsFor, subjectDataQuality, TYPES } from './subject.js'
-import { buildPlan, validateDraft } from './plan.js'
+import { buildPlan, computePrice, validateDraft } from './plan.js'
 import { pickSamples, buildPatternMessages, parsePatterns } from './writing-patterns.js'
-import { buildPlanMessages, parsePlans, scanRisky } from './plan-ai.js'
+import { buildPlanMessages, parsePlans, pickSamples as pickPlanSamples, scanRisky } from './plan-ai.js'
+import { checkPlanText, formOf, specOf, templatePlans } from './plan-forms.js'
 import { extractCorpus } from './corpus.js'
-import { evaluate, dueAlerts, dispatch, formatImText } from './watch.js'
+import { evaluate, dueAlerts, dispatch, formatImText, metricLabel, topicReport, TOPIC_METRICS } from './watch.js'
+import {
+  CADENCE_OF, NEXT_STAGE_OF, STATUS_OF, compareSnapshots, createDecisionLog, decisionRef, makeDecision, reviewSummary, snapshotOf,
+} from './decisions.js'
+import { buildDraftMessages, factsOf, parseDraft, unverifiedNumbers } from './decide-ai.js'
+import { buildDeliveryMessages, parseDelivery, sellerTexts } from './delivery-ai.js'
 import { ask as askAi, resolveRoute } from './ai.js'
 import { classifyItems, judgeItems } from './relevance.js'
 import { CLASSES, intentHash, ruleIntent } from './intent.js'
@@ -247,6 +253,7 @@ export function apply(ctx, config = {}) {
   const details = createDetails({ dir: cfg.snapshotDir })
   const inventory = createInventory({ file: cfg.inventoryFile })
   const researchStore = createResearchStore({ dataDir: cfg.dataDir })
+  const decisionLog = createDecisionLog({ file: join(cfg.dataDir, 'decisions.jsonl') })
 
   /** 读一个宿主服务：ctx 直接属性与 ctx.get 两条路都试。 */
   function hostService(name) {
@@ -651,7 +658,100 @@ export function apply(ctx, config = {}) {
         history: topicHistories(topic),
         days: topicDays(topic, lookup),
         now: Date.now(),
+        deliveryAi: state.deliveryCache()[topic.id] || {},
       }),
+    }
+  }
+
+  /** 搜索词对象所属的课题（第一个引用它的）；不属于任何课题返回 null */
+  function topicOwning(subject) {
+    if (!subject || subject.type !== 'keyword') return null
+    return topics().find((t) => t.keywords.some((k) => k.subjectId === subject.id)) || null
+  }
+
+  /** 一个对象下一次自动采集的时间（毫秒）；手动 / 连续失败 3 次返回 null */
+  function subjectNextDue(subject, perSubject, now) {
+    const period = cadenceMsOf(subject.cadence)
+    if (period === null) return null
+    const h = healthOf(perSubject?.[subject.id])
+    if (h.consecutiveFailures >= 3) return null
+    const last = h.lastOkAt ? Date.parse(h.lastOkAt) : NaN
+    return Number.isFinite(last) ? last + period : now
+  }
+
+  /** 课题下一次自动采集：各搜索词里最早到期的那个；停采返回 null */
+  function topicNextDue(topic) {
+    if (topic.cadence === 'off') return null
+    const cs = state.collectState() || {}
+    const now = Date.now()
+    const times = topicSubjects(topic).map(({ subject }) => subjectNextDue(subject, cs.perSubject, now)).filter((t) => t !== null)
+    return times.length ? Math.min(...times) : null
+  }
+
+  /** 有模型时问一次；没模型 / 出错返回 { text: null, note } */
+  async function askModel(messages) {
+    const ai = await llmAndRoute(ctx)
+    if (!ai.ready) return { text: null, note: '没有可用的 AI 模型' }
+    try {
+      return { text: await askOnce(ai.llm, ai.route, messages), note: '' }
+    } catch (err) {
+      return { text: null, note: `调用模型失败：${String(err?.message || err).slice(0, 80)}` }
+    }
+  }
+
+  /**
+   * 课题方案：直接竞品里挑样本（详情优先）→ 有模型按形态仿写三套，没有用形态模板 → 逐套检查必答项与风险。
+   * 价格按直接竞品的 P25 / P50 / P75 分位定。
+   */
+  async function topicPlan(topic) {
+    const a = analysisOf(topic)
+    const form = formOf(topic.intent && topic.intent.form)
+    const spec = specOf(form)
+    const direct = (a.items || []).filter((it) => it.class === 'direct')
+    const core = topic.keywords.find((k) => k.enabled !== false && k.role !== 'adjacent') || topic.keywords[0] || { word: topic.need }
+    const withDesc = direct.map((it) => ({ ...it, description: (it.detail && it.detail.description) || '' }))
+    const { picked } = pickPlanSamples(withDesc, core.word, 6)
+    const prices = direct.map((it) => Number(it.price)).filter((p) => Number.isFinite(p) && p > 0)
+    const [p25, p50, p75] = [0.25, 0.5, 0.75].map((r) => percentile(prices, r))
+    const price = { ...computePrice(p25, p50, p75), p25, p50, p75 }
+    let mode = 'template'
+    let note = picked.length ? '' : '还没有直接竞品样本，只能用模板'
+    let plans = null
+    if (picked.length) {
+      const { system, user } = buildPlanMessages({ keyword: core.word, samples: picked, price, type: 'topic', corpus: extractCorpus(picked), form })
+      const res = await askModel({ system, user })
+      plans = res.text ? parsePlans(res.text) : null
+      if (plans) mode = 'ai'
+      else note = res.note || '模型没有返回可解析的方案，已退回模板'
+    }
+    if (!plans) plans = templatePlans({ name: core.word, form, price })
+    return {
+      topicId: topic.id,
+      mode,
+      note: mode === 'ai' ? '' : `${note}（模板生成，只写确定的事）`,
+      form,
+      formLabel: spec.label,
+      must: spec.must.map((m) => m.label),
+      slots: spec.slots,
+      plans: plans.map((p) => {
+        const check = checkPlanText(`${p.title}\n${p.desc}`, form)
+        return { ...p, check: { ...check, risks: [...scanRisky(`${p.title}\n${p.desc}`), ...check.risks] } }
+      }),
+      samples: picked,
+      price,
+      generatedAt: new Date().toISOString(),
+    }
+  }
+
+  /** 课题级规则与告警 + 指标当前值（跟踪页用） */
+  function topicWatchView(topic) {
+    const rep = topicReport(topic, analysisOf(topic))
+    const subjectIds = new Set(topic.keywords.map((k) => k.subjectId).filter(Boolean))
+    return {
+      rules: state.watches().filter((w) => w.topicId === topic.id),
+      alerts: state.alerts().filter((a) => a.topicId === topic.id).slice(-50).reverse(),
+      legacyRules: state.watches().filter((w) => !w.topicId && subjectIds.has(w.subjectId)).length,
+      metrics: TOPIC_METRICS.map((key) => ({ key, label: metricLabel(key), value: rep.latest[key] ?? null })),
     }
   }
 
@@ -673,9 +773,7 @@ export function apply(ctx, config = {}) {
    * 否则沿用旧的相关性缓存。返回 (item) => true 保留 / false 剔除 / null 未判定。
    */
   function keepFnFor(subject) {
-    const topic = subject.type === 'keyword'
-      ? topics().find((t) => t.keywords.some((k) => k.subjectId === subject.id))
-      : null
+    const topic = topicOwning(subject)
     if (topic) {
       const lookup = verdictLookup(topic)
       return (it) => {
@@ -899,6 +997,8 @@ export function apply(ctx, config = {}) {
 
   function planOf(subject, extra = {}) {
     const report = reportOf(subject)
+    // 搜索词属于课题时按课题的商品形态出方案；旧对象没有形态，按虚拟资料
+    const owner = topicOwning(subject)
     return buildPlan({
       subject,
       report,
@@ -906,6 +1006,7 @@ export function apply(ctx, config = {}) {
       titles: extra.titles,
       images: extra.images,
       licenseWhitelist: cfg.licenseWhitelist,
+      form: owner ? formOf(owner.intent && owner.intent.form) : 'resource',
     })
   }
 
@@ -953,43 +1054,46 @@ export function apply(ctx, config = {}) {
 
   /** 课题采集任务：搜索 → 判定 → 详情，后台跑，面板按 jobId 轮询 */
   const topicJobs = createTopicJobs({
-    search: async (topic) => {
-      const result = await collectRun(topicSubjects(topic).map((x) => x.subject.id))
-      evaluateAll()
-      return result
-    },
+    search: (topic) => collectRun(topicSubjects(topic).map((x) => x.subject.id)),
     judge: (topic) => judgeTopic(topic),
     pickTargets: (_topic, items) => pickDetailTargets(items, (id) => details.get(id), localDay()),
     fetchDetails: (itemIds, onProgress) => runDetails({ itemIds, config: collectConfig(), onProgress }),
+    // 判定和详情都落盘后再求值告警：课题规则看的是判定后的直接竞品指标
+    onDone: async () => {
+      evaluateAll()
+      await dispatchPending()
+    },
   })
 
-  /** 自动采集：到点的对象各自按 cadence 触发，手动对象不碰。 */
+  /** 自动采集：到点的对象各自按 cadence 触发（课题频率已同步到搜索词对象），手动对象不碰。 */
   let autoTimer = null
   function nextDueAt() {
     const cs = state.collectState() || {}
     const now = Date.now()
-    let next = null
-    for (const s of subjects()) {
-      const period = cadenceMsOf(s.cadence)
-      if (period === null) continue
-      const h = healthOf(cs.perSubject?.[s.id])
-      if (h.consecutiveFailures >= 3) continue
-      const last = h.lastOkAt ? Date.parse(h.lastOkAt) : NaN
-      const at = Number.isFinite(last) ? last + period : now
-      if (next === null || at < next) next = at
-    }
-    return next
+    const times = subjects().map((s) => subjectNextDue(s, cs.perSubject, now)).filter((t) => t !== null)
+    return times.length ? Math.min(...times) : null
   }
+  /**
+   * 到期的搜索词属于课题 → 跑这个课题的完整任务（搜索 + 判定 + 详情增量），一轮一个课题；
+   * 不属于课题的旧对象沿用逐词采集。
+   */
   async function autoCollectTick() {
     try {
       const cs = state.collectState() || {}
       const due = dueSubjects(subjects(), Date.now(), cs.perSubject)
       if (!due.length) return
       if (cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes) > 0) return
-      await collectRun(due.map((s) => s.id))
+      const { topic, loose } = pickAutoRun(due, topics())
+      if (topic) {
+        const job = await topicJobs.wait(topicJobs.start(topic).id)
+        log(`自动采集课题「${topic.need}」：${job.status}${job.error ? `（${job.error}）` : ''}`)
+        return
+      }
+      if (!loose.length) return
+      await collectRun(loose.map((s) => s.id))
       evaluateAll()
       await dispatchPending()
-      log(`自动采集完成：${due.map((s) => s.name).join('、')}`)
+      log(`自动采集完成：${loose.map((s) => s.name).join('、')}`)
     } catch (err) {
       log(`自动采集跳过：${String(err?.message || err)}`)
     }
@@ -997,13 +1101,20 @@ export function apply(ctx, config = {}) {
 
   /* ---------------- 告警 ---------------- */
 
+  /** 逐词规则用对象报告；课题规则用课题分析（只算有规则的课题） */
   function evaluateAll() {
     const reports = new Map(subjects().map((s) => [s.id, reportOf(s)]))
-    const fired = dueAlerts(state.watches(), reports, Date.now(), cfg.alertThrottleMinutes)
+    // dueAlerts 会就地写回 lastFiredAt，必须保存同一份数组（重新读会丢掉节流时间）
+    const watches = state.watches()
+    const ruled = new Set(watches.map((w) => w.topicId).filter(Boolean))
+    for (const t of topics()) {
+      if (ruled.has(t.id)) reports.set(t.id, topicReport(t, analysisOf(t)))
+    }
+    const fired = dueAlerts(watches, reports, Date.now(), cfg.alertThrottleMinutes)
     if (!fired.length) return { created: 0 }
     const all = [...state.alerts(), ...fired]
     state.saveAlerts(all)
-    state.saveWatches(state.watches())
+    state.saveWatches(watches)
     return { created: fired.length, alerts: fired }
   }
 
@@ -1227,6 +1338,132 @@ export function apply(ctx, config = {}) {
         else delete mine[itemId]
         state.saveJudgeOverrides({ ...all, [topic.id]: mine })
         return { itemId, class: cls || null }
+      }
+      // ---- 第 3 期：决策 / 方案 / 跟踪 ----
+      case 'topics.draft': {
+        // AI 结论草稿：只引用事实清单里的数；没有模型不出草稿
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const facts = factsOf(topic, analysisOf(topic))
+        const res = await askModel(buildDraftMessages(topic, facts))
+        const draft = res.text ? parseDraft(res.text) : null
+        if (!draft) return { mode: 'none', note: res.note || '模型没有返回可解析的草稿', facts }
+        return { mode: 'ai', draft, unverified: unverifiedNumbers(draft, facts), facts }
+      }
+      case 'topics.decide': {
+        // 留档（只追加）+ 课题上记最近一条引用 + 按决策定复采频率与下一阶段
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const verdict = String(body.verdict || '')
+        const record = decisionLog.append(makeDecision({
+          topicId: topic.id,
+          verdict,
+          reason: body.reason,
+          analysis: analysisOf(topic),
+          draft: body.draft || null,
+        }))
+        const next = normalizeTopic({
+          ...topic,
+          decision: decisionRef(record),
+          cadence: CADENCE_OF[verdict],
+          status: STATUS_OF[verdict],
+          stage: NEXT_STAGE_OF[verdict],
+        })
+        return { decision: record, topic: topicSummary(saveTopic(ensureKeywordSubjects(next))) }
+      }
+      case 'topics.decisions': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        return { items: decisionLog.forTopic(topic.id) }
+      }
+      case 'topics.review': {
+        // 复盘：最近一次决策时的快照 vs 现在，逐指标解读 + 当初的判断是否还成立
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const history = decisionLog.forTopic(topic.id)
+        const latest = history[0] || null
+        const now = snapshotOf(analysisOf(topic))
+        const rows = latest ? compareSnapshots(latest.snapshot, now) : []
+        return {
+          decision: latest,
+          history,
+          now,
+          rows,
+          summary: latest ? reviewSummary(rows, latest.verdict) : null,
+          cadence: topic.cadence,
+          nextDueAt: topicNextDue(topic),
+          watchTargets: (topic.watchTargets || []).map((w) => {
+            const s = subjectOf(w.subjectId)
+            const latestRep = s ? reportOf(s).latest || null : null
+            return {
+              ...w,
+              day: latestRep?.day || null,
+              wantTotal: latestRep?.wantTotal ?? null,
+              priceMedian: latestRep?.priceMedian ?? null,
+              sampled: latestRep?.sampled ?? null,
+            }
+          }),
+        }
+      }
+      case 'topics.plan': {
+        // 按形态出三套方案；默认返回上次生成的，refresh=true 重新生成
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const cache = state.topicPlans()
+        const form = formOf(topic.intent && topic.intent.form)
+        const cached = cache[topic.id]
+        if (cached && cached.form === form && body.refresh !== true) return { ...cached, cached: true }
+        const plan = await topicPlan(topic)
+        state.saveTopicPlans({ ...state.topicPlans(), [topic.id]: plan })
+        return plan
+      }
+      case 'topics.planExport': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const plan = state.topicPlans()[topic.id]
+        if (!plan) throw new Error('还没有生成方案')
+        const p = plan.plans.find((x) => x.key === body.key) || plan.plans[0]
+        const content = [
+          `# ${p.title}`,
+          '',
+          `> 课题：${topic.need} · 形态：${plan.formLabel} · ${plan.mode === 'ai' ? 'AI 仿写' : '模板生成'} · 角度：${p.theme || p.key}`,
+          '',
+          '## 定价',
+          `- 引流价 ¥${plan.price.entry ?? '—'} / 主推价 ¥${plan.price.main ?? '—'}`,
+          `- 依据：${plan.price.reason}`,
+          '',
+          '## 商品介绍',
+          p.desc,
+          '',
+          '## 必答项',
+          ...p.check.answers.map((a) => `- [${a.ok ? 'x' : ' '}] ${a.label}`),
+          '',
+          '## 合规',
+          p.check.risks.length ? p.check.risks.map((r) => `- ${r}`).join('\n') : '- 没发现风险用语',
+          '',
+          '## 素材',
+          ...plan.slots.map((s) => `- ${s.title}：${s.note}`),
+        ].join('\n')
+        return { content, filename: `${p.title.slice(0, 20)}.md` }
+      }
+      case 'topics.watches': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        return { ...topicWatchView(topic), cadence: topic.cadence, nextDueAt: topicNextDue(topic) }
+      }
+      case 'topics.classifyDelivery': {
+        // 头部卖家的交付方式 / 卖点交给模型归类，结果按课题缓存，分析页优先用
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const a = analysisOf(topic)
+        const list = sellerTexts(a.sellers, a.items)
+        if (!list.length) return { mode: 'none', note: '还没有直接竞品卖家', classified: 0 }
+        const res = await askModel(buildDeliveryMessages(list))
+        const parsed = res.text ? parseDelivery(res.text, list) : null
+        if (!parsed) return { mode: 'none', note: res.note || '模型没有返回可解析的归类', classified: 0 }
+        const cache = state.deliveryCache()
+        state.saveDeliveryCache({ ...cache, [topic.id]: { ...(cache[topic.id] || {}), ...parsed } })
+        return { mode: 'ai', note: '', classified: Object.keys(parsed).length }
       }
       case 'subjects.list':
         return overview()
@@ -1563,7 +1800,13 @@ export function apply(ctx, config = {}) {
         const w = { ...(body.watch || body) }
         delete w.action
         if (!w.id) w.id = `w-${Date.now().toString(36)}`
-        if (!w.id) w.id = `w-${Date.now().toString(36)}`
+        if (w.topicId) {
+          // 课题规则：课题要在、指标要是课题级指标、阈值要是数
+          if (!topicOf(w.topicId)) throw new Error(`没有课题 ${w.topicId}`)
+          if (!TOPIC_METRICS.includes(w.metric)) throw new Error(`课题规则不支持指标 ${w.metric}`)
+          if (w.threshold === '' || w.threshold == null || !Number.isFinite(Number(w.threshold))) throw new Error('阈值要填数字')
+          w.threshold = Number(w.threshold)
+        }
         const list = state.watches()
         const i = list.findIndex((x) => x.id === w.id)
         if (i >= 0) list[i] = w

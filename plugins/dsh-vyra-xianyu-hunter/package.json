@@ -1,7 +1,7 @@
 {
   "name": "dsh-vyra-xianyu-hunter",
-  "version": "0.7.0",
-  "description": "闲鱼猎手：卖家视角的商机研究面板。一句需求立题，AI 整理意图与搜索词，按意图把商品分成直接竞品 / 替代品 / 无关；相关性筛选、机会洞察，并从真实高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗（历史会话恢复）与多账号扫码登录、轮换采集防风控。只读研究，不发布。",
+  "version": "0.8.0",
+  "description": "闲鱼猎手：卖家视角的商机研究面板。一句需求立题，AI 整理意图与搜索词，按意图把商品分成直接竞品 / 替代品 / 无关；相关性筛选、机会洞察，决策留档与复盘，按商品形态从真实高想要商品仿写标题与介绍，课题级跟踪告警；内置真实 DSH 会话 AI 助手浮窗（历史会话恢复）与多账号扫码登录、轮换采集防风控。只读研究，不发布。",
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -57,6 +57,6 @@
     }
   },
   "scripts": {
-    "test": "node scripts/build-client.mjs --check && node tests/intent-test.mjs && node tests/intake-test.mjs && node tests/judge-test.mjs && node tests/topics-test.mjs && node tests/topics-rpc-test.mjs && node tests/snapshot-title-test.mjs && node tests/smoke.mjs && node tests/scheduler-test.mjs && node tests/assistant-rpc-test.mjs && node tests/item-overrides-test.mjs && node tests/probe-test.mjs && node tests/relevance-test.mjs && node tests/research-test.mjs && node tests/want-missing-test.mjs && node tests/details-test.mjs && node tests/analysis-test.mjs && node tests/topic-jobs-test.mjs && node tests/topics-analysis-rpc-test.mjs && python tests/collect-details-test.py"
+    "test": "node scripts/build-client.mjs --check && node tests/intent-test.mjs && node tests/intake-test.mjs && node tests/judge-test.mjs && node tests/topics-test.mjs && node tests/topics-rpc-test.mjs && node tests/snapshot-title-test.mjs && node tests/smoke.mjs && node tests/scheduler-test.mjs && node tests/assistant-rpc-test.mjs && node tests/item-overrides-test.mjs && node tests/probe-test.mjs && node tests/relevance-test.mjs && node tests/research-test.mjs && node tests/want-missing-test.mjs && node tests/details-test.mjs && node tests/analysis-test.mjs && node tests/topic-jobs-test.mjs && node tests/topics-analysis-rpc-test.mjs && node tests/plan-ai-test.mjs && node tests/plan-forms-test.mjs && node tests/decide-track-test.mjs && node tests/topics-decide-rpc-test.mjs && python tests/collect-details-test.py"
   }
 }
