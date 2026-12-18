@@ -83,6 +83,15 @@ api.apply({
 })
 
 createRoot(document.getElementById('root')).render(React.createElement(Panel, {}))
+// 分析阶段默认是课题分析；本检查覆盖旧的逐词报告，先切过去
+for (let i = 0; i < 60; i += 1) {
+  const legacy = [...document.querySelectorAll('#root button')].find((b) => b.textContent.includes('逐词报告'))
+  if (legacy) {
+    legacy.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    break
+  }
+  await new Promise((r) => setTimeout(r, 100))
+}
 // 等「数据真的进来」再抓：趋势区的日期文案出现，说明 report 已落地
 for (let i = 0; i < 60; i += 1) {
   const ready = document.getElementById('root').textContent.includes('12-08')

@@ -332,7 +332,7 @@ window.__ModuleLoader__.load({
     }
     function dayText(day) {
       const s = String(day || '')
-      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(5) : s || '—'
+      return /^\d{4}-\d{2}-\d{2}(T|$)/.test(s) ? s.slice(5, 10) : s || '—'
     }
     const tsvCell = (v) => String(v === null || v === undefined ? '' : v).replace(/[\t\r\n]+/g, ' ')
     const csvCell = (v) => {
@@ -1049,6 +1049,30 @@ window.__ModuleLoader__.load({
 .xhy-kv4 b{font-size:14px;font-variant-numeric:tabular-nums;color:${T1}}
 .xhy-seller{border:1px solid ${B};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .xhy-seller .h{display:flex;align-items:center;gap:8px;min-width:0}
+.xhy-seller.click{cursor:pointer}
+.xhy-seller.click:hover{border-color:${BRAND}}
+.xhy-seller .sm{font-size:11.5px;color:${T2};line-height:1.6;word-break:break-word}
+.xhy-seller .sm>span{color:${T3}}
+.xhy-pgrid.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1100px){.xhy-pgrid.g5{grid-template-columns:repeat(3,minmax(0,1fr))}.xhy-pgrid.g3{grid-template-columns:minmax(0,1fr)}}
+.xhy-pkpi{background:${L1};border:1px solid ${B};border-radius:12px;padding:10px 12px;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;font:inherit;color:inherit}
+.xhy-pkpi:hover{border-color:${BRAND}}
+.xhy-pkpi .k{font-size:11.5px;color:${T3}}
+.xhy-pkpi .v{font-size:20px;font-weight:700;color:${T1};font-variant-numeric:tabular-nums;line-height:1.3}
+.xhy-pkpi .d{font-size:11px;color:${T3};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xhy-pkpi .d.up{color:${OK}}
+.xhy-pkpi .d.down{color:${ERR}}
+.xhy-pkpi.empty .v{color:${T3}}
+.xhy-phist{display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:4px}
+.xhy-phist .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;border:0;background:transparent;padding:0;font:inherit;color:inherit}
+.xhy-phist .col.click{cursor:pointer}
+.xhy-phist .col.click:hover i{opacity:.75}
+.xhy-phist .col i{display:block;width:70%;min-height:2px;background:${BRAND};border-radius:4px 4px 0 0}
+.xhy-phist .col em{font-style:normal;font-size:11px;color:${T2};font-variant-numeric:tabular-nums}
+.xhy-phist .col span{font-size:10.5px;color:${T3};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.xhy-pscore{display:flex;flex-direction:column;gap:10px}
+.xhy-pscore .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12.5px}
+.xhy-pscore .ev{font-size:11.5px;color:${T3};margin-top:4px}
 .xhy-face{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex:none}
 .xhy-pre{margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;word-break:break-word}
 .xhy-why-note{font-size:12px;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;line-height:1.7;word-break:break-word}
@@ -2190,36 +2214,85 @@ window.__ModuleLoader__.load({
 
     /* ---------------- 2 采集 ---------------- */
 
-    function CollectStage({ topic, onChanged, autoStart, onAutoStartDone }) {
-      const [busy, setBusy] = useState(false)
-      const [phase, setPhase] = useState('') // '' | search | judge
-      const [result, setResult] = useState(null)
+    /**
+     * 课题采集任务：进入页面先恢复该课题最近一个任务；运行中每 1.5 秒轮询 topics.collectStatus，
+     * 结束时回调 onFinished（刷新课题摘要）。
+     * @returns {{ job: object|null, error: string, start: Function }}
+     */
+    function useTopicJob(topicId, onFinished) {
+      const [job, setJob] = useState(null)
       const [error, setError] = useState('')
-      const autoRef = useRef(false)
+      const finishedRef = useRef(onFinished)
+      finishedRef.current = onFinished
 
-      async function run() {
-        if (busy) return
-        setBusy(true)
-        setError('')
-        setResult(null)
-        setPhase('search')
-        try {
-          const res = await rpc('topics.collect', { id: topic.id })
-          setPhase('judge')
+      useEffect(() => {
+        let alive = true
+        setJob(null)
+        rpc('topics.collectStatus', { id: topicId })
+          .then((res) => { if (alive && res && res.job) setJob(res.job) })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [topicId])
+
+      const running = Boolean(job && job.status === 'running')
+      const jobId = job && job.id
+      useEffect(() => {
+        if (!running) return undefined
+        let alive = true
+        const timer = setInterval(async () => {
           try {
-            await rpc('topics.items', { id: topic.id })
-          } catch {
-            /* 判定失败不吞掉采集结果，用户可去筛选页重试 */
+            const res = await rpc('topics.collectStatus', { jobId })
+            if (!alive || !res || !res.job) return
+            setJob(res.job)
+            if (res.job.status !== 'running' && finishedRef.current) finishedRef.current(res.job)
+          } catch (err) {
+            if (alive) setError(errText(err))
           }
-          setResult(res || {})
-          onChanged()
+        }, 1500)
+        return () => { alive = false; clearInterval(timer) }
+      }, [running, jobId])
+
+      async function start() {
+        if (running) return
+        setError('')
+        try {
+          const res = await rpc('topics.collect', { id: topicId })
+          setJob(res && res.job ? res.job : null)
         } catch (err) {
           setError(errText(err))
-        } finally {
-          setBusy(false)
-          setPhase('')
         }
       }
+      return { job, error, start }
+    }
+
+    /** 详情步骤的说明文字：有任务时按本轮计划，否则按累计覆盖 */
+    function detailStepText(job, detailCount, total) {
+      const d = job && job.detail
+      if (!d) return `首轮抓 Top 20 直接竞品详情（不足用替代形态补位），之后只抓新增 + Top5 复抓：已抓 ${int(detailCount)} / ${int(total)} 条`
+      const round = d.round === 'first' ? '首轮' : `增量（新增 ${int(d.fresh)} 条 + 复抓 ${int(d.recheck)} 条）`
+      return `${round}计划 ${int(d.planned)} 条：已抓 ${int(d.fetched)}，失败 ${int(d.failed)}`
+    }
+
+    /** 任务结束后的结果条：成功绿、部分失败黄、整轮失败红 */
+    function collectResultNote(job) {
+      const tone = job.status === 'ok' ? OK : job.status === 'partial' ? WARN : ERR
+      const s = job.search || {}
+      const d = job.detail
+      const text = job.status === 'error'
+        ? `采集失败：${job.error || '未知错误'}`
+        : `完成：成功 ${int(s.okCount)} 个词，失败 ${int(s.failCount)} 个${d ? `；详情抓到 ${int(d.fetched)} / ${int(d.planned)} 条${d.error ? `（${d.error}）` : ''}` : ''}。下一步去「筛选」看三分类。`
+      return h('div', { className: 'xhy-pnote', style: { background: `color-mix(in srgb,${tone} 10%,transparent)`, color: tone } }, text)
+    }
+
+    function CollectStage({ topic, onChanged, autoStart, onAutoStartDone }) {
+      const { job, error: jobError, start } = useTopicJob(topic.id, () => onChanged())
+      const [cadenceError, setError] = useState('')
+      const error = jobError || cadenceError
+      const autoRef = useRef(false)
+      const busy = Boolean(job && job.status === 'running')
+      const phase = busy ? job.phase : ''
+      const result = job && job.status !== 'running' ? job : null
+      const run = start
 
       useEffect(() => {
         if (!autoStart || autoRef.current) return
@@ -2252,7 +2325,9 @@ window.__ModuleLoader__.load({
       const searchDone = Boolean(topic.latestDay)
       const searchClass = busy && phase === 'search' ? 'run' : searchDone ? 'done' : ''
       const judgeClass = busy && phase === 'judge' ? 'run' : allJudged ? 'done' : ''
-      const detailClass = busy && phase === 'search' ? 'run' : detailCount > 0 ? 'done' : ''
+      const detailClass = busy && phase === 'detail' ? 'run' : detailCount > 0 ? 'done' : ''
+      const jd = job && job.detail
+      const detailBarPct = jd && jd.planned ? Math.min(100, Math.round(((jd.fetched + jd.failed) / jd.planned) * 100)) : detailPct
 
       return h(React.Fragment, null,
         h('div', { className: 'xhy-pcard' },
@@ -2280,15 +2355,12 @@ window.__ModuleLoader__.load({
               h('div', { className: `xhy-pstep ${detailClass}` },
                 h('span', { className: 'ic' }, detailClass === 'done' ? '✓' : '3'),
                 h('div', null,
-                  h('b', null, '详情'), ` · 首轮抓相关高想要商品详情（正文、分类）：已抓 ${int(detailCount)} / ${int(total)} 条`,
-                  h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: `${detailPct}%` } })),
+                  h('b', null, '详情'), ` · ${detailStepText(job, detailCount, total)}`,
+                  h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: `${detailBarPct}%` } })),
                   h('div', { className: 'sm', style: { marginTop: 4 } },
-                    '已拿到：商品正文、分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入')),
-                h('span', { className: 'rt' }, detailCount > 0 ? `${int(detailCount)} 条` : '第 2 期'))),
-            result
-              ? h('div', { className: 'xhy-pnote', style: { background: `color-mix(in srgb,${OK} 10%,transparent)`, color: OK } },
-                  `完成：成功 ${int(result.okCount)} 个词，失败 ${int(result.failCount)} 个。下一步去「筛选」看三分类。`)
-              : null,
+                    '拿到：浏览量、想要、收藏、发布时间、服务已售与好评、卖家在售数 / 累计卖出 / 注册时间 / 好差评、正文、分类')),
+                h('span', { className: 'rt' }, `覆盖 ${int(detailCount)} / ${int(total)}`))),
+            result ? collectResultNote(result) : null,
             error ? h('div', { className: 'xhy-err-line' }, error) : null)),
         h('div', { className: 'xhy-pgrid g2' },
           h('div', { className: 'xhy-pcard' },
@@ -2318,9 +2390,11 @@ window.__ModuleLoader__.load({
             h('div', { className: 'ph' }, h('h3', null, '详情抓取策略')),
             h('div', { className: 'pb', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
               h('div', { className: 'xhy-pnote' },
-                h('b', null, '首轮'), '：抓取相关高想要商品详情（正文、分类）。',
+                h('b', null, '首轮'), '：按想要数抓 Top 20 直接竞品的详情，不足 20 条用替代形态补位。',
                 h('br'),
-                h('b', null, '之后每次复采'), '：按采集器默认策略刷新快照；完整的新增 + Top5 复抓与单品想要增量第 2 期接入。'),
+                h('b', null, '之后每次复采'), '：只抓新出现的直接竞品（最多 20 条），再复抓想要数 Top 5 中今天还没抓过的；单品想要增量来自每次的搜索快照。',
+                h('br'),
+                h('b', null, '单条补抓'), '：商品详情里点「抓取详情」。'),
               h('div', { className: 'xhy-row' },
                 PTag({ children: `详情覆盖率 ${int(detailCount)} / ${int(total)}` }),
                 PTag({ children: '依赖详情的指标会标注覆盖率' })),
@@ -2428,8 +2502,37 @@ window.__ModuleLoader__.load({
 
     /* ---------------- 商品详情抽屉 ---------------- */
 
-    function ItemDrawer({ topicId, itemId, onClose, onChanged }) {
+    /** 千分比/小数转化率 → 百分比文本 */
+    function convText(v) {
+      return v == null || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(1)}%`
+    }
+    /** 可空数字 → 千分位文本 */
+    function intOr(v) {
+      return v == null || !Number.isFinite(Number(v)) ? '—' : int(v)
+    }
+
+    /**
+     * 商品详情抽屉。onBack 有值时显示「← 返回」（从分析抽屉点进来）；onOpenSeller 有值时卖家卡可点开同卖家列表。
+     */
+    function ItemDrawer({ topicId, itemId, onClose, onChanged, onBack, onOpenSeller }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
+      const [fetching, setFetching] = useState(false)
+
+      /** 单条补抓详情：后端同步跑采集器，返回刷新后的抽屉数据 */
+      async function fetchDetail() {
+        if (fetching) return
+        setFetching(true)
+        setState((s) => Object.assign({}, s, { error: '' }))
+        try {
+          const data = await rpc('topics.fetchDetail', { id: topicId, itemId })
+          setState({ loading: false, error: '', data })
+          if (onChanged) onChanged()
+        } catch (err) {
+          setState((s) => Object.assign({}, s, { error: `抓取详情失败：${errText(err)}` }))
+        } finally {
+          setFetching(false)
+        }
+      }
 
       const load = useCallback(async () => {
         setState((s) => Object.assign({}, s, { loading: true, error: '' }))
@@ -2460,11 +2563,21 @@ window.__ModuleLoader__.load({
       const autoMeta = judge.auto ? T_CLASS_META[judge.auto.class] : null
       const okMode = mode === 'ai' ? ['brand', 'AI 判定'] : mode === 'manual' ? ['alt', '手动判定'] : ['', '规则判定']
       const seller = it.seller || '—'
+      const dt = it.detail || null
       const cell = (label, value) => h('div', null, h('span', null, label), h('b', null, value == null || value === '' ? '—' : value))
+      const sellerBits = dt
+        ? [
+            dt.sellerItemCount != null ? `在售 ${int(dt.sellerItemCount)}` : '',
+            dt.sellerSoldTotal != null ? `累计卖出 ${int(dt.sellerSoldTotal)}` : '',
+            dt.sellerRegisterAt ? `${dayText(dt.sellerRegisterAt)} 注册` : '',
+            dt.sellerGood != null ? `好评 ${int(dt.sellerGood)} / 差评 ${int(dt.sellerBad || 0)}` : '',
+          ].filter(Boolean)
+        : []
       return h(React.Fragment, null,
         h('div', { className: 'xhy-scrim', onClick: onClose }),
         h('div', { className: 'xhy-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '商品详情' },
           h('div', { className: 'dhd' },
+            onBack ? h('button', { type: 'button', className: 'xhy-btn sm', onClick: onBack }, '← 返回') : null,
             h('h3', { title: it.title || '' }, it.title || '商品详情'),
             h('button', { type: 'button', className: 'xhy-iconbtn x', title: '关闭', 'aria-label': '关闭', onClick: onClose }, h(IcoX, { size: 15 }))),
           h('div', { className: 'dbd' },
@@ -2474,10 +2587,12 @@ window.__ModuleLoader__.load({
               h('div', { className: 'xhy-tagrow' },
                 meta ? PTag({ tone: meta.tone, children: meta.label }) : PTag({ children: '未判定' }),
                 PTag({ tone: okMode[0], children: okMode[1] }),
-                it.detailFetched
-                  ? PTag({ tone: 'ok', children: `已抓详情${it.capturedAt ? ` · ${whenText(it.capturedAt)}` : ''}` })
+                dt
+                  ? PTag({ tone: 'ok', children: `已抓详情${dt.fetchedAt ? ` · ${whenText(dt.fetchedAt)}` : ''}` })
                   : PTag({ tone: 'warn', children: '未抓详情' }),
                 h('span', { style: { flex: 1 } }),
+                h('button', { type: 'button', className: 'xhy-btn sm', disabled: fetching, onClick: fetchDetail },
+                  fetching ? '抓取中…' : dt ? '重新抓取' : '抓取详情'),
                 it.url
                   ? h('a', { className: 'xhy-btn sm', href: it.url, target: '_blank', rel: 'noreferrer noopener', style: { textDecoration: 'none' } }, '在闲鱼打开 ↗')
                   : h('button', { type: 'button', className: 'xhy-btn sm', disabled: true }, '在闲鱼打开 ↗')),
@@ -2485,17 +2600,17 @@ window.__ModuleLoader__.load({
                 h('h4', { className: 'xhy-h4' }, '核心数据'),
                 h('div', { className: 'xhy-kv4' },
                   cell('价格', money(it.price)),
-                  cell('想要', it.want == null ? '—' : int(it.want)),
-                  cell('浏览量', '—'),
-                  cell('收藏', '—'),
-                  cell('转化率', '—'),
-                  cell('上架天数', '—'),
-                  cell('日均想要', '—'),
-                  cell('服务已售', '—')),
+                  cell('想要', intOr(dt && dt.want != null ? dt.want : it.want)),
+                  cell('浏览量', intOr(dt && dt.browse)),
+                  cell('收藏', intOr(dt && dt.collect)),
+                  cell('转化率', convText(it.conv)),
+                  cell('上架天数', it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
+                  cell('日均想要', it.dailyWant == null ? '—' : one(it.dailyWant)),
+                  cell('服务已售', dt && dt.sold ? `${dt.sold}${dt.rating ? ` · 好评 ${dt.rating}` : ''}` : '—')),
                 h('div', { className: 'xhy-pnote', style: { marginTop: 8 } },
-                  it.detailFetched
-                    ? '当前详情接口只拿到商品正文与分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入。'
-                    : '未抓详情：只有搜索页的价格、想要数与标题。浏览量、发布时间、收藏、服务已售需要详情接口。')),
+                  dt
+                    ? `转化率 = 想要 ÷ 浏览；日均想要 = 想要 ÷ 上架天数。${dt.publishedAt ? `发布于 ${dayText(dt.publishedAt)}。` : ''}`
+                    : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '想要数变化'),
                 d.history && d.history.length > 1
@@ -2532,13 +2647,20 @@ window.__ModuleLoader__.load({
                     : null)),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '卖家'),
-                h('div', { className: 'xhy-seller' },
+                h('div', {
+                  className: `xhy-seller${onOpenSeller ? ' click' : ''}`,
+                  onClick: onOpenSeller ? () => onOpenSeller(seller) : undefined,
+                  title: onOpenSeller ? '查看这个卖家在课题里的全部商品' : undefined,
+                },
                   h('div', { className: 'h' },
                     h('span', { className: 'xhy-face', style: { background: faceColorOf(seller) } }, seller.slice(0, 1) || '?'),
                     h('div', { style: { minWidth: 0 } },
                       h('b', null, seller),
                       h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
-                        `卖家档案第 2 期接入 · 当前只有昵称${it.region ? `与地区（${it.region}）` : ''}`))))),
+                        sellerBits.length
+                          ? sellerBits.join(' · ')
+                          : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
+                    onOpenSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '商品正文'),
                 it.description
@@ -2550,6 +2672,304 @@ window.__ModuleLoader__.load({
                     : h('div', { className: 'xhy-pnote' }, it.detailFetched ? '详情页正文为空。' : '未抓详情，只有搜索页的标题与摘要。'),
                 it.category ? h('div', { className: 'xhy-muted', style: { fontSize: '11.5px', marginTop: 4 } }, `分类：${it.category}`) : null)) : null)))
     }
+/* ============================================================
+   商机课题（第 2 期）：分析页 · 分析抽屉（指标口径 / 卖家 / 商品列表）
+   指标口径见 lib/analysis.js；所有卡片、表格行、柱子、卖家卡都能点开看背后的商品
+   ============================================================ */
+
+const A_PRICE_LABEL = { '<30': '¥<30', '30-80': '¥30–80', '80-150': '¥80–150', '150-300': '¥150–300', '300-600': '¥300–600', '>600': '¥>600' }
+
+/** 指标卡数值按 unit 格式化：int / money / pct（0–1 小数）/ num（一位小数） */
+function kpiText(k) {
+  if (!k || k.value == null) return '—'
+  if (k.unit === 'money') return money(k.value)
+  if (k.unit === 'pct') return `${(Number(k.value) * 100).toFixed(1)}%`
+  if (k.unit === 'num') return one(k.value)
+  return int(k.value)
+}
+
+/** 0–1 占比 → 整数百分比文本 */
+function shareText(v) {
+  return v == null ? '—' : `${Math.round(Number(v) * 100)}%`
+}
+
+/** analysis.items 建索引，按 itemIds 取商品（保持 itemIds 顺序，找不到的跳过） */
+function itemsByIds(analysis, itemIds) {
+  const map = new Map(((analysis && analysis.items) || []).map((it) => [it.itemId, it]))
+  return (itemIds || []).map((id) => map.get(id)).filter(Boolean)
+}
+
+/** 柱状图：每根柱可点开（count 为 0 的不可点） */
+function Histogram({ bars, onPick }) {
+  const max = Math.max(1, ...bars.map((b) => b.count))
+  return h('div', { className: 'xhy-phist' },
+    bars.map((b) => h('button', {
+      key: b.key,
+      type: 'button',
+      className: `col${b.count ? ' click' : ''}`,
+      disabled: !b.count,
+      title: b.count ? `点开看 ${b.count} 条商品` : '',
+      onClick: () => onPick(b),
+    },
+      h('em', null, b.count),
+      h('i', { style: { height: `${(b.count / max) * 80}%` } }),
+      h('span', null, b.label))))
+}
+
+/** 抽屉里的商品列表：点行进商品详情 */
+function AnalysisItemTable({ items, onOpenItem }) {
+  if (!items.length) return h('div', { className: 'xhy-pnote' }, '没有对应的商品')
+  return h('table', { className: 'xhy-ptable' },
+    h('thead', null, h('tr', null,
+      h('th', null, '标题'), h('th', { className: 'rnum' }, '价格'), h('th', { className: 'rnum' }, '想要'),
+      h('th', { className: 'rnum' }, '上架'), h('th', null, '卖家'))),
+    h('tbody', null, items.map((it) => h('tr', { key: it.itemId, className: 'click', onClick: () => onOpenItem(it.itemId) },
+      h('td', { style: { maxWidth: 220 } },
+        it.title || '—', ' ',
+        it.class === 'alternative' ? PTag({ tone: 'alt', children: '替代' }) : null,
+        it.detail ? null : PTag({ tone: 'warn', children: '未抓详情' })),
+      h('td', { className: 'rnum' }, money(it.price)),
+      h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
+      h('td', { className: 'rnum' }, it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
+      h('td', { className: 'sm' }, it.seller || '—')))))
+}
+
+/** 卖家卡（分析页 Top3 与卖家抽屉共用） */
+function SellerCard({ s, onClick }) {
+  const profile = [
+    s.type ? `${s.type}型` : '',
+    s.stock != null ? `在售 ${int(s.stock)} 件` : '',
+    `本课题 ${int(s.count)} 条`,
+  ].filter(Boolean).join(' · ')
+  return h('div', { className: `xhy-seller${onClick ? ' click' : ''}`, onClick, title: onClick ? '点开看卖家档案与全部商品' : undefined },
+    h('div', { className: 'h' },
+      h('span', { className: 'xhy-face', style: { background: faceColorOf(s.name) } }, s.name.slice(0, 1)),
+      h('div', { style: { minWidth: 0 } },
+        h('b', null, s.name),
+        h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, profile)),
+      h('span', { className: 'xhy-grow' }),
+      PTag({ tone: 'brand', children: `想要占 ${shareText(s.share)}` })),
+    h('div', { className: 'sm' }, h('span', null, '交付方式：'), s.delivery || '—', h('span', null, '（规则归类）')),
+    h('div', { className: 'sm' }, h('span', null, '想要最高的标题：'), s.topTitle || '—'),
+    h('div', { className: 'sm' }, h('span', null, '卖点原句：'), s.pitch && s.pitch.length ? s.pitch.map((p) => `「${p}」`).join('') : '—'),
+    h('div', { className: 'xhy-tagrow' },
+      s.sold ? PTag({ tone: 'ok', children: `已售 ${s.sold}` }) : PTag({ children: '已售 —' }),
+      s.rating ? PTag({ children: `好评 ${s.rating}` }) : null,
+      s.isNew ? PTag({ tone: 'warn', children: '近 30 天新进场' }) : null))
+}
+
+/**
+ * 分析页：10 张指标卡 + 上架时间分组 + 发布月份 + 头部卖家 + 价格带 + 搜索词贡献 + 环比 + 5 维机会分。
+ * onOpen(view) 打开分析抽屉；view 自带 analysis，抽屉不用再请求。
+ */
+function AnalyzeStage({ topic, version, onOpen }) {
+  const [state, setState] = useState({ loading: true, error: '', data: null })
+
+  useEffect(() => {
+    let alive = true
+    setState((s) => Object.assign({}, s, { loading: true, error: '' }))
+    rpc('topics.analysis', { id: topic.id })
+      .then((data) => { if (alive) setState({ loading: false, error: '', data }) })
+      .catch((err) => { if (alive) setState({ loading: false, error: errText(err), data: null }) })
+    return () => { alive = false }
+  }, [topic.id, topic.intentHash, version])
+
+  const a = state.data && state.data.counts ? state.data : null
+  if (!a) {
+    return state.error
+      ? h('div', { className: 'xhy-err-line' }, state.error)
+      : h('div', { className: 'xhy-empty' }, state.loading ? '计算中…' : '还没有样本，先去「采集」跑一轮')
+  }
+  if (!a.counts.direct && !a.counts.alternative) {
+    return h('div', { className: 'xhy-empty' }, a.unjudged ? '样本还没判定，先去「筛选」看一眼（会自动判定）' : '还没有样本，先去「采集」跑一轮')
+  }
+  const open = (view) => onOpen(Object.assign({ analysis: a }, view))
+  const openList = (title, itemIds, note) => open({ type: 'list', title, itemIds, note })
+  const kpiCard = (key, tone) => {
+    const k = a.kpis[key]
+    return h('button', {
+      key,
+      type: 'button',
+      className: `xhy-pkpi${k.value == null ? ' empty' : ''}`,
+      title: '点开看口径和样本',
+      onClick: () => open({ type: 'kpi', key }),
+    },
+      h('span', { className: 'k' }, k.label),
+      h('span', { className: 'v' }, kpiText(k)),
+      h('span', { className: `d${tone ? ` ${tone}` : ''}` }, k.sub || k.cover))
+  }
+  const trend = a.trend || {}
+  const ch = trend.changes
+  const score = a.score || {}
+
+  return h(React.Fragment, null,
+    a.unjudged ? h('div', { className: 'xhy-pnote warn' }, `还有 ${int(a.unjudged)} 条样本没判定，不计入下面的指标；去「筛选」页会自动判定。`) : null,
+    a.quality.notes.length
+      ? h('div', { className: 'xhy-pnote warn' }, a.quality.notes.map((n, i) => h('div', { key: i }, n)))
+      : null,
+    h('div', { className: 'xhy-pgrid g5' }, ['wantTotal', 'dailyWant', 'conv', 'sellers', 'top3'].map((k) => kpiCard(k))),
+    h('div', { className: 'xhy-pgrid g5' },
+      kpiCard('price'), kpiCard('newSellers', 'up'), kpiCard('newItems', 'up'),
+      kpiCard('wantDelta', a.kpis.wantDelta.value > 0 ? 'up' : a.kpis.wantDelta.value < 0 ? 'down' : ''), kpiCard('alt')),
+    h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
+      `数字卡片、表格行、柱子、卖家卡片都可以点开，看口径、覆盖率和背后的商品。详情覆盖 ${int(a.counts.detail)} / ${int(a.counts.direct)} 条直接竞品。`),
+    h('div', { className: 'xhy-pgrid g2' },
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' }, h('h3', null, '多少人想要 · 按上架时间分组'), h('span', { className: 'xhy-pq' }, '同样 45 个想要，一周内和一年内含义完全不同')),
+        h('div', { className: 'pb' },
+          h('table', { className: 'xhy-ptable' },
+            h('thead', null, h('tr', null,
+              h('th', null, '上架时长'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要中位'), h('th', { className: 'rnum' }, '日均想要中位'))),
+            h('tbody', null, a.ageGroups.map((g) => h('tr', {
+              key: g.key,
+              className: g.count ? 'click' : '',
+              onClick: g.count ? () => openList(`上架 ${g.label} 的直接竞品`, g.itemIds, '按详情里的发布时间分组') : undefined,
+            },
+              h('td', null, g.label),
+              h('td', { className: 'rnum' }, int(g.count)),
+              h('td', { className: 'rnum' }, g.wantMedian == null ? '—' : one(g.wantMedian)),
+              h('td', { className: 'rnum' }, g.dailyWantMedian == null ? '—' : one(g.dailyWantMedian)))))),
+          h('div', { className: 'xhy-pnote', style: { marginTop: 8 } }, `仅基于 ${int(a.counts.detail)} 条抓过详情的直接竞品。`))),
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' }, h('h3', null, '涨还是跌 · 上架时间分布'), h('span', { className: 'xhy-pq' }, '近期上新越多 = 越多人进场')),
+        h('div', { className: 'pb' },
+          h(Histogram, {
+            bars: a.publishMonths.map((m) => ({ key: m.label, label: m.label === '更早' ? '更早' : m.label.slice(2), count: m.count, itemIds: m.itemIds })),
+            onPick: (b) => openList(`${b.key} 上架的直接竞品`, b.itemIds),
+          })))),
+    a.sellers.length
+      ? h('div', { className: 'xhy-pcard' },
+          h('div', { className: 'ph' },
+            h('h3', null, '他们怎么做 · 头部卖家'),
+            h('span', { className: 'xhy-pq' }, `按想要合计排序 · 共 ${int(a.sellers.length)} 个卖家`),
+            h('span', { className: 'xhy-grow' }),
+            h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => open({ type: 'kpi', key: 'sellers' }) }, '全部卖家')),
+          h('div', { className: 'pb xhy-pgrid g3' },
+            a.sellers.slice(0, 3).map((s) => h(SellerCard, { key: s.name, s, onClick: () => open({ type: 'seller', name: s.name }) }))))
+      : null,
+    h('div', { className: 'xhy-pgrid g2' },
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' }, h('h3', null, '价格带'), h('span', { className: 'xhy-pq' }, `直接竞品 ${int(a.counts.direct)} 条`)),
+        h('div', { className: 'pb' },
+          h(Histogram, {
+            bars: a.priceBands.map((b) => ({ key: b.key, label: A_PRICE_LABEL[b.key] || b.key, count: b.count, itemIds: b.itemIds })),
+            onPick: (b) => openList(`价格 ${A_PRICE_LABEL[b.key] || b.key} 的直接竞品`, b.itemIds),
+          }))),
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' }, h('h3', null, '用什么词 · 各搜索词贡献'), h('span', { className: 'xhy-pq' }, '独有 = 只有这个词搜得到')),
+        h('div', { className: 'pb' },
+          h('table', { className: 'xhy-ptable' },
+            h('thead', null, h('tr', null,
+              h('th', null, '搜索词'), h('th', { className: 'rnum' }, '直接竞品'), h('th', { className: 'rnum' }, '独有商品'), h('th', { className: 'rnum' }, '想要合计'))),
+            h('tbody', null, a.keywords.map((k) => h('tr', {
+              key: k.word,
+              className: k.direct ? 'click' : '',
+              onClick: k.direct ? () => openList(`「${k.word}」搜到的直接竞品`, k.itemIds) : undefined,
+            },
+              h('td', null, k.word, ' ', k.role === 'adjacent' ? PTag({ tone: 'alt', children: '相邻' }) : null),
+              h('td', { className: 'rnum' }, int(k.direct)),
+              h('td', { className: 'rnum' }, int(k.unique)),
+              h('td', { className: 'rnum' }, int(k.wantTotal))))))))),
+    h('div', { className: 'xhy-pgrid g2' },
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' }, h('h3', null, '课题环比'), h('span', { className: 'xhy-pq' }, '最近两次采集的直接竞品对比')),
+        h('div', { className: 'pb' },
+          trend.previous
+            ? h('table', { className: 'xhy-ptable' },
+                h('thead', null, h('tr', null,
+                  h('th', null, ''), h('th', { className: 'rnum' }, dayText(trend.previous.day)), h('th', { className: 'rnum' }, dayText(trend.latest.day)), h('th', { className: 'rnum' }, '变化'))),
+                h('tbody', null, [
+                  ['direct', '直接竞品', int],
+                  ['sellers', '卖家数', int],
+                  ['priceMedian', '价格中位', money],
+                  ['wantTotal', '想要合计', int],
+                ].map(([key, label, fmt]) => h('tr', { key },
+                  h('td', null, label),
+                  h('td', { className: 'rnum' }, fmt(trend.previous[key])),
+                  h('td', { className: 'rnum' }, fmt(trend.latest[key])),
+                  h('td', { className: 'rnum' }, ch && ch[key] != null ? pct(ch[key]) : '—')))))
+            : h('div', { className: 'xhy-pnote' }, `已采 ${int(trend.days || 0)} 天；第 2 次采集后这里显示卖家数、价格中位、想要合计的环比。`))),
+      h('div', { className: 'xhy-pcard' },
+        h('div', { className: 'ph' },
+          h('h3', null, `机会分 ${score.score == null ? '—' : int(score.score)}`),
+          score.partial ? PTag({ tone: 'warn', children: '部分维度数据不足' }) : null,
+          PTag({ children: '待校准' }),
+          h('span', { className: 'xhy-grow' }),
+          h('span', { className: 'xhy-pq' }, '归一化公式待用真实课题校准')),
+        h('div', { className: 'pb xhy-pscore' },
+          score.breakdown && score.breakdown.length
+            ? score.breakdown.map((d) => h('div', { key: d.key },
+                h('div', { className: 'row' },
+                  h('span', null, h('b', null, d.label), h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, ` 权重 ${d.weight}`)),
+                  h('b', null, d.score)),
+                h('div', { className: 'xhy-pbar', style: { marginTop: 4 } }, h('i', { style: { width: `${d.score}%` } })),
+                h('div', { className: 'ev' }, d.evidence)))
+            : h('div', { className: 'xhy-pnote' }, '数据不足，暂时算不出机会分。'))))
+  )
+}
+
+/**
+ * 分析抽屉：kpi（口径 + 覆盖率 + 样本）/ seller（卖家档案 + 全部商品）/ list（任意商品集合）。
+ * onOpen(view) 往抽屉栈里压下一层：{ type:'item', itemId } 或 { type:'seller', name }。
+ */
+function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
+  const a = view.analysis
+  const onOpenItem = (itemId) => onOpen({ type: 'item', itemId })
+  let title = view.title || ''
+  let body = null
+  if (view.type === 'kpi') {
+    const k = a.kpis[view.key] || {}
+    title = k.label || '指标'
+    body = h(React.Fragment, null,
+      h('div', { className: 'xhy-kv4' },
+        h('div', null, h('span', null, '数值'), h('b', null, kpiText(k))),
+        h('div', { style: { gridColumn: 'span 3' } }, h('span', null, '覆盖'), h('b', { style: { fontSize: '12.5px' } }, k.cover || '—'))),
+      h('div', null, h('h4', { className: 'xhy-h4' }, '口径'), h('div', { className: 'xhy-pnote' }, k.formula || '—')),
+      view.key === 'sellers'
+        ? h('div', null,
+            h('h4', { className: 'xhy-h4' }, `全部卖家（${int(a.sellers.length)}）`),
+            h('table', { className: 'xhy-ptable' },
+              h('thead', null, h('tr', null,
+                h('th', null, '卖家'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要合计'), h('th', { className: 'rnum' }, '占比'), h('th', null, '类型'))),
+              h('tbody', null, a.sellers.map((s) => h('tr', { key: s.name, className: 'click', onClick: () => onOpen({ type: 'seller', name: s.name }) },
+                h('td', null, s.name, s.isNew ? ' ' : '', s.isNew ? PTag({ tone: 'warn', children: '新' }) : null),
+                h('td', { className: 'rnum' }, int(s.count)),
+                h('td', { className: 'rnum' }, int(s.wantSum)),
+                h('td', { className: 'rnum' }, shareText(s.share)),
+                h('td', { className: 'sm' }, s.type || '—'))))))
+        : h('div', null,
+            h('h4', { className: 'xhy-h4' }, `参与计算的商品（${int((k.itemIds || []).length)}）`),
+            h(AnalysisItemTable, { items: itemsByIds(a, k.itemIds), onOpenItem })))
+  } else if (view.type === 'seller') {
+    const s = a.sellers.find((x) => x.name === view.name)
+    title = view.name
+    const own = s ? itemsByIds(a, s.itemIds) : (a.items || []).filter((it) => it.seller === view.name)
+    body = h(React.Fragment, null,
+      s ? h(SellerCard, { s }) : h('div', { className: 'xhy-pnote' }, '这个卖家没有直接竞品，只列出课题里它的商品。'),
+      s
+        ? h('div', { className: 'xhy-kv4' },
+            h('div', null, h('span', null, '累计卖出'), h('b', null, s.soldTotal == null ? '—' : int(s.soldTotal))),
+            h('div', null, h('span', null, '好评 / 差评'), h('b', null, s.good == null ? '—' : `${int(s.good)} / ${int(s.bad || 0)}`)),
+            h('div', null, h('span', null, '注册'), h('b', null, s.registerAt ? s.registerAt.slice(0, 7) : '—')),
+            h('div', null, h('span', null, '价格中位'), h('b', null, money(s.priceMedian))))
+        : null,
+      h('div', null,
+        h('h4', { className: 'xhy-h4' }, `本课题里的商品（${int(own.length)}）`),
+        h(AnalysisItemTable, { items: own, onOpenItem })))
+  } else {
+    body = h(React.Fragment, null,
+      view.note ? h('div', { className: 'xhy-pnote' }, view.note) : null,
+      h(AnalysisItemTable, { items: itemsByIds(a, view.itemIds), onOpenItem }))
+  }
+  return h(React.Fragment, null,
+    h('div', { className: 'xhy-scrim', onClick: onClose }),
+    h('div', { className: 'xhy-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { className: 'dhd' },
+        onBack ? h('button', { type: 'button', className: 'xhy-btn sm', onClick: onBack }, '← 返回') : null,
+        h('h3', { title }, title),
+        h('button', { type: 'button', className: 'xhy-iconbtn x', title: '关闭', 'aria-label': '关闭', onClick: onClose }, h(IcoX, { size: 15 }))),
+      h('div', { className: 'dbd' }, body)))
+}
     function Panel(props) {
       const p = props || {}
       const { SessionProvider, renderFactorySlot, sessions } = p
@@ -2626,7 +3046,17 @@ window.__ModuleLoader__.load({
       const [selTopic, setSelTopic] = useState('')
       const [stage, setStage] = useState('')
       const [intakeOpen, setIntakeOpen] = useState(false)
-      const [itemOpen, setItemOpen] = useState('')
+      // 抽屉栈：商品 / 指标 / 卖家 / 列表可以层层点进去，「← 返回」出栈；view 里的 analysis 沿栈向上继承
+      const [drawers, setDrawers] = useState([])
+      const pushDrawer = useCallback((view) => {
+        setDrawers((stack) => {
+          const parent = stack[stack.length - 1]
+          return [...stack, Object.assign({ analysis: parent && parent.analysis }, view)]
+        })
+      }, [])
+      const popDrawer = useCallback(() => setDrawers((stack) => stack.slice(0, -1)), [])
+      // 分析阶段默认看课题分析；旧的逐词报告（调研 / 对比 / 洞察）保留在开关后面
+      const [legacyReport, setLegacyReport] = useState(false)
       const [filterVersion, setFilterVersion] = useState(0)
       const [autoCollect, setAutoCollect] = useState('')
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
@@ -2927,7 +3357,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       useEffect(() => {
         const onKey = (ev) => {
           if (ev.key !== 'Escape') return
-          if (itemOpen) setItemOpen('')
+          if (drawers.length) popDrawer()
           else if (intakeOpen) setIntakeOpen(false)
           else if (drawer) setDrawer(null)
           else if (alertOpen) setAlertOpen(false)
@@ -2935,7 +3365,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
         document.addEventListener('keydown', onKey)
         return () => document.removeEventListener('keydown', onKey)
-      }, [itemOpen, intakeOpen, drawer, alertOpen, drill])
+      }, [drawers.length, popDrawer, intakeOpen, drawer, alertOpen, drill])
 
       /* --- 派生数据 --- */
       const subjects = boot.subjects
@@ -3263,7 +3693,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       useEffect(() => {
         if (!topic) return
         setStage(topic.stage || suggestStage(topic))
-        setItemOpen('')
+        setDrawers([])
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
       }, [topic && topic.id, topicSubjectIds.join('|')])
 
@@ -3707,6 +4137,26 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }))
       }
 
+      /** 抽屉栈只渲染栈顶：商品走 ItemDrawer，其余走 AnalysisDrawer；栈深 > 1 时显示「← 返回」 */
+      function renderDrawerStack() {
+        const top = drawers[drawers.length - 1]
+        if (!top || !topic) return null
+        const common = {
+          key: `drawer-${drawers.length}`,
+          onClose: () => setDrawers([]),
+          onBack: drawers.length > 1 ? popDrawer : undefined,
+        }
+        if (top.type === 'item') {
+          return h(ItemDrawer, Object.assign({}, common, {
+            topicId: topic.id,
+            itemId: top.itemId,
+            onChanged: () => setFilterVersion((v) => v + 1),
+            onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
+          }))
+        }
+        return h(AnalysisDrawer, Object.assign({}, common, { view: top, onOpen: pushDrawer }))
+      }
+
       /** 主区：账号管理优先；否则课题头 + 阶段内容（滚动区统一 1180 宽） */
       function renderMain() {
         if (tab === 'accounts') {
@@ -3741,10 +4191,17 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onAutoStartDone: () => setAutoCollect(''),
           })
         } else if (stage === 'filter') {
-          body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setItemOpen(it.itemId) })
+          body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setDrawers([{ type: 'item', itemId: it.itemId }]) })
         } else if (stage === 'analyze') {
-          body = h(React.Fragment, null, renderKeywordSwitch(), renderTabs(),
-            tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
+          body = h(React.Fragment, null,
+            h('div', { className: 'xhy-row', key: 'ana-switch' },
+              h('div', { className: 'xhy-pseg', role: 'tablist', 'aria-label': '分析视图' },
+                h('button', { type: 'button', role: 'tab', 'aria-selected': !legacyReport, className: legacyReport ? '' : 'on', onClick: () => setLegacyReport(false) }, '课题分析'),
+                h('button', { type: 'button', role: 'tab', 'aria-selected': legacyReport, className: legacyReport ? 'on' : '', onClick: () => setLegacyReport(true) }, '逐词报告（旧）'))),
+            legacyReport
+              ? h(React.Fragment, { key: 'legacy' }, renderKeywordSwitch(), renderTabs(),
+                  tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
+              : h(AnalyzeStage, { key: `analyze-${topic.id}`, topic, version: filterVersion, onOpen: (view) => setDrawers([view]) }))
         } else if (stage === 'decide') {
           body = h(React.Fragment, null, renderKeywordSwitch(),
             h('div', { className: 'xhy-note', key: 'decide-note', style: { borderLeftColor: BRAND } },
@@ -5732,15 +6189,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
                 },
               })
             : null,
-          itemOpen && topic
-            ? h(ItemDrawer, {
-                key: 'item',
-                topicId: topic.id,
-                itemId: itemOpen,
-                onClose: () => setItemOpen(''),
-                onChanged: () => setFilterVersion((v) => v + 1),
-              })
-            : null,
+          renderDrawerStack(),
           renderLoginModal(),
           toastMsg ? h('div', { className: 'xhy-toast', key: 'toast', role: 'status' }, toastMsg) : null,
         ),

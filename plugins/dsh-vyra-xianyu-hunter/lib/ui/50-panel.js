@@ -74,7 +74,17 @@
       const [selTopic, setSelTopic] = useState('')
       const [stage, setStage] = useState('')
       const [intakeOpen, setIntakeOpen] = useState(false)
-      const [itemOpen, setItemOpen] = useState('')
+      // 抽屉栈：商品 / 指标 / 卖家 / 列表可以层层点进去，「← 返回」出栈；view 里的 analysis 沿栈向上继承
+      const [drawers, setDrawers] = useState([])
+      const pushDrawer = useCallback((view) => {
+        setDrawers((stack) => {
+          const parent = stack[stack.length - 1]
+          return [...stack, Object.assign({ analysis: parent && parent.analysis }, view)]
+        })
+      }, [])
+      const popDrawer = useCallback(() => setDrawers((stack) => stack.slice(0, -1)), [])
+      // 分析阶段默认看课题分析；旧的逐词报告（调研 / 对比 / 洞察）保留在开关后面
+      const [legacyReport, setLegacyReport] = useState(false)
       const [filterVersion, setFilterVersion] = useState(0)
       const [autoCollect, setAutoCollect] = useState('')
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
@@ -375,7 +385,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       useEffect(() => {
         const onKey = (ev) => {
           if (ev.key !== 'Escape') return
-          if (itemOpen) setItemOpen('')
+          if (drawers.length) popDrawer()
           else if (intakeOpen) setIntakeOpen(false)
           else if (drawer) setDrawer(null)
           else if (alertOpen) setAlertOpen(false)
@@ -383,7 +393,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
         document.addEventListener('keydown', onKey)
         return () => document.removeEventListener('keydown', onKey)
-      }, [itemOpen, intakeOpen, drawer, alertOpen, drill])
+      }, [drawers.length, popDrawer, intakeOpen, drawer, alertOpen, drill])
 
       /* --- 派生数据 --- */
       const subjects = boot.subjects
@@ -711,7 +721,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       useEffect(() => {
         if (!topic) return
         setStage(topic.stage || suggestStage(topic))
-        setItemOpen('')
+        setDrawers([])
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
       }, [topic && topic.id, topicSubjectIds.join('|')])
 
@@ -1155,6 +1165,26 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }))
       }
 
+      /** 抽屉栈只渲染栈顶：商品走 ItemDrawer，其余走 AnalysisDrawer；栈深 > 1 时显示「← 返回」 */
+      function renderDrawerStack() {
+        const top = drawers[drawers.length - 1]
+        if (!top || !topic) return null
+        const common = {
+          key: `drawer-${drawers.length}`,
+          onClose: () => setDrawers([]),
+          onBack: drawers.length > 1 ? popDrawer : undefined,
+        }
+        if (top.type === 'item') {
+          return h(ItemDrawer, Object.assign({}, common, {
+            topicId: topic.id,
+            itemId: top.itemId,
+            onChanged: () => setFilterVersion((v) => v + 1),
+            onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
+          }))
+        }
+        return h(AnalysisDrawer, Object.assign({}, common, { view: top, onOpen: pushDrawer }))
+      }
+
       /** 主区：账号管理优先；否则课题头 + 阶段内容（滚动区统一 1180 宽） */
       function renderMain() {
         if (tab === 'accounts') {
@@ -1189,10 +1219,17 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onAutoStartDone: () => setAutoCollect(''),
           })
         } else if (stage === 'filter') {
-          body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setItemOpen(it.itemId) })
+          body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setDrawers([{ type: 'item', itemId: it.itemId }]) })
         } else if (stage === 'analyze') {
-          body = h(React.Fragment, null, renderKeywordSwitch(), renderTabs(),
-            tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
+          body = h(React.Fragment, null,
+            h('div', { className: 'xhy-row', key: 'ana-switch' },
+              h('div', { className: 'xhy-pseg', role: 'tablist', 'aria-label': '分析视图' },
+                h('button', { type: 'button', role: 'tab', 'aria-selected': !legacyReport, className: legacyReport ? '' : 'on', onClick: () => setLegacyReport(false) }, '课题分析'),
+                h('button', { type: 'button', role: 'tab', 'aria-selected': legacyReport, className: legacyReport ? 'on' : '', onClick: () => setLegacyReport(true) }, '逐词报告（旧）'))),
+            legacyReport
+              ? h(React.Fragment, { key: 'legacy' }, renderKeywordSwitch(), renderTabs(),
+                  tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
+              : h(AnalyzeStage, { key: `analyze-${topic.id}`, topic, version: filterVersion, onOpen: (view) => setDrawers([view]) }))
         } else if (stage === 'decide') {
           body = h(React.Fragment, null, renderKeywordSwitch(),
             h('div', { className: 'xhy-note', key: 'decide-note', style: { borderLeftColor: BRAND } },
@@ -3180,15 +3217,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
                 },
               })
             : null,
-          itemOpen && topic
-            ? h(ItemDrawer, {
-                key: 'item',
-                topicId: topic.id,
-                itemId: itemOpen,
-                onClose: () => setItemOpen(''),
-                onChanged: () => setFilterVersion((v) => v + 1),
-              })
-            : null,
+          renderDrawerStack(),
           renderLoginModal(),
           toastMsg ? h('div', { className: 'xhy-toast', key: 'toast', role: 'status' }, toastMsg) : null,
         ),

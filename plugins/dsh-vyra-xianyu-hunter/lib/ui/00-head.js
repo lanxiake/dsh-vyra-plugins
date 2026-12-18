@@ -331,7 +331,7 @@ window.__ModuleLoader__.load({
     }
     function dayText(day) {
       const s = String(day || '')
-      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s.slice(5) : s || '—'
+      return /^\d{4}-\d{2}-\d{2}(T|$)/.test(s) ? s.slice(5, 10) : s || '—'
     }
     const tsvCell = (v) => String(v === null || v === undefined ? '' : v).replace(/[\t\r\n]+/g, ' ')
     const csvCell = (v) => {
@@ -1048,6 +1048,30 @@ window.__ModuleLoader__.load({
 .xhy-kv4 b{font-size:14px;font-variant-numeric:tabular-nums;color:${T1}}
 .xhy-seller{border:1px solid ${B};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
 .xhy-seller .h{display:flex;align-items:center;gap:8px;min-width:0}
+.xhy-seller.click{cursor:pointer}
+.xhy-seller.click:hover{border-color:${BRAND}}
+.xhy-seller .sm{font-size:11.5px;color:${T2};line-height:1.6;word-break:break-word}
+.xhy-seller .sm>span{color:${T3}}
+.xhy-pgrid.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1100px){.xhy-pgrid.g5{grid-template-columns:repeat(3,minmax(0,1fr))}.xhy-pgrid.g3{grid-template-columns:minmax(0,1fr)}}
+.xhy-pkpi{background:${L1};border:1px solid ${B};border-radius:12px;padding:10px 12px;min-width:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:3px;font:inherit;color:inherit}
+.xhy-pkpi:hover{border-color:${BRAND}}
+.xhy-pkpi .k{font-size:11.5px;color:${T3}}
+.xhy-pkpi .v{font-size:20px;font-weight:700;color:${T1};font-variant-numeric:tabular-nums;line-height:1.3}
+.xhy-pkpi .d{font-size:11px;color:${T3};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xhy-pkpi .d.up{color:${OK}}
+.xhy-pkpi .d.down{color:${ERR}}
+.xhy-pkpi.empty .v{color:${T3}}
+.xhy-phist{display:flex;align-items:flex-end;gap:6px;height:130px;padding-top:4px}
+.xhy-phist .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;border:0;background:transparent;padding:0;font:inherit;color:inherit}
+.xhy-phist .col.click{cursor:pointer}
+.xhy-phist .col.click:hover i{opacity:.75}
+.xhy-phist .col i{display:block;width:70%;min-height:2px;background:${BRAND};border-radius:4px 4px 0 0}
+.xhy-phist .col em{font-style:normal;font-size:11px;color:${T2};font-variant-numeric:tabular-nums}
+.xhy-phist .col span{font-size:10.5px;color:${T3};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.xhy-pscore{display:flex;flex-direction:column;gap:10px}
+.xhy-pscore .row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12.5px}
+.xhy-pscore .ev{font-size:11.5px;color:${T3};margin-top:4px}
 .xhy-face{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex:none}
 .xhy-pre{margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;word-break:break-word}
 .xhy-why-note{font-size:12px;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;line-height:1.7;word-break:break-word}

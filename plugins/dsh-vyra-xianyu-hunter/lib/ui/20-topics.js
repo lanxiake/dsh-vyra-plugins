@@ -558,36 +558,85 @@
 
     /* ---------------- 2 采集 ---------------- */
 
-    function CollectStage({ topic, onChanged, autoStart, onAutoStartDone }) {
-      const [busy, setBusy] = useState(false)
-      const [phase, setPhase] = useState('') // '' | search | judge
-      const [result, setResult] = useState(null)
+    /**
+     * 课题采集任务：进入页面先恢复该课题最近一个任务；运行中每 1.5 秒轮询 topics.collectStatus，
+     * 结束时回调 onFinished（刷新课题摘要）。
+     * @returns {{ job: object|null, error: string, start: Function }}
+     */
+    function useTopicJob(topicId, onFinished) {
+      const [job, setJob] = useState(null)
       const [error, setError] = useState('')
-      const autoRef = useRef(false)
+      const finishedRef = useRef(onFinished)
+      finishedRef.current = onFinished
 
-      async function run() {
-        if (busy) return
-        setBusy(true)
-        setError('')
-        setResult(null)
-        setPhase('search')
-        try {
-          const res = await rpc('topics.collect', { id: topic.id })
-          setPhase('judge')
+      useEffect(() => {
+        let alive = true
+        setJob(null)
+        rpc('topics.collectStatus', { id: topicId })
+          .then((res) => { if (alive && res && res.job) setJob(res.job) })
+          .catch(() => {})
+        return () => { alive = false }
+      }, [topicId])
+
+      const running = Boolean(job && job.status === 'running')
+      const jobId = job && job.id
+      useEffect(() => {
+        if (!running) return undefined
+        let alive = true
+        const timer = setInterval(async () => {
           try {
-            await rpc('topics.items', { id: topic.id })
-          } catch {
-            /* 判定失败不吞掉采集结果，用户可去筛选页重试 */
+            const res = await rpc('topics.collectStatus', { jobId })
+            if (!alive || !res || !res.job) return
+            setJob(res.job)
+            if (res.job.status !== 'running' && finishedRef.current) finishedRef.current(res.job)
+          } catch (err) {
+            if (alive) setError(errText(err))
           }
-          setResult(res || {})
-          onChanged()
+        }, 1500)
+        return () => { alive = false; clearInterval(timer) }
+      }, [running, jobId])
+
+      async function start() {
+        if (running) return
+        setError('')
+        try {
+          const res = await rpc('topics.collect', { id: topicId })
+          setJob(res && res.job ? res.job : null)
         } catch (err) {
           setError(errText(err))
-        } finally {
-          setBusy(false)
-          setPhase('')
         }
       }
+      return { job, error, start }
+    }
+
+    /** 详情步骤的说明文字：有任务时按本轮计划，否则按累计覆盖 */
+    function detailStepText(job, detailCount, total) {
+      const d = job && job.detail
+      if (!d) return `首轮抓 Top 20 直接竞品详情（不足用替代形态补位），之后只抓新增 + Top5 复抓：已抓 ${int(detailCount)} / ${int(total)} 条`
+      const round = d.round === 'first' ? '首轮' : `增量（新增 ${int(d.fresh)} 条 + 复抓 ${int(d.recheck)} 条）`
+      return `${round}计划 ${int(d.planned)} 条：已抓 ${int(d.fetched)}，失败 ${int(d.failed)}`
+    }
+
+    /** 任务结束后的结果条：成功绿、部分失败黄、整轮失败红 */
+    function collectResultNote(job) {
+      const tone = job.status === 'ok' ? OK : job.status === 'partial' ? WARN : ERR
+      const s = job.search || {}
+      const d = job.detail
+      const text = job.status === 'error'
+        ? `采集失败：${job.error || '未知错误'}`
+        : `完成：成功 ${int(s.okCount)} 个词，失败 ${int(s.failCount)} 个${d ? `；详情抓到 ${int(d.fetched)} / ${int(d.planned)} 条${d.error ? `（${d.error}）` : ''}` : ''}。下一步去「筛选」看三分类。`
+      return h('div', { className: 'xhy-pnote', style: { background: `color-mix(in srgb,${tone} 10%,transparent)`, color: tone } }, text)
+    }
+
+    function CollectStage({ topic, onChanged, autoStart, onAutoStartDone }) {
+      const { job, error: jobError, start } = useTopicJob(topic.id, () => onChanged())
+      const [cadenceError, setError] = useState('')
+      const error = jobError || cadenceError
+      const autoRef = useRef(false)
+      const busy = Boolean(job && job.status === 'running')
+      const phase = busy ? job.phase : ''
+      const result = job && job.status !== 'running' ? job : null
+      const run = start
 
       useEffect(() => {
         if (!autoStart || autoRef.current) return
@@ -620,7 +669,9 @@
       const searchDone = Boolean(topic.latestDay)
       const searchClass = busy && phase === 'search' ? 'run' : searchDone ? 'done' : ''
       const judgeClass = busy && phase === 'judge' ? 'run' : allJudged ? 'done' : ''
-      const detailClass = busy && phase === 'search' ? 'run' : detailCount > 0 ? 'done' : ''
+      const detailClass = busy && phase === 'detail' ? 'run' : detailCount > 0 ? 'done' : ''
+      const jd = job && job.detail
+      const detailBarPct = jd && jd.planned ? Math.min(100, Math.round(((jd.fetched + jd.failed) / jd.planned) * 100)) : detailPct
 
       return h(React.Fragment, null,
         h('div', { className: 'xhy-pcard' },
@@ -648,15 +699,12 @@
               h('div', { className: `xhy-pstep ${detailClass}` },
                 h('span', { className: 'ic' }, detailClass === 'done' ? '✓' : '3'),
                 h('div', null,
-                  h('b', null, '详情'), ` · 首轮抓相关高想要商品详情（正文、分类）：已抓 ${int(detailCount)} / ${int(total)} 条`,
-                  h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: `${detailPct}%` } })),
+                  h('b', null, '详情'), ` · ${detailStepText(job, detailCount, total)}`,
+                  h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: `${detailBarPct}%` } })),
                   h('div', { className: 'sm', style: { marginTop: 4 } },
-                    '已拿到：商品正文、分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入')),
-                h('span', { className: 'rt' }, detailCount > 0 ? `${int(detailCount)} 条` : '第 2 期'))),
-            result
-              ? h('div', { className: 'xhy-pnote', style: { background: `color-mix(in srgb,${OK} 10%,transparent)`, color: OK } },
-                  `完成：成功 ${int(result.okCount)} 个词，失败 ${int(result.failCount)} 个。下一步去「筛选」看三分类。`)
-              : null,
+                    '拿到：浏览量、想要、收藏、发布时间、服务已售与好评、卖家在售数 / 累计卖出 / 注册时间 / 好差评、正文、分类')),
+                h('span', { className: 'rt' }, `覆盖 ${int(detailCount)} / ${int(total)}`))),
+            result ? collectResultNote(result) : null,
             error ? h('div', { className: 'xhy-err-line' }, error) : null)),
         h('div', { className: 'xhy-pgrid g2' },
           h('div', { className: 'xhy-pcard' },
@@ -686,9 +734,11 @@
             h('div', { className: 'ph' }, h('h3', null, '详情抓取策略')),
             h('div', { className: 'pb', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
               h('div', { className: 'xhy-pnote' },
-                h('b', null, '首轮'), '：抓取相关高想要商品详情（正文、分类）。',
+                h('b', null, '首轮'), '：按想要数抓 Top 20 直接竞品的详情，不足 20 条用替代形态补位。',
                 h('br'),
-                h('b', null, '之后每次复采'), '：按采集器默认策略刷新快照；完整的新增 + Top5 复抓与单品想要增量第 2 期接入。'),
+                h('b', null, '之后每次复采'), '：只抓新出现的直接竞品（最多 20 条），再复抓想要数 Top 5 中今天还没抓过的；单品想要增量来自每次的搜索快照。',
+                h('br'),
+                h('b', null, '单条补抓'), '：商品详情里点「抓取详情」。'),
               h('div', { className: 'xhy-row' },
                 PTag({ children: `详情覆盖率 ${int(detailCount)} / ${int(total)}` }),
                 PTag({ children: '依赖详情的指标会标注覆盖率' })),
@@ -796,8 +846,37 @@
 
     /* ---------------- 商品详情抽屉 ---------------- */
 
-    function ItemDrawer({ topicId, itemId, onClose, onChanged }) {
+    /** 千分比/小数转化率 → 百分比文本 */
+    function convText(v) {
+      return v == null || !Number.isFinite(Number(v)) ? '—' : `${(Number(v) * 100).toFixed(1)}%`
+    }
+    /** 可空数字 → 千分位文本 */
+    function intOr(v) {
+      return v == null || !Number.isFinite(Number(v)) ? '—' : int(v)
+    }
+
+    /**
+     * 商品详情抽屉。onBack 有值时显示「← 返回」（从分析抽屉点进来）；onOpenSeller 有值时卖家卡可点开同卖家列表。
+     */
+    function ItemDrawer({ topicId, itemId, onClose, onChanged, onBack, onOpenSeller }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
+      const [fetching, setFetching] = useState(false)
+
+      /** 单条补抓详情：后端同步跑采集器，返回刷新后的抽屉数据 */
+      async function fetchDetail() {
+        if (fetching) return
+        setFetching(true)
+        setState((s) => Object.assign({}, s, { error: '' }))
+        try {
+          const data = await rpc('topics.fetchDetail', { id: topicId, itemId })
+          setState({ loading: false, error: '', data })
+          if (onChanged) onChanged()
+        } catch (err) {
+          setState((s) => Object.assign({}, s, { error: `抓取详情失败：${errText(err)}` }))
+        } finally {
+          setFetching(false)
+        }
+      }
 
       const load = useCallback(async () => {
         setState((s) => Object.assign({}, s, { loading: true, error: '' }))
@@ -828,11 +907,21 @@
       const autoMeta = judge.auto ? T_CLASS_META[judge.auto.class] : null
       const okMode = mode === 'ai' ? ['brand', 'AI 判定'] : mode === 'manual' ? ['alt', '手动判定'] : ['', '规则判定']
       const seller = it.seller || '—'
+      const dt = it.detail || null
       const cell = (label, value) => h('div', null, h('span', null, label), h('b', null, value == null || value === '' ? '—' : value))
+      const sellerBits = dt
+        ? [
+            dt.sellerItemCount != null ? `在售 ${int(dt.sellerItemCount)}` : '',
+            dt.sellerSoldTotal != null ? `累计卖出 ${int(dt.sellerSoldTotal)}` : '',
+            dt.sellerRegisterAt ? `${dayText(dt.sellerRegisterAt)} 注册` : '',
+            dt.sellerGood != null ? `好评 ${int(dt.sellerGood)} / 差评 ${int(dt.sellerBad || 0)}` : '',
+          ].filter(Boolean)
+        : []
       return h(React.Fragment, null,
         h('div', { className: 'xhy-scrim', onClick: onClose }),
         h('div', { className: 'xhy-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '商品详情' },
           h('div', { className: 'dhd' },
+            onBack ? h('button', { type: 'button', className: 'xhy-btn sm', onClick: onBack }, '← 返回') : null,
             h('h3', { title: it.title || '' }, it.title || '商品详情'),
             h('button', { type: 'button', className: 'xhy-iconbtn x', title: '关闭', 'aria-label': '关闭', onClick: onClose }, h(IcoX, { size: 15 }))),
           h('div', { className: 'dbd' },
@@ -842,10 +931,12 @@
               h('div', { className: 'xhy-tagrow' },
                 meta ? PTag({ tone: meta.tone, children: meta.label }) : PTag({ children: '未判定' }),
                 PTag({ tone: okMode[0], children: okMode[1] }),
-                it.detailFetched
-                  ? PTag({ tone: 'ok', children: `已抓详情${it.capturedAt ? ` · ${whenText(it.capturedAt)}` : ''}` })
+                dt
+                  ? PTag({ tone: 'ok', children: `已抓详情${dt.fetchedAt ? ` · ${whenText(dt.fetchedAt)}` : ''}` })
                   : PTag({ tone: 'warn', children: '未抓详情' }),
                 h('span', { style: { flex: 1 } }),
+                h('button', { type: 'button', className: 'xhy-btn sm', disabled: fetching, onClick: fetchDetail },
+                  fetching ? '抓取中…' : dt ? '重新抓取' : '抓取详情'),
                 it.url
                   ? h('a', { className: 'xhy-btn sm', href: it.url, target: '_blank', rel: 'noreferrer noopener', style: { textDecoration: 'none' } }, '在闲鱼打开 ↗')
                   : h('button', { type: 'button', className: 'xhy-btn sm', disabled: true }, '在闲鱼打开 ↗')),
@@ -853,17 +944,17 @@
                 h('h4', { className: 'xhy-h4' }, '核心数据'),
                 h('div', { className: 'xhy-kv4' },
                   cell('价格', money(it.price)),
-                  cell('想要', it.want == null ? '—' : int(it.want)),
-                  cell('浏览量', '—'),
-                  cell('收藏', '—'),
-                  cell('转化率', '—'),
-                  cell('上架天数', '—'),
-                  cell('日均想要', '—'),
-                  cell('服务已售', '—')),
+                  cell('想要', intOr(dt && dt.want != null ? dt.want : it.want)),
+                  cell('浏览量', intOr(dt && dt.browse)),
+                  cell('收藏', intOr(dt && dt.collect)),
+                  cell('转化率', convText(it.conv)),
+                  cell('上架天数', it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
+                  cell('日均想要', it.dailyWant == null ? '—' : one(it.dailyWant)),
+                  cell('服务已售', dt && dt.sold ? `${dt.sold}${dt.rating ? ` · 好评 ${dt.rating}` : ''}` : '—')),
                 h('div', { className: 'xhy-pnote', style: { marginTop: 8 } },
-                  it.detailFetched
-                    ? '当前详情接口只拿到商品正文与分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入。'
-                    : '未抓详情：只有搜索页的价格、想要数与标题。浏览量、发布时间、收藏、服务已售需要详情接口。')),
+                  dt
+                    ? `转化率 = 想要 ÷ 浏览；日均想要 = 想要 ÷ 上架天数。${dt.publishedAt ? `发布于 ${dayText(dt.publishedAt)}。` : ''}`
+                    : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '想要数变化'),
                 d.history && d.history.length > 1
@@ -900,13 +991,20 @@
                     : null)),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '卖家'),
-                h('div', { className: 'xhy-seller' },
+                h('div', {
+                  className: `xhy-seller${onOpenSeller ? ' click' : ''}`,
+                  onClick: onOpenSeller ? () => onOpenSeller(seller) : undefined,
+                  title: onOpenSeller ? '查看这个卖家在课题里的全部商品' : undefined,
+                },
                   h('div', { className: 'h' },
                     h('span', { className: 'xhy-face', style: { background: faceColorOf(seller) } }, seller.slice(0, 1) || '?'),
                     h('div', { style: { minWidth: 0 } },
                       h('b', null, seller),
                       h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
-                        `卖家档案第 2 期接入 · 当前只有昵称${it.region ? `与地区（${it.region}）` : ''}`))))),
+                        sellerBits.length
+                          ? sellerBits.join(' · ')
+                          : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
+                    onOpenSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '商品正文'),
                 it.description
