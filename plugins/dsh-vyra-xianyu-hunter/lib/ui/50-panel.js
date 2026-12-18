@@ -737,12 +737,12 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
       }, [selTopic, tab])
 
-      /** 课题建立 / 修改 / 删除后：刷新课题与对象，筛选重新拉取 */
+      /** 课题建立 / 修改 / 删除 / 采集后：刷新课题、对象与账号用量，筛选重新拉取 */
       const afterTopicChanged = useCallback(async (nextTopic) => {
-        await Promise.all([loadTopics(), loadSubjects()])
+        await Promise.all([loadTopics(), loadSubjects(), loadAccounts()])
         if (nextTopic && nextTopic.id) setSelTopic(nextTopic.id)
         setFilterVersion((v) => v + 1)
-      }, [loadTopics, loadSubjects])
+      }, [loadTopics, loadSubjects, loadAccounts])
 
       const openDrill = useCallback(
         async (metric) => {
@@ -1178,7 +1178,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           return h(ItemDrawer, Object.assign({}, common, {
             topicId: topic.id,
             itemId: top.itemId,
-            onChanged: () => setFilterVersion((v) => v + 1),
+            onChanged: () => afterTopicChanged(topic),
             onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
           }))
         }

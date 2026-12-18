@@ -500,7 +500,7 @@ export async function runDetails({ itemIds, config = {}, onProgress } = {}) {
   const cfg = config && typeof config === 'object' ? config : {}
   const ids = [...new Set((Array.isArray(itemIds) ? itemIds : []).map((x) => String(x || '').trim()).filter((x) => /^\d+$/.test(x)))]
   const startedAt = Date.now()
-  const empty = { requested: ids.length, fetched: [], failed: [], lines: [], elapsedMs: 0, error: null }
+  const empty = { requested: ids.length, fetched: [], failed: [], lines: [], elapsedMs: 0, error: null, stderrTail: '' }
   if (!ids.length) return empty
   const script = String(cfg.collectScript ?? '').trim()
   if (!script) return { ...empty, lines: ['[FAIL] config · 没有配置 collectScript，无法抓详情'], error: 'missing_collect_script' }
@@ -530,11 +530,18 @@ export async function runDetails({ itemIds, config = {}, onProgress } = {}) {
       },
     })
     const parsed = parseDetailLines(outcome.stdout)
+    // 进程异常退出时把 stderr 尾部带出来，否则用户只看到「退出码 N」无从排查
+    const stderrTail = String(outcome.stderr ?? '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(-3)
+      .join(' | ')
     let error = null
     if (outcome.error === 'spawn_failed') error = `起不了采集进程：${String(outcome.stderr || '').trim().slice(0, 200)}`
     else if (outcome.timedOut) error = `详情抓取超时（${timeoutMs} ms），已终止`
-    else if (outcome.code !== 0) error = `采集进程退出码 ${outcome.code}`
-    return { requested: ids.length, ...parsed, elapsedMs: Date.now() - startedAt, error }
+    else if (outcome.code !== 0) error = `采集进程退出码 ${outcome.code}${stderrTail ? `：${stderrTail.slice(0, 200)}` : ''}`
+    return { requested: ids.length, ...parsed, elapsedMs: Date.now() - startedAt, error, stderrTail }
   } finally {
     running = false
   }

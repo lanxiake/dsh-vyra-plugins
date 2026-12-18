@@ -404,7 +404,7 @@ window.__ModuleLoader__.load({
        4. 样式（只有主题 token，没有写死色值）
        ============================================================ */
 
-    const CSS_ID = 'xhy-css-v5'
+    const CSS_ID = 'xhy-css-v6'
     const B = 'var(--dsw-alias-border-l1)'
     const T1 = 'var(--dsw-alias-label-primary)'
     const T2 = 'var(--dsw-alias-label-secondary)'
@@ -1083,13 +1083,15 @@ window.__ModuleLoader__.load({
 .xhy-mfoot .note{margin-right:auto;font-size:11.5px;color:${T3}}
 `
 
+    /** 注入样式；内容变化时覆盖旧节点（热更新客户端包时不残留旧样式） */
     function ensureCss() {
       if (typeof document === 'undefined') return
-      if (document.getElementById(CSS_ID)) return
-      const style = document.createElement('style')
+      const prev = document.getElementById(CSS_ID)
+      if (prev && prev.textContent === CSS) return
+      const style = prev || document.createElement('style')
       style.id = CSS_ID
       style.textContent = CSS
-      document.head.appendChild(style)
+      if (!prev) document.head.appendChild(style)
     }
 
     /* ============================================================

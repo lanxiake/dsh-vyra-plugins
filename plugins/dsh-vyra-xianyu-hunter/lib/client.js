@@ -405,7 +405,7 @@ window.__ModuleLoader__.load({
        4. 样式（只有主题 token，没有写死色值）
        ============================================================ */
 
-    const CSS_ID = 'xhy-css-v5'
+    const CSS_ID = 'xhy-css-v6'
     const B = 'var(--dsw-alias-border-l1)'
     const T1 = 'var(--dsw-alias-label-primary)'
     const T2 = 'var(--dsw-alias-label-secondary)'
@@ -1084,13 +1084,15 @@ window.__ModuleLoader__.load({
 .xhy-mfoot .note{margin-right:auto;font-size:11.5px;color:${T3}}
 `
 
+    /** 注入样式；内容变化时覆盖旧节点（热更新客户端包时不残留旧样式） */
     function ensureCss() {
       if (typeof document === 'undefined') return
-      if (document.getElementById(CSS_ID)) return
-      const style = document.createElement('style')
+      const prev = document.getElementById(CSS_ID)
+      if (prev && prev.textContent === CSS) return
+      const style = prev || document.createElement('style')
       style.id = CSS_ID
       style.textContent = CSS
-      document.head.appendChild(style)
+      if (!prev) document.head.appendChild(style)
     }
 
     /* ============================================================
@@ -3709,12 +3711,12 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
       }, [selTopic, tab])
 
-      /** 课题建立 / 修改 / 删除后：刷新课题与对象，筛选重新拉取 */
+      /** 课题建立 / 修改 / 删除 / 采集后：刷新课题、对象与账号用量，筛选重新拉取 */
       const afterTopicChanged = useCallback(async (nextTopic) => {
-        await Promise.all([loadTopics(), loadSubjects()])
+        await Promise.all([loadTopics(), loadSubjects(), loadAccounts()])
         if (nextTopic && nextTopic.id) setSelTopic(nextTopic.id)
         setFilterVersion((v) => v + 1)
-      }, [loadTopics, loadSubjects])
+      }, [loadTopics, loadSubjects, loadAccounts])
 
       const openDrill = useCallback(
         async (metric) => {
@@ -4150,7 +4152,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           return h(ItemDrawer, Object.assign({}, common, {
             topicId: topic.id,
             itemId: top.itemId,
-            onChanged: () => setFilterVersion((v) => v + 1),
+            onChanged: () => afterTopicChanged(topic),
             onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
           }))
         }
