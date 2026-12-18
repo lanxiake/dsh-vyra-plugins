@@ -91,9 +91,14 @@ export async function writeAccountState(dataDir, state) {
   await writeFile(statePath(dataDir), JSON.stringify(state, null, 2), 'utf8')
 }
 
+/** 本地日期 YYYY-MM-DD：与 collect.py 的 datetime.now() 口径一致，避免本地已跨日（东八区 0–8 点）时仍按 UTC 昨天显示额度用尽 */
+export function localDayStr(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
 /** 把原始 state 整理成面板能直接渲染的健康度视图。 */
 export function decorateAccounts(accounts, state, { dailyLimit = 50 } = {}) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDayStr()
   const now = Date.now()
   return accounts.map((a) => {
     const st = state[a.unb] || {}

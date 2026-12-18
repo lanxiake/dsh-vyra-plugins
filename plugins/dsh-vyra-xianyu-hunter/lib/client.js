@@ -3594,6 +3594,8 @@ function TrackStage({ topic, onChanged, onOpen }) {
       const [topicBoot, setTopicBoot] = useState({ loading: true, error: '', topics: [] })
       const [selTopic, setSelTopic] = useState('')
       const [stage, setStage] = useState('')
+      // 从告警跳课题时要直接落到跟踪阶段，覆盖课题自己记住的阶段
+      const topicStageRef = useRef('')
       const [intakeOpen, setIntakeOpen] = useState(false)
       // 抽屉栈：商品 / 指标 / 卖家 / 列表可以层层点进去，「← 返回」出栈；view 里的 analysis 沿栈向上继承
       const [drawers, setDrawers] = useState([])
@@ -4242,7 +4244,8 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       // 换课题：回到它记住的阶段，旧页面切到该课题的第一个对象
       useEffect(() => {
         if (!topic) return
-        setStage(topic.stage || suggestStage(topic))
+        setStage(topicStageRef.current || topic.stage || suggestStage(topic))
+        topicStageRef.current = ''
         setDrawers([])
         setLegacyView({})
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
@@ -4260,12 +4263,23 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
       }, [selTopic, tab])
 
-      /** 课题建立 / 修改 / 删除 / 采集后：刷新课题、对象与账号用量，筛选重新拉取 */
+      /** 课题建立 / 修改 / 删除 / 采集后：刷新课题、对象、账号用量与告警，筛选重新拉取 */
       const afterTopicChanged = useCallback(async (nextTopic) => {
-        await Promise.all([loadTopics(), loadSubjects(), loadAccounts()])
+        await Promise.all([loadTopics(), loadSubjects(), loadAccounts(), loadWatches()])
         if (nextTopic && nextTopic.id) setSelTopic(nextTopic.id)
         setFilterVersion((v) => v + 1)
-      }, [loadTopics, loadSubjects, loadAccounts])
+      }, [loadTopics, loadSubjects, loadAccounts, loadWatches])
+
+      /** 点课题告警：切到该课题并直接看「跟踪」阶段 */
+      const openTopicAlert = useCallback((topicId) => {
+        if (!topicId) return
+        // 只在换课题时记下目标阶段；同课题直接 setStage，避免 ref 残留影响下次切课题
+        if (topicId !== selTopic) topicStageRef.current = 'track'
+        setSelTopic(topicId)
+        setStage('track')
+        setTab('research')
+        setAlertOpen(false)
+      }, [selTopic])
 
       const openDrill = useCallback(
         async (metric) => {
@@ -4559,6 +4573,20 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             h('span', { className: `xhy-dot${dotCls === 'ok' ? '' : ` ${dotCls}`}` }),
             `${avail} 个采集账号可用 · 今日已用 ${used}/${limit}`),
           h('button', {
+            key: 'bell',
+            type: 'button',
+            className: 'xhy-iconbtn',
+            'data-bell': '1',
+            title: unread.length ? `${unread.length} 条未读告警` : '告警',
+            'aria-label': unread.length ? `告警，${unread.length} 条未读` : '告警',
+            onClick: (ev) => {
+              ev.stopPropagation()
+              setAlertOpen((v) => !v)
+            },
+          },
+            h(IcoBell),
+            unread.length ? h('span', { className: 'n' }, unread.length > 99 ? '99+' : String(unread.length)) : null),
+          h('button', {
             key: 'accounts',
             type: 'button',
             className: `xhy-btn sm${tab === 'accounts' ? ' primary' : ''}`,
@@ -4591,9 +4619,12 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               ? h('div', { className: 'xhy-err-line' }, `告警读取失败：${watch.error}`)
               : null,
             (watch.alerts || []).length
-              ? watch.alerts.map((a) => {
+              ? [...watch.alerts]
+                  .sort((a, b) => String(b.firedAt || '').localeCompare(String(a.firedAt || '')))
+                  .map((a) => {
                   const lvl = a.level === 'error' ? 'lv-error' : a.level === 'info' ? 'lv-info' : ''
                   const subj = subjects.find((s) => s.id === a.subjectId)
+                  const alertTopic = a.topicId ? topicBoot.topics.find((t) => t.id === a.topicId) : null
                   return h(
                     'div',
                     { key: a.id, className: `xhy-alert ${lvl}${a.readAt ? ' read' : ''}` },
@@ -4613,7 +4644,13 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
                               setAlertOpen(false)
                             },
                           }, '跳到对象')
-                        : null),
+                        : alertTopic
+                          ? h('button', {
+                              type: 'button',
+                              className: 'xhy-copytxt',
+                              onClick: () => openTopicAlert(alertTopic.id),
+                            }, '看课题')
+                          : null),
                   )
                 })
               : h('div', { className: 'xhy-empty' }, watch.loading ? '读取告警…' : '没有告警'),

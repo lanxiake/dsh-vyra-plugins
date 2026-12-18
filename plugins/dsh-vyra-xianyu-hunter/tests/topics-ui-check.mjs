@@ -122,6 +122,18 @@ const fixtures = {
     watchTargets: [{ type: 'seller', subjectId: 's1', name: '码上上架', wantTotal: 120, priceMedian: 99, day: '2026-12-18' }],
   } },
   'watch.upsert': { ok: true, data: { watch: { id: 'w2' } } },
+  'watch.list': { ok: true, data: {
+    rules: [{ id: 'w1', topicId: baseTopics[0].id, metric: 'sellers', op: '>=', threshold: 30, level: 'warn', channels: ['panel', 'im'] }],
+    alerts: [{
+      id: 'old1', subjectId: 's1', subjectName: '码上上架', level: 'warn', channels: ['panel'],
+      title: '码上上架｜想要密度 98.12 >= 90', detail: '旧告警',
+      firedAt: '2026-12-09T07:01:23.329Z', readAt: '2026-12-09T08:44:06.629Z',
+    }, {
+      id: 'a1', topicId: baseTopics[0].id, watchId: 'w1', level: 'warn', channels: ['panel', 'im'],
+      title: '微信小程序、APP、网站代发布｜卖家数 37 >= 30', detail: '最新 2026-12-19；直接竞品 41 条',
+      firedAt: '2026-12-18T15:51:55.900Z', readAt: null,
+    }],
+  } },
   'subjects.list': read('subjects.list.json'),
   'topics.list': topicsList,
   report: read('report.json'),
@@ -366,6 +378,15 @@ check('建立课题会关弹窗并自动开始首轮采集', calls.includes('top
 check('采集任务运行中显示「采集中…」', Boolean(btn('采集中…')))
 await wait(1800)
 check('轮询到任务结束并显示结果', calls.includes('topics.collectStatus') && root.textContent.includes('完成：成功 1 个词') && root.textContent.includes('详情抓到 2 / 2 条'))
+
+/* 顶栏告警铃：未读红点 + 课题告警跳跟踪 */
+const bell = root.querySelector('[data-bell]')
+check('顶栏告警铃显示未读数', Boolean(bell) && (bell.querySelector('.n') || {}).textContent === '1')
+await click(bell)
+check('告警弹窗列出课题告警并可看课题', Boolean(root.querySelector('.xhy-pop')) && root.textContent.includes('卖家数 37 >= 30') && Boolean(btn('看课题')))
+check('告警弹窗按时间倒序，新告警排前面', ((root.querySelector('.xhy-pop .xhy-alert b') || {}).textContent || '').includes('卖家数 37 >= 30'))
+await click(btn('看课题'))
+check('点告警跳到课题跟踪阶段', ((root.querySelector('.xhy-stage.on') || {}).textContent || '').includes('跟踪') && root.textContent.includes('课题跟踪'))
 check('无 React 报错', errors.length === 0)
 
 console.error = origError
