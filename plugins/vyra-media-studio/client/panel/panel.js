@@ -142,7 +142,7 @@ function WelcomeCard({ onPick, disabled }) {
     '有哪些卡点还没解决？',
   ]
   return h('div', { className: 'va-welcome' },
-    h('div', { className: 'va-welcome-title' }, '内容决策 · AI 助手'),
+    h('div', { className: 'va-welcome-title' }, '内容决策的 AI 助手'),
     h('div', { className: 'va-welcome-text' },
       '问它什么都行：今天该做什么、这条线索值不值得拆、把我刚采的东西写成选题。它调用的是插件自己的工具，和你在左侧看到的是同一批数据。'),
     h('div', { className: 'va-chips' },
@@ -492,7 +492,7 @@ export function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, se
       h('style', null, ASSIST_CSS),
       h('button', {
         type: 'button',
-        className: 'va-launch',
+        className: 'ms-assist-launch',
         onClick: () => setOpen(true),
         title: '打开内容决策 AI 助手（真实的 DSH 会话）',
         'aria-label': '打开内容决策 AI 助手',
@@ -501,7 +501,7 @@ export function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, se
   }
 
   return h('div', {
-    className: 'va-panel',
+    className: 'va-panel ms-assist',
     role: 'dialog',
     'aria-label': '内容决策 AI 助手',
     'aria-modal': 'false',
@@ -518,7 +518,7 @@ export function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, se
   h(AssistIcon, { size: 15 }),
   h('div', { style: { minWidth: 0 } },
     h('div', { className: 'va-head-title' },
-      '内容决策 · AI 助手',
+      '内容决策的 AI 助手',
       running ? h('span', { className: 'va-dot is-live', title: '正在回复' }) : null),
     h('div', { className: 'va-head-sub' }, '后台是一条真实的 DSH 会话，能改插件里的数据')),
   h('span', { className: 'va-head-fill' }),
@@ -644,37 +644,38 @@ export function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, se
 
 /** Unified floating-assistant stylesheet shared by all three Vyra assistants. */
 const ASSIST_CSS = `
-.va-launch, .va-panel {
-  --va-bg: var(--dsw-alias-bg-layer-2, #ffffff);
-  --va-bg-soft: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.08));
-  --va-ink: var(--dsw-alias-label-primary, #1f2328);
-  --va-ink-2: var(--dsw-alias-label-secondary, #57606a);
-  --va-ink-3: var(--dsw-alias-label-tertiary, #8b949e);
-  --va-line: var(--dsw-alias-border-l1, rgba(127,127,127,.26));
-  --va-line-soft: var(--dsw-alias-border-l2, rgba(127,127,127,.15));
-  --va-accent: var(--dsw-alias-link, #2563eb);
-  --va-on-accent: var(--dsw-alias-label-on-color, #ffffff);
-  --va-ok: var(--dsw-alias-state-success-primary, #16a34a);
+.ms-assist-launch, .va-panel {
+  --va-bg: var(--dsw-alias-bg-layer-2);
+  --va-bg-soft: var(--dsw-alias-interactive-bg-hover);
+  --va-ink: var(--dsw-alias-label-primary);
+  --va-ink-2: var(--dsw-alias-label-secondary);
+  --va-ink-3: var(--dsw-alias-label-tertiary);
+  --va-line: var(--dsw-alias-border-l1);
+  --va-line-soft: var(--dsw-alias-border-l2);
+  --va-accent: var(--dsw-alias-link);
+  --va-on-accent: var(--dsw-alias-label-on-color);
+  --va-ok: var(--dsw-alias-state-success-primary);
   --va-font: var(--dsw-font-family), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --va-radius: var(--dsw-radius-lg, 14px);
-  --va-radius-sm: var(--dsw-radius-md, 10px);
+  --va-radius: var(--dsw-radius-lg);
+  --va-radius-sm: var(--dsw-radius-md);
 }
-.va-launch {
+.ms-assist { pointer-events: auto; }
+.ms-assist-launch {
   position: fixed; right: 24px; bottom: 24px; z-index: 905; pointer-events: auto;
   display: inline-flex; align-items: center; gap: 7px; padding: 10px 15px;
   border-radius: 999px; border: 1px solid var(--va-line);
   background: var(--va-bg); color: var(--va-ink);
   font-family: var(--va-font); font-size: 13px; font-weight: 600; line-height: 1;
-  cursor: pointer; box-shadow: 0 6px 20px rgba(0,0,0,.18);
+  cursor: pointer; box-shadow: 0 6px 20px color-mix(in srgb, var(--va-ink) 18%, transparent);
   transition: transform 120ms ease, box-shadow 120ms ease;
 }
-.va-launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(0,0,0,.24); }
-.va-launch:focus-visible { outline: 2px solid var(--va-accent); outline-offset: 2px; }
+.ms-assist-launch:hover { transform: translateY(-2px); box-shadow: 0 10px 26px color-mix(in srgb, var(--va-ink) 24%, transparent); }
+.ms-assist-launch:focus-visible { outline: 2px solid var(--va-accent); outline-offset: 2px; }
 .va-panel {
   position: fixed; z-index: 905; pointer-events: auto; box-sizing: border-box;
   display: flex; flex-direction: column; min-width: 384px; min-height: 432px;
   background: var(--va-bg); border: 1px solid var(--va-line);
-  border-radius: var(--va-radius); box-shadow: 0 18px 56px rgba(0,0,0,.28);
+  border-radius: var(--va-radius); box-shadow: 0 18px 56px color-mix(in srgb, var(--va-ink) 28%, transparent);
   font-family: var(--va-font); color: var(--va-ink); overflow: hidden;
 }
 .va-head {
@@ -724,7 +725,7 @@ const ASSIST_CSS = `
 .va-tool { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--va-ink-3); background: var(--va-bg-soft); border-radius: 999px; padding: 3px 9px; }
 .va-history { position: absolute; top: 56px; right: 10px; left: 10px; z-index: 8;
   max-height: 62%; overflow-y: auto; background: var(--va-bg); border: 1px solid var(--va-line);
-  border-radius: var(--va-radius-sm); box-shadow: 0 14px 36px rgba(0,0,0,.24);
+  border-radius: var(--va-radius-sm); box-shadow: 0 14px 36px color-mix(in srgb, var(--va-ink) 24%, transparent);
   padding: 6px; display: flex; flex-direction: column; gap: 4px; }
 .va-history-head { display: flex; align-items: center; gap: 6px; padding: 2px 4px 4px;
   font-size: 11.5px; font-weight: 700; color: var(--va-ink-2); }
