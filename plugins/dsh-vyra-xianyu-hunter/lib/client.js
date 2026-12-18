@@ -1,3 +1,4 @@
+// 本文件由 scripts/build-client.mjs 从 lib/ui/*.js 生成：请改 lib/ui 下的片段，再运行该脚本。
 // 闲鱼猎手 · Client 侧（C 组 / UI）
 //
 // 只做界面：所有数据走 POST /api/xianyu-hunter/rpc（{action, ...} → {ok,data,error}）。
