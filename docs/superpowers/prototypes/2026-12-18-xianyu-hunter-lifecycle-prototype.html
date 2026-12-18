@@ -10,6 +10,7 @@
 
   要钉死的事：一个「商机课题」从立题到复盘的 7 个阶段，各自长什么样、回答什么问题、现有功能放在哪。
   深链：?stage=intake|collect|filter|analyze|decide|plan|track&theme=light|dark&ai=on|off&modal=new
+        &drawer=item:0|kpi:dailyWant|seller:码上上架|list:age:0-7
 -->
 <style>
 :root{
@@ -152,6 +153,19 @@ tr:last-child td{border-bottom:0}
 .proto{position:fixed;left:12px;bottom:12px;z-index:30;display:flex;gap:6px;align-items:center;background:#111827;color:#e5e7eb;border-radius:10px;padding:6px 8px;font-size:11.5px;box-shadow:var(--shadow2)}
 .proto button{border:1px solid #374151;background:#1f2937;color:#e5e7eb;border-radius:6px;padding:2px 8px;font-size:11.5px}
 .proto button.on{background:#4d6bfe;border-color:#4d6bfe}
+.click{cursor:pointer}
+tr.click:hover td,.kpi.click:hover,.seller.click:hover{background:var(--brand-soft)}
+.kpi.click .k:after,.seller.click .h b:after{content:" ›";color:var(--t3)}
+.drawer-mask{position:fixed;inset:0;z-index:25;background:rgba(10,12,20,.25)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,96vw);z-index:26;background:var(--l1);border-left:1px solid var(--b);box-shadow:var(--shadow2);display:flex;flex-direction:column}
+.drawer .dh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--b)}
+.drawer .dh h3{margin:0;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer .db{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.drawer h4{margin:0 0 6px;font-size:12px;color:var(--t2);font-weight:600}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.kv div{background:var(--l2);border-radius:8px;padding:6px 8px}
+.kv span{display:block;font-size:10.5px;color:var(--t3)}
+.kv b{font-size:14px;font-variant-numeric:tabular-nums}
 .sim{font-size:10.5px;color:var(--warn);border:1px dashed var(--warn);border-radius:4px;padding:0 4px;margin-left:4px}
 </style>
 </head>
@@ -197,7 +211,7 @@ const DATA = {
     { t: '小程序代发布 代提交审核 被拒免费改到过', p: 49, w: 97, s: '小周开发', kw: ['小程序代发布'], c: 'direct', r: '代提交审核，直接竞品', pub: '2026-12-01', br: 980, sold: '10+', mode: 'ai' },
     { t: '网站上线部署 域名解析 服务器配置 代上线', p: 80, w: 64, s: '运维老王', kw: ['网站代部署'], c: 'direct', r: '网站 + 代上线', pub: '2026-11-12', br: 1500, sold: '20+', mode: 'ai' },
     { t: '苹果 App Store 代上架 TestFlight 测试分发', p: 899, w: 58, s: 'iOS上架', kw: ['APP代上架'], c: 'direct', r: 'iOS 代上架', pub: '2025-12-20', br: 2600, sold: '30+', mode: 'ai' },
-    { t: '小程序审核被拒 代修改代提审 当天出结果', p: 39, w: 41, s: '码上上架', kw: ['小程序代上架'], c: 'direct', r: '代提审', pub: '2026-12-10', br: 420, sold: '—', mode: 'rule' },
+    { t: '小程序审核被拒 代修改代提审 当天出结果', p: 39, w: 41, s: '码上上架', kw: ['小程序代上架'], c: 'direct', r: '代提审', pub: '2026-12-13', br: 420, sold: '—', mode: 'rule' },
     { t: '网站代部署 宝塔面板 一键上线 远程协助', p: 30, w: 22, s: '小周开发', kw: ['网站代部署'], c: 'direct', r: '网站 + 代部署', pub: '2026-09-28', br: 610, sold: '5+', mode: 'ai' },
     { t: '小程序上架全流程视频教程 从注册到过审', p: 9.9, w: 420, s: '程序员阿杰', kw: ['小程序代上架'], c: 'alternative', r: '教程，自己动手上架，替代形态', pub: '2025-11-08', br: 9800, sold: '—', mode: 'ai' },
     { t: '小程序开发 + 上架一条龙 商城/预约/点餐', p: 1999, w: 76, s: '星河软件', kw: ['小程序代发布'], c: 'alternative', r: '开发为主、上架附带', pub: '2026-07-21', br: 3200, sold: '10+', mode: 'ai' },
@@ -207,7 +221,32 @@ const DATA = {
     { t: '企业官网 HTML 网站模板 响应式', p: 3, w: 51, s: '模板之家', kw: ['网站代部署'], c: 'irrelevant', r: '命中排除项：网站模板', pub: '—', br: null, sold: '—', mode: 'ai' },
   ],
   counts: { direct: 46, alternative: 31, irrelevant: 70, searched: 147 },
+  /** 卖家档案（详情接口里的卖家字段） */
+  sellers: {
+    码上上架: { stock: 38, soldTotal: 1260, good: 412, bad: 3, reg: '2021-04', type: '专营' },
+    安卓上架工作室: { stock: 64, soldTotal: 890, good: 301, bad: 5, reg: '2022-09', type: '专营' },
+    软著小管家: { stock: 412, soldTotal: 5320, good: 1880, bad: 21, reg: '2019-11', type: '铺货' },
+  },
+  /** 关键指标的口径与样本（分析页卡片可点开） */
+  kpis: {
+    wantTotal: { k: '想要合计（直接竞品）', v: '2,318', formula: '直接竞品 46 条的「N人想要」求和；解析不出想要数的不计入', cover: '46 / 46 条有想要数', filter: (x) => x.c === 'direct' },
+    dailyWant: { k: '日均想要中位数', v: '0.9', formula: '每条：想要 ÷ max(1, 今天 − 发布日期)，再取中位数；只算抓过详情的商品', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.pub !== '—' },
+    conv: { k: '想要转化率中位数', v: '4.6%', formula: '每条：想要 ÷ 浏览量（浏览量为 0 不参与），再取中位数', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.br },
+    sellers: { k: '去重卖家数', v: '29', formula: '直接竞品按卖家昵称去重', cover: '46 条商品 → 29 个卖家', filter: (x) => x.c === 'direct' },
+    top3: { k: '头部 3 家集中度', v: '48%', formula: '想要最多的 3 个卖家的想要之和 ÷ 想要合计', cover: '码上上架 22% · 安卓上架工作室 15% · 软著小管家 11%', filter: (x) => x.c === 'direct' && ['码上上架', '安卓上架工作室', '软著小管家'].includes(x.s) },
+    price: { k: '价格中位', v: '¥99', formula: '直接竞品价格的 P50（线性插值），同时给 P25 / P75', cover: '46 / 46 条有价格', filter: (x) => x.c === 'direct' },
+    newSellers: { k: '近 30 天新进场卖家', v: '6', formula: '卖家在本课题里最早的商品发布于 30 天内', cover: '依赖详情的发布时间', filter: (x) => x.c === 'direct' && x.pub >= '2026-11-18' },
+    newItems: { k: '近 30 天上架商品', v: '11 条', formula: '发布时间在 30 天内的直接竞品', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.pub >= '2026-11-18' },
+    wantDelta: { k: '单品想要增量', v: '—', formula: '同一商品相邻两次采集的想要数之差，取中位数', cover: '需要第 2 次采集', filter: () => false },
+    alt: { k: '替代形态', v: '31 条', formula: '判为替代形态的商品（教程、开发一条龙、模板等），不计入核心指标', cover: '31 条', filter: (x) => x.c === 'alternative' },
+  },
 };
+/** 给样本补上详情字段（原型里统一推算，真实数据来自详情接口） */
+DATA.items.forEach((x, i) => {
+  x.i = i
+  x.collect = x.br ? Math.round(x.w * 0.55) : null
+  x.desc = x.c === 'irrelevant' ? '' : `${x.t}\n\n■ 服务内容\n· 按你的资料代为提交，过程截图同步\n· 被拒按审核意见修改再提交\n【交付周期】资料齐当天处理\n【注意】特殊类目需要先私聊确认资质`
+})
 
 const FORM = { resource: '虚拟资料', tool: '工具软件', service: '代办服务', other: '其他' };
 const STAGES = [
@@ -233,6 +272,8 @@ const S = {
   plan: 'A',
   assist: false,
   intentEditing: false,
+  /** 详情抽屉栈：[{type:'item'|'kpi'|'seller'|'list', v, title?}]，支持逐层下钻与返回 */
+  drawer: [],
 };
 
 /** HTML 转义 */
@@ -354,7 +395,7 @@ function stageFilter() {
   <div class="note">判定依据是整个课题的意图（核心服务「代发布」+ 三个服务对象 + 直接竞品标准 + 排除项），不是单个搜索词。替代形态单独统计，不混进核心指标。</div>
   <div class="card"><div class="card-h"><div class="seg">${tabs}</div><span class="grow"></span><span class="q">显示 ${list.length} 条示例 · 点「改判」写入手动修正，重新采集不会冲掉</span></div>
     <div class="card-b" style="padding:0"><table><thead><tr><th>标题</th><th class="num">价格</th><th class="num">想要</th><th>卖家</th><th>命中词</th><th>判定理由</th><th></th></tr></thead><tbody>
-    ${list.map((x) => `<tr><td style="max-width:360px">${esc(x.t)}</td><td class="num">¥${x.p}</td><td class="num">${x.w}</td><td class="small">${esc(x.s)}</td>
+    ${list.map((x) => `<tr class="click" data-act="open" data-type="item" data-v="${x.i}"><td style="max-width:360px">${esc(x.t)}</td><td class="num">¥${x.p}</td><td class="num">${x.w}</td><td class="small">${esc(x.s)}</td>
       <td class="small muted">${x.kw.map(esc).join(' / ')}</td>
       <td class="small">${esc(x.r)} <span class="tag ${x.mode === 'ai' ? 'brand' : ''}">${x.mode === 'ai' ? 'AI' : '规则'}</span></td>
       <td><select class="small">${Object.entries(CLS).map(([k, [l]]) => `<option ${k === x.c ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('')}
@@ -364,7 +405,11 @@ function stageFilter() {
 /** 4 分析 */
 function stageAnalyze() {
   const direct = DATA.items.filter((x) => x.c === 'direct')
-  const kpi = (k, v, d, cls = '') => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div><div class="d ${cls}">${d}</div></div>`
+  const kpi = (key, d, cls = '') => {
+    const m = DATA.kpis[key]
+    return `<div class="kpi click" data-act="open" data-type="kpi" data-v="${key}" title="点开看口径和样本"><div class="k">${m.k}</div><div class="v">${m.v}</div><div class="d ${cls}">${d}</div></div>`
+  }
+  const listRow = (v, cells) => `<tr class="click" data-act="open" data-type="list" data-v="${esc(v)}">${cells}</tr>`
   const hist = [['2025 Q4', 4], ['26 Q1', 3], ['26 Q2', 5], ['26 Q3', 9], ['26-10', 6], ['26-11', 8], ['26-12', 11]]
   const maxH = Math.max(...hist.map((h) => h[1]))
   const price = [['<30', 6], ['30–80', 11], ['80–150', 13], ['150–300', 9], ['300–600', 5], ['>600', 2]]
@@ -376,33 +421,34 @@ function stageAnalyze() {
   ]
   return `
   <div class="grid g5">
-    ${kpi('想要合计（直接竞品）', '2,318', '46 条样本')}
-    ${kpi('日均想要中位数', '0.9', '按发布时间折算 · 详情 18/46')}
-    ${kpi('想要转化率中位数', '4.6%', '想要 ÷ 浏览量')}
-    ${kpi('去重卖家数', '29', '46 条商品来自 29 个卖家')}
-    ${kpi('头部 3 家集中度', '48%', '头部 3 家占全部想要的比例')}
+    ${kpi('wantTotal', '46 条样本')}
+    ${kpi('dailyWant', '按发布时间折算 · 详情 18/46')}
+    ${kpi('conv', '想要 ÷ 浏览量')}
+    ${kpi('sellers', '46 条商品来自 29 个卖家')}
+    ${kpi('top3', '头部 3 家占全部想要的比例')}
   </div>
   <div class="grid g5">
-    ${kpi('价格中位', '¥99', 'P25 ¥39 · P75 ¥299')}
-    ${kpi('近 30 天新进场卖家', '6', '占卖家数 21%', 'up')}
-    ${kpi('近 30 天上架商品', '11 条', '其中 7 条已有想要', 'up')}
-    ${kpi('单品想要增量', '—', '需要第 2 次采集')}
-    ${kpi('替代形态', '31 条', '教程想要 420，显著高于代办')}
+    ${kpi('price', 'P25 ¥39 · P75 ¥299')}
+    ${kpi('newSellers', '占卖家数 21%', 'up')}
+    ${kpi('newItems', '其中 7 条已有想要', 'up')}
+    ${kpi('wantDelta', '需要第 2 次采集')}
+    ${kpi('alt', '教程想要 420，显著高于代办')}
   </div>
+  <div class="small muted" style="margin-top:-6px">所有数字卡片、表格行、柱子、卖家卡片都可以点开，看口径、覆盖率和背后的商品；商品再点开看完整详情。</div>
   <div class="grid g2">
     <div class="card"><div class="card-h"><h3>多少人想要 · 按上架时间分组</h3><span class="q">同样 45 个想要，一周内和一年内含义完全不同</span></div>
       <div class="card-b"><table><thead><tr><th>上架时长</th><th class="num">商品</th><th class="num">想要中位</th><th class="num">日均想要中位</th></tr></thead><tbody>
-        <tr><td>7 天内</td><td class="num">3</td><td class="num">18</td><td class="num">3.1</td></tr>
-        <tr><td>8–30 天</td><td class="num">8</td><td class="num">41</td><td class="num">2.2</td></tr>
-        <tr><td>31–90 天</td><td class="num">4</td><td class="num">64</td><td class="num">1.0</td></tr>
-        <tr><td>90 天以上</td><td class="num">3</td><td class="num">133</td><td class="num">0.6</td></tr>
+        ${listRow('age:0-7', '<td>7 天内</td><td class="num">3</td><td class="num">18</td><td class="num">3.1</td>')}
+        ${listRow('age:8-30', '<td>8–30 天</td><td class="num">8</td><td class="num">41</td><td class="num">2.2</td>')}
+        ${listRow('age:31-90', '<td>31–90 天</td><td class="num">4</td><td class="num">64</td><td class="num">1.0</td>')}
+        ${listRow('age:91-9999', '<td>90 天以上</td><td class="num">3</td><td class="num">133</td><td class="num">0.6</td>')}
       </tbody></table><div class="note" style="margin-top:8px">近期上架的商品日均想要更高，说明需求还在，新卖家也能拿到想要。仅基于 18 条抓过详情的商品。</div></div></div>
     <div class="card"><div class="card-h"><h3>涨还是跌 · 上架时间分布</h3><span class="q">近期上新越多 = 越多人进场</span></div>
       <div class="card-b"><div class="hist">${hist.map(([l, n]) => `<div class="col"><em>${n}</em><i style="height:${(n / maxH) * 80}%"></i><span>${l}</span></div>`).join('')}</div>
       <div class="note" style="margin-top:8px">课题级快照环比（卖家数、价格中位、想要合计）和单品想要增量，从第 2 次采集开始显示。</div></div></div>
   </div>
   <div class="card"><div class="card-h"><h3>他们怎么做 · 头部卖家</h3><span class="q">按想要占比排序 · 交付方式由 AI 从详情正文归类</span></div>
-    <div class="card-b grid g3">${sellers.map((s) => `<div class="seller">
+    <div class="card-b grid g3">${sellers.map((s) => `<div class="seller click" data-act="open" data-type="seller" data-v="${esc(s.n)}">
       <div class="h"><span class="face" style="background:${faceOf(s.n)}">${s.n[0]}</span><div><b>${s.n}</b><div class="small muted">${s.type}型 · 在售 ${s.stock} 件 · 本课题 ${s.items} 条</div></div><span class="grow" style="flex:1"></span><span class="tag brand">想要占 ${s.share}%</span></div>
       <div class="small"><span class="muted">交付方式：</span>${s.how}</div>
       <div class="small"><span class="muted">标题结构：</span>${s.title}</div>
@@ -410,14 +456,14 @@ function stageAnalyze() {
       <div class="row"><span class="tag ok">已售 ${s.sold}</span><span class="tag">好评 ${s.good}</span></div></div>`).join('')}</div></div>
   <div class="grid g2">
     <div class="card"><div class="card-h"><h3>价格带</h3><span class="q">直接竞品 46 条</span></div>
-      <div class="card-b"><div class="hist">${price.map(([l, n]) => `<div class="col"><em>${n}</em><i style="height:${(n / maxP) * 80}%"></i><span>¥${l}</span></div>`).join('')}</div>
+      <div class="card-b"><div class="hist">${price.map(([l, n]) => `<div class="col click" data-act="open" data-type="list" data-v="price:${l}"><em>${n}</em><i style="height:${(n / maxP) * 80}%"></i><span>¥${l}</span></div>`).join('')}</div>
       <div class="note" style="margin-top:8px">小程序上架集中在 ¥39–99，APP 全渠道 ¥299–599，iOS ¥899 起，三个对象的价格层次很清楚。</div></div></div>
     <div class="card"><div class="card-h"><h3>用什么词 · 各搜索词贡献</h3></div>
       <div class="card-b"><table><thead><tr><th>搜索词</th><th class="num">直接竞品</th><th class="num">独有商品</th><th class="num">想要合计</th></tr></thead><tbody>
-        <tr><td>小程序代上架</td><td class="num">15</td><td class="num">8</td><td class="num">1,020</td></tr>
-        <tr><td>APP代上架</td><td class="num">14</td><td class="num">10</td><td class="num">812</td></tr>
-        <tr><td>小程序代发布</td><td class="num">9</td><td class="num">2</td><td class="num">211</td></tr>
-        <tr><td>网站代部署</td><td class="num">6</td><td class="num">5</td><td class="num">146</td></tr>
+        ${listRow('kw:小程序代上架', '<td>小程序代上架</td><td class="num">15</td><td class="num">8</td><td class="num">1,020</td>')}
+        ${listRow('kw:APP代上架', '<td>APP代上架</td><td class="num">14</td><td class="num">10</td><td class="num">812</td>')}
+        ${listRow('kw:小程序代发布', '<td>小程序代发布</td><td class="num">9</td><td class="num">2</td><td class="num">211</td>')}
+        ${listRow('kw:网站代部署', '<td>网站代部署</td><td class="num">6</td><td class="num">5</td><td class="num">146</td>')}
         <tr><td>APP软著代办 <span class="tag alt">相邻</span></td><td class="num">—</td><td class="num">—</td><td class="num">单独统计</td></tr>
       </tbody></table><div class="small muted" style="margin-top:6px">标题高频词：代上架 31 · 审核 18 · 被拒 9 · 当天 8 · 全渠道 6</div></div></div>
   </div>`
@@ -485,11 +531,11 @@ function stagePlan() {
 /** 7 跟踪 */
 function stageTrack() {
   const rows = [
-    ['去重卖家数', '29', '33', '+4', 'down', '进场变多，竞争加剧'],
-    ['日均想要中位数', '0.9', '1.2', '+0.3', 'up', '需求仍在增长'],
-    ['头部 3 家集中度', '48%', '44%', '−4pt', 'up', '头部在被分流'],
-    ['价格中位', '¥99', '¥89', '−10%', 'down', '有降价迹象'],
-    ['单品想要增量中位', '—', '+2.4 / 天', '', 'up', '头部商品持续涨'],
+    ['去重卖家数', '29', '33', '+4', 'down', '进场变多，竞争加剧', 'sellers'],
+    ['日均想要中位数', '0.9', '1.2', '+0.3', 'up', '需求仍在增长', 'dailyWant'],
+    ['头部 3 家集中度', '48%', '44%', '−4pt', 'up', '头部在被分流', 'top3'],
+    ['价格中位', '¥99', '¥89', '−10%', 'down', '有降价迹象', 'price'],
+    ['单品想要增量中位', '—', '+2.4 / 天', '', 'up', '头部商品持续涨', 'wantDelta'],
   ]
   return `
   <div class="grid g3">
@@ -508,7 +554,7 @@ function stageTrack() {
   </div>
   <div class="card"><div class="card-h"><h3>复盘：决策当时 vs 现在</h3><span class="q">决策于 2026-12-18（做）· 现在 2026-12-25 · 原型数据</span></div>
     <div class="card-b" style="padding:0"><table><thead><tr><th>指标</th><th class="num">决策时</th><th class="num">现在</th><th class="num">变化</th><th>解读</th></tr></thead><tbody>
-    ${rows.map(([n, a, b, d, c, why]) => `<tr><td>${n}</td><td class="num">${a}</td><td class="num">${b}</td><td class="num diff ${c}">${d}</td><td class="small">${why}</td></tr>`).join('')}
+    ${rows.map(([n, a, b, d, c, why, key]) => `<tr class="click" data-act="open" data-type="kpi" data-v="${key}"><td>${n}</td><td class="num">${a}</td><td class="num">${b}</td><td class="num diff ${c}">${d}</td><td class="small">${why}</td></tr>`).join('')}
     </tbody></table></div>
     <div class="card-b"><div class="note"><b>当时的理由：</b>「需求集中在小程序，新卖家还能拿到想要，先做低价小程序代上架」——需求那一半仍然成立；但卖家在增加、价格开始下探，建议关注价格告警。</div></div></div>`
 }
@@ -549,6 +595,96 @@ function renderAssist() {
   return `${panel}<button class="assist-btn" data-act="assist">${S.assist ? '收起助手' : '助手'}</button>`
 }
 
+/** 原型里「今天」 */
+const TODAY = '2026-12-18'
+/** 上架天数：发布日期到今天；没有详情返回 null */
+const ageOf = (x) => (x.pub && x.pub !== '—' ? Math.max(1, Math.round((Date.parse(TODAY) - Date.parse(x.pub)) / 86400000)) : null)
+
+/** 抽屉里的商品列表：每行可再点开商品详情 */
+function itemList(items) {
+  if (!items.length) return '<div class="note">没有符合条件的样本（原型只放了 14 条示例商品）。</div>'
+  return `<table><thead><tr><th>标题</th><th class="num">价格</th><th class="num">想要</th><th class="num">上架天数</th></tr></thead><tbody>
+    ${items.map((x) => `<tr class="click" data-act="open" data-type="item" data-v="${x.i}"><td>${esc(x.t)}<div class="small muted">${esc(x.s)} · <span class="tag ${CLS[x.c][1]}">${CLS[x.c][0]}</span></div></td>
+      <td class="num">¥${x.p}</td><td class="num">${x.w}</td><td class="num">${ageOf(x) ?? '—'}</td></tr>`).join('')}</tbody></table>`
+}
+
+/** 按 list 键筛样本：age:最小-最大天数 / price:区间标签 / kw:搜索词 */
+function listOf(v) {
+  const [kind, arg] = v.split(':')
+  const direct = DATA.items.filter((x) => x.c === 'direct')
+  if (kind === 'kw') return { title: `搜索词「${arg}」带来的直接竞品`, note: '一条商品可能被多个词同时搜到；「独有」指只被这个词搜到。', items: direct.filter((x) => x.kw.includes(arg)) }
+  if (kind === 'age') {
+    const [lo, hi] = arg.split('-').map(Number)
+    return { title: `上架 ${lo}–${hi > 999 ? '∞' : hi} 天的直接竞品`, note: '只含抓过详情（有发布时间）的商品。', items: direct.filter((x) => { const a = ageOf(x); return a !== null && a >= lo && a <= hi }) }
+  }
+  const ranges = { '<30': [0, 30], '30–80': [30, 80], '80–150': [80, 150], '150–300': [150, 300], '300–600': [300, 600], '>600': [600, 1e9] }
+  const [lo, hi] = ranges[arg]
+  return { title: `价格 ¥${arg} 的直接竞品`, note: '区间左闭右开。', items: direct.filter((x) => x.p >= lo && x.p < hi) }
+}
+
+/** 商品详情抽屉：核心数据 + 判定 + 卖家 + 正文 */
+function drawerItem(x) {
+  const age = ageOf(x)
+  const seller = DATA.sellers[x.s]
+  const cell = (k, v) => `<div><span>${k}</span><b>${v ?? '—'}</b></div>`
+  return {
+    title: x.t,
+    body: `
+    <div class="row"><span class="tag ${CLS[x.c][1]}">${CLS[x.c][0]}</span><span class="tag ${x.mode === 'ai' ? 'brand' : ''}">${x.mode === 'ai' ? 'AI 判定' : '规则判定'}</span>
+      ${x.br ? '<span class="tag ok">已抓详情 · 12-18 13:52</span>' : '<span class="tag warn">未抓详情</span>'}<span class="grow" style="flex:1"></span>
+      <button class="btn sm">在闲鱼打开 ↗</button></div>
+    <div><h4>核心数据</h4><div class="kv">
+      ${cell('价格', `¥${x.p}`)}${cell('想要', x.w)}${cell('浏览量', x.br)}${cell('收藏', x.collect)}
+      ${cell('转化率', x.br ? `${((x.w / x.br) * 100).toFixed(1)}%` : null)}${cell('上架天数', age)}${cell('日均想要', age ? (x.w / age).toFixed(1) : null)}${cell('服务已售', x.sold)}
+    </div>${x.br ? '' : '<div class="row" style="margin-top:8px"><span class="small muted">浏览量、发布时间、收藏、已售需要详情接口</span><button class="btn sm">抓取详情<span class="sim">模拟</span></button></div>'}</div>
+    <div><h4>想要数变化</h4><div class="note">首轮采集：${x.w}。第 2 次采集后这里显示每次的想要数和增量。</div></div>
+    <div><h4>为什么这样判</h4><div class="note">${esc(x.r)}<br><span class="muted">命中搜索词：${x.kw.map(esc).join(' / ')}</span></div>
+      <div class="row" style="margin-top:6px"><span class="small muted">改判为</span>${Object.entries(CLS).map(([k, [l]]) => `<button class="btn sm ${k === x.c ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div><h4>卖家</h4><div class="seller ${seller ? 'click' : ''}" ${seller ? `data-act="open" data-type="seller" data-v="${esc(x.s)}"` : ''}>
+      <div class="h"><span class="face" style="background:${faceOf(x.s)}">${esc(x.s[0])}</span><div><b>${esc(x.s)}</b><div class="small muted">${seller ? `${seller.type}型 · 在售 ${seller.stock} 件 · 累计卖出 ${seller.soldTotal} · 好评 ${seller.good} / 差评 ${seller.bad} · ${seller.reg} 注册` : '卖家档案来自详情接口（原型只给头部 3 家造了数据）'}</div></div></div></div></div>
+    <div><h4>商品正文</h4>${x.desc ? `<pre style="margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:var(--t2);background:var(--l2);border-radius:8px;padding:8px 10px">${esc(x.desc)}</pre>` : '<div class="note">未抓详情，只有搜索页的标题摘要。</div>'}</div>`,
+  }
+}
+
+/** 指标抽屉：口径 + 覆盖率 + 背后的样本 */
+function drawerKpi(key) {
+  const m = DATA.kpis[key]
+  return {
+    title: m.k,
+    body: `<div class="kv" style="grid-template-columns:1fr 2fr">${`<div><span>当前值</span><b style="font-size:20px">${m.v}</b></div><div><span>覆盖率</span><b style="font-size:13px">${m.cover}</b></div>`}</div>
+    <div><h4>口径</h4><div class="note">${esc(m.formula)}</div></div>
+    <div><h4>参与计算的商品</h4>${itemList(DATA.items.filter(m.filter))}</div>
+    <div class="row"><button class="btn sm">复制口径</button><button class="btn sm">复制样本（TSV）</button></div>`,
+  }
+}
+
+/** 卖家抽屉：档案 + 在本课题的商品 */
+function drawerSeller(name) {
+  const s = DATA.sellers[name] || {}
+  return {
+    title: `卖家 · ${name}`,
+    body: `<div class="kv">
+      <div><span>类型</span><b>${s.type ?? '—'}型</b></div><div><span>在售</span><b>${s.stock ?? '—'}</b></div>
+      <div><span>累计卖出</span><b>${s.soldTotal ?? '—'}</b></div><div><span>好评 / 差评</span><b>${s.good ?? '—'} / ${s.bad ?? '—'}</b></div></div>
+    <div class="small muted">${s.reg ?? '—'} 注册 · 铺货型 = 在售超过 200 件</div>
+    <div><h4>在本课题的商品</h4>${itemList(DATA.items.filter((x) => x.s === name))}</div>
+    <div class="row"><button class="btn sm">加入盯梢</button><button class="btn sm">在闲鱼打开主页 ↗</button></div>`,
+  }
+}
+
+/** 抽屉：取栈顶渲染，栈深 > 1 时显示返回 */
+function renderDrawer() {
+  const top = S.drawer[S.drawer.length - 1]
+  if (!top) return ''
+  const d = top.type === 'item' ? drawerItem(DATA.items[Number(top.v)])
+    : top.type === 'kpi' ? drawerKpi(top.v)
+    : top.type === 'seller' ? drawerSeller(top.v)
+    : (() => { const l = listOf(top.v); return { title: l.title, body: `<div class="note">${l.note}</div>${itemList(l.items)}` } })()
+  return `<div class="drawer-mask" data-act="closeDrawer"></div><aside class="drawer">
+    <div class="dh">${S.drawer.length > 1 ? '<button class="btn sm" data-act="backDrawer">‹ 返回</button>' : ''}<h3 title="${esc(d.title)}">${esc(d.title)}</h3><button class="btn sm" data-act="closeDrawer">×</button></div>
+    <div class="db">${d.body}</div></aside>`
+}
+
 /** 原型工具条（不进产品） */
 function renderProto() {
   return `<div class="proto">原型：
@@ -566,16 +702,20 @@ function render() {
       <span class="st"><span class="dot"></span>3 个采集账号可用 · 今日已用 41/150</span>
       <button class="btn sm">账号管理</button><button class="btn pri sm" data-act="openModal">+ 新课题</button></header>
     <div class="body">${renderSide()}<main class="main">${renderHead()}<div class="scroll"><div class="wrap">${view()}</div></div></main></div>
-  </div>${renderModal()}${renderAssist()}${renderProto()}`
+  </div>${renderModal()}${renderAssist()}${renderDrawer()}${renderProto()}`
 }
 
 /** 事件委托：所有交互都走 data-act */
 document.addEventListener('click', (e) => {
+  if (e.target.closest('select,input,textarea')) return
   const el = e.target.closest('[data-act]')
   if (!el) return
   const v = el.dataset.v
   switch (el.dataset.act) {
-    case 'stage': S.stage = v; break
+    case 'open': S.drawer.push({ type: el.dataset.type, v }); break
+    case 'backDrawer': S.drawer.pop(); break
+    case 'closeDrawer': S.drawer = []; break
+    case 'stage': S.stage = v; S.drawer = []; break
     case 'topic': S.topic = v; S.stage = cur().stage; S.verdict = cur().verdict; break
     case 'filter': S.filter = v; break
     case 'cls': S.cls = v; break
@@ -601,6 +741,10 @@ document.addEventListener('click', (e) => {
 })
 
 if (S.modal) S.modalStep = 'input'
+if (qs.get('drawer')) {
+  const [type, ...rest] = qs.get('drawer').split(':')
+  S.drawer = [{ type, v: rest.join(':') }]
+}
 render()
 </script>
 </body>
