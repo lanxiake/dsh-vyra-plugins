@@ -77,6 +77,9 @@ export function createState({ dataDir }) {
     relevance: join(dataDir, 'relevance-cache.json'),
     itemOverrides: join(dataDir, 'item-overrides.json'),
     assistant: join(dataDir, 'assistant.json'),
+    topics: join(dataDir, 'topics.json'),
+    judgeCache: join(dataDir, 'judge-cache.json'),
+    judgeOverrides: join(dataDir, 'judge-overrides.json'),
   }
 
   const read = (key, fallback) => readJson(files[key], fallback)
@@ -123,6 +126,16 @@ export function createState({ dataDir }) {
         updatedAt: new Date().toISOString(),
       })
     },
+    /** 商机课题；文件不存在时由 index.js 触发一次性迁移 */
+    hasTopics: () => existsSync(files.topics),
+    topics: () => read('topics', { items: [] }).items || [],
+    saveTopics: (items) => writeJson(files.topics, { items, updatedAt: new Date().toISOString() }),
+    /** 课题三分类缓存：键 `topicId::intentHash::itemId` → { class, reason, judgeMode } */
+    judgeCache: () => read('judgeCache', { items: {} }).items || {},
+    saveJudgeCache: (items) => writeJson(files.judgeCache, { items, updatedAt: new Date().toISOString() }),
+    /** 手动改判：{ topicId: { itemId: { class, reason, at } } }，跨意图修改保留 */
+    judgeOverrides: () => read('judgeOverrides', { items: {} }).items || {},
+    saveJudgeOverrides: (items) => writeJson(files.judgeOverrides, { items, updatedAt: new Date().toISOString() }),
   }
 }
 
