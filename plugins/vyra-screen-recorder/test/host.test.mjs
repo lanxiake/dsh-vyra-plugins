@@ -171,19 +171,23 @@ test('normalizeSettings 给 effects 补默认值，并拒绝越界值', () => {
     cursor: 'on',
     cursorScale: 1,
     clickRipple: 'single',
+    clickRippleColor: '#ff3b30',
     clickSound: true,
     autoZoom: 'click',
     zoomStrength: 1,
   })
 
   const junk = normalizeSettings({
-    effects: { cursor: 'maybe', cursorScale: 9, clickRipple: 'boom', autoZoom: 'yes', zoomStrength: 0.1 },
+    effects: { cursor: 'maybe', cursorScale: 9, clickRipple: 'boom', clickRippleColor: 'red', autoZoom: 'yes', zoomStrength: 0.1 },
   })
   assert.equal(junk.effects.cursor, 'on')
   assert.equal(junk.effects.cursorScale, 2)
   assert.equal(junk.effects.clickRipple, 'single')
+  assert.equal(junk.effects.clickRippleColor, '#ff3b30')
   assert.equal(junk.effects.autoZoom, 'click')
   assert.equal(junk.effects.zoomStrength, 0.5)
+  assert.equal(normalizeSettings({ effects: { clickRippleColor: '#0A8' } }).effects.clickRippleColor, '#00aa88')
+  assert.equal(normalizeSettings({ effects: { clickRippleColor: '#12AB34' } }).effects.clickRippleColor, '#12ab34')
 })
 
 test('readMouse 解析 header 与样本，坏行不影响整段', async () => {

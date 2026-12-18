@@ -417,10 +417,14 @@ public sealed class PickerForm : LayeredForm
                 total += sizes[i].Width + padH * 2 + gap;
             }
             int barH = 38;
-            int barX = hole.Left;
+            // 贴选区**右下角**（QQ 录屏工具条的位置）：右边缘与选区右边缘对齐。
+            int barX = hole.Right - (int)total;
             int barY = hole.Bottom + 10;
-            if (barY + barH > Area.Height) barY = Math.Max(0, hole.Top - barH - 10);
-            if (barX + (int)total > Area.Width) barX = Math.Max(0, Area.Width - (int)total);
+            // 始终放在选区正下方；放不下就夹在可见区域内（底部留 8px），
+            // 不翻到选区上方——全屏 / 大选区时翻上去会跑到窗口顶栏下面。
+            if (barY + barH > Area.Height - 8) barY = Math.Max(0, Area.Height - barH - 8);
+            if (barX + (int)total > Area.Width - 8) barX = Math.Max(0, Area.Width - (int)total - 8);
+            if (barX < 8) barX = 8;
 
             using (SolidBrush back = new SolidBrush(Color.FromArgb(245, 26, 26, 30)))
                 g.FillRectangle(back, barX, barY, (int)total, barH);
@@ -650,31 +654,146 @@ public sealed class PickerForm : LayeredForm
     }
 }
 
-/// <summary>录制中的区域标识：点击穿透，只在区域外侧画一圈红色虚线。</summary>
+/// <summary>录制中的区域标识：只在区域外侧画一圈红色虚线。
+/// 带桌面停止条时（requestFile 非空）窗口可按，但分层窗口的透明像素仍然
+/// 穿透鼠标，只有画出来的停止条 / 按钮接收点击。</summary>
 public sealed class IndicatorForm : LayeredForm
 {
+    private const int BarWidth = 224;
+    private const int BarHeight = 40;
+
     private readonly Rectangle _target;
     private readonly string _stopFile;
+    private readonly string _requestFile;
+    private readonly long _startedAtWall;
     private readonly Timer _timer;
+    private readonly bool _hasBar;
+    private readonly Rectangle _bar;
+    private readonly Rectangle _stopButton;
+    private bool _requested;
+    private int _lastSecond = -1;
+    private long _shownAtWall;
 
-    public IndicatorForm(Rectangle area, Rectangle target, string stopFile)
-        : base(area, true)
+    public IndicatorForm(Rectangle area, Rectangle target, string stopFile, string requestFile, long startedAt)
+        : base(area, string.IsNullOrEmpty(requestFile))
     {
         _target = target;
-        _stopFile = stopFile;
+        _stopFile = stopFile ?? string.Empty;
+        _requestFile = requestFile ?? string.Empty;
+        _startedAtWall = startedAt;
+        _hasBar = _requestFile.Length > 0;
+        if (_hasBar)
+        {
+            Rectangle screenBar = BarScreenRect(target);
+            _bar = new Rectangle(
+                screenBar.Left - area.Left,
+                screenBar.Top - area.Top,
+                screenBar.Width,
+                screenBar.Height);
+            int stopW = 80;
+            int stopH = 28;
+            _stopButton = new Rectangle(_bar.Right - 8 - stopW, _bar.Top + (BarHeight - stopH) / 2, stopW, stopH);
+        }
         _timer = new Timer();
         _timer.Interval = 250;
         _timer.Tick += delegate
         {
-            if (_stopFile.Length > 0 && System.IO.File.Exists(_stopFile)) Close();
+            if (_stopFile.Length > 0 && System.IO.File.Exists(_stopFile))
+            {
+                Close();
+                return;
+            }
+            if (_hasBar && _lastSecond != CurrentSecond()) Render();
         };
+    }
+
+    /// <summary>停止条贴着录制区域所在显示器的顶部居中（物理像素坐标）。</summary>
+    private static Rectangle BarScreenRect(Rectangle target)
+    {
+        Rectangle monitor;
+        try
+        {
+            Screen screen = (target.Width > 0 && target.Height > 0)
+                ? Screen.FromRectangle(target)
+                : Screen.PrimaryScreen;
+            monitor = screen.Bounds;
+        }
+        catch
+        {
+            monitor = Screen.PrimaryScreen.Bounds;
+        }
+        int x = monitor.Left + (monitor.Width - BarWidth) / 2;
+        int y = monitor.Top + 16;
+        return new Rectangle(x, y, BarWidth, BarHeight);
+    }
+
+    private static long NowEpochMs()
+    {
+        return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+    }
+
+    private int CurrentSecond()
+    {
+        long origin = _startedAtWall > 0 ? _startedAtWall : _shownAtWall;
+        double seconds = (NowEpochMs() - origin) / 1000.0;
+        return (int)Math.Floor(Math.Max(0, seconds));
+    }
+
+    private static string FormatTime(int seconds)
+    {
+        int s = Math.Max(0, seconds);
+        int hours = s / 3600;
+        int minutes = (s % 3600) / 60;
+        int secs = s % 60;
+        if (hours > 0) return hours + ":" + minutes.ToString("00") + ":" + secs.ToString("00");
+        return minutes.ToString("00") + ":" + secs.ToString("00");
+    }
+
+    private static GraphicsPath RoundedRect(Rectangle rect, int radius)
+    {
+        GraphicsPath path = new GraphicsPath();
+        int diameter = Math.Min(Math.Min(radius * 2, rect.Width), rect.Height);
+        if (diameter <= 1)
+        {
+            path.AddRectangle(rect);
+            return path;
+        }
+        path.AddArc(rect.Left, rect.Top, diameter, diameter, 180, 90);
+        path.AddArc(rect.Right - diameter, rect.Top, diameter, diameter, 270, 90);
+        path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
+        path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams cp = base.CreateParams;
+            // 点停止条不抢走当前应用的焦点；透明区域由 alpha 命中测试放行。
+            cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+            return cp;
+        }
     }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        _shownAtWall = NowEpochMs();
         Render();
-        if (_stopFile.Length > 0) _timer.Start();
+        if (_hasBar)
+        {
+            // 把停止条在屏幕上的矩形告诉宿主：编码时要在成片里抹掉它。
+            try
+            {
+                Console.Out.WriteLine("READY " + (_bar.Left + Area.Left) + "," + (_bar.Top + Area.Top)
+                    + "," + _bar.Width + "," + _bar.Height);
+                Console.Out.Flush();
+            }
+            catch { }
+        }
+        if (_stopFile.Length > 0 || _hasBar) _timer.Start();
     }
 
     private void Render()
@@ -698,7 +817,79 @@ public sealed class IndicatorForm : LayeredForm
             pen.DashPattern = new float[] { 6f, 4f };
             g.DrawRectangle(pen, local.Left, local.Top, Math.Max(1, local.Width - 1), Math.Max(1, local.Height - 1));
         }
+        if (_hasBar) DrawBar(g);
         Push();
+    }
+
+    private void DrawBar(Graphics g)
+    {
+        int second = CurrentSecond();
+        _lastSecond = second;
+
+        using (GraphicsPath path = RoundedRect(_bar, BarHeight / 2))
+        using (SolidBrush back = new SolidBrush(Color.FromArgb(245, 24, 24, 27)))
+            g.FillPath(back, path);
+
+        int dotX = _bar.Left + 16;
+        int dotY = _bar.Top + BarHeight / 2;
+        using (SolidBrush dot = new SolidBrush(Color.FromArgb(255, 229, 72, 77)))
+            g.FillEllipse(dot, dotX - 5, dotY - 5, 10, 10);
+
+        string label = (_requested ? "正在停止 " : "录制中 ") + FormatTime(second);
+        using (Font font = new Font("Microsoft YaHei", 9.5f))
+        using (SolidBrush text = new SolidBrush(Color.White))
+        using (StringFormat format = new StringFormat())
+        {
+            format.LineAlignment = StringAlignment.Center;
+            format.FormatFlags = StringFormatFlags.NoWrap;
+            g.DrawString(label, font, text,
+                new RectangleF(_bar.Left + 28, _bar.Top, _stopButton.Left - _bar.Left - 32, BarHeight), format);
+        }
+
+        using (GraphicsPath path = RoundedRect(_stopButton, _stopButton.Height / 2))
+        using (SolidBrush fill = new SolidBrush(_requested
+            ? Color.FromArgb(255, 90, 90, 98)
+            : Color.FromArgb(255, 229, 72, 77)))
+            g.FillPath(fill, path);
+
+        using (Font font = new Font("Microsoft YaHei", 9f, FontStyle.Bold))
+        using (SolidBrush text = new SolidBrush(Color.White))
+        using (StringFormat format = new StringFormat())
+        {
+            format.Alignment = StringAlignment.Center;
+            format.LineAlignment = StringAlignment.Center;
+            format.FormatFlags = StringFormatFlags.NoWrap;
+            if (_requested)
+            {
+                g.DrawString("正在停止…", font, text,
+                    new RectangleF(_stopButton.Left, _stopButton.Top, _stopButton.Width, _stopButton.Height), format);
+            }
+            else
+            {
+                int cy = _stopButton.Top + _stopButton.Height / 2;
+                g.FillRectangle(text, _stopButton.Left + 14, cy - 4, 8, 8);
+                g.DrawString("停止", font, text,
+                    new RectangleF(_stopButton.Left + 24, _stopButton.Top, _stopButton.Width - 30, _stopButton.Height), format);
+            }
+        }
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (!_hasBar || _requested || e.Button != MouseButtons.Left) return;
+        if (!_stopButton.Contains(e.Location)) return;
+        _requested = true;
+        // 只写信号文件：真正停录 / 编码由宿主和浏览器那一侧完成。
+        try { System.IO.File.WriteAllText(_requestFile, "1"); } catch { }
+        Render();
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!_hasBar) return;
+        Cursor = _stopButton.Contains(e.Location) ? Cursors.Hand : Cursors.Default;
     }
 
     protected override void OnFormClosed(FormClosedEventArgs e)
@@ -824,12 +1015,13 @@ public static class ScreenOverlay
 
     /// <summary>
     /// 挂一个录制区域标识，直到 stopFile 出现（或进程被杀）。
+    /// requestFile 非空时额外在桌面顶部显示可点击的「停止」条，点击写 requestFile。
     /// </summary>
-    public static void Indicator(int areaX, int areaY, int areaW, int areaH, int x, int y, int w, int h, string stopFile)
+    public static void Indicator(int areaX, int areaY, int areaW, int areaH, int x, int y, int w, int h, string stopFile, string requestFile, long startedAt)
     {
         Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
         Rectangle target = new Rectangle(x, y, w, h);
-        using (IndicatorForm form = new IndicatorForm(area, target, stopFile ?? string.Empty))
+        using (IndicatorForm form = new IndicatorForm(area, target, stopFile ?? string.Empty, requestFile ?? string.Empty, startedAt))
         {
             Application.Run(form);
         }

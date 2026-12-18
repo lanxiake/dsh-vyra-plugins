@@ -66,7 +66,9 @@ test('每种源都先经原生框选：先看框到哪，再决定截/录', () =
   // 第七轮：框选改到原生覆盖层，网页浮层只做标注。
   const capture = /async function captureSourceNow\([\s\S]*?\n    \}/.exec(source)
   assert.ok(capture, '缺少 captureSourceNow')
-  assert.match(capture[0], /pickRegionNative\(preset\)/, '没有走原生框选')
+  // 第十轮起：预置选区直接进编辑器，只有「框选」走原生拖框。
+  assert.match(capture[0], /pickRegionNative\(null\)/, '没有走原生框选')
+  assert.match(capture[0], /openShotEditor\(preset\)/, '预置选区没有直接进编辑器')
   assert.doesNotMatch(capture[0], /saveScreenshot\(/, '仍在选源后直接保存')
   // 拖框范围限制在显示区内。
   assert.match(source, /const clampToView = point =>/, '缺少拖框边界限制')

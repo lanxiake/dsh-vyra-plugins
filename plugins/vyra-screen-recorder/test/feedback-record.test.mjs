@@ -2,8 +2,8 @@
  * 录屏反馈回归：
  *   1. 「整个桌面」直接开录，不再强制进框选；框选是它行上的次操作
  *   2. 框选时选区保持原色，只有选区之外压暗
- *   3. 录制计时条不进成片（编码时抹掉），但人看得见、点得停
- *   4. Agent 录制同样能停，且同样抹掉计时条
+ *   3. 录制计时条可点停止；成片不再用矩形抹掉停止条（遮挡矩形已移除）
+ *   4. Agent 录制同样能停
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -38,10 +38,11 @@ test('框选时选区保持原色（压暗不再排除录屏稿）', () => {
   assert.doesNotMatch(before.slice(-260), /sel && !isRegion/, '录屏框选仍整屏压暗')
 })
 
-test('计时条在编码时被抹掉', () => {
-  assert.match(source, /function pillRectsFor\(/, '缺少计时条位置计算')
-  assert.match(source, /function eraseRegions\(/, '缺少抹除实现')
-  assert.match(source, /eraseRegions\(ctx, pillRects/, '编码循环没有调用抹除')
+test('成片不再抹掉计时条（遮挡矩形已移除）', () => {
+  assert.doesNotMatch(source, /function pillRectsFor\(/, '仍有计时条位置计算')
+  assert.doesNotMatch(source, /function eraseRegions\(/, '仍有抹除实现')
+  assert.doesNotMatch(source, /eraseRegions\(/, '编码循环仍在调用抹除')
+  assert.doesNotMatch(source, /pillRects/, '仍残留计时条抹除变量')
 })
 
 test('计时条可点停止；agent 录制也能停', () => {
@@ -59,8 +60,8 @@ test('点停止不会被 phase 守卫吞掉', () => {
   assert.match(source, /if \(stopping\) return/, '重复点击没有去重')
 })
 
-test('Agent 录制带上解析后的录制矩形', () => {
+test('Agent 录制仍带上录制矩形（宿主侧信息，不再用于抹除）', () => {
   assert.match(host, /function agentCaptureRect\(/, 'Host 缺少录制矩形解析')
   assert.match(host, /captureRect: agentCaptureRect/, 'agent 状态没有回传 captureRect')
-  assert.match(source, /capture: \{ rect: agentRun\.rect/, 'agent 编码没有带上矩形')
+  assert.doesNotMatch(source, /capture: \{ rect: agentRun\.rect/, 'Agent 编码仍在传抹除用矩形')
 })

@@ -35,6 +35,7 @@ const DEFAULT_SETTINGS = {
     cursor: 'on',
     cursorScale: 1,
     clickRipple: 'single',
+    clickRippleColor: '#ff3b30',
     clickSound: true,
     autoZoom: 'click',
     zoomStrength: 1,

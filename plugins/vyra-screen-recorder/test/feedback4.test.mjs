@@ -22,11 +22,14 @@ function functionBody(name) {
   return source.slice(start, source.indexOf('\n    }', start) + 6)
 }
 
-test('全屏 / 显示器 / 窗口：和录屏一样先经原生框选确认', () => {
+test('全屏 / 显示器 / 窗口：直接进标注编辑器（不确认）', () => {
   const capture = functionBody('captureSourceNow')
   assert.ok(capture, '缺少 captureSourceNow')
-  // 不再"选中立刻抓走"：每种源都摆好预置选区，交给原生框选确认，再抓图标注。
-  assert.match(capture, /const rect = await pickRegionNative\(preset\)/, '截图没有走原生框选')
+  // 第十轮：选「整个桌面 / 显示器 / 窗口」直接带着预置选区进标注编辑器，
+  // 工具菜单在图片正下方；只有点「框选」才进原生拖框。
+  assert.match(capture, /if \(preset\) \{/, '截图预置选区没有直接进编辑器')
+  assert.match(capture, /await openShotEditor\(preset\)/, '截图没有直接打开标注编辑器')
+  assert.match(capture, /pickRegionNative\(null\)/, '框选没有走原生框选')
   assert.match(capture, /if \(!rect\) return/, '取消框选后仍继续截图')
   assert.doesNotMatch(capture, /saveScreenshot\(/, '截图仍在选源后直接保存')
   // 整屏 / 显示器 / 窗口各自把选区摆好。

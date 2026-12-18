@@ -65,9 +65,9 @@ test('选区结束后停在框选态，标注由「标注」按钮进入', () =>
 test('取字面板不会盖住画布操作区', () => {
   const panel = /\.vsr-text-panel \{([^}]*)\}/.exec(source)
   assert.ok(panel, '找不到取字面板样式')
-  // 高度要留出画布空间，不能占掉大半屏。
-  assert.match(panel[1], /max-height:\s*min\(30vh/, '取字面板高度仍可能盖住画布')
-  assert.match(panel[1], /calc\(100vh - 320px\)/, '取字面板缺少视口高度约束')
+  // 高度要留出画布空间，不能占掉整屏（第十轮起放宽到 56vh 以便查看长译文）。
+  assert.match(panel[1], /max-height:\s*min\(56vh/, '取字面板高度仍可能盖住画布')
+  assert.match(panel[1], /calc\(100vh - 220px\)/, '取字面板缺少视口高度约束')
 })
 
 test('截图不再挂进输入框，改为复制到剪贴板', () => {

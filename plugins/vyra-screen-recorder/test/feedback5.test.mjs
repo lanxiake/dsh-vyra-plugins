@@ -51,8 +51,8 @@ test('屏幕上有「停止」按钮，不必回输入框', () => {
   // 停止按钮在浮层里，直接调用 stopRecording。
   assert.match(pill, /className: 'vsr-rec-stop'/, '悬浮条里没有停止按钮')
   assert.match(pill, /void stopRecording\(\)/, '停止按钮没有接停止逻辑')
-  // 浮层挂在 shell.overlay，且录制中一定渲染。
-  assert.match(source, /if \(snapshot\.phase === 'recording' && snapshot\.recording\) \{[\s\S]{0,220}h\(RecordingPill,/, '录制中没有渲染悬浮条')
+  // 浮层挂在 shell.overlay，桌面停止条不可用时（回退路径）渲染。
+  assert.match(source, /if \(snapshot\.phase === 'recording' && snapshot\.recording && !snapshot\.recording\.desktopStop\) \{[\s\S]{0,220}h\(RecordingPill,/, '录制中没有渲染悬浮条')
   // 悬浮条固定定位、可点。
   const css = /\.vsr-rec-pill-floating \{([^}]*)\}/.exec(source)
   assert.ok(css, '缺少悬浮条样式')
