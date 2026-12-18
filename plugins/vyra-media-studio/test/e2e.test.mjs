@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
-const SCRIPTS = ['e2e-slice1.mjs']
+const SCRIPTS = ['e2e-lite.mjs']
 
 /** Run one script and collect its output. */
 function runScript(file) {

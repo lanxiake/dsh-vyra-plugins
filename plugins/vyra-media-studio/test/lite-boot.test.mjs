@@ -91,10 +91,11 @@ async function call(ctx, method, path, body) {
 /** 等异步启动把路由和工具都挂上。 */
 async function boot(ctx, file) {
   apply(ctx, { file })
-  for (let attempt = 0; attempt < 200 && (ctx.routes.length < 2 || ctx.registered.length === 0); attempt += 1) {
+  for (let attempt = 0; attempt < 200 && (ctx.routes.length < 1 || ctx.registered.length === 0); attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
-  assert.equal(ctx.routes.length, 2)
+  assert.equal(ctx.routes.length, 1)
+  assert.equal(ctx.routes[0].prefix, '/api/media-studio')
   assert.ok(ctx.registered.length > 0)
 }
 
@@ -111,7 +112,7 @@ async function shutdown(ctx) {
   }
 }
 
-test('boot · 旧 v2 数据库启动时完成迁移，新旧工具并存，重启不重复', async () => {
+test('boot · 旧 v2 数据库启动时完成迁移，只注册轻量工具，重启不重复', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ms-boot-'))
   const file = join(root, 'studio.db')
   seedV2(file)
@@ -120,12 +121,9 @@ test('boot · 旧 v2 数据库启动时完成迁移，新旧工具并存，重�
     const first = makeContext()
     contexts.push(first)
     await boot(first, file)
-    for (const name of [
-      'media_studio_inspiration', 'media_studio_work', 'media_studio_lesson',
-      'media_studio_collect', 'media_studio_feed_write',
-    ]) {
-      assert.ok(first.registered.includes(name), `missing tool ${name}`)
-    }
+    assert.deepEqual([...first.registered].sort(), [
+      'media_studio_inspiration', 'media_studio_lesson', 'media_studio_work',
+    ])
     const settings = await call(first, 'GET', '/settings')
     assert.equal(settings.ok, true)
     assert.ok(settings.settings.migratedAt)

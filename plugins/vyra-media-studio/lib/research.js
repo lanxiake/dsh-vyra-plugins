@@ -20,11 +20,6 @@
  * reason — the page then falls back to a plain search rather than pretending an
  * "AI-assisted" run happened.
  *
- * Those two are the *asked* half of research. The *mined* half — the cross-tabs
- * the 研究 page puts at the top, "which hook actually earned the click" — lives
- * in `patterns.js` and is re-exported at the bottom of this file, so that
- * `pipeline.js` reaches 研究 through one module instead of two.
- *
  * @module dsh-vyra-media-studio/lib/research
  */
 
@@ -255,40 +250,3 @@ export async function triage(ctx, { question, items } = {}) {
   keep.sort((a, b) => a.index - b.index)
   return { ok: true, keep, drop, why: String(parsed?.why ?? '').slice(0, 120) }
 }
-
-/**
- * 把 hook 的 `attention` 枚举换成可以直接当话题标签用的中文词。
- *
- * 取值来自 domain.js 的 `hookAttention = oneOf(['situation','gap','verdict'])`。
- * 注意：本模块只负责「研究页的问答」这条路，挖规律的那一半在 `patterns.js`，
- * 两者的 label 表各自独立——下面是给 packaging 拼标签用的短词。
- */
-const ATTENTION_LABELS = {
-  situation: '情境共鸣',
-  gap: '认知缺口',
-  verdict: '结论先行',
-}
-
-/** 未知/空值返回空串，调用方会用 `if (word)` 过滤掉。 */
-export function labelOf(attention) {
-  const key = String(attention ?? '').trim()
-  return ATTENTION_LABELS[key] ?? ''
-}
-
-/**
- * 重新导出挖掘层的两个入口。
- *
- * `pipeline.js` 从本模块 `import { minePatterns, topFinding }`，而实现一直在
- * `patterns.js` 里。少这一行 import，整个插件加载时就是一个没有命中的具名导入，
- * 采集/研究整条链路都起不来。这里保留 research.js 作为「研究」这一步唯一的
- * import 入口，内部实现留在 patterns.js，循环依赖不会绕回来。
- */
-export { MIN_SAMPLE, minePatterns, ratiosOf, topFinding } from './patterns.js'
-
-/**
- * 这些名字的**真实所有者**已经是 `patterns.js`：`pipeline.js`、`packaging.js`
- * 和 `test/pipeline.test.mjs` 现在都从 `./patterns.js` 直接 import。
- *
- * 上面那行只是为了不让「从 research.js 拿研究能力」的旧调用方突然拿到 undefined，
- * 它不是新的归属地——别再往这里加东西，要加就加到 patterns.js。
- */

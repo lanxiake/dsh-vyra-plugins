@@ -80,60 +80,6 @@ export function linkTag(draftId) {
   return `${LINK_PREFIX}${draftId}`
 }
 
-/** The draft id inside a link tag, or `null`. */
-export function draftIdFromTags(tags) {
-  const found = (Array.isArray(tags) ? tags : []).find((tag) => typeof tag === 'string' && tag.startsWith(LINK_PREFIX))
-  return found ? found.slice(LINK_PREFIX.length) : null
-}
-
-/**
- * Build the writing pack the desk receives.
- *
- * This is the part of the handover that carries this plugin's value: the three
- * topic boxes, the structure model the piece should follow, the hooks that were
- * chosen, and the account's red lines. The desk can generate without them, but
- * then it is guessing at a decision that was already made here.
- *
- * @param {object} input
- * @param {object} input.account - the account record.
- * @param {object} [input.persona] - who the piece is for.
- * @param {object} input.idea - the topic.
- * @param {object[]} [input.hooks] - the chosen hooks.
- * @param {object} [input.structureModel] - the teardown's skeleton.
- * @returns {string} a plain-text brief, ordered the way it is written.
- */
-export function writingPack({ account, persona, idea, hooks = [], structureModel }) {
-  const lines = []
-  lines.push(`【写给谁】${persona ? `${persona.name}（${persona.role}）` : '（未指定受众）'}`)
-  if (persona?.situation) lines.push(`处境：${persona.situation}`)
-  if (persona?.words?.length) lines.push(`他会搜的原话：${persona.words.map((word) => `「${word}」`).join(' ')}`)
-  lines.push('')
-  lines.push(`【人群】${idea.audience}`)
-  lines.push(`【问题】${idea.problem}`)
-  if (idea.angle) lines.push(`【切入角度】${idea.angle}`)
-  if (structureModel?.skeleton?.length) {
-    lines.push('')
-    lines.push(`【按这个结构写】${structureModel.skeleton.join(' → ')}`)
-    if (structureModel.offer) lines.push(`给出去的物：${structureModel.offer}`)
-  }
-  if (hooks.length) {
-    lines.push('')
-    lines.push('【钩子候选】')
-    for (const hook of hooks) {
-      lines.push(`- ${hook.text}${hook.supports ? `（正文这么接住：${hook.supports}）` : ''}`)
-    }
-  }
-  if (account?.redLines?.length) {
-    lines.push('')
-    lines.push(`【红线】${account.redLines.join('；')}`)
-  }
-  // The pack is the last thing the writer reads before writing, so the one
-  // instruction about voice belongs at the end of it rather than in a manual.
-  lines.push('')
-  lines.push('【别写成说明书】开头第一句就说人话，别用「在当今」。少用破折号，一句话说完就用句号。')
-  return lines.join('\n')
-}
-
 /**
  * Find the desk item a draft was handed over as.
  *
@@ -171,36 +117,9 @@ export function collectFromItem(item) {
 }
 
 /**
- * The item description this plugin would ask the desk to add.
- *
- * Returned rather than written: the desk performs the write, and this shape is
- * what a caller passes on. Kept here so the request and the reader of the result
- * are described in one place.
- *
- * @param {object} input
- * @param {object} input.draft - the draft record.
- * @param {object} input.account
- * @param {object} [input.persona]
- * @param {object} input.idea
- * @param {object[]} [input.hooks]
- * @param {object} [input.structureModel]
- * @param {string} [input.platform]
- */
-export function dispatchRequest({ draft, account, persona, idea, hooks = [], structureModel, platform }) {
-  return {
-    kind: 'note',
-    title: draft.title || idea.problem,
-    body: writingPack({ account, persona, idea, hooks, structureModel }),
-    tags: [account?.name ?? 'studio', 'studio', linkTag(draft.id)].filter(Boolean),
-    personaIds: persona ? [persona.id] : [],
-    platform: platform || '',
-  }
-}
-
-/**
  * 作品交给工作台时的写作包。
  *
- * 和 `writingPack` 一样是纯文本：用户在工作台新建灵感卡时整段粘进去，
+ * 写作包是纯文本：用户在工作台新建灵感卡时整段粘进去，
  * 最后一行的回链标签让 `findItem` 能按标签把成稿找回来。
  *
  * @param {{ work: object, profile?: object }} input
