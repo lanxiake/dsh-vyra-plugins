@@ -42,6 +42,7 @@ export function normalizeMetrics(input) {
   for (const key of Object.keys(METRIC_LABELS)) {
     const raw = input?.[key]
     if (raw === undefined || raw === null || String(raw).trim() === '') continue
+    if (typeof raw !== 'number' && typeof raw !== 'string') return { ok: false, field: key }
     const value = Number(raw)
     if (!Number.isFinite(value) || value < 0) return { ok: false, field: key }
     metrics[key] = Math.round(value)
@@ -75,6 +76,9 @@ function advanceForBody(work) {
  * @param {{ inspirations: object }} deps - 灵感服务，用来维护双向关联。
  */
 export function createWorkService(store, { inspirations }) {
+  /** 正在把灵感转成作品的调用；同一条灵感的并发请求共用一次创建。 */
+  const converting = new Map()
+
   /** 读取一篇作品。 */
   const get = (id) => store.get('works', id)
 
@@ -134,14 +138,24 @@ export function createWorkService(store, { inspirations }) {
    * @param {string} inspirationId
    */
   async function fromInspiration(inspirationId) {
-    const source = inspirations.get(inspirationId)
-    if (!source) return fail('这条灵感不存在，可能已经删过了')
-    const existing = source.workId ? get(source.workId) : undefined
-    if (existing) return { ok: true, item: existing, existed: true }
-    const created = await create({ topic: source.text, inspirationId })
-    if (!created.ok || !source.link) return created
-    const withLink = await addReference(created.item.id, { url: source.link })
-    return withLink.ok ? { ok: true, item: withLink.item } : created
+    const pending = converting.get(inspirationId)
+    if (pending) return pending
+    const task = (async () => {
+      const source = inspirations.get(inspirationId)
+      if (!source) return fail('这条灵感不存在，可能已经删过了')
+      const existing = source.workId ? get(source.workId) : undefined
+      if (existing) return { ok: true, item: existing, existed: true }
+      const created = await create({ topic: source.text, inspirationId })
+      if (!created.ok || !source.link) return created
+      const withLink = await addReference(created.item.id, { url: source.link })
+      return withLink.ok ? { ok: true, item: withLink.item } : created
+    })()
+    converting.set(inspirationId, task)
+    try {
+      return await task
+    } finally {
+      if (converting.get(inspirationId) === task) converting.delete(inspirationId)
+    }
   }
 
   /**
@@ -301,12 +315,17 @@ export function createWorkService(store, { inspirations }) {
     const checked = normalizeMetrics(input.metrics === undefined ? previous.metrics : input.metrics)
     if (!checked.ok) return fail(`${METRIC_LABELS[checked.field]}要填不小于 0 的数字`)
     const pick = (key, max) => (input[key] === undefined ? (previous[key] ?? '') : cleanText(input[key], max))
+    let publishedAt = previous.publishedAt ?? store.now()
+    if (input.publishedAt === null) publishedAt = null
+    else if (typeof input.publishedAt === 'string' && input.publishedAt.trim()) {
+      const at = input.publishedAt.trim()
+      if (!Number.isFinite(Date.parse(at))) return fail('发布时间写成 2026-01-01 这样的日期')
+      publishedAt = at
+    }
     const review = {
       url: pick('url', 1000),
       platform: pick('platform', 40),
-      publishedAt: typeof input.publishedAt === 'string' && input.publishedAt
-        ? input.publishedAt
-        : (previous.publishedAt ?? store.now()),
+      publishedAt,
       metrics: checked.metrics,
       notes: input.notes === undefined ? (previous.notes ?? '') : String(input.notes ?? '').slice(0, 4000),
       summary: input.summary === undefined ? (previous.summary ?? '') : String(input.summary ?? '').slice(0, 1200),

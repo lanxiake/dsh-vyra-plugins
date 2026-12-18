@@ -78,7 +78,7 @@ export function buildStudioToolDefs({ studio, runner }) {
         if (!added.ok || input.research !== true) return added
         const work = await works.fromInspiration(added.item.id)
         if (!work.ok) return work
-        return { ok: true, item: added.item, work: brief(work.item), research: await runner.start(work.item.id) }
+        return { ok: true, item: inspirations.get(added.item.id) ?? added.item, work: brief(work.item), research: await runner.start(work.item.id) }
       }),
     },
     {

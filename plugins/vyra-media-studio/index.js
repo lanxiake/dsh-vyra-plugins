@@ -31,6 +31,7 @@ import { createWriter } from './lib/writer.js'
 import { createDeskSync } from './lib/desk-sync.js'
 import { studioRoutes } from './lib/studio-routes.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
+import { buildToolDefs } from './lib/tool-defs.js'
 import { buildStudioToolDefs } from './lib/studio-tools.js'
 
 /** The plugin name, used for the log prefix and the route tag. */
@@ -246,7 +247,13 @@ async function start(ctx, config = {}) {
   // throws on read, which aborted this whole `start()` before anything knew.
   const disposers = []
   if (typeof ctx.tools?.register === 'function') {
-    for (const definition of buildStudioToolDefs({ studio, runner })) {
+    // 第一阶段新旧并存：旧页面还在用的采集、热点和排班工具继续注册，
+    // 第二阶段清理旧页面时和 lib/tools.js 一起删掉。
+    const definitions = [
+      ...buildStudioToolDefs({ studio, runner }),
+      ...buildToolDefs(service, agentReach, ctx),
+    ]
+    for (const definition of definitions) {
       const dispose = ctx.tools.register(definition)
       if (typeof dispose === 'function') disposers.push(dispose)
     }

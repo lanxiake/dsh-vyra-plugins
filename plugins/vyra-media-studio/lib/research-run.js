@@ -150,6 +150,21 @@ export function createResearchRunner({ store, works, settings, reach, ctx, ai = 
     const work = store.get('works', workId)
     if (!work) return
     const config = settings.get()
+    const knownRefIds = new Set((work.references ?? []).map((entry) => entry.id))
+
+    /**
+     * 研究期间用户手动加进来的参考要保留，期间被删掉的旧参考不要再写回去。
+     * @param {object[]} list - 这次研究得到的参考。
+     * @returns {object[]}
+     */
+    const mergeLatest = (list) => {
+      const latest = store.get('works', workId)
+      if (!latest) return list
+      const currentIds = new Set(latest.references.map((entry) => entry.id))
+      const added = latest.references.filter((entry) => !knownRefIds.has(entry.id))
+      const kept = list.filter((entry) => !knownRefIds.has(entry.id) || currentIds.has(entry.id))
+      return [...added, ...kept]
+    }
 
     await step(workId, { step: '拆搜索词' })
     let terms = [cleanText(work.topic, 40)]
@@ -182,18 +197,18 @@ export function createResearchRunner({ store, works, settings, reach, ctx, ai = 
       timeoutMs: SYNTH_TIMEOUT_MS,
     })
     if (!answer?.ok) {
-      await works.finishResearch(workId, { references, terms, notices, error: `写思路这一步没成：${answer?.reason ?? '模型没有返回'}` })
+      await works.finishResearch(workId, { references: mergeLatest(references), terms, notices, error: `写思路这一步没成：${answer?.reason ?? '模型没有返回'}` })
       return
     }
     const parsed = parseResearch(answer.text, references.length)
     if (!parsed.ok) {
-      await works.finishResearch(workId, { references, terms, notices, error: parsed.reason })
+      await works.finishResearch(workId, { references: mergeLatest(references), terms, notices, error: parsed.reason })
       return
     }
     for (const note of parsed.notes) {
       references[note.index] = { ...references[note.index], takeaway: note.takeaway, highlight: note.highlight }
     }
-    await works.finishResearch(workId, { references, plan: parsed.plan, summary: parsed.summary, terms, notices })
+    await works.finishResearch(workId, { references: mergeLatest(references), plan: parsed.plan, summary: parsed.summary, terms, notices })
   }
 
   /**
@@ -216,16 +231,23 @@ export function createResearchRunner({ store, works, settings, reach, ctx, ai = 
     }
     run(workId)
       .catch(async (error) => {
-        await works.setResearch(workId, {
-          status: 'failed',
-          step: '',
-          error: `研究中途出错：${String(error?.message ?? error).slice(0, 160)}`,
-          finishedAt: store.now(),
-        })
+        try {
+          await works.setResearch(workId, {
+            status: 'failed',
+            step: '',
+            error: `研究中途出错：${String(error?.message ?? error).slice(0, 160)}`,
+            finishedAt: store.now(),
+          })
+        } catch (writeError) {
+          ctx?.logger?.warn?.('media-studio: could not record a failed research run', writeError)
+        }
       })
       .finally(() => {
         running.delete(workId)
         release()
+      })
+      .catch(() => {
+        // 后台研究不能把未处理的 rejection 留给进程。
       })
     return { ok: true, status: 'running' }
   }

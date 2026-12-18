@@ -125,6 +125,28 @@ test('research · 模型失败时标为失败，但保存搜到的参考', async
   await close()
 })
 
+test('research · 研究期间新增的手动参考不会被结果覆盖', async () => {
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const { works, runner, close } = await setup({
+    ai: { complete: async () => { await gate; return { ok: true, text: SYNTH } } },
+  })
+  const { item } = await works.create({ topic: '主题' })
+  await runner.start(item.id)
+  for (let attempt = 0; attempt < 100 && works.get(item.id).research.step !== 'AI 写思路'; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  assert.equal(works.get(item.id).research.step, 'AI 写思路')
+  const added = await works.addReference(item.id, { url: 'https://late.com/1', title: '中途加的手动参考' })
+  assert.equal(added.ok, true)
+  release()
+  await runner.wait(item.id)
+  const done = works.get(item.id)
+  assert.equal(done.research.status, 'done')
+  assert.ok(done.references.some((entry) => entry.id === added.reference.id))
+  await close()
+})
+
 test('research · 手动链接会被读出正文，并排在最前面', async () => {
   const { works, runner, close } = await setup()
   const { item } = await works.create({ topic: '主题' })

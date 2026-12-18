@@ -31,6 +31,7 @@ test('tools · 记灵感并顺手研究', async () => {
   const answer = await tools.media_studio_inspiration.execute({ action: 'add', text: '用 AI 写周报', research: true })
   assert.equal(answer.ok, true)
   assert.equal(answer.work.topic, '用 AI 写周报')
+  assert.equal(answer.item.workId, answer.work.id)
   assert.deepEqual(started, [answer.work.id])
   const list = await tools.media_studio_inspiration.execute({ action: 'list', q: '周报' })
   assert.equal(list.items.length, 1)

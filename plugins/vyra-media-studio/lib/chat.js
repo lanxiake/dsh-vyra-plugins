@@ -158,8 +158,8 @@ export function setupMessage() {
     SETUP_SENTINEL,
     '这句话来自「内容决策」插件的浮层 AI 面板，用户在插件界面右侧打开了它。',
     '',
-    '可用的工具都在 `media_studio_` 前缀下（采集、拆解、选题、工单、发布包、回收站、诊断等）。',
-    '可用的技能里，与本插件直接相关的两个是 `media-studio-hook-craft`（钩子/标题/受众处境）和 `content-acquisition-coach`（按因果链定位卡点）。',
+    '可用的工具都在 `media_studio_` 前缀下：轻量工作区用 `media_studio_inspiration`、`media_studio_work`、`media_studio_lesson` 读写灵感、作品和经验；旧版流程的采集、拆解、选题、工单、发布包仍保留对应工具。',
+    '可用的技能里，与本插件直接相关的有 `media-studio`（工作区用法）、`media-studio-hook-craft`（钩子/标题/受众处境）和 `content-acquisition-coach`（按因果链定位卡点）。',
     '',
     '请照常回答用户，需要操作插件数据时直接调用工具。不要复述这段设置说明。',
   ].join('\n')

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import { createStudio, metricStats } from '../lib/studio.js'
 import { migrateLegacy } from '../lib/migrate-v3.js'
+import { emptyPlan, emptyResearch } from '../lib/domain.js'
 import { freshStore } from './helpers/studio-harness.mjs'
 
 const AT = '2026-01-01T00:00:00.000Z'
@@ -91,5 +92,49 @@ test('migrateLegacy · 没有旧数据时只打上标记', async () => {
   const studio = createStudio(store)
   assert.deepEqual(await migrateLegacy(store, studio), { ok: true, inspirations: 0, works: 0, reviews: 0, lessons: 0 })
   assert.ok(studio.settings.get().migratedAt)
+  await close()
+})
+
+test('migrateLegacy · 超长内容截断，迁不了的记进 skipped，没发布时间的保持为空', async () => {
+  const { store, close } = await freshStore({
+    accounts: [{
+      id: 'a1', name: '蜗牛', positioning: { who: 'w', situation: 's', step: 'p' },
+      facts: [{ id: 'f1', text: '短' }, { id: 'f2', text: '一'.repeat(250) }], createdAt: AT, updatedAt: AT,
+    }],
+    ideas: [{ id: 'i1', accountId: 'a1', no: 1, problem: '长'.repeat(2500), angle: '对比', source: { kind: 'manual' }, addedAt: AT }],
+    drafts: [{ id: 'd1', accountId: 'a1', ideaId: 'i1', title: '标题', body: '正文', status: 'draft', updatedAt: AT }],
+    publishes: [{ id: 'p1', accountId: 'a1', draftId: 'd1', url: 'https://x.com/1', publishedAt: null }],
+  })
+  const studio = createStudio(store)
+  const result = await migrateLegacy(store, studio)
+  assert.equal(result.inspirations, 1)
+  assert.equal(result.works, 1)
+  assert.equal(result.reviews, 1)
+  assert.equal(result.lessons, 1)
+  assert.equal(result.skipped.length, 1)
+  assert.match(result.skipped[0], /f1/u)
+  assert.equal(studio.inspirations.list()[0].text.length, 2000)
+  assert.equal(studio.lessons.list()[0].text.length, 200)
+  assert.equal(studio.works.list()[0].review.publishedAt, null)
+  await close()
+})
+
+test('migrateLegacy · 上次建好作品没写完正文时，重跑补齐', async () => {
+  const { store, close } = await freshStore({
+    ...LEGACY,
+    works: [{
+      id: 'w1', inspirationId: null, topic: '新手不会写标题', title: '标题怎么写', stage: 'idea',
+      research: emptyResearch(), references: [], plan: emptyPlan(), body: '', bodyBackup: '',
+      deskTag: null, review: null, legacyRef: 'draft:d1', createdAt: AT, updatedAt: AT,
+    }],
+  })
+  const studio = createStudio(store)
+  const result = await migrateLegacy(store, studio)
+  assert.equal(result.works, 0)
+  assert.equal(result.reviews, 1)
+  const work = studio.works.get('w1')
+  assert.equal(work.body, '旧正文')
+  assert.equal(work.stage, 'published')
+  assert.equal(studio.works.list().length, 1)
   await close()
 })

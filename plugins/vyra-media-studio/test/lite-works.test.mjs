@@ -22,7 +22,33 @@ test('normalizeMetrics · 丢掉空值，拒绝负数和非数字', () => {
   assert.deepEqual(normalizeMetrics({ views: '120', likes: '', saves: null }), { ok: true, metrics: { views: 120 } })
   assert.deepEqual(normalizeMetrics({ likes: -1 }), { ok: false, field: 'likes' })
   assert.deepEqual(normalizeMetrics({ views: 'abc' }), { ok: false, field: 'views' })
+  assert.deepEqual(normalizeMetrics({ views: true }), { ok: false, field: 'views' })
+  assert.deepEqual(normalizeMetrics({ likes: [5] }), { ok: false, field: 'likes' })
   assert.deepEqual(normalizeMetrics(undefined), { ok: true, metrics: {} })
+})
+
+test('works · 同时把同一条灵感转成作品只会建一篇', async () => {
+  const { inspirations, works, close } = await setup()
+  const { item: idea } = await inspirations.add({ text: '同一句灵感' })
+  const [first, second] = await Promise.all([works.fromInspiration(idea.id), works.fromInspiration(idea.id)])
+  assert.equal(first.ok, true)
+  assert.equal(second.ok, true)
+  assert.equal(first.item.id, second.item.id)
+  assert.equal(works.list().length, 1)
+  assert.equal(inspirations.get(idea.id).workId, first.item.id)
+  await close()
+})
+
+test('works · 复盘时间接受空值和日期，拒绝看不懂的写法', async () => {
+  const { works, close } = await setup()
+  const { item } = await works.create({ topic: '主题' })
+  assert.equal((await works.saveReview(item.id, { publishedAt: '昨天' })).ok, false)
+  const noDate = await works.saveReview(item.id, { url: 'https://x.com/1', publishedAt: null })
+  assert.equal(noDate.ok, true)
+  assert.equal(noDate.item.review.publishedAt, null)
+  const dated = await works.saveReview(item.id, { publishedAt: '2026-01-02T03:04:05.000Z' })
+  assert.equal(dated.item.review.publishedAt, '2026-01-02T03:04:05.000Z')
+  await close()
 })
 
 test('mergePlan · 只替换给出的字段', () => {

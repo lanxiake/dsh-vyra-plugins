@@ -57,6 +57,8 @@ test('writer · 改写前检查指令和正文，改写后可以撤销', async (
   assert.equal(revised.item.body, '改过的正文')
   assert.equal(revised.item.bodyBackup, '原来的正文')
   assert.match(seen[0].user, /修改要求：开头更直接/u)
+  const undone = await works.undoBody(item.id)
+  assert.equal(undone.item.body, '原来的正文')
   await close()
 })
 

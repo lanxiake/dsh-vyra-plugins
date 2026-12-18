@@ -46,7 +46,7 @@ export function studioRoutes({ studio, runner, writer, desk, reach }) {
       const added = await inspirations.add(body ?? {})
       if (!added.ok || body?.research !== true) return added
       const work = await works.fromInspiration(added.item.id)
-      if (!work.ok) return { ...added, errors: work.errors }
+      if (!work.ok) return fail(work.errors)
       const research = await runner.start(work.item.id)
       return { ok: true, item: inspirations.get(added.item.id), work: work.item, research }
     }],
