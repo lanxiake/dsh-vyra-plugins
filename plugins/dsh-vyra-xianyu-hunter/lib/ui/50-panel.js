@@ -83,8 +83,8 @@
         })
       }, [])
       const popDrawer = useCallback(() => setDrawers((stack) => stack.slice(0, -1)), [])
-      // 分析阶段默认看课题分析；旧的逐词报告（调研 / 对比 / 洞察）保留在开关后面
-      const [legacyReport, setLegacyReport] = useState(false)
+      // 分析 / 方案 / 跟踪默认看课题级页面；旧的逐词页面保留在开关后面：{ 阶段: true }
+      const [legacyView, setLegacyView] = useState({})
       const [filterVersion, setFilterVersion] = useState(0)
       const [autoCollect, setAutoCollect] = useState('')
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
@@ -722,7 +722,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         if (!topic) return
         setStage(topic.stage || suggestStage(topic))
         setDrawers([])
-        setLegacyReport(false)
+        setLegacyView({})
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
       }, [topic && topic.id, topicSubjectIds.join('|')])
 
@@ -1186,6 +1186,16 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         return h(AnalysisDrawer, Object.assign({}, common, { view: top, onOpen: pushDrawer }))
       }
 
+      /** 课题级页面 / 旧逐词页面的切换开关（分析、方案、跟踪三个阶段共用） */
+      function renderLegacySwitch(stageKey, newLabel, oldLabel) {
+        const legacy = Boolean(legacyView[stageKey])
+        const pick = (on) => setLegacyView((v) => Object.assign({}, v, { [stageKey]: on }))
+        return h('div', { className: 'xhy-row', key: `${stageKey}-switch` },
+          h('div', { className: 'xhy-pseg', role: 'tablist', 'aria-label': `${newLabel}视图` },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': !legacy, className: legacy ? '' : 'on', onClick: () => pick(false) }, newLabel),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': legacy, className: legacy ? 'on' : '', onClick: () => pick(true) }, oldLabel)))
+      }
+
       /** 主区：账号管理优先；否则课题头 + 阶段内容（滚动区统一 1180 宽） */
       function renderMain() {
         if (tab === 'accounts') {
@@ -1222,24 +1232,32 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         } else if (stage === 'filter') {
           body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setDrawers([{ type: 'item', itemId: it.itemId }]) })
         } else if (stage === 'analyze') {
+          const legacy = Boolean(legacyView.analyze)
           body = h(React.Fragment, null,
-            h('div', { className: 'xhy-row', key: 'ana-switch' },
-              h('div', { className: 'xhy-pseg', role: 'tablist', 'aria-label': '分析视图' },
-                h('button', { type: 'button', role: 'tab', 'aria-selected': !legacyReport, className: legacyReport ? '' : 'on', onClick: () => setLegacyReport(false) }, '课题分析'),
-                h('button', { type: 'button', role: 'tab', 'aria-selected': legacyReport, className: legacyReport ? 'on' : '', onClick: () => setLegacyReport(true) }, '逐词报告（旧）'))),
-            legacyReport
+            renderLegacySwitch('analyze', '课题分析', '逐词报告（旧）'),
+            legacy
               ? h(React.Fragment, { key: 'legacy' }, renderKeywordSwitch(), renderTabs(),
                   tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
               : h(AnalyzeStage, { key: `analyze-${topic.id}`, topic, version: filterVersion, onOpen: (view) => setDrawers([view]) }))
         } else if (stage === 'decide') {
-          body = h(React.Fragment, null, renderKeywordSwitch(),
-            h('div', { className: 'xhy-note', key: 'decide-note', style: { borderLeftColor: BRAND } },
-              '决策留档（做 / 观望 / 放弃 + 理由）在第 3 期上线；现在先看下面的洞察与机会分。'),
-            renderInsight())
+          body = h(DecideStage, {
+            key: `decide-${topic.id}`,
+            topic,
+            // 后端已按决策改好频率与阶段：刷新课题后跳到建议的下一阶段
+            onSaved: (t) => { afterTopicChanged(t); setStage(t.stage) },
+          })
         } else if (stage === 'plan') {
-          body = h(React.Fragment, null, renderKeywordSwitch(), renderPlanTab())
+          body = h(React.Fragment, null,
+            renderLegacySwitch('plan', '课题方案', '逐词方案（旧）'),
+            legacyView.plan
+              ? h(React.Fragment, { key: 'legacy' }, renderKeywordSwitch(), renderPlanTab())
+              : h(PlanStage, { key: `plan-${topic.id}`, topic, onOpenItem: (itemId) => setDrawers([{ type: 'item', itemId }]) }))
         } else {
-          body = h(React.Fragment, null, renderKeywordSwitch(), renderWatchBlock())
+          body = h(React.Fragment, null,
+            renderLegacySwitch('track', '课题跟踪', '逐词监控（旧）'),
+            legacyView.track
+              ? h(React.Fragment, { key: 'legacy' }, renderKeywordSwitch(), renderWatchBlock())
+              : h(TrackStage, { key: `track-${topic.id}`, topic, onChanged: () => afterTopicChanged(topic), onOpen: (view) => setDrawers([view]) }))
         }
         return h('main', { className: 'xhy-main', key: 'main' },
           renderTopicHead(),

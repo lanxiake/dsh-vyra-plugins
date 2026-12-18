@@ -26,6 +26,9 @@ const React = require('react')
 const { createRoot } = require('react-dom/client')
 
 const { buildTopicAnalysis } = await import(pathToFileURL(`${PLUGIN}/lib/analysis.js`).href)
+const { compareSnapshots, makeDecision, reviewSummary, snapshotOf } = await import(pathToFileURL(`${PLUGIN}/lib/decisions.js`).href)
+const { checkPlanText, specOf, templatePlans } = await import(pathToFileURL(`${PLUGIN}/lib/plan-forms.js`).href)
+const { TOPIC_METRICS, metricLabel } = await import(pathToFileURL(`${PLUGIN}/lib/watch.js`).href)
 const read = (f) => JSON.parse(readFileSync(`${PLUGIN}/fixtures/${f}`, 'utf8'))
 const intent = { need: '微信小程序、APP、网站代发布', core: '代发布', coreSynonyms: ['代上架'], objects: ['微信小程序', 'APP', '网站'], form: 'service', mustHave: 'x', alternatives: [], exclude: [], buyer: '', source: 'rule' }
 const items = [
@@ -72,7 +75,52 @@ const doneJob = {
   detail: { round: 'first', planned: 2, fresh: 0, recheck: 0, fetched: 2, failed: 0, failedIds: [], error: null },
   lines: [], error: null,
 }
+// 第 3 期：决策记录 / 复盘 / 方案 / 告警用真实纯函数现算
+const oldSnap = snapshotOf(analysis)
+const past = { ...makeDecision({ topicId: baseTopics[0].id, verdict: 'watch', reason: '先看两轮', analysis }), snapshot: { ...oldSnap, kpis: { ...oldSnap.kpis, sellers: 1 } } }
+const nowSnap = snapshotOf(analysis)
+const reviewRows = compareSnapshots(past.snapshot, nowSnap)
+const svcPlans = templatePlans({ name: '微信小程序代上架', form: 'service', price: { entry: 89, main: 95 } })
+svcPlans[1] = { ...svcPlans[1], desc: '包过！拍下就行。' }
+const planData = {
+  topicId: baseTopics[0].id,
+  mode: 'template',
+  note: '没有可用的 AI 模型（模板生成，只写确定的事）',
+  form: 'service',
+  formLabel: '代办服务',
+  must: specOf('service').must.map((m) => m.label),
+  slots: specOf('service').slots,
+  plans: svcPlans.map((p) => ({ ...p, check: checkPlanText(`${p.title}\n${p.desc}`, 'service') })),
+  samples: [{ itemId: '1', title: '微信小程序代上架', price: 99, want: 35, hasDetail: true, len: 320 }],
+  price: { entry: 89, main: 95, reason: '主推价取 P25 到中位之间', p25: 80, p50: 99, p75: 150 },
+  generatedAt: '2026-12-18T10:00:00.000Z',
+}
 const fixtures = {
+  'topics.classifyDelivery': { ok: true, data: { mode: 'ai', classified: 1, note: '' } },
+  'topics.decisions': { ok: true, data: { items: [past] } },
+  'topics.draft': { ok: true, data: { mode: 'ai', draft: { suggest: 'go', summary: '需求在，竞争不算挤，可以做', bullets: ['想要合计 61', '价格中位 149 元，能赚 88 元'], gaps: ['没有退款率'] }, unverified: ['88'], facts: [] } },
+  'topics.decide': { ok: true, data: { decision: { ...past, id: 'd-new', verdict: 'go', reason: '需求稳' }, topic: { ...baseTopics[0], stage: 'plan', cadence: 'daily', decision: { id: 'd-new', verdict: 'go', reason: '需求稳', at: past.at, score: past.score } } } },
+  'topics.plan': { ok: true, data: planData },
+  'topics.planExport': { ok: true, data: { content: '# 方案', filename: 'a.md' } },
+  'topics.watches': { ok: true, data: {
+    rules: [{ id: 'w1', topicId: baseTopics[0].id, metric: 'sellers', op: '>=', threshold: 30, level: 'warn', channels: ['panel', 'im'] }],
+    alerts: [{ id: 'a1', topicId: baseTopics[0].id, title: '课题｜卖家数 31 >= 30', firedAt: '2026-12-18T09:00:00.000Z' }],
+    legacyRules: 1,
+    metrics: TOPIC_METRICS.map((key) => ({ key, label: metricLabel(key), value: key === 'sellers' ? 2 : null })),
+    cadence: 'every3d',
+    nextDueAt: Date.parse('2026-12-19T09:10:00'),
+  } },
+  'topics.review': { ok: true, data: {
+    decision: past,
+    history: [past],
+    now: nowSnap,
+    rows: reviewRows,
+    summary: reviewSummary(reviewRows, 'watch'),
+    cadence: 'every3d',
+    nextDueAt: Date.parse('2026-12-19T09:10:00'),
+    watchTargets: [{ type: 'seller', subjectId: 's1', name: '码上上架', wantTotal: 120, priceMedian: 99, day: '2026-12-18' }],
+  } },
+  'watch.upsert': { ok: true, data: { watch: { id: 'w2' } } },
   'subjects.list': read('subjects.list.json'),
   'topics.list': topicsList,
   report: read('report.json'),
@@ -85,6 +133,7 @@ const fixtures = {
   'topics.fetchDetail': { ok: true, data: { item: { ...items[0], detail: detailOf(700, 35, '2026-11-20T10:00:00'), detailFetched: true, conv: 0.05, ageDays: 28, dailyWant: 1.3 }, history: [], judge: { class: 'direct', reason: '同时命中', mode: 'rule', auto: null } } },
 }
 const calls = []
+const bodies = []
 const errors = []
 const origError = console.error
 console.error = (...a) => errors.push(a.map(String).join(' '))
@@ -92,6 +141,7 @@ let created = false
 g.fetch = async (_u, init) => {
   const body = init?.body ? JSON.parse(init.body) : {}
   calls.push(body.action)
+  bodies.push(body)
   if (body.action === 'topics.create') {
     created = true
     return { ok: true, status: 200, json: async () => fixtures['topics.create'] }
@@ -212,6 +262,85 @@ check('Esc 关闭抽屉', !root.querySelector('.xhy-drawer'))
 await click(btn('逐词报告'))
 check('可切回逐词报告（旧）', root.querySelectorAll('.xhy-tab').length === 3)
 await click(btn('课题分析'))
+await wait(200)
+await click(btn('AI 归类交付方式'))
+await wait(200)
+check('分析页 AI 归类交付方式：调 RPC 并提示结果', calls.includes('topics.classifyDelivery') && root.textContent.includes('已归类 1 个卖家'))
+
+/* 第 3 期：决策 */
+/** 受控输入框赋值（React 需要走原型上的 setter 才能收到 onChange） */
+const typeInto = (el, value) => {
+  const proto = el.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype
+  Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
+  el.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+}
+await stage('决策')
+await wait(200)
+check('决策页：机会分卡 + 三个决策按钮', root.querySelectorAll('.xhy-verdict button').length === 3 && root.textContent.includes('待校准'))
+check('决策历史列出既有记录', root.textContent.includes('先看两轮') && root.textContent.includes('当前'))
+await click(btn('生成草稿'))
+check('草稿显示 AI 建议、缺口与可疑数字', root.textContent.includes('AI 建议：做') && root.textContent.includes('数据缺口：没有退款率') && root.textContent.includes('可能是模型编的，留档前核对：88'))
+check('草稿的建议预选到「做」', Boolean(root.querySelector('.xhy-verdict button.go.on')))
+check('没写理由不能保存', btn('保存决策').disabled === true)
+typeInto(root.querySelector('textarea.xhy-ptextarea'), '需求稳，头部不垄断')
+await wait(100)
+await click(btn('保存决策'))
+await wait(300)
+const decideBody = bodies.find((b) => b.action === 'topics.decide')
+check('保存决策带决策、理由与草稿', decideBody && decideBody.verdict === 'go' && decideBody.reason === '需求稳，头部不垄断' && decideBody.draft.startsWith('需求在'))
+check('保存后跳到方案阶段', ((root.querySelector('.xhy-stage.on') || {}).textContent || '').includes('方案'))
+
+/* 第 3 期：方案 */
+await wait(200)
+check('方案页三套方案卡', root.querySelectorAll('.xhy-plan').length === 3)
+check('方案页按服务形态：必答项与素材槽位', root.textContent.includes('商品形态：代办服务') && root.textContent.includes('✓ 买家需提供什么') && root.textContent.includes('服务流程图'))
+check('模板生成时如实提示', root.textContent.includes('模板生成，只写确定的事'))
+await click(root.querySelectorAll('.xhy-plan')[1])
+check('选方案 B 显示缺项与「包过」风险', root.textContent.includes('✗ 服务流程') && root.textContent.includes('⚠ 承诺结果'))
+await click(btn('复制方案 B'))
+check('复制方案走 topics.planExport', bodies.some((b) => b.action === 'topics.planExport' && b.key === 'B'))
+await click(btn('重新生成'))
+check('重新生成带 refresh', bodies.some((b) => b.action === 'topics.plan' && b.refresh === true))
+const sampleRow = [...root.querySelectorAll('.xhy-ptable tr.click')].find((tr) => tr.textContent.includes('详情 320 字'))
+check('参考样本行可键盘聚焦', Boolean(sampleRow) && sampleRow.getAttribute('tabindex') === '0')
+if (sampleRow) {
+  await click(sampleRow)
+  check('参考样本点开商品详情', Boolean(root.querySelector('.xhy-drawer[aria-label="商品详情"]')))
+  await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
+}
+await click(btn('逐词方案（旧）'))
+check('可切回逐词方案（旧）', !root.querySelector('.xhy-plan'))
+await click(btn('课题方案'))
+
+/* 第 3 期：跟踪 */
+await stage('跟踪')
+await wait(250)
+const cadenceBtns = [...root.querySelectorAll('[aria-label="复采频率"] button')]
+check('跟踪页：复采频率三档 + 下次复采', cadenceBtns.map((b) => b.textContent).join('|') === '每天|每 3 天|停采' && root.textContent.includes('下次复采'))
+check('课题告警规则显示当前值与推送说明', root.textContent.includes('卖家数 >= 30') && root.textContent.includes('当前 2') && root.textContent.includes('推送：面板红点 + IM'))
+check('跟踪页提示还有逐词规则', root.textContent.includes('另有 1 条逐词规则'))
+check('盯梢对象列出卖家', root.textContent.includes('码上上架') && root.textContent.includes('想要 120'))
+await click(btn('+ 规则'))
+typeInto(root.querySelector('.xhy-ruleform input[type=text]'), '0.5')
+await wait(100)
+await click(btn('保存规则'))
+const ruleBody = bodies.find((b) => b.action === 'watch.upsert')
+check('新建课题规则带 topicId 与 IM 通道', ruleBody && ruleBody.watch.topicId === baseTopics[0].id && ruleBody.watch.threshold === '0.5' && ruleBody.watch.channels.includes('im'))
+check('复盘表：决策时 vs 现在 + 当时的理由', root.textContent.includes('复盘：决策当时 vs 现在') && root.textContent.includes('当时的理由') && root.textContent.includes('先看两轮'))
+check('复盘行卖家数变多标红', Boolean([...root.querySelectorAll('.xhy-diff.worse')].length))
+const reviewRow = [...root.querySelectorAll('.xhy-ptable tr.click')].find((tr) => tr.textContent.includes('卖家数'))
+check('复盘行可点', Boolean(reviewRow))
+if (reviewRow) {
+  await click(reviewRow)
+  check('复盘行点开指标口径抽屉', Boolean(root.querySelector('.xhy-drawer')) && root.textContent.includes('直接竞品按卖家昵称去重'))
+  await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
+}
+await click(root.querySelector('[aria-label="复采频率"] button'))
+check('改复采频率走 topics.update', bodies.some((b) => b.action === 'topics.update' && b.cadence === 'daily'))
+await click(btn('逐词监控（旧）'))
+check('可切回逐词监控（旧）', root.textContent.includes('监控'))
+await click(btn('课题跟踪'))
+
 await stage('立题')
 await click(btn('编辑'))
 check('立题页显示意图编辑器', root.querySelectorAll('.xhy-pfield').length >= 7 && root.querySelectorAll('.xhy-pfield input').length >= 3)

@@ -97,7 +97,7 @@ function SellerCard({ s, onClick }) {
         h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, profile)),
       h('span', { className: 'xhy-grow' }),
       PTag({ tone: 'brand', children: `想要占 ${shareText(s.share)}` })),
-    h('div', { className: 'sm' }, h('span', null, '交付方式：'), s.delivery || '—', h('span', null, '（规则归类）')),
+    h('div', { className: 'sm' }, h('span', null, '交付方式：'), s.delivery || '—', h('span', null, s.deliverySource === 'ai' ? '（AI 归类）' : '（规则归类）')),
     h('div', { className: 'sm' }, h('span', null, '想要最高的标题：'), s.topTitle || '—'),
     h('div', { className: 'sm' }, h('span', null, '卖点原句：'), s.pitch && s.pitch.length ? s.pitch.map((p) => `「${p}」`).join('') : '—'),
     h('div', { className: 'xhy-tagrow' },
@@ -106,12 +106,36 @@ function SellerCard({ s, onClick }) {
       s.isNew ? PTag({ tone: 'warn', children: '近 30 天新进场' }) : null))
 }
 
+/** 5 维机会分卡（分析页与决策页共用） */
+function ScoreCard({ score }) {
+  const s = score || {}
+  return h('div', { className: 'xhy-pcard' },
+    h('div', { className: 'ph' },
+      h('h3', null, `机会分 ${s.score == null ? '—' : int(s.score)}`),
+      s.partial ? PTag({ tone: 'warn', children: '部分维度数据不足' }) : null,
+      PTag({ children: '待校准' }),
+      h('span', { className: 'xhy-grow' }),
+      h('span', { className: 'xhy-pq' }, '归一化公式待用真实课题校准')),
+    h('div', { className: 'pb xhy-pscore' },
+      s.breakdown && s.breakdown.length
+        ? s.breakdown.map((d) => h('div', { key: d.key },
+            h('div', { className: 'row' },
+              h('span', null, h('b', null, d.label), h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, ` 权重 ${d.weight}`)),
+              h('b', null, d.score)),
+            h('div', { className: 'xhy-pbar', style: { marginTop: 4 } }, h('i', { style: { width: `${d.score}%` } })),
+            h('div', { className: 'ev' }, d.evidence)))
+        : h('div', { className: 'xhy-pnote' }, '数据不足，暂时算不出机会分。')))
+}
+
 /**
  * 分析页：10 张指标卡 + 上架时间分组 + 发布月份 + 头部卖家 + 价格带 + 搜索词贡献 + 环比 + 5 维机会分。
  * onOpen(view) 打开分析抽屉；view 自带 analysis，抽屉不用再请求。
  */
 function AnalyzeStage({ topic, version, onOpen }) {
   const [state, setState] = useState({ loading: true, error: '', data: null })
+  // 交付方式 AI 归类：跑完重新拉一次分析
+  const [reload, setReload] = useState(0)
+  const [cls, setCls] = useState({ busy: false, note: '' })
 
   useEffect(() => {
     let alive = true
@@ -120,7 +144,19 @@ function AnalyzeStage({ topic, version, onOpen }) {
       .then((data) => { if (alive) setState({ loading: false, error: '', data }) })
       .catch((err) => { if (alive) setState({ loading: false, error: errText(err), data: null }) })
     return () => { alive = false }
-  }, [topic.id, topic.intentHash, version])
+  }, [topic.id, topic.intentHash, version, reload])
+
+  /** 头部卖家的交付方式 / 卖点交给模型归类 */
+  const classify = async () => {
+    setCls({ busy: true, note: '' })
+    try {
+      const res = await rpc('topics.classifyDelivery', { id: topic.id })
+      setCls({ busy: false, note: res.mode === 'ai' ? `已归类 ${res.classified} 个卖家` : res.note })
+      if (res.mode === 'ai') setReload((n) => n + 1)
+    } catch (err) {
+      setCls({ busy: false, note: errText(err) })
+    }
+  }
 
   const a = state.data && state.data.counts ? state.data : null
   if (!a) {
@@ -194,6 +230,9 @@ function AnalyzeStage({ topic, version, onOpen }) {
             h('h3', null, '他们怎么做 · 头部卖家'),
             h('span', { className: 'xhy-pq' }, `按想要合计排序 · 共 ${int(a.sellers.length)} 个卖家`),
             h('span', { className: 'xhy-grow' }),
+            cls.note ? h('span', { className: 'xhy-pq' }, cls.note) : null,
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: cls.busy, title: '把头部卖家的标题和详情交给模型归类交付方式、摘卖点原句', onClick: classify },
+              cls.busy ? '归类中…' : 'AI 归类交付方式'),
             h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => open({ type: 'kpi', key: 'sellers' }) }, '全部卖家')),
           h('div', { className: 'pb xhy-pgrid g3' },
             a.sellers.slice(0, 3).map((s) => h(SellerCard, { key: s.name, s, onClick: () => open({ type: 'seller', name: s.name }) }))))
@@ -243,22 +282,7 @@ function AnalyzeStage({ topic, version, onOpen }) {
                   h('td', { className: 'rnum' }, fmt(trend.latest[key])),
                   h('td', { className: 'rnum' }, ch && ch[key] != null ? pct(ch[key]) : '—')))))
             : h('div', { className: 'xhy-pnote' }, `已采 ${int(trend.days || 0)} 天；第 2 次采集后这里显示卖家数、价格中位、想要合计的环比。`))),
-      h('div', { className: 'xhy-pcard' },
-        h('div', { className: 'ph' },
-          h('h3', null, `机会分 ${score.score == null ? '—' : int(score.score)}`),
-          score.partial ? PTag({ tone: 'warn', children: '部分维度数据不足' }) : null,
-          PTag({ children: '待校准' }),
-          h('span', { className: 'xhy-grow' }),
-          h('span', { className: 'xhy-pq' }, '归一化公式待用真实课题校准')),
-        h('div', { className: 'pb xhy-pscore' },
-          score.breakdown && score.breakdown.length
-            ? score.breakdown.map((d) => h('div', { key: d.key },
-                h('div', { className: 'row' },
-                  h('span', null, h('b', null, d.label), h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, ` 权重 ${d.weight}`)),
-                  h('b', null, d.score)),
-                h('div', { className: 'xhy-pbar', style: { marginTop: 4 } }, h('i', { style: { width: `${d.score}%` } })),
-                h('div', { className: 'ev' }, d.evidence)))
-            : h('div', { className: 'xhy-pnote' }, '数据不足，暂时算不出机会分。'))))
+      h(ScoreCard, { score }))
   )
 }
 

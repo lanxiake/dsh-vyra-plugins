@@ -1081,6 +1081,22 @@ window.__ModuleLoader__.load({
 .xhy-mbody{padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0}
 .xhy-mfoot{display:flex;justify-content:flex-end;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid ${B};flex:none;flex-wrap:wrap}
 .xhy-mfoot .note{margin-right:auto;font-size:11.5px;color:${T3}}
+.xhy-verdict{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.xhy-verdict button{border:1.5px solid ${B};background:${L1};border-radius:12px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:3px;font:inherit;color:${T1};cursor:pointer}
+.xhy-verdict button b{font-size:15px}
+.xhy-verdict button span{font-size:11.5px;color:${T3}}
+.xhy-verdict button.on.go{border-color:${OK};background:color-mix(in srgb,${OK} 10%,transparent)}
+.xhy-verdict button.on.watch{border-color:${WARN};background:color-mix(in srgb,${WARN} 10%,transparent)}
+.xhy-verdict button.on.drop{border-color:${ERR};background:color-mix(in srgb,${ERR} 10%,transparent)}
+.xhy-ptextarea{box-sizing:border-box;width:100%;resize:vertical;padding:7px 9px;border-radius:8px;border:1px solid ${B};background:${L1};color:${T1};font:inherit;font-size:12.5px}
+.xhy-bubble{background:${L2};border-radius:10px;padding:8px 10px;line-height:1.7;font-size:12.5px;display:flex;flex-direction:column;gap:3px;word-break:break-word}
+.xhy-plan{border:1px solid ${B};border-radius:10px;padding:10px 12px;background:${L1};display:flex;flex-direction:column;gap:6px;cursor:pointer;min-width:0}
+.xhy-plan.on{border-color:${BRAND};box-shadow:0 0 0 2px color-mix(in srgb,${BRAND} 18%,transparent)}
+.xhy-plan pre{margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:${T2};max-height:210px;overflow:auto;word-break:break-word}
+.xhy-diff.better{color:${OK}}
+.xhy-diff.worse{color:${ERR}}
+.xhy-ruleform{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border:1px dashed ${B};border-radius:8px}
+.xhy-ruleform select,.xhy-ruleform input[type=text]{box-sizing:border-box;padding:4px 6px;border-radius:6px;border:1px solid ${B};background:${L1};color:${T1};font-size:12px;max-width:150px}
 `
 
     /** 注入样式；内容变化时覆盖旧节点（热更新客户端包时不残留旧样式） */
