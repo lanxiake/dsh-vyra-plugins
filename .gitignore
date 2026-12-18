@@ -52,29 +52,42 @@ docs/demo/
 .claude/
 tasks/
 
-# Whale-room development material. The plugin keeps its own .gitignore for the
-# same paths below its root; repeated here because Git does not apply a nested
-# .gitignore to a directory it has not started tracking yet. `reference/` is the
-# upstream projects cloned for reading, and the rest are build and check output.
-plugins/dsh-whale-room/reference/
-plugins/dsh-whale-room/.tmp*/
-plugins/dsh-whale-room/.anim-build/
-plugins/dsh-whale-room/.anim-backup/
-plugins/dsh-whale-room/.baseline/
-plugins/dsh-whale-room/.bench/
-plugins/dsh-whale-room/whale-room-anim-*.tar
+# Whale-room 鲸屋：开发暂停，整个插件连同它的管线脚本、设计文档和截图一起移出仓库。
+# 代码留在本地磁盘上，只是不再被 Git 跟踪；要继续开发时先删掉这一段，再 git add 回来。
+plugins/dsh-whale-room/
 
-# Large generated frame sequences. The animation frames are rebuildable from the
-# sources with scripts/build-animations.mjs and would add ~92 MB per clone.
-plugins/dsh-whale-room/assets/anim/
+# 鲸屋专用的生成管线脚本，仓库里没有其它插件或构建流程依赖它们。
+/scripts/bleed-glb-texture.mjs
+/scripts/comfy-inpaint.mjs
+/scripts/comfy.mjs
+/scripts/decimate-glb.mjs
+/scripts/demo-shots.mjs
+/scripts/diag-mesh.mjs
+/scripts/flatten-alpha.mjs
+/scripts/gen-3d-full.mjs
+/scripts/gen-3d.mjs
+/scripts/gen-video-h3.mjs
+/scripts/gen-video.mjs
+/scripts/grade-video-frames.mjs
+/scripts/knockout-bg.mjs
+/scripts/knockout-video-frames.mjs
+/scripts/normalize-poses.mjs
+/scripts/probe-char.mjs
+/scripts/project-texture.mjs
+/scripts/shot.mjs
+/scripts/shrink-glb-uv.mjs
+/scripts/unify-palette.mjs
+/scripts/verify-sprite-views.mjs
+/scripts/verify-whale-world.mjs
+/scripts/warp-glb-uv.mjs
+/scripts/build-animations.mjs
+/scripts/shot-glb.mjs
+/scripts/verify-pose.mjs
+/scripts/verify-whale-world-v2.mjs
 
-# Scripts that only drive prototypes/whale-world-v2, which is a local throwaway
-# prototype and is not in the repository. Kept on disk for reference, but they
-# would be dead code here, so they stay out until the prototype ships.
-scripts/build-animations.mjs
-scripts/shot-glb.mjs
-scripts/verify-pose.mjs
-scripts/verify-whale-world-v2.mjs
+# 鲸屋的设计文档与预览图。
+/docs/whale-world-*.png
+/docs/superpowers/specs/2026-11-28-whale-*.md
 
 
 # Cloned reference skill repos used for read-only ��� (web-clone �����۵�)�������

@@ -27,6 +27,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { PAUSED_PLUGINS } from './lib/paused-plugins.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const args = process.argv.slice(2)
@@ -103,6 +104,7 @@ const since = new Date(Date.now() - days * 86400_000).toISOString()
 const rows: Row[] = []
 
 for (const dir of readdirSync(join(root, 'plugins')).sort()) {
+  if (PAUSED_PLUGINS.has(dir)) continue
   const pkgPath = join(root, 'plugins', dir, 'package.json')
   if (!existsSync(pkgPath)) continue
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string; version?: string; private?: boolean }
