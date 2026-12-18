@@ -147,12 +147,24 @@ const fixtures = {
 }
 const calls = []
 const bodies = []
+const deliveryBodies = []
+let deliveryMode = 'ok'
 const errors = []
 const origError = console.error
 console.error = (...a) => errors.push(a.map(String).join(' '))
 let created = false
-g.fetch = async (_u, init) => {
+g.fetch = async (url, init) => {
   const body = init?.body ? JSON.parse(init.body) : {}
+  if (String(url).includes('/api/xianyu-delivery/rpc')) {
+    deliveryBodies.push(body)
+    if (deliveryMode === 'missing') {
+      return { ok: false, status: 404, json: async () => { throw new Error('not json') } }
+    }
+    if (deliveryMode === 'noaccount') {
+      return { ok: true, status: 200, json: async () => ({ ok: false, error: '缺少账号' }) }
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { ok: true, id: 12, status: 'draft' } }) }
+  }
   calls.push(body.action)
   bodies.push(body)
   if (body.action === 'topics.create') {
@@ -167,6 +179,40 @@ g.fetch = async (_u, init) => {
     }
     // 进页面按课题恢复：没有任务；按 jobId 轮询：已完成
     return { ok: true, status: 200, json: async () => ({ ok: true, data: { job: body.jobId ? doneJob : null } }) }
+  }
+  if (body.action === 'topics.watchAdd') {
+    const list = fixtures['topics.review'].data.watchTargets
+    const subjectId = body.type === 'seller' ? `seller-${body.value}` : `item-${String(body.value).replace(/\D/g, '').slice(-12)}`
+    let target = list.find((t) => t.subjectId === subjectId)
+    if (!target) {
+      target = { type: body.type, subjectId, name: body.type === 'seller' ? body.value : '商品 3003', wantTotal: 26, priceMedian: 199, day: '2026-12-18' }
+      list.push(target)
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { ok: true, target, topic: {} } }) }
+  }
+  if (body.action === 'topics.watchRemove') {
+    fixtures['topics.review'].data.watchTargets = fixtures['topics.review'].data.watchTargets.filter((t) => t.subjectId !== body.subjectId)
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { ok: true, removed: body.subjectId, droppedSubject: true, topic: {} } }) }
+  }
+  if (body.action === 'topics.migrateWatches') {
+    const data = fixtures['topics.watches'].data
+    if (!data.rules.some((r) => r.id === 'w-mig')) {
+      data.rules.push({ id: 'w-mig', topicId: baseTopics[0].id, metric: 'priceMedian', op: '>=', threshold: 60, level: 'warn', channels: ['panel'] })
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        data: {
+          ok: true,
+          added: 1,
+          removed: 1,
+          skipped: [{ id: 'w-old', metric: 'supply', label: '供给量', reason: '课题口径没有对应指标' }],
+          ...data,
+        },
+      }),
+    }
   }
   if (body.action === 'topics.item') {
     const item = items.find((x) => x.itemId === String(body.itemId)) || items[0]
@@ -269,6 +315,10 @@ if (sellerCard) {
   await click(sellerCard)
 }
 check('点卖家卡打开卖家抽屉', Boolean(root.querySelector('.xhy-drawer[aria-label="码上上架"]')) && root.textContent.includes('本课题里的商品'))
+await click(btn('加入盯梢'))
+await wait(150)
+const watchSellerBody = bodies.find((b) => b.action === 'topics.watchAdd')
+check('卖家抽屉可加入盯梢', Boolean(watchSellerBody) && watchSellerBody.type === 'seller' && watchSellerBody.value === '码上上架' && root.textContent.includes('已加入盯梢'))
 document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }))
 await wait(150)
 check('Esc 关闭抽屉', !root.querySelector('.xhy-drawer'))
@@ -310,6 +360,21 @@ check('方案页按服务形态：必答项与素材槽位', root.textContent.in
 check('模板生成时如实提示', root.textContent.includes('模板生成，只写确定的事'))
 await click(root.querySelectorAll('.xhy-plan')[1])
 check('选方案 B 显示缺项与「包过」风险', root.textContent.includes('✗ 服务流程') && root.textContent.includes('⚠ 承诺结果'))
+check('有缺项或风险时提示建草稿前核对', root.textContent.includes('当前方案有必答项缺项或风险用语'))
+await click(btn('交给发布插件建草稿'))
+await wait(200)
+const handoffBody = deliveryBodies.find((b) => b.op === 'draftSave')
+check('课题方案直接交给发布插件建草稿', Boolean(handoffBody) && handoffBody.fields.title === svcPlans[1].title && handoffBody.fields.desc === svcPlans[1].desc && Array.isArray(handoffBody.fields.images) && handoffBody.fields.images.length === 0 && handoffBody.fields.price === 95 && handoffBody.fields.original_price === 150 && handoffBody.fields.delivery === '无需邮寄' && handoffBody.fields.post_price === 0)
+check('建草稿成功提示草稿号且说明不自动发布', root.textContent.includes('方案 B 已建成发布插件草稿 #12') && root.textContent.includes('这里不会自动发布'))
+deliveryMode = 'missing'
+await click(btn('交给发布插件建草稿'))
+await wait(150)
+check('发布插件未安装时提示安装并给出兜底', root.textContent.includes('请先安装并启用「闲鱼自动发货」') && root.textContent.includes('手动新建草稿'))
+deliveryMode = 'noaccount'
+await click(btn('交给发布插件建草稿'))
+await wait(150)
+check('发布插件未登录账号时提示扫码登录', root.textContent.includes('请先在「闲鱼自动发货」里扫码登录'))
+deliveryMode = 'ok'
 await click(btn('复制方案 B'))
 check('复制方案走 topics.planExport', bodies.some((b) => b.action === 'topics.planExport' && b.key === 'B'))
 await click(btn('重新生成'))
@@ -325,6 +390,11 @@ await click(btn('逐词方案（旧）'))
 await wait(100)
 check('可切回逐词方案（旧）', !root.querySelector('.xhy-plan'))
 check('逐词方案（旧）会拉旧 plan', bodies.some((b) => b.action === 'plan'))
+const legacyBefore = deliveryBodies.length
+await click(btn('交给发货插件建草稿'))
+await wait(150)
+const legacyHandoff = deliveryBodies[legacyBefore]
+check('逐词方案（旧）交接同样调发布插件草稿接口', Boolean(legacyHandoff) && legacyHandoff.op === 'draftSave' && legacyHandoff.fields.title === '旧标题' && legacyHandoff.fields.desc === '旧方案介绍')
 await click(btn('课题方案'))
 
 /* 第 3 期：跟踪 */
@@ -334,7 +404,55 @@ const cadenceBtns = [...root.querySelectorAll('[aria-label="复采频率"] butto
 check('跟踪页：复采频率三档 + 下次复采', cadenceBtns.map((b) => b.textContent).join('|') === '每天|每 3 天|停采' && root.textContent.includes('下次复采'))
 check('课题告警规则显示当前值与推送说明', root.textContent.includes('卖家数 >= 30') && root.textContent.includes('当前 2') && root.textContent.includes('推送：面板红点 + IM'))
 check('跟踪页提示还有逐词规则', root.textContent.includes('另有 1 条逐词规则'))
+await click(btn('迁成课题规则'))
+await wait(250)
+check('逐词规则可迁成课题规则', bodies.some((b) => b.action === 'topics.migrateWatches' && b.id === baseTopics[0].id))
+check('迁移结果说明新建与跳过', root.textContent.includes('已迁移 1 条逐词规则（新建 1 条课题规则）') && root.textContent.includes('跳过 1 条（供给量：课题口径没有对应指标）'))
+check('迁移后的课题规则出现在列表', root.textContent.includes('价格中位 >= 60'))
 check('盯梢对象列出卖家', root.textContent.includes('码上上架') && root.textContent.includes('想要 120'))
+await click(btn('+ 盯梢'))
+const sellerPick = root.querySelector('select[aria-label="盯梢卖家"]')
+check('盯梢表单：卖家下拉来自分析页卖家', Boolean(sellerPick) && [...sellerPick.options].some((o) => o.value === '安卓上架工作室'))
+if (sellerPick) {
+  sellerPick.value = '安卓上架工作室'
+  sellerPick.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  await wait(100)
+  await click(btn('加入'))
+  await wait(200)
+  const addBody = bodies.find((b) => b.action === 'topics.watchAdd' && b.value === '安卓上架工作室')
+  check('跟踪页可新增盯梢卖家并刷新', Boolean(addBody) && addBody.type === 'seller' && addBody.id === baseTopics[0].id && root.textContent.includes('安卓上架工作室'))
+  const targetRow = [...root.querySelectorAll('.xhy-pcard .xhy-row')].find((r) => r.textContent.includes('安卓上架工作室'))
+  const delBtn = targetRow ? [...targetRow.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除') : null
+  check('盯梢对象行有删除按钮', Boolean(delBtn))
+  if (delBtn) {
+    await click(delBtn)
+    await wait(200)
+    const rmBody = bodies.find((b) => b.action === 'topics.watchRemove')
+    check('跟踪页可删除盯梢对象', Boolean(rmBody) && rmBody.subjectId === 'seller-安卓上架工作室' && !root.textContent.includes('安卓上架工作室'))
+  }
+}
+await click(btn('+ 盯梢'))
+const typePick = root.querySelector('select[aria-label="盯梢类型"]')
+if (typePick) {
+  typePick.value = 'item'
+  typePick.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+  await wait(100)
+  const itemInput = root.querySelector('input[aria-label="商品链接或 ID"]')
+  check('盯梢表单切到商品有链接输入', Boolean(itemInput))
+  if (itemInput) {
+    typeInto(itemInput, 'https://www.goofish.com/item?id=1029631392052')
+    await wait(100)
+    await click(btn('加入'))
+    await wait(200)
+    const itemAdd = bodies.find((b) => b.action === 'topics.watchAdd' && b.type === 'item')
+    check('跟踪页可新增盯梢商品', Boolean(itemAdd) && itemAdd.value.includes('1029631392052') && root.textContent.includes('商品 3003'))
+    const itemRow = [...root.querySelectorAll('.xhy-pcard .xhy-row')].find((r) => r.textContent.includes('商品 3003'))
+    const itemDel = itemRow ? [...itemRow.querySelectorAll('button')].find((b) => b.textContent.trim() === '删除') : null
+    if (itemDel) await click(itemDel)
+    await wait(200)
+    check('删掉盯梢商品后列表移除', !root.textContent.includes('商品 3003'))
+  }
+}
 await click(btn('+ 规则'))
 typeInto(root.querySelector('.xhy-ruleform input[type=text]'), '0.5')
 await wait(100)

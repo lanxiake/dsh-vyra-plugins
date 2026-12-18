@@ -290,9 +290,22 @@ function AnalyzeStage({ topic, version, onOpen }) {
  * 分析抽屉：kpi（口径 + 覆盖率 + 样本）/ seller（卖家档案 + 全部商品）/ list（任意商品集合）。
  * onOpen(view) 往抽屉栈里压下一层：{ type:'item', itemId } 或 { type:'seller', name }。
  */
-function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
+function AnalysisDrawer({ view, onClose, onBack, onOpen, onWatchSeller }) {
   const a = view.analysis
   const onOpenItem = (itemId) => onOpen({ type: 'item', itemId })
+  const [watching, setWatching] = useState({ busy: false, note: '', error: '' })
+  useEffect(() => { setWatching({ busy: false, note: '', error: '' }) }, [view.type, view.name])
+  /** 把当前卖家加入课题盯梢；由上层注入 RPC，按钮只负责忙碌态和结果提示 */
+  const watchSeller = async () => {
+    if (!onWatchSeller || !view.name) return
+    setWatching({ busy: true, note: '', error: '' })
+    try {
+      await onWatchSeller(view.name)
+      setWatching({ busy: false, note: '已加入盯梢（在「跟踪」里看）', error: '' })
+    } catch (err) {
+      setWatching({ busy: false, note: '', error: errText(err) })
+    }
+  }
   let title = view.title || ''
   let body = null
   if (view.type === 'kpi') {
@@ -327,6 +340,14 @@ function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
     const own = s ? itemsByIds(a, s.itemIds) : (a.items || []).filter((it) => it.seller === view.name)
     body = h(React.Fragment, null,
       s ? h(SellerCard, { s }) : h('div', { className: 'xhy-pnote' }, '这个卖家没有直接竞品，只列出课题里它的商品。'),
+      onWatchSeller
+        ? h('div', { className: 'xhy-row', style: { marginTop: 8 } },
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: watching.busy, onClick: watchSeller },
+              watching.busy ? '加入中…' : '加入盯梢'),
+            h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, '把卖家全部在售加入当前课题跟踪'),
+            watching.note ? h('span', { className: 'xhy-muted' }, watching.note) : null,
+            watching.error ? h('span', { className: 'xhy-err-line' }, watching.error) : null)
+        : null,
       s
         ? h('div', { className: 'xhy-kv4' },
             h('div', null, h('span', null, '累计卖出'), h('b', null, s.soldTotal == null ? '—' : int(s.soldTotal))),

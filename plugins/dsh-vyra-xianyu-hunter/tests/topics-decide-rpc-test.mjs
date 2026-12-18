@@ -198,4 +198,67 @@ assert.equal(tw.metrics.find((m) => m.key === 'sellers').value, 2)
 assert.equal(tw.metrics.find((m) => m.key === 'sellers').label, '卖家数')
 assert.equal(tw.cadence, 'every3d')
 
+/* 8. 盯梢对象：新增商品 / 卖家、去重、删除并清理孤立 subject */
+assert.match((await call({ action: 'topics.watchAdd', id: topic.id, type: 'keyword', value: 'x' })).error, /商品或卖家/)
+assert.match((await call({ action: 'topics.watchAdd', id: topic.id, type: 'item', value: '不是链接' })).error, /看不懂这个链接/)
+const addSeller = await rpc({ action: 'topics.watchAdd', id: topic.id, type: 'seller', value: '码上上架' })
+assert.equal(addSeller.target.type, 'seller')
+assert.equal(addSeller.target.name, '码上上架')
+assert.equal(addSeller.target.wantTotal, 35)
+assert.equal(addSeller.target.priceMedian, 99)
+const sellerId = addSeller.target.subjectId
+assert.match((await call({ action: 'topics.watchAdd', id: topic.id, type: 'seller', value: '码上上架' })).error, /已经在盯梢/)
+const subjAfterAdd = JSON.parse(readFileSync(join(dataDir, 'subjects.json'), 'utf8')).items
+const sellerSub = subjAfterAdd.find((s) => s.id === sellerId)
+assert.equal(sellerSub.type, 'seller')
+assert.equal(sellerSub.cadence, 'manual')
+const addItem = await rpc({ action: 'topics.watchAdd', id: topic.id, type: 'item', value: 'https://www.goofish.com/item?id=1029631392052' })
+assert.equal(addItem.target.type, 'item')
+assert.equal(addItem.target.name, '商品 1029631392052')
+assert.equal(addItem.target.wantTotal, null)
+const itemSub = JSON.parse(readFileSync(join(dataDir, 'subjects.json'), 'utf8')).items.find((s) => s.id === addItem.target.subjectId)
+assert.equal(itemSub.type, 'item')
+assert.equal(itemSub.params.itemId, '1029631392052')
+const review2 = await rpc({ action: 'topics.review', id: topic.id })
+assert.deepEqual(review2.watchTargets.map((w) => w.subjectId).sort(), [sellerId, addItem.target.subjectId].sort())
+const rmSeller = await rpc({ action: 'topics.watchRemove', id: topic.id, subjectId: sellerId })
+assert.equal(rmSeller.droppedSubject, true)
+assert.ok(!JSON.parse(readFileSync(join(dataDir, 'subjects.json'), 'utf8')).items.some((s) => s.id === sellerId))
+assert.match((await call({ action: 'topics.watchRemove', id: topic.id, subjectId: sellerId })).error, /不在当前课题/)
+const rmItem = await rpc({ action: 'topics.watchRemove', id: topic.id, subjectId: addItem.target.subjectId })
+assert.equal(rmItem.droppedSubject, true)
+assert.equal((await rpc({ action: 'topics.review', id: topic.id })).watchTargets.length, 0)
+
+/* 9. 旧逐词告警规则迁成课题规则：同名指标替换，无对应口径与重复的跳过 */
+const legacyKw = kwIds[0]
+for (const watch of [
+  { id: 'w-old-price', subjectId: legacyKw, metric: 'priceMedian', op: '>=', threshold: 60, level: 'warn', channels: ['panel'] },
+  { id: 'w-old-want', subjectId: legacyKw, metric: 'wantTotal', op: '>=', threshold: 100, level: 'warn', channels: ['panel', 'im'] },
+  { id: 'w-old-supply', subjectId: legacyKw, metric: 'supply', op: '>=', threshold: 1000, level: 'warn', channels: ['panel'] },
+  { id: 'w-old-density', subjectId: legacyKw, metric: 'wantDensity', op: '>=', threshold: 5, level: 'warn', channels: ['panel'] },
+]) await rpc({ action: 'watch.upsert', watch })
+const beforeMigrate = await rpc({ action: 'topics.watches', id: topic.id })
+assert.equal(beforeMigrate.legacyRules, 4)
+const migrated = await rpc({ action: 'topics.migrateWatches', id: topic.id })
+assert.equal(migrated.added, 2)
+assert.equal(migrated.removed, 2)
+assert.deepEqual(migrated.skipped.map((s) => s.metric).sort(), ['supply', 'wantDensity'])
+assert.equal(migrated.legacyRules, 2)
+assert.deepEqual(migrated.rules.filter((r) => r.legacyFrom).map((r) => [r.metric, r.op, r.threshold, r.legacyFrom]).sort(), [
+  ['priceMedian', '>=', 60, 'w-old-price'],
+  ['wantTotal', '>=', 100, 'w-old-want'],
+])
+const migratedWant = migrated.rules.find((r) => r.legacyFrom === 'w-old-want')
+assert.deepEqual(migratedWant.channels, ['panel', 'im'])
+assert.equal('subjectId' in migratedWant, false)
+const watchFile = JSON.parse(readFileSync(join(dataDir, 'watches.json'), 'utf8')).items
+assert.ok(watchFile.some((w) => w.id === 'w-old-supply' && w.subjectId === legacyKw), '无对应口径的旧规则保留')
+assert.ok(watchFile.some((w) => w.id === 'w-old-density' && w.subjectId === legacyKw))
+assert.ok(!watchFile.some((w) => w.id === 'w-old-price' || w.id === 'w-old-want'))
+assert.ok(watchFile.filter((w) => w.topicId === topic.id).every((w) => w.metric !== 'priceMedian' || w.threshold === 60))
+const again = await rpc({ action: 'topics.migrateWatches', id: topic.id })
+assert.equal(again.added, 0)
+assert.equal(again.removed, 0)
+assert.equal(again.skipped.length, 2)
+
 console.log('topics-decide-rpc-test ok')

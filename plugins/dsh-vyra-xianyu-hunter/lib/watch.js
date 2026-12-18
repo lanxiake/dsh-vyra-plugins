@@ -34,6 +34,16 @@ export const TOPIC_METRICS = Object.freeze([
   'priceMedian', 'priceMedianChange', 'top3', 'conv', 'direct', 'newItems', 'score',
 ])
 
+/**
+ * 旧逐词指标 → 课题指标的同名映射。
+ * 口径变化：原对象（该词全部样本）→ 课题直接竞品；供给量、想要密度没有对应课题指标，不迁移。
+ */
+export const LEGACY_TO_TOPIC_METRIC = Object.freeze({
+  priceMedian: 'priceMedian',
+  wantTotal: 'wantTotal',
+  score: 'score',
+})
+
 const OPERATORS = new Set(['>=', '<=', '>', '<', '=='])
 const CHANNELS = new Set(['panel', 'im'])
 const PEER_METRICS = ['supply', 'priceMedian', 'wantDensity', 'wantTotal', 'score']
@@ -152,6 +162,62 @@ export function topicReport(topic, analysis) {
     changes: { priceMedian: toFinite(ch.priceMedian), sellers: toFinite(ch.sellers), wantTotal: toFinite(ch.wantTotal) },
     dataQuality: { trendOk: (trend.days || 0) >= 2, minSampleOk: !(a.quality && a.quality.partial) },
   }
+}
+
+/**
+ * 把属于课题关键词的旧逐词规则迁成课题规则（同口径指标：价格中位 / 想要合计 / 机会分）。
+ * 已有相同 topicId + 指标 + 比较符 + 阈值的课题规则时，旧规则直接移除，避免重复告警。
+ * @param {Array<object>} watches 现有全部规则
+ * @param {string} topicId 目标课题 id
+ * @param {Set<string>|Array<string>} subjectIds 课题关键词的 subjectId
+ * @param {string} [now] 迁移时间戳（ISO）
+ * @returns {{add: Array<object>, removeIds: Array<string>, skipped: Array<object>}}
+ */
+export function migrateLegacyWatches(watches, topicId, subjectIds, now = new Date().toISOString()) {
+  const list = Array.isArray(watches) ? watches : []
+  const scoped = subjectIds instanceof Set ? subjectIds : new Set(subjectIds || [])
+  const existing = list.filter((w) => w && typeof w === 'object')
+  const existingKeys = new Set(
+    existing
+      .filter((w) => w.topicId === topicId)
+      .map((w) => `${String(w.metric)}|${String(w.op ?? '>=')}|${Number(w.threshold)}`),
+  )
+  const usedIds = new Set(existing.map((w) => String(w.id || '')))
+  const add = []
+  const removeIds = []
+  const skipped = []
+  for (const w of existing) {
+    if (w.topicId || !scoped.has(String(w.subjectId || ''))) continue
+    const metric = LEGACY_TO_TOPIC_METRIC[String(w.metric || '')]
+    if (!metric) {
+      skipped.push({ id: w.id, metric: w.metric, label: metricLabel(w.metric), reason: '课题口径没有对应指标' })
+      continue
+    }
+    const op = String(w.op ?? '>=')
+    const threshold = Number(w.threshold)
+    const key = `${metric}|${op}|${threshold}`
+    if (!Number.isFinite(threshold)) {
+      skipped.push({ id: w.id, metric: w.metric, label: metricLabel(w.metric), reason: '阈值不是数字' })
+      continue
+    }
+    if (!existingKeys.has(key)) {
+      let id = `w-mig-${w.id || Date.now().toString(36)}`
+      let n = 1
+      while (usedIds.has(id)) {
+        id = `w-mig-${w.id || Date.now().toString(36)}-${n}`
+        n += 1
+      }
+      usedIds.add(id)
+      existingKeys.add(key)
+      const next = { ...w, id, topicId, metric, op, threshold, legacyFrom: w.id || null, migratedAt: now }
+      delete next.subjectId
+      delete next.subjectName
+      delete next.lastFiredAt
+      add.push(next)
+    }
+    removeIds.push(w.id)
+  }
+  return { add, removeIds, skipped }
 }
 
 /** reports 可以是 Map、以 subjectId 为键的对象、数组，或单个 report。 */

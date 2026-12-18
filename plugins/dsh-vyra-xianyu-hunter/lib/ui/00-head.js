@@ -19,6 +19,7 @@ window.__ModuleLoader__.load({
        ============================================================ */
 
     const RPC_PATH = '/api/xianyu-hunter/rpc'
+    const DELIVERY_RPC_PATH = '/api/xianyu-delivery/rpc'
 
     /** 历史会话列表里的时间：短格式，空值不显示。 */
     function assistTimeText(ms) {
@@ -396,6 +397,43 @@ window.__ModuleLoader__.load({
       }
       if (!json || json.ok !== true) {
         throw new Error((json && json.error) || `RPC ${action} 失败（HTTP ${res.status}）`)
+      }
+      return json.data === undefined || json.data === null ? {} : json.data
+    }
+
+    /**
+     * 调发布插件（vyra-xianyu-delivery）的同源 RPC；它用 op 而不是 action。
+     * 插件未安装 / 未登录账号时转换成能照着做的中文提示。
+     * @param {string} op 发布插件动作名（如 draftSave）
+     * @param {object} [payload] 动作的其他参数
+     * @returns {Promise<object>} 发布插件返回的 data
+     */
+    async function deliveryRpc(op, payload) {
+      const body = Object.assign({ op }, payload || {})
+      let res
+      try {
+        res = await fetch(DELIVERY_RPC_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch (err) {
+        throw new Error(`连不上发布插件（闲鱼自动发货）：${String((err && err.message) || err)}`)
+      }
+      let json = null
+      try {
+        json = await res.json()
+      } catch {
+        json = null
+      }
+      if (!json || typeof json !== 'object') {
+        if (res.status === 404) throw new Error('没有找到发布插件接口：请先安装并启用「闲鱼自动发货」（vyra-xianyu-delivery）')
+        throw new Error(`发布插件返回了非 JSON（HTTP ${res.status}）`)
+      }
+      if (json.ok !== true) {
+        const raw = String((json && json.error) || `发布插件 ${op} 失败（HTTP ${res.status}）`)
+        if (/缺少账号/.test(raw)) throw new Error('发布插件还没有可用的登录账号：请先在「闲鱼自动发货」里扫码登录')
+        throw new Error(raw)
       }
       return json.data === undefined || json.data === null ? {} : json.data
     }

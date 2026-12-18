@@ -23,7 +23,7 @@ import { pickSamples, buildPatternMessages, parsePatterns } from './writing-patt
 import { buildPlanMessages, parsePlans, pickSamples as pickPlanSamples, scanRisky } from './plan-ai.js'
 import { checkPlanText, formOf, specOf, templatePlans } from './plan-forms.js'
 import { extractCorpus } from './corpus.js'
-import { evaluate, dueAlerts, dispatch, formatImText, metricLabel, topicReport, TOPIC_METRICS } from './watch.js'
+import { evaluate, dueAlerts, dispatch, formatImText, metricLabel, migrateLegacyWatches, topicReport, TOPIC_METRICS } from './watch.js'
 import {
   CADENCE_OF, NEXT_STAGE_OF, STATUS_OF, compareSnapshots, createDecisionLog, decisionRef, makeDecision, reviewSummary, snapshotOf,
 } from './decisions.js'
@@ -743,6 +743,24 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  /**
+   * 盯梢对象 + 它最近一次采样的想要 / 价格（跟踪页与 review 共用）。
+   * 商品 / 卖家对象从关键词快照派生，没有独立快照时字段为 null。
+   * @param {{type:string, subjectId:string, name:string}} w 课题的 watchTargets 项
+   * @returns {object}
+   */
+  function watchTargetView(w) {
+    const s = subjectOf(w.subjectId)
+    const latestRep = s ? reportOf(s).latest || null : null
+    return {
+      ...w,
+      day: latestRep?.day || null,
+      wantTotal: latestRep?.wantTotal ?? null,
+      priceMedian: latestRep?.priceMedian ?? null,
+      sampled: latestRep?.sampled ?? null,
+    }
+  }
+
   /** 课题级规则与告警 + 指标当前值（跟踪页用） */
   function topicWatchView(topic) {
     const rep = topicReport(topic, analysisOf(topic))
@@ -786,6 +804,24 @@ export function apply(ctx, config = {}) {
       const c = cache[`${subject.id}::${String(it.title || '').slice(0, 60)}`]
       return c ? c.relevant : null
     }
+  }
+
+  /**
+   * 在全部快照里找某个商品的最近一条记录（跨课题补回标题 / 卖家等展示信息）。
+   * @param {string} itemId 商品 ID
+   * @returns {object|null}
+   */
+  function snapshotItemOf(itemId) {
+    const id = String(itemId || '')
+    if (!id) return null
+    const days = snaps.meta().days || []
+    for (let i = days.length - 1; i >= 0; i -= 1) {
+      for (const p of snaps.payloadsOfDay(days[i])) {
+        const hit = (p.items || []).find((it) => String(it.itemId || it.item_id || '') === id)
+        if (hit) return hit
+      }
+    }
+    return null
   }
 
   /** 把某对象在各天的样本聚合成「每天一份 payload」，交给 metrics 统一口径 */
@@ -1392,18 +1428,71 @@ export function apply(ctx, config = {}) {
           summary: latest ? reviewSummary(rows, latest.verdict) : null,
           cadence: topic.cadence,
           nextDueAt: topicNextDue(topic),
-          watchTargets: (topic.watchTargets || []).map((w) => {
-            const s = subjectOf(w.subjectId)
-            const latestRep = s ? reportOf(s).latest || null : null
-            return {
-              ...w,
-              day: latestRep?.day || null,
-              wantTotal: latestRep?.wantTotal ?? null,
-              priceMedian: latestRep?.priceMedian ?? null,
-              sampled: latestRep?.sampled ?? null,
-            }
-          }),
+          watchTargets: (topic.watchTargets || []).map(watchTargetView),
         }
+      }
+      case 'topics.watchAdd': {
+        // 在跟踪页把商品 / 卖家加入当前课题的盯梢对象；对象按 item/seller 建 subject，数据从关键词快照派生
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const type = String(body.type || '').trim()
+        if (type !== 'item' && type !== 'seller') throw new Error('盯梢类型只能是商品或卖家')
+        const raw = String(body.value ?? body.target ?? body.url ?? body.name ?? '').trim()
+        if (!raw) throw new Error(type === 'seller' ? '填写卖家昵称' : '粘贴商品链接或数字 ID')
+        let subject
+        if (type === 'item') {
+          const itemId = parseItemId(raw)
+          if (!itemId) throw new Error('看不懂这个链接，请粘贴闲鱼商品链接或纯数字 ID')
+          const hit = topicPool(topic).find((it) => String(it.itemId || it.item_id || '') === itemId) || snapshotItemOf(itemId)
+          const title = String((hit && hit.title) || body.title || `商品 ${itemId}`).trim()
+          subject = normalizeSubject({ type: 'item', name: title, params: { itemId }, cadence: 'manual' }, TYPES)
+        } else {
+          const seller = raw.replace(/^卖家「|」$/g, '').trim()
+          if (!seller) throw new Error('填写卖家昵称')
+          subject = normalizeSubject({ type: 'seller', name: seller, params: { sellerId: seller }, cadence: 'manual' }, TYPES)
+        }
+        const list = subjects()
+        const existing = list.find((s) => s.id === subject.id)
+        if (existing) subject = existing
+        if ((topic.watchTargets || []).some((w) => w.subjectId === subject.id)) throw new Error('这个对象已经在盯梢里了')
+        if (!existing) {
+          const created = { ...subject, createdAt: subject.createdAt || new Date().toISOString() }
+          state.saveSubjects([created, ...list])
+          subject = created
+        }
+        const next = normalizeTopic({
+          ...topic,
+          watchTargets: [...(topic.watchTargets || []), { type, subjectId: subject.id, name: subject.name }],
+        })
+        const saved = saveTopic(next)
+        const target = saved.watchTargets.find((w) => w.subjectId === subject.id)
+        return { ok: true, target: watchTargetView(target), topic: topicSummary(saved) }
+      }
+      case 'topics.watchRemove': {
+        // 移出当前课题的盯梢对象；item/seller 对象不再被任何课题引用时一并删除对象与它的逐词规则
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const subjectId = String(body.subjectId || '').trim()
+        if (!subjectId) throw new Error('缺少 subjectId')
+        const targets = topic.watchTargets || []
+        if (!targets.some((w) => w.subjectId === subjectId)) throw new Error('这个对象不在当前课题的盯梢里')
+        const saved = saveTopic(normalizeTopic({
+          ...topic,
+          watchTargets: targets.filter((w) => w.subjectId !== subjectId),
+        }))
+        const used = new Set(topics().flatMap((t) => [
+          ...t.keywords.map((k) => k.subjectId),
+          ...(t.watchTargets || []).map((w) => w.subjectId),
+        ]))
+        const subj = subjectOf(subjectId)
+        let droppedSubject = false
+        if (subj && (subj.type === 'item' || subj.type === 'seller') && !used.has(subjectId)) {
+          state.saveSubjects(subjects().filter((s) => s.id !== subjectId))
+          state.saveWatches(state.watches().filter((w) => w.subjectId !== subjectId))
+          clearOverrides(state, subjectId)
+          droppedSubject = true
+        }
+        return { ok: true, removed: subjectId, droppedSubject, topic: topicSummary(saved) }
       }
       case 'topics.plan': {
         // 按形态出三套方案；默认返回上次生成的，refresh=true 重新生成
@@ -1450,6 +1539,25 @@ export function apply(ctx, config = {}) {
         const topic = topicOf(body.id)
         if (!topic) throw new Error(`没有课题 ${body.id}`)
         return { ...topicWatchView(topic), cadence: topic.cadence, nextDueAt: topicNextDue(topic) }
+      }
+      case 'topics.migrateWatches': {
+        // 旧逐词规则迁成课题规则：口径有对应的（价格中位 / 想要合计 / 机会分）替换，其余跳过并回报
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const subjectIds = new Set(topic.keywords.map((k) => k.subjectId).filter(Boolean))
+        const watches = state.watches()
+        const plan = migrateLegacyWatches(watches, topic.id, subjectIds)
+        if (plan.add.length || plan.removeIds.length) {
+          const drop = new Set(plan.removeIds)
+          state.saveWatches([...watches.filter((w) => !drop.has(w.id)), ...plan.add])
+        }
+        return {
+          ok: true,
+          added: plan.add.length,
+          removed: plan.removeIds.length,
+          skipped: plan.skipped,
+          ...topicWatchView(topic),
+        }
       }
       case 'topics.classifyDelivery': {
         // 头部卖家的交付方式 / 卖点交给模型归类，结果按课题缓存，分析页优先用

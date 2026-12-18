@@ -1011,6 +1011,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         doCopy(content, '已复制整份方案')
       }, [current, doCopy, plan, planEdit, sel])
 
+      /* 旧逐词方案的交接：直接调发布插件的 draftSave，草稿字段名对齐 item_drafts */
       const handoff = useCallback(async () => {
         if (!plan) return
         if (awaitingAssets) {
@@ -1018,8 +1019,9 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           return
         }
         try {
-          const data = await rpc('plan.handoff', { id: sel, draft })
-          showToast((data && data.message) || '已交给发货插件建草稿（发布仍需你确认）')
+          const data = await deliveryRpc('draftSave', { fields: draft })
+          const id = data && data.id ? ` #${data.id}` : ''
+          showToast(`已建成发布插件草稿${id}（补图并确认后由你在发布插件里发布）`)
           loadPlan(sel)
         } catch (err) {
           showToast(`交接失败：${String((err && err.message) || err)}（可先「复制 JSON」手工建草稿）`)
@@ -1221,7 +1223,14 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
           }))
         }
-        return h(AnalysisDrawer, Object.assign({}, common, { view: top, onOpen: pushDrawer }))
+        return h(AnalysisDrawer, Object.assign({}, common, {
+          view: top,
+          onOpen: pushDrawer,
+          onWatchSeller: async (name) => {
+            await rpc('topics.watchAdd', { id: topic.id, type: 'seller', value: name })
+            await afterTopicChanged(topic)
+          },
+        }))
       }
 
       /** 课题级页面 / 旧逐词页面的切换开关（分析、方案、跟踪三个阶段共用） */

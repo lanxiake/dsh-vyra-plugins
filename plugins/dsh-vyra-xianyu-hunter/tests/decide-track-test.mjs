@@ -9,7 +9,7 @@ import {
 import { buildDraftMessages, draftText, factsOf, parseDraft, unverifiedNumbers } from '../lib/decide-ai.js'
 import { DELIVERY_LABELS, buildDeliveryMessages, parseDelivery, sellerTexts } from '../lib/delivery-ai.js'
 import { buildTopicAnalysis } from '../lib/analysis.js'
-import { TOPIC_METRICS, dueAlerts, metricLabel, topicReport } from '../lib/watch.js'
+import { TOPIC_METRICS, dueAlerts, metricLabel, migrateLegacyWatches, topicReport } from '../lib/watch.js'
 import { pickAutoRun } from '../lib/topic-jobs.js'
 
 /** 造一份课题分析（只关心 kpis / score / trend / counts） */
@@ -151,5 +151,38 @@ const plan = pickAutoRun(due, topics)
 assert.equal(plan.topic.id, 'daily')
 assert.deepEqual(plan.loose.map((s) => s.id), ['kw-x'])
 assert.deepEqual(pickAutoRun([{ id: 'kw-a' }], topics), { topic: null, loose: [] })
+
+/* 8. 旧逐词规则迁成课题规则：同口径迁移、重复去重、无对应口径跳过 */
+const legacyRules = [
+  { id: 'l1', subjectId: 'kw-1', subjectName: '词', metric: 'priceMedian', op: '>=', threshold: 60, level: 'warn', channels: ['panel', 'im'], lastFiredAt: '2026-12-18T00:00:00Z' },
+  { id: 'l2', subjectId: 'kw-1', subjectName: '词', metric: 'wantTotal', op: '>=', threshold: '100', level: 'warn', channels: ['panel'] },
+  { id: 'l3', subjectId: 'kw-1', metric: 'score', op: '<=', threshold: 40, level: 'warn', channels: ['panel'] },
+  { id: 'l4', subjectId: 'kw-1', metric: 'supply', op: '>=', threshold: 1000, level: 'warn', channels: ['panel'] },
+  { id: 'l5', subjectId: 'kw-1', metric: 'wantDensity', op: '>=', threshold: 5, level: 'warn', channels: ['panel'] },
+  { id: 'l6', subjectId: 'kw-1', metric: 'priceMedian', op: '>=', threshold: 'abc', level: 'warn', channels: ['panel'] },
+  { id: 'l7', subjectId: 'kw-2', metric: 'priceMedian', op: '>=', threshold: 1, level: 'warn', channels: ['panel'] },
+  { id: 'w-existing', topicId: 't1', metric: 'priceMedian', op: '>=', threshold: 60, level: 'warn', channels: ['panel'] },
+]
+const migration = migrateLegacyWatches(legacyRules, 't1', new Set(['kw-1']), '2026-12-19T00:00:00.000Z')
+assert.deepEqual(migration.add.map((w) => w.metric).sort(), ['score', 'wantTotal'])
+assert.deepEqual(migration.removeIds.sort(), ['l1', 'l2', 'l3'])
+assert.deepEqual(migration.skipped.map((w) => w.id).sort(), ['l4', 'l5', 'l6'])
+assert.deepEqual(migration.skipped.map((w) => w.reason), ['课题口径没有对应指标', '课题口径没有对应指标', '阈值不是数字'])
+const migratedWant = migration.add.find((w) => w.metric === 'wantTotal')
+assert.equal(migratedWant.id, 'w-mig-l2')
+assert.equal(migratedWant.topicId, 't1')
+assert.equal(migratedWant.threshold, 100)
+assert.equal(migratedWant.legacyFrom, 'l2')
+assert.equal(migratedWant.migratedAt, '2026-12-19T00:00:00.000Z')
+assert.equal('subjectId' in migratedWant, false)
+assert.equal('lastFiredAt' in migratedWant, false)
+const migratedScore = migration.add.find((w) => w.metric === 'score')
+assert.equal(migratedScore.op, '<=')
+assert.deepEqual(migratedScore.channels, ['panel'])
+assert.ok(!migration.removeIds.includes('l7'), '别的关键词的规则不动')
+const secondPass = migrateLegacyWatches(legacyRules.filter((w) => !migration.removeIds.includes(w.id)), 't1', new Set(['kw-1']))
+assert.equal(secondPass.add.length, 0)
+assert.equal(secondPass.removeIds.length, 0)
+assert.equal(migrateLegacyWatches(null, 't1', []).add.length, 0)
 
 console.log('decide-track-test ok')

@@ -20,6 +20,7 @@ window.__ModuleLoader__.load({
        ============================================================ */
 
     const RPC_PATH = '/api/xianyu-hunter/rpc'
+    const DELIVERY_RPC_PATH = '/api/xianyu-delivery/rpc'
 
     /** 历史会话列表里的时间：短格式，空值不显示。 */
     function assistTimeText(ms) {
@@ -397,6 +398,43 @@ window.__ModuleLoader__.load({
       }
       if (!json || json.ok !== true) {
         throw new Error((json && json.error) || `RPC ${action} 失败（HTTP ${res.status}）`)
+      }
+      return json.data === undefined || json.data === null ? {} : json.data
+    }
+
+    /**
+     * 调发布插件（vyra-xianyu-delivery）的同源 RPC；它用 op 而不是 action。
+     * 插件未安装 / 未登录账号时转换成能照着做的中文提示。
+     * @param {string} op 发布插件动作名（如 draftSave）
+     * @param {object} [payload] 动作的其他参数
+     * @returns {Promise<object>} 发布插件返回的 data
+     */
+    async function deliveryRpc(op, payload) {
+      const body = Object.assign({ op }, payload || {})
+      let res
+      try {
+        res = await fetch(DELIVERY_RPC_PATH, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch (err) {
+        throw new Error(`连不上发布插件（闲鱼自动发货）：${String((err && err.message) || err)}`)
+      }
+      let json = null
+      try {
+        json = await res.json()
+      } catch {
+        json = null
+      }
+      if (!json || typeof json !== 'object') {
+        if (res.status === 404) throw new Error('没有找到发布插件接口：请先安装并启用「闲鱼自动发货」（vyra-xianyu-delivery）')
+        throw new Error(`发布插件返回了非 JSON（HTTP ${res.status}）`)
+      }
+      if (json.ok !== true) {
+        const raw = String((json && json.error) || `发布插件 ${op} 失败（HTTP ${res.status}）`)
+        if (/缺少账号/.test(raw)) throw new Error('发布插件还没有可用的登录账号：请先在「闲鱼自动发货」里扫码登录')
+        throw new Error(raw)
       }
       return json.data === undefined || json.data === null ? {} : json.data
     }
@@ -3039,9 +3077,22 @@ function AnalyzeStage({ topic, version, onOpen }) {
  * 分析抽屉：kpi（口径 + 覆盖率 + 样本）/ seller（卖家档案 + 全部商品）/ list（任意商品集合）。
  * onOpen(view) 往抽屉栈里压下一层：{ type:'item', itemId } 或 { type:'seller', name }。
  */
-function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
+function AnalysisDrawer({ view, onClose, onBack, onOpen, onWatchSeller }) {
   const a = view.analysis
   const onOpenItem = (itemId) => onOpen({ type: 'item', itemId })
+  const [watching, setWatching] = useState({ busy: false, note: '', error: '' })
+  useEffect(() => { setWatching({ busy: false, note: '', error: '' }) }, [view.type, view.name])
+  /** 把当前卖家加入课题盯梢；由上层注入 RPC，按钮只负责忙碌态和结果提示 */
+  const watchSeller = async () => {
+    if (!onWatchSeller || !view.name) return
+    setWatching({ busy: true, note: '', error: '' })
+    try {
+      await onWatchSeller(view.name)
+      setWatching({ busy: false, note: '已加入盯梢（在「跟踪」里看）', error: '' })
+    } catch (err) {
+      setWatching({ busy: false, note: '', error: errText(err) })
+    }
+  }
   let title = view.title || ''
   let body = null
   if (view.type === 'kpi') {
@@ -3076,6 +3127,14 @@ function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
     const own = s ? itemsByIds(a, s.itemIds) : (a.items || []).filter((it) => it.seller === view.name)
     body = h(React.Fragment, null,
       s ? h(SellerCard, { s }) : h('div', { className: 'xhy-pnote' }, '这个卖家没有直接竞品，只列出课题里它的商品。'),
+      onWatchSeller
+        ? h('div', { className: 'xhy-row', style: { marginTop: 8 } },
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: watching.busy, onClick: watchSeller },
+              watching.busy ? '加入中…' : '加入盯梢'),
+            h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, '把卖家全部在售加入当前课题跟踪'),
+            watching.note ? h('span', { className: 'xhy-muted' }, watching.note) : null,
+            watching.error ? h('span', { className: 'xhy-err-line' }, watching.error) : null)
+        : null,
       s
         ? h('div', { className: 'xhy-kv4' },
             h('div', null, h('span', null, '累计卖出'), h('b', null, s.soldTotal == null ? '—' : int(s.soldTotal))),
@@ -3270,6 +3329,7 @@ function PlanStage({ topic, onOpenItem }) {
   const [state, setState] = useState({ loading: true, error: '', data: null })
   const [pick, setPick] = useState('A')
   const [copied, setCopied] = useState('')
+  const [handing, setHanding] = useState({ busy: false, note: '', error: '' })
 
   /** 读方案；refresh=true 重新生成 */
   const load = useCallback(async (refresh) => {
@@ -3296,6 +3356,47 @@ function PlanStage({ topic, onOpenItem }) {
   const p = state.data
   if (!p) return state.error ? h('div', { className: 'xhy-err-line' }, state.error) : h('div', { className: 'xhy-empty' }, '生成方案中…（有模型时约 10–30 秒）')
   const cur = p.plans.find((x) => x.key === pick) || p.plans[0]
+
+  /** 选一套方案（清掉上一套的交接结果） */
+  const choosePlan = (key) => {
+    setPick(key)
+    setHanding({ busy: false, note: '', error: '' })
+  }
+
+  /** 把当前方案交给发布插件建商品草稿；不自动发布，图片与分类需在发布插件里补齐确认 */
+  const handoffPlan = async () => {
+    const main = Number(p.price && p.price.main)
+    const p75 = Number(p.price && p.price.p75)
+    if (!cur.title || !cur.desc) {
+      setHanding({ busy: false, note: '', error: '当前方案缺少标题或商品介绍，不能建草稿' })
+      return
+    }
+    if (!Number.isFinite(main) || main <= 0) {
+      setHanding({ busy: false, note: '', error: '当前方案还没有可用的主推价，先等采集到直接竞品价格' })
+      return
+    }
+    const fields = {
+      title: cur.title,
+      desc: cur.desc,
+      images: [],
+      price: main,
+      original_price: Number.isFinite(p75) && p75 > main ? p75 : null,
+      delivery: '无需邮寄',
+      post_price: 0,
+    }
+    setHanding({ busy: true, note: '', error: '' })
+    try {
+      const saved = await deliveryRpc('draftSave', { fields })
+      const id = saved && saved.id ? ` #${saved.id}` : ''
+      setHanding({
+        busy: false,
+        note: `方案 ${cur.key} 已建成发布插件草稿${id}：去「闲鱼自动发货」的「商品」→「草稿」里补图片、确认分类后再发布（这里不会自动发布）。`,
+        error: '',
+      })
+    } catch (err) {
+      setHanding({ busy: false, note: '', error: errText(err) })
+    }
+  }
   return h(React.Fragment, null,
     h('div', { className: 'xhy-pnote' },
       '商品形态：', h('b', null, p.formLabel), `。必答项：${p.must.join(' / ')}。`,
@@ -3305,12 +3406,20 @@ function PlanStage({ topic, onOpenItem }) {
     h('div', { className: 'xhy-row' },
       h('button', { type: 'button', className: 'xhy-btn sm', disabled: state.loading, onClick: () => load(true) }, state.loading ? '生成中…' : '重新生成'),
       h('button', { type: 'button', className: 'xhy-btn sm', onClick: copyMd }, `复制方案 ${cur.key}（Markdown）`),
+      h('button', { type: 'button', className: 'xhy-btn sm primary', disabled: handing.busy, onClick: handoffPlan }, handing.busy ? '建草稿中…' : '交给发布插件建草稿'),
       copied ? h('span', { className: 'xhy-muted' }, copied) : null,
       h('span', { className: 'xhy-grow' }),
       h('span', { className: 'xhy-muted' }, `${p.mode === 'ai' ? 'AI 仿写' : '模板生成'} · ${whenText(p.generatedAt)}`)),
+    handing.note ? h('div', { className: 'xhy-pnote' }, handing.note) : null,
+    handing.error
+      ? h('div', { className: 'xhy-err-line' }, `${handing.error}（可以先把方案 Markdown 复制出来，或到「闲鱼自动发货」里手动新建草稿）`)
+      : null,
+    ((cur.check.missing && cur.check.missing.length) || (cur.check.risks && cur.check.risks.length))
+      ? h('div', { className: 'xhy-muted' }, '当前方案有必答项缺项或风险用语：仍可建草稿，但发布前请在发布插件里补齐核对。')
+      : null,
     state.error ? h('div', { className: 'xhy-err-line' }, state.error) : null,
     h('div', { className: 'xhy-pgrid g3' }, p.plans.map((x) => {
-      const choose = () => setPick(x.key)
+      const choose = () => choosePlan(x.key)
       const ok = x.check.answers.filter((a) => a.ok).length
       return h('div', Object.assign({ key: x.key, className: `xhy-plan${x.key === cur.key ? ' on' : ''}`, onClick: choose, 'aria-pressed': x.key === cur.key }, keyboardActivate(choose)),
         h('div', { className: 'xhy-tagrow' },
@@ -3355,7 +3464,7 @@ function PlanStage({ topic, onOpenItem }) {
                   h('td', { className: 'sm' }, s.hasDetail ? `详情 ${int(s.len)} 字` : '只有标题'))
               })))
           : h('div', { className: 'xhy-pnote' }, '还没有直接竞品样本，先去「采集」「筛选」。'))),
-    h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, '交接给发布插件仍在「逐词方案（旧）」里做：需要成品图片与草稿校验。'))
+    h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, '交给发布插件会按当前方案建一条商品草稿（不含图片与分类）；补图、确认分类并发布由你在「闲鱼自动发货」里完成。'))
 }
 
 /**
@@ -3365,6 +3474,8 @@ function PlanStage({ topic, onOpenItem }) {
 function TrackStage({ topic, onChanged, onOpen }) {
   const [data, setData] = useState({ loading: true, error: '', watches: null, review: null, analysis: null })
   const [form, setForm] = useState(null)
+  const [targetForm, setTargetForm] = useState(null)
+  const [migrating, setMigrating] = useState({ busy: false, note: '', error: '' })
   const [busy, setBusy] = useState('')
 
   /** 规则、复盘、分析三份数据一起拉 */
@@ -3423,6 +3534,68 @@ function TrackStage({ topic, onChanged, onOpen }) {
   const removeRule = async (id) => {
     await rpc('watch.delete', { id }).catch(() => {})
     await load()
+  }
+
+  /** 打开 / 收起盯梢对象表单；卖家默认从分析页卖家列表里选 */
+  const toggleTargetForm = () => {
+    if (targetForm) {
+      setTargetForm(null)
+      return
+    }
+    const sellers = (data.analysis && data.analysis.sellers) || []
+    setTargetForm({ type: sellers.length ? 'seller' : 'item', value: '', error: '' })
+  }
+
+  /** 把商品链接 / 卖家昵称加入当前课题盯梢 */
+  const addTarget = async () => {
+    if (!targetForm || !String(targetForm.value || '').trim()) return
+    setBusy('target')
+    try {
+      await rpc('topics.watchAdd', { id: topic.id, type: targetForm.type, value: targetForm.value })
+      setTargetForm(null)
+      await load()
+      onChanged()
+    } catch (err) {
+      setTargetForm((f) => Object.assign({}, f, { error: errText(err) }))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  /** 把盯梢对象移出当前课题，并刷新它的最近一次采样 */
+  const removeTarget = async (subjectId) => {
+    setBusy(`target:${subjectId}`)
+    try {
+      await rpc('topics.watchRemove', { id: topic.id, subjectId })
+      await load()
+      onChanged()
+    } catch (err) {
+      setData((s) => Object.assign({}, s, { error: errText(err) }))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  /** 把当前课题关键词上的旧逐词规则迁成课题规则；口径没有对应指标的跳过并说明 */
+  const migrateLegacy = async () => {
+    setMigrating({ busy: true, note: '', error: '' })
+    try {
+      const res = await rpc('topics.migrateWatches', { id: topic.id })
+      const removed = Number(res.removed) || 0
+      const added = Number(res.added) || 0
+      const skipped = Array.isArray(res.skipped) ? res.skipped : []
+      let note = ''
+      if (removed > 0 || added > 0) note = `已迁移 ${removed} 条逐词规则（新建 ${added} 条课题规则）`
+      else if (!skipped.length) note = '没有可迁移的逐词规则。'
+      if (skipped.length) {
+        const labels = [...new Set(skipped.map((s) => `${s.label || s.metric}${s.reason ? `：${s.reason}` : ''}`))].join('、')
+        note = `${note ? `${note}；` : ''}跳过 ${skipped.length} 条（${labels}）`
+      }
+      setMigrating({ busy: false, note, error: '' })
+      await load()
+    } catch (err) {
+      setMigrating({ busy: false, note: '', error: errText(err) })
+    }
   }
 
   const { watches: w, review: r, analysis: a } = data
@@ -3484,15 +3657,56 @@ function TrackStage({ topic, onChanged, onOpen }) {
                 w.alerts.slice(0, 3).map((al) => h('div', { key: al.id, className: 'xhy-muted' }, `${whenText(al.firedAt)} ${al.title}`)))
             : null,
           h('div', { className: 'xhy-muted' }, '推送：面板红点 + IM（规则勾选时）'),
-          w.legacyRules ? h('div', { className: 'xhy-muted' }, `另有 ${w.legacyRules} 条逐词规则，在「逐词监控（旧）」里管理。`) : null)),
+          w.legacyRules ? h('div', { className: 'xhy-row' },
+            h('span', { className: 'xhy-muted' }, `另有 ${w.legacyRules} 条逐词规则，在「逐词监控（旧）」里管理。`),
+            h('span', { className: 'xhy-grow' }),
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: migrating.busy, onClick: migrateLegacy }, migrating.busy ? '迁移中…' : '迁成课题规则')) : null,
+          migrating.note ? h('div', { className: 'xhy-muted' }, migrating.note) : null,
+          migrating.error ? h('div', { className: 'xhy-err-line' }, migrating.error) : null)),
       h('div', { className: 'xhy-pcard' },
-        h('div', { className: 'ph' }, h('h3', null, '盯梢对象')),
+        h('div', { className: 'ph' },
+          h('h3', null, '盯梢对象'),
+          h('span', { className: 'xhy-grow' }),
+          h('button', { type: 'button', className: 'xhy-btn sm', onClick: toggleTargetForm }, targetForm ? '取消' : '+ 盯梢')),
         h('div', { className: 'pb', style: { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5 } },
+          targetForm ? h('div', { className: 'xhy-ruleform' },
+            h('select', {
+              'aria-label': '盯梢类型',
+              value: targetForm.type,
+              onChange: (ev) => setTargetForm(Object.assign({}, targetForm, { type: ev.target.value, value: '', error: '' })),
+            },
+              h('option', { value: 'seller' }, '卖家'),
+              h('option', { value: 'item' }, '商品')),
+            targetForm.type === 'seller' && a && a.sellers && a.sellers.length
+              ? h('select', {
+                  'aria-label': '盯梢卖家',
+                  value: targetForm.value,
+                  onChange: (ev) => setTargetForm(Object.assign({}, targetForm, { value: ev.target.value, error: '' })),
+                },
+                  h('option', { value: '' }, '选择卖家'),
+                  a.sellers.map((s) => h('option', { key: s.name, value: s.name }, `${s.name}（${int(s.count)} 件）`)))
+              : h('input', {
+                  'aria-label': targetForm.type === 'seller' ? '卖家昵称' : '商品链接或 ID',
+                  type: 'text',
+                  placeholder: targetForm.type === 'seller' ? '卖家昵称' : '粘贴商品链接或数字 ID',
+                  value: targetForm.value,
+                  onChange: (ev) => setTargetForm(Object.assign({}, targetForm, { value: ev.target.value, error: '' })),
+                }),
+            h('button', { type: 'button', className: 'xhy-btn sm primary', disabled: busy === 'target' || !String(targetForm.value || '').trim(), onClick: addTarget }, '加入'),
+            targetForm.error ? h('span', { className: 'xhy-err-line' }, targetForm.error) : null,
+            h('span', { className: 'xhy-muted' }, targetForm.type === 'seller' ? '盯卖家全部在售' : '盯单个商品')) : null,
           r.watchTargets.length
             ? r.watchTargets.map((t) => h('div', { key: t.subjectId, className: 'xhy-row' },
                 PTag({ children: t.type === 'seller' ? '卖家' : '商品' }),
                 h('span', null, t.name),
-                h('span', { className: 'xhy-muted' }, `想要 ${int(t.wantTotal)} · 价格中位 ${money(t.priceMedian)} · ${dayText(t.day)}`)))
+                h('span', { className: 'xhy-muted' }, `想要 ${int(t.wantTotal)} · 价格中位 ${money(t.priceMedian)} · ${dayText(t.day)}`),
+                h('span', { className: 'xhy-grow' }),
+                h('button', {
+                  type: 'button',
+                  className: 'xhy-btn sm',
+                  disabled: busy === `target:${t.subjectId}`,
+                  onClick: () => removeTarget(t.subjectId),
+                }, '删除')))
             : h('div', { className: 'xhy-muted' }, '这个课题没有盯梢对象（旧版商品 / 卖家对象迁移后挂在「盯梢对象」课题下）。')))),
     h('div', { className: 'xhy-pcard' },
       h('div', { className: 'ph' },
@@ -4532,6 +4746,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         doCopy(content, '已复制整份方案')
       }, [current, doCopy, plan, planEdit, sel])
 
+      /* 旧逐词方案的交接：直接调发布插件的 draftSave，草稿字段名对齐 item_drafts */
       const handoff = useCallback(async () => {
         if (!plan) return
         if (awaitingAssets) {
@@ -4539,8 +4754,9 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           return
         }
         try {
-          const data = await rpc('plan.handoff', { id: sel, draft })
-          showToast((data && data.message) || '已交给发货插件建草稿（发布仍需你确认）')
+          const data = await deliveryRpc('draftSave', { fields: draft })
+          const id = data && data.id ? ` #${data.id}` : ''
+          showToast(`已建成发布插件草稿${id}（补图并确认后由你在发布插件里发布）`)
           loadPlan(sel)
         } catch (err) {
           showToast(`交接失败：${String((err && err.message) || err)}（可先「复制 JSON」手工建草稿）`)
@@ -4742,7 +4958,14 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onOpenSeller: top.analysis ? (name) => pushDrawer({ type: 'seller', name }) : undefined,
           }))
         }
-        return h(AnalysisDrawer, Object.assign({}, common, { view: top, onOpen: pushDrawer }))
+        return h(AnalysisDrawer, Object.assign({}, common, {
+          view: top,
+          onOpen: pushDrawer,
+          onWatchSeller: async (name) => {
+            await rpc('topics.watchAdd', { id: topic.id, type: 'seller', value: name })
+            await afterTopicChanged(topic)
+          },
+        }))
       }
 
       /** 课题级页面 / 旧逐词页面的切换开关（分析、方案、跟踪三个阶段共用） */
