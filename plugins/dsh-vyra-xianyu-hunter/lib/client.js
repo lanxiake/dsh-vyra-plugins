@@ -2084,8 +2084,6 @@ window.__ModuleLoader__.load({
       const [reports, setReports] = useState({})
       const [drill, setDrill] = useState(null)
       const [drawer, setDrawer] = useState(null)
-      const [modal, setModal] = useState(null)
-      const [confirmDel, setConfirmDel] = useState(null)
       const [watch, setWatch] = useState({ loading: false, error: '', rules: [], alerts: [] })
       const [watchForm, setWatchForm] = useState(null)
       const [planState, setPlanState] = useState({ loading: false, error: '', plan: null })
@@ -2139,12 +2137,17 @@ window.__ModuleLoader__.load({
       const [planPick, setPlanPick] = useState(0)
       const [planMore, setPlanMore] = useState({ evidence: false, json: false })
       const [patterns, setPatterns] = useState({ loading: false, error: '', mode: '', note: '', data: null })
-      // AI 拆词预览：{ core, buyer, items:[{word, reason, ok, count, supply, note, source, exists, checked}], busy }
-      const [explodePreview, setExplodePreview] = useState(null) // null=关闭；{url,title,price,want,seller,region}
       const [ovInfo, setOvInfo] = useState({ removed: 0, added: 0 })
       const [itemsSort, setItemsSort] = useState({ key: 'want', dir: 'desc' })
       const [watchSheet, setWatchSheet] = useState(false)
       const [toastMsg, setToastMsg] = useState('')
+      // 商机课题：左栏是课题列表，主区按阶段切换
+      const [topicBoot, setTopicBoot] = useState({ loading: true, error: '', topics: [] })
+      const [selTopic, setSelTopic] = useState('')
+      const [stage, setStage] = useState('')
+      const [intakeOpen, setIntakeOpen] = useState(false)
+      const [itemOpen, setItemOpen] = useState('')
+      const [filterVersion, setFilterVersion] = useState(0)
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
 const [acct, setAcct] = useState({ loading: false, error: '', worker: false, dailyLimit: 50, accounts: [] })
 const [login, setLogin] = useState({ open: false, qr: '', status: 'starting', error: '', nick: '' })
@@ -2273,6 +2276,19 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         }
       }, [])
 
+      /** 读课题列表；保留当前选中，没有就选第一个 */
+      const loadTopics = useCallback(async () => {
+        setTopicBoot((b) => Object.assign({}, b, { loading: true, error: '' }))
+        try {
+          const data = await rpc('topics.list', {})
+          const topics = Array.isArray(data.topics) ? data.topics : []
+          setTopicBoot({ loading: false, error: '', topics })
+          setSelTopic((prev) => (prev && topics.some((t) => t.id === prev) ? prev : (topics[0] && topics[0].id) || ''))
+        } catch (err) {
+          setTopicBoot({ loading: false, error: String((err && err.message) || err), topics: [] })
+        }
+      }, [])
+
       const loadWatches = useCallback(async () => {
         setWatch((w) => Object.assign({}, w, { loading: true }))
         try {
@@ -2361,12 +2377,13 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
 
       useEffect(() => {
         loadSubjects()
+        loadTopics()
         loadWatches()
         loadAccounts()
         rpc('health', {})
           .then((d) => setHealth(d || null))
           .catch(() => setHealth(null))
-      }, [loadSubjects, loadWatches])
+      }, [loadSubjects, loadTopics, loadWatches])
 
       // 账号列表：进账号页时加载一次；登录流程结束后 startLogin 里会再刷
       useEffect(() => {
@@ -2429,15 +2446,15 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       useEffect(() => {
         const onKey = (ev) => {
           if (ev.key !== 'Escape') return
-          if (confirmDel) setConfirmDel(null)
-          else if (modal) setModal(null)
+          if (itemOpen) setItemOpen('')
+          else if (intakeOpen) setIntakeOpen(false)
           else if (drawer) setDrawer(null)
           else if (alertOpen) setAlertOpen(false)
           else if (drill) setDrill(null)
         }
         document.addEventListener('keydown', onKey)
         return () => document.removeEventListener('keydown', onKey)
-      }, [confirmDel, modal, drawer, alertOpen, drill])
+      }, [itemOpen, intakeOpen, drawer, alertOpen, drill])
 
       /* --- 派生数据 --- */
       const subjects = boot.subjects
@@ -2750,6 +2767,39 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         [],
       )
 
+      const topic = useMemo(() => topicBoot.topics.find((t) => t.id === selTopic) || null, [topicBoot.topics, selTopic])
+
+      /** 课题内可切换的研究对象：启用的搜索词 + 盯梢对象（分析 / 方案 / 跟踪沿用旧页面，按对象工作） */
+      const topicSubjectIds = useMemo(() => {
+        if (!topic) return []
+        return [
+          ...(topic.keywords || []).filter((k) => k.enabled !== false && k.subjectId).map((k) => k.subjectId),
+          ...(topic.watchTargets || []).map((w) => w.subjectId),
+        ].filter(Boolean)
+      }, [topic])
+
+      // 换课题：回到它记住的阶段，旧页面切到该课题的第一个对象
+      useEffect(() => {
+        if (!topic) return
+        setStage(topic.stage || suggestStage(topic))
+        setItemOpen('')
+        if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
+      }, [topic && topic.id])
+
+      /** 切阶段：本地立即切，后台记住（软引导，不拦） */
+      const changeStage = useCallback((key) => {
+        setStage(key)
+        if (tab === 'accounts') setTab('research')
+        if (selTopic) rpc('topics.update', { id: selTopic, stage: key }).catch(() => {})
+      }, [selTopic, tab])
+
+      /** 课题建立 / 修改 / 删除后：刷新课题与对象，筛选重新拉取 */
+      const afterTopicChanged = useCallback(async (nextTopic) => {
+        await Promise.all([loadTopics(), loadSubjects()])
+        if (nextTopic && nextTopic.id) setSelTopic(nextTopic.id)
+        setFilterVersion((v) => v + 1)
+      }, [loadTopics, loadSubjects])
+
       const openDrill = useCallback(
         async (metric) => {
           if (!sel) return
@@ -2769,98 +2819,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           }
         },
         [sel, drill],
-      )
-
-      const saveSubject = useCallback(
-        async (form) => {
-          const name = String(form.name || '').trim()
-          if (!name) {
-            showToast('名称不能为空')
-            return
-          }
-          const payload = {
-            name,
-            type: form.type || 'keyword',
-            cadence: form.cadence || 'manual',
-            note: String(form.note || '').trim(),
-          }
-          if (form.id) payload.id = form.id
-          try {
-            const data = await rpc('subjects.upsert', payload)
-            // 长句需求：AI 先拆词+预检，这里先给用户看，不直接建
-            if (data && data.needsConfirm) {
-              setExplodePreview({
-                core: (data.understood && data.understood.core) || name,
-                buyer: (data.understood && data.understood.buyer) || '',
-                items: Array.isArray(data.candidates) ? data.candidates : [],
-                busy: false,
-              })
-              return
-            }
-            // 长句需求会被 AI 拆成多个词，一次建多个对象
-            const created = Array.isArray(data.subjects) ? data.subjects : data.subject ? [data.subject] : []
-            const subject = data.subject || created[0] || payload
-            if (data.exploded) {
-              const names = created.map((s) => s.name + (s.existed ? '(已有)' : '')).join(' / ')
-              showToast(`AI 拆出 ${created.length} 个词：${names}`)
-            } else {
-              showToast(form.id ? '已保存' : '已新增，等第一次采集')
-            }
-            setModal(null)
-            await loadSubjects()
-            if (subject && subject.id) {
-              setSel(subject.id)
-              if (!data.exploded) ensureReport(subject.id, true)
-            }
-          } catch (err) {
-            showToast(`保存失败：${String((err && err.message) || err)}`)
-          }
-        },
-        [ensureReport, loadSubjects, showToast],
-      )
-
-      /** 用户在预览里勾好词后真正创建 */
-      const confirmExplode = useCallback(async () => {
-        const pv = explodePreview
-        if (!pv || pv.busy) return
-        const words = pv.items.filter((it) => it.checked && String(it.word || '').trim()).map((it) => it.word.trim())
-        if (!words.length) {
-          showToast('至少勾选一个词')
-          return
-        }
-        setExplodePreview({ ...pv, busy: true })
-        try {
-          const data = await rpc('subjects.upsert', { name: pv.core, type: 'keyword', confirm: true, words })
-          const created = Array.isArray(data.subjects) ? data.subjects : []
-          const names = created.map((s) => s.name + (s.existed ? '(已有)' : '')).join(' / ')
-          showToast(created.length ? `已建 ${created.length} 个：${names}` : '没有新建（都已在列表里）')
-          setExplodePreview(null)
-          setModal(null)
-          await loadSubjects()
-          if (created[0] && created[0].id) {
-            setSel(created[0].id)
-            ensureReport(created[0].id, true)
-          }
-        } catch (err) {
-          showToast(`创建失败：${String((err && err.message) || err)}`)
-          setExplodePreview((cur) => (cur ? { ...cur, busy: false } : cur))
-        }
-      }, [explodePreview, ensureReport, loadSubjects, showToast])
-
-      const deleteSubject = useCallback(
-        async (subject) => {
-          if (!subject) return
-          try {
-            await rpc('subjects.delete', { id: subject.id })
-            setConfirmDel(null)
-            setDrill(null)
-            showToast('已删除')
-            await loadSubjects()
-          } catch (err) {
-            showToast(`删除失败：${String((err && err.message) || err)}`)
-          }
-        },
-        [loadSubjects, showToast],
       )
 
       const saveWatch = useCallback(
@@ -3211,106 +3169,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       }
 
       /* ==========================================================
-         渲染：左栏
-         ========================================================== */
-
-      function renderRail() {
-        return h(
-          'aside',
-          { className: 'xhy-rail', key: 'rail' },
-          h('div', { className: 'xhy-railhead' },
-            h('div', { className: 'xhy-railtitle' },
-              h('h2', null, `研究对象${subjects.length ? ` · ${subjects.length}` : ''}`),
-              h('button', {
-                type: 'button',
-                className: 'xhy-addbtn',
-                onClick: () => setModal({ mode: 'new', form: { name: '', type: 'keyword', cadence: 'manual', note: '' } }),
-              }, h(IcoPlus, { size: 11 }), '新建')),
-            h('label', { className: 'xhy-search' },
-              h(IcoSearch, null),
-              h('input', {
-                value: filter,
-                placeholder: '筛选对象 / 关键词 / 卖家',
-                'aria-label': '筛选研究对象',
-                onChange: (ev) => setFilter(ev.target.value),
-              }))),
-          h('div', { className: 'xhy-list' },
-            boot.loading && !subjects.length ? h('div', { className: 'xhy-empty' }, '读取对象库…') : null,
-            boot.error ? h('div', { className: 'xhy-err-line', style: { margin: '6px 4px' } }, `对象库读取失败：${boot.error}`) : null,
-            !boot.loading && !boot.error && !subjects.length
-              ? h('div', { className: 'xhy-empty' },
-                  '还没有研究对象',
-                  h('div', { style: { fontSize: '11.5px', marginTop: '4px' } }, '点右上「新建」加一个关键词、商品或卖家'),
-                  h('button', {
-                    type: 'button',
-                    className: 'xhy-btn sm',
-                    style: { marginTop: '9px' },
-                    onClick: () => setModal({ mode: 'new', form: { name: '', type: 'keyword', cadence: 'manual', note: '' } }),
-                  }, '+ 新建'))
-              : null,
-            filtered.length
-              ? filtered.map((s) => {
-                  const rep = reports[s.id] && reports[s.id].report
-                  const st = (rep && rep.opportunity) || {}
-                  const days = rep ? num(rep.days) : null
-                  const alertsN = alertCountOf(s.id)
-                  return h(
-                    'div',
-                    {
-                      key: s.id,
-                      className: `xhy-subject${s.id === sel ? ' active' : ''}`,
-                      role: 'button',
-                      tabIndex: 0,
-                      'aria-pressed': s.id === sel,
-                      onClick: () => pickSubject(s.id),
-                      onKeyDown: (ev) => {
-                        if (ev.key === 'Enter' || ev.key === ' ') {
-                          ev.preventDefault()
-                          pickSubject(s.id)
-                        }
-                      },
-                    },
-                    h('span', { className: 'xhy-sname', title: s.name },
-                      alertsN ? h('span', { className: 'ledot', title: `${alertsN} 条未读告警` }) : null,
-                      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.name || s.id)),
-                    h('span', { className: 'xhy-smeta' },
-                      h(Tag, { type: s.type }),
-                      h('span', null, days === null ? '未采集' : `${days} 天`),
-                      st && num(st.score) !== null
-                        ? h(ScoreMini, { score: st.score, partial: !!st.partial })
-                        : h('span', { className: 'xhy-muted' }, '机会分 —')),
-                    h('span', { className: 'xhy-rowact' },
-                      h('button', {
-                        type: 'button',
-                        title: '编辑',
-                        'aria-label': `编辑 ${s.name}`,
-                        onClick: (ev) => {
-                          ev.stopPropagation()
-                          setModal({
-                            mode: 'edit',
-                            form: { id: s.id, name: s.name || '', type: s.type || 'keyword', cadence: s.cadence || 'manual', note: s.note || '' },
-                          })
-                        },
-                      }, h(IcoEdit, null)),
-                      h('button', {
-                        type: 'button',
-                        className: 'del',
-                        title: '删除',
-                        'aria-label': `删除 ${s.name}`,
-                        onClick: (ev) => {
-                          ev.stopPropagation()
-                          setConfirmDel({ subject: s })
-                        },
-                      }, h(IcoTrash, null))),
-                  )
-                })
-              : !boot.loading && subjects.length
-                ? h('div', { className: 'xhy-empty' }, '没有匹配的对象')
-                : null),
-        )
-      }
-
-      /* ==========================================================
          渲染：主区
          ========================================================== */
 
@@ -3319,8 +3177,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           { key: 'research', label: '调研' },
           { key: 'compare', label: '对比', cnt: cmpPick.length ? String(cmpPick.length) : '' },
           { key: 'insight', label: '洞察', cnt: insights.length ? String(insights.length) : '' },
-          { key: 'plan', label: '出方案' },
-          { key: 'accounts', label: '账号', cnt: acct.accounts.length ? String(acct.accounts.length) : '' },
         ]
         return h(
           'nav',
@@ -3337,14 +3193,62 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         )
       }
 
+      /** 分析 / 决策 / 方案 / 跟踪沿用旧页面：顶部一排词，切换旧页面看的是哪个对象 */
+      function renderKeywordSwitch() {
+        if (topicSubjectIds.length < 2) return null
+        return h('div', { className: 'xhy-ctabs', key: 'kwswitch', style: { padding: '10px 16px 0' } },
+          topicSubjectIds.map((id) => {
+            const s = subjects.find((x) => x.id === id)
+            return h('button', {
+              key: id,
+              type: 'button',
+              className: `xhy-ctab${sel === id ? ' on' : ''}`,
+              onClick: () => pickSubject(id),
+            }, (s && s.name) || id)
+          }))
+      }
+
+      /** 主区：账号管理优先；否则阶段导航 + 当前阶段内容 */
       function renderMain() {
+        if (tab === 'accounts') {
+          return h('main', { className: 'xhy-main', key: 'main' },
+            h('div', { className: 'xhy-row', style: { padding: '12px 16px 0' } },
+              h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setTab('research') }, '← 返回课题')),
+            renderAccounts())
+        }
+        if (!topic) {
+          return h('main', { className: 'xhy-main', key: 'main' },
+            h('div', { className: 'xhy-empty', style: { margin: '40px auto' } },
+              topicBoot.loading ? '读取课题…' : '还没有课题，点左上「新课题」写一句需求'))
+        }
         let body = null
-        if (tab === 'research') body = renderResearch()
-        else if (tab === 'compare') body = renderCompare()
-        else if (tab === 'insight') body = renderInsight()
-        else if (tab === 'accounts') body = renderAccounts()
-        else body = renderPlanTab()
-        return h('main', { className: 'xhy-main', key: 'main' }, renderTabs(), body)
+        if (stage === 'intake') {
+          body = h(IntakeStage, {
+            key: `intake-${topic.id}`,
+            topic,
+            onSaved: (t) => afterTopicChanged(t),
+            onDeleted: () => { setSelTopic(''); afterTopicChanged(null) },
+          })
+        } else if (stage === 'collect') {
+          body = h(CollectStage, { key: `collect-${topic.id}`, topic, onChanged: () => afterTopicChanged(topic) })
+        } else if (stage === 'filter') {
+          body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setItemOpen(it.itemId) })
+        } else if (stage === 'analyze') {
+          body = h(React.Fragment, null, renderKeywordSwitch(), renderTabs(),
+            tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
+        } else if (stage === 'decide') {
+          body = h(React.Fragment, null, renderKeywordSwitch(),
+            h('div', { className: 'xhy-note', key: 'decide-note', style: { margin: '12px 16px 0', borderLeftColor: BRAND } },
+              '决策留档（做 / 观望 / 放弃 + 理由）在第 3 期上线；现在先看下面的洞察与机会分。'),
+            renderInsight())
+        } else if (stage === 'plan') {
+          body = h(React.Fragment, null, renderKeywordSwitch(), renderPlanTab())
+        } else {
+          body = h(React.Fragment, null, renderKeywordSwitch(), renderWatchBlock())
+        }
+        return h('main', { className: 'xhy-main', key: 'main' },
+          h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }),
+          body)
       }
 
       /* ---- 调研 ---- */
@@ -3354,13 +3258,15 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             h('div', { className: 'xhy-shead' },
               h('div', null,
                 h('h1', null, '还没有研究对象'),
-                h('div', { className: 'sub' }, '点左上「新建」加一个关键词、商品或卖家，再跑第一轮采集'))),
+                h('div', { className: 'sub' }, '点左上「新课题」写一句需求，确认搜索词后再跑第一轮采集'))),
             h('div', { className: 'xhy-box' }, h('div', { className: 'xhy-empty' },
-              '对象库是空的。先建一个研究对象——关键词看市场、商品看对手、卖家看铺货节奏。')))
+              '对象库是空的。先建一个课题——关键词看市场、商品看对手、卖家看铺货节奏。',
+              h('div', { style: { marginTop: '9px' } },
+                h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setIntakeOpen(true) }, '+ 新课题')))))
         }
         if (!current) {
           return h('div', { className: 'xhy-panel', key: 'p' },
-            h('div', { className: 'xhy-empty' }, '在左边选一个研究对象'))
+            h('div', { className: 'xhy-empty' }, '在左边选一个课题，或在上方切换搜索词'))
         }
         const rep = currentReport
         const latest = (rep && rep.latest) || {}
@@ -3470,20 +3376,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               h('button', {
                 type: 'button',
                 className: 'xhy-btn',
-                onClick: () => setModal({
-                  mode: 'edit',
-                  form: {
-                    id: current.id,
-                    name: current.name || '',
-                    type: current.type || 'keyword',
-                    cadence: current.cadence || 'manual',
-                    note: current.note || '',
-                  },
-                }),
-              }, '编辑'),
-              h('button', {
-                type: 'button',
-                className: 'xhy-btn',
                 disabled: collecting,
                 title: '真跑一轮采集（会打开浏览器搜索闲鱼，受冷却限制）',
                 onClick: runCollect,
@@ -3547,7 +3439,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           drill ? h(React.Fragment, null, h('div', { className: 'xhy-scrim', onClick: () => setDrill(null) }), renderDrill()) : null,
           renderWatchSheet(),
           renderAddItem(),
-          renderExplodePreview(),
 
           rep
             ? h('div', { className: 'xhy-grid2', key: 'charts' },
@@ -4965,65 +4856,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
          渲染：内嵌问答
          ========================================================== */
 
-      /** AI 拆词预览：候选词 + 供给量 + 勾选 */
-      function renderExplodePreview() {
-        if (!explodePreview) return null
-        const pv = explodePreview
-        const toggle = (idx) => {
-          setExplodePreview((cur) => {
-            if (!cur) return cur
-            const items = cur.items.map((it, i) => (i === idx ? { ...it, checked: !it.checked } : it))
-            return { ...cur, items }
-          })
-        }
-        const setWord = (idx, word) => {
-          setExplodePreview((cur) => {
-            if (!cur) return cur
-            const items = cur.items.map((it, i) => (i === idx ? { ...it, word } : it))
-            return { ...cur, items }
-          })
-        }
-        const checkedCount = pv.items.filter((it) => it.checked && String(it.word || '').trim()).length
-        return h(React.Fragment, null,
-          h('div', { className: 'xhy-scrim', onClick: () => setExplodePreview(null) }),
-          h('div', { className: 'xhy-modal', role: 'dialog', 'aria-label': 'AI 拆词确认', style: { width: 'min(560px,94vw)' } },
-            h('div', { className: 'mhd' },
-              'AI 拆出的搜索词',
-              h('div', { className: 'sub' },
-                `${pv.core}${pv.buyer ? ' · ' + pv.buyer : ''}`,
-                h('div', { style: { marginTop: '4px' } }, '勾选要建的对象；没查到商品的会自动不建议勾。可以直接改词。'))),
-            h('div', { className: 'mbd' },
-              pv.items.map((it, i) =>
-                h('label', { key: i, className: `xhy-cand${it.ok ? '' : ' bad'}` },
-                  h('input', {
-                    type: 'checkbox',
-                    checked: Boolean(it.checked),
-                    disabled: pv.busy,
-                    onChange: () => toggle(i),
-                  }),
-                  h('div', { className: 'body' },
-                    h('input', {
-                      className: 'word',
-                      value: it.word,
-                      disabled: pv.busy,
-                      onChange: (ev) => setWord(i, ev.target.value),
-                    }),
-                    h('div', { className: 'meta' },
-                      it.ok
-                        ? h('span', { className: 'ok' }, `有货 · ${it.count} 条${it.supply ? ` · 供给 ${int(it.supply)}` : ''}${it.source === 'history' ? '（历史）' : ''}`)
-                        : h('span', { className: 'no' }, it.note || '没查到商品'),
-                      it.exists ? h('span', { className: 'have' }, '已在列表') : null),
-                    it.reason ? h('div', { className: 'why' }, it.reason) : null)))),
-            h('div', { className: 'mft' },
-              h('button', { type: 'button', className: 'xhy-btn', disabled: pv.busy, onClick: () => setExplodePreview(null) }, '取消'),
-              h('button', {
-                type: 'button',
-                className: 'xhy-btn primary',
-                disabled: pv.busy || checkedCount === 0,
-                onClick: () => confirmExplode(),
-              }, pv.busy ? '创建中…' : `建立 ${checkedCount} 个对象`))))
-      }
-
       /** 手动添加样本商品的弹窗 */
       function renderAddItem() {
         if (!addItemForm) return null
@@ -5235,23 +5067,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
          渲染：弹窗 / 抽屉 / toast
          ========================================================== */
 
-      function renderModal() {
-        if (!confirmDel) return null
-        const s = confirmDel.subject
-        return h(
-          React.Fragment,
-          null,
-          h('div', { className: 'xhy-scrim', key: 'sc', onClick: () => setConfirmDel(null) }),
-          h('div', { className: 'xhy-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '确认删除', key: 'md' },
-            h('div', { className: 'mhd' },
-              '删除研究对象？',
-              h('div', { className: 'sub' }, `「${s.name}」会被移出列表；已采集的快照不会删除，只是不再显示。`)),
-            h('div', { className: 'mft' },
-              h('button', { type: 'button', className: 'xhy-btn', onClick: () => setConfirmDel(null) }, '取消'),
-              h('button', { type: 'button', className: 'xhy-btn danger', onClick: () => deleteSubject(s) }, '确认删除'))),
-        )
-      }
-
       /* 扫码登录弹窗：二维码 + 状态 + 取消 */
       function renderLoginModal() {
         if (!login.open) return null
@@ -5292,58 +5107,6 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               h('button', { type: 'button', className: 'xhy-btn', onClick: cancelLogin },
                 st === 'error' ? '关闭' : '取消')),
           ),
-        )
-      }
-
-      function renderForm() {
-        if (!modal) return null
-        const form = modal.form
-        const set = (patch) => setModal(Object.assign({}, modal, { form: Object.assign({}, form, patch) }))
-        return h(
-          React.Fragment,
-          null,
-          h('div', { className: 'xhy-scrim', key: 'sc', onClick: () => setModal(null) }),
-          h('div', { className: 'xhy-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '研究对象', key: 'md' },
-            h('div', { className: 'mhd' },
-              modal.mode === 'edit' ? '编辑研究对象' : '新建研究对象',
-              modal.mode === 'new'
-                ? h('div', { className: 'sub' },
-                    '可以输入一个短关键词（如「小红书下载」），也可以直接描述需求（如「能自动回复买家的闲鱼工具」）——后者会由 AI 拆成多个词并分别建对象。')
-                : null),
-            h('div', { className: 'mbd' },
-              h('label', { className: 'xhy-field' },
-                h('label', null, '名称 / 需求描述'),
-                h('input', {
-                  value: form.name,
-                  autoFocus: true,
-                  placeholder: '短词：小红书下载 ｜ 或一句话：能自动回复买家的闲鱼工具',
-                  onChange: (ev) => set({ name: ev.target.value }),
-                  onKeyDown: (ev) => {
-                    if (ev.key === 'Enter') saveSubject(form)
-                  },
-                })),
-              h('label', { className: 'xhy-field' },
-                h('label', null, '类型'),
-                h('select', { value: form.type, onChange: (ev) => set({ type: ev.target.value }) },
-                  h('option', { value: 'keyword' }, '关键词'),
-                  h('option', { value: 'item' }, '商品'),
-                  h('option', { value: 'seller' }, '卖家'))),
-              h('label', { className: 'xhy-field' },
-                h('label', null, '采集方式'),
-                h('select', { value: form.cadence, onChange: (ev) => set({ cadence: ev.target.value }) },
-                  h('option', { value: 'manual' }, '手动（点了才采）'),
-                  h('option', { value: 'daily' }, '每天一次'),
-                  h('option', { value: '6h' }, '每 6 小时'))),
-              h('label', { className: 'xhy-field' },
-                h('label', null, '备注（可选）'),
-                h('input', {
-                  value: form.note,
-                  placeholder: '自己看得懂的说明，比如「对标头部 5 元档」',
-                  onChange: (ev) => set({ note: ev.target.value }),
-                }))),
-            h('div', { className: 'mft' },
-              h('button', { type: 'button', className: 'xhy-btn', onClick: () => setModal(null) }, '取消'),
-              h('button', { type: 'button', className: 'xhy-btn primary', onClick: () => saveSubject(form) }, '保存'))),
         )
       }
 
@@ -5424,14 +5187,40 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           'div',
           { ref: rootRef, className: `xhy-root${compact ? ' compact' : ''}`, 'data-plugin': 'dsh-vyra-xianyu-hunter' },
           renderTop(),
-          h('div', { className: 'xhy-body', key: 'body' }, renderRail(), renderMain(), renderAside()),
-          renderModal(),
-          renderForm(),
+          h('div', { className: 'xhy-body', key: 'body' },
+            h(TopicRail, {
+              key: 'rail',
+              topics: topicBoot.topics,
+              sel: selTopic,
+              loading: topicBoot.loading,
+              error: topicBoot.error,
+              onPick: setSelTopic,
+              onNew: () => setIntakeOpen(true),
+            }),
+            renderMain(),
+            renderAside()),
           renderDrawer(),
+          intakeOpen
+            ? h(IntakeModal, {
+                key: 'intake',
+                onClose: () => setIntakeOpen(false),
+                onCreated: (t) => { setIntakeOpen(false); afterTopicChanged(t) },
+              })
+            : null,
+          itemOpen && topic
+            ? h(ItemDrawer, {
+                key: 'item',
+                topicId: topic.id,
+                itemId: itemOpen,
+                onClose: () => setItemOpen(''),
+                onChanged: () => setFilterVersion((v) => v + 1),
+              })
+            : null,
           renderLoginModal(),
           toastMsg ? h('div', { className: 'xhy-toast', key: 'toast', role: 'status' }, toastMsg) : null,
         ),
         h('style', { key: 'assist-css' }, ASSIST_CSS),
+        h('style', { key: 'topic-css' }, TOPIC_CSS),
         askOpen
           ? renderAsk()
           : h('button', {
