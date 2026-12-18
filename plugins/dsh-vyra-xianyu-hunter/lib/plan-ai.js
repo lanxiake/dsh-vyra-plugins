@@ -17,6 +17,7 @@
 
 import { renderCorpus } from './corpus.js'
 import { titleTokens } from './intent.js'
+import { formPrompt, specOf } from './plan-forms.js'
 
 /** 从标题里取想要数 */
 function wantOf(item) {
@@ -90,8 +91,10 @@ export function pickSamples(items, keyword, topN = 6) {
  *   - 开头直接说怎么买/怎么用，不要先讲价值
  *   - 短句、命令式，别用「省掉…的时间」这类修辞
  *   - 三套的角度必须不同：功能流 / 痛点流 / 价格流
+ *   - 必答项与售后口径随商品形态（form）变，见 plan-forms.js；不传按虚拟资料
  */
-export function buildPlanMessages({ keyword, samples, price, type, corpus }) {
+export function buildPlanMessages({ keyword, samples, price, type, corpus, form = 'resource' }) {
+  const fp = formPrompt(form)
   const system = [
     '你是闲鱼文案写手。我要你**仿写**，不是创作。',
     '',
@@ -109,7 +112,8 @@ export function buildPlanMessages({ keyword, samples, price, type, corpus }) {
     '4. 短句、命令式。写「可以直接拍！需要请直接拍！」而不是「为您省去沟通成本」。',
     '5. 禁用：赋能、闭环、一站式、省掉…的时间、价值主张、解决方案、助力。',
     '6. 也不要写「官方」「永久」「包更新」「保证」这类无法自证的承诺。',
-    '7. 必须回答：怎么买、多久到手、给什么、能不能退。',
+    `7. ${fp.must}`,
+    ...fp.extra.map((line) => `   ${line}`),
     '',
     '【绝对不能抄的东西——这条最容易犯】',
     '8. 样本里的品牌名、竞品名、软件名（阿奇索、鱼小铺、掌柜管家、各大模型名等）',
@@ -169,8 +173,9 @@ export function buildPlanMessages({ keyword, samples, price, type, corpus }) {
   const user = [
     `关键词：${keyword}`,
     `对象类型：${type || 'keyword'}`,
+    `商品形态：${specOf(form).label}`,
     `定价：${priceHint}`,
-    '售后：虚拟内容，发出后不退不换（不可改写成可退）',
+    `售后：${fp.afterSale}`,
     '',
     '======= 素材（从真实样本提取，照着用）=======',
     renderCorpus(corpus),

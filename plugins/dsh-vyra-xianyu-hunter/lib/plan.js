@@ -1,10 +1,15 @@
-// 本文件是纯函数，禁止 IO：不读文件、不写文件、不发网络、不 import 其它 lib。
+// 本文件是纯函数，禁止 IO：不读文件、不写文件、不发网络；只 import 同为纯函数的 plan-forms.js。
 // 责任：把「市场报告 + 手里的包」变成一份可交接的商品方案（标题/定价/正文/素材/合规/草稿）。
 //
 // 三条硬规则：
 // 1. 定价只由价格分位驱动，不写死任何价格（不存在「永远 1.99」这种常量）。
-// 2. 平台红线词一个都不能留在标题与正文里；许可不清的包必须给警告。
+// 2. 平台红线词一个都不能留在标题与正文里；资料 / 软件形态许可不清的包必须给警告。
 // 3. 图片没到位就老实标 awaiting_assets，宁可不让交接，也不让买家看到占位图。
+//
+// 形态（form）：resource / tool 沿用「拍下发网盘 + 不退不换 + 许可校验」；
+// service / other 换成各自的必答项与模板正文，不查许可（见 plan-forms.js）。
+
+import { formOf, specOf, templatePlans } from './plan-forms.js'
 
 /** 闲鱼红线词：出现即违规/高风险，标题与正文都要扫 */
 export const RED_WORDS = Object.freeze(['破解', '无水印', '爬虫', '批量搬运', '多开矩阵', '自动私聊'])
@@ -192,11 +197,15 @@ function composeTitle(name, variants) {
  * 闲鱼上卖得动的标题是「闲鱼自动回复 自动发货 无人值守」这种功能词并列，
  * 或者「4.5元拿…」这种价格锚点，不是形容词堆砌。
  */
-function buildTitles({ provided, name }) {
+function buildTitles({ provided, name, form }) {
+  const goods = form === 'resource' || form === 'tool'
   const generated = [
     composeTitle(name, [' 整理好可直接用 附图文步骤', ' 整理好直接用 附步骤', ' 整理版 附步骤']),
-    composeTitle(name, [' 电脑端可用 双击运行 扫码登录即可', ' 电脑端可用 双击运行', ' 电脑端可用']),
-    composeTitle(name, [' 拍下发网盘 说明写得很细 照着做就行', ' 拍下发网盘 附说明', ' 拍下发网盘']),
+    goods
+      ? composeTitle(name, [' 电脑端可用 双击运行 扫码登录即可', ' 电脑端可用 双击运行', ' 电脑端可用'])
+      : composeTitle(name, [' 拍前可问 说明写得很细', ' 拍前可问 附说明', ' 拍前可问']),
+    // 软件也常走网盘交付，第三个标题与资料共用「拍下发网盘」
+    composeTitle(name, specOf(goods ? 'resource' : form).titleSuffixes),
   ]
 
   const out = []
@@ -222,8 +231,10 @@ function buildTitles({ provided, name }) {
  * 以前的版本写的是「拿到…全套可用文件，省掉自己满网找、试错的时间」
  * 这种营销腔，读起来像 SaaS 官网，跟闲鱼详情页完全不搭。
  */
-function buildDesc({ name, type, keyword, latest, price }) {
+function buildDesc({ name, type, keyword, latest, price, form }) {
   const subjectName = name || keyword || '这份资源'
+  // 服务 / 其他形态不发文件，正文换成该形态的模板（流程、周期、要准备什么、没办成怎么办）
+  if (form !== 'resource' && form !== 'tool') return templatePlans({ name: subjectName, form, price })[0].desc
   const priceText = isNum(price?.entry) ? fmtPrice(price.entry) : isNum(price?.main) ? fmtPrice(price.main) : null
 
   const lines = []
@@ -319,7 +330,8 @@ function buildEvidence(report) {
  * - 有数但图片为空/含占位符 → awaiting_assets：交接按钮必须禁用
  * - 有数且图片齐 → ready（handed_off 由调用方在真正交接后推进，纯函数不自己宣称已交接）
  */
-export function buildPlan({ subject, report, inventory, titles, images } = {}) {
+export function buildPlan({ subject, report, inventory, titles, images, form = 'resource' } = {}) {
+  const shape = formOf(form)
   const latest = report?.latest || null
   const type = subject?.type || (String(subject?.id || '').startsWith('seller-') ? 'seller' : 'keyword')
   const keyword = String(subject?.params?.keyword || subject?.name || '')
@@ -332,8 +344,8 @@ export function buildPlan({ subject, report, inventory, titles, images } = {}) {
   const stripped = RED_WORDS.reduce((text, word) => text.split(word).join(''), rawName)
   const safeName = [...stripped.trim()].length >= 2 ? stripped.trim() : '这份资源'
 
-  const titleList = buildTitles({ provided: titles, name: safeName })
-  const desc = buildDesc({ name: safeName, type, keyword, latest, price })
+  const titleList = buildTitles({ provided: titles, name: safeName, form: shape })
+  const desc = buildDesc({ name: safeName, type, keyword, latest, price, form: shape })
   const media = buildMedia()
 
   const mediaDone = Array.isArray(images)
@@ -342,7 +354,7 @@ export function buildPlan({ subject, report, inventory, titles, images } = {}) {
   const missingAssets = media.filter((_, index) => !mediaDone[index]).map((item) => item.title)
 
   const redlineHits = scanRedline([...titleList, desc, rawName, keyword])
-  const licenseWarning = checkLicense(packages)
+  const licenseWarning = specOf(shape).license ? checkLicense(packages) : null
 
   const status = !latest ? 'drafting' : missingAssets.length ? 'awaiting_assets' : 'ready'
 
@@ -368,6 +380,7 @@ export function buildPlan({ subject, report, inventory, titles, images } = {}) {
   return {
     subjectId: String(subject?.id || report?.subjectId || ''),
     keyword,
+    form: shape,
     evidence: buildEvidence(report),
     titles: titleList,
     price,
@@ -410,16 +423,12 @@ export function validateDraft(plan, existsFn) {
   if (!desc.trim()) issues.push('没有正文：正文为空，无法交接。')
   else {
     // 不再卡「四段式」标题——真实闲鱼详情页不这么分段。
-    // 改查买家下单前必须被告知的四件事，缺哪件就指出来：
-    //   怎么买、多久到手、能不能退、给什么
-    const need = [
-      ['怎么买', /直接拍|可以直接拍|立即购买|拍下/],
-      ['多久到手', /当天|小时|分钟|看到就发|尽快/],
-      ['退换规则', /不退|退换|退款/],
-      ['交付内容', /发你|发交付|网盘|文件|说明/],
-    ]
-    const lost = need.filter(([, re]) => !re.test(desc)).map(([label]) => label)
+    // 改查买家下单前必须被告知的几件事（随形态变，见 plan-forms.js），缺哪件就指出来
+    const spec = specOf(source.form || 'resource')
+    const lost = spec.must.filter((m) => !m.re.test(desc)).map((m) => m.label)
     if (lost.length) issues.push(`正文没说清：${lost.join('、')}。买家下单前一定会问这几件事。`)
+    const formRisks = spec.risky.filter((r) => r.re.test(`${title}\n${desc}`))
+    if (formRisks.length) issues.push(`文案有风险：${formRisks.map((r) => r.label).join('、')}，必须改写。`)
   }
 
   if (!isNum(price) || price <= 0) issues.push('主推价缺失或不大于 0：先补齐价格分位样本再定价。')
