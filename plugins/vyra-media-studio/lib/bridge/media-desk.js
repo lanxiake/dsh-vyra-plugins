@@ -196,3 +196,31 @@ export function dispatchRequest({ draft, account, persona, idea, hooks = [], str
     platform: platform || '',
   }
 }
+
+/**
+ * 作品交给工作台时的写作包。
+ *
+ * 和 `writingPack` 一样是纯文本：用户在工作台新建灵感卡时整段粘进去，
+ * 最后一行的回链标签让 `findItem` 能按标签把成稿找回来。
+ *
+ * @param {{ work: object, profile?: object }} input
+ * @returns {string}
+ */
+export function workPack({ work, profile = {} }) {
+  const lines = [`【主题】${work.topic}`]
+  if (work.title) lines.push(`【标题】${work.title}`)
+  if (profile?.audience) lines.push(`【写给谁】${profile.audience}`)
+  if (work.plan?.angles?.[0]) lines.push(`【切入角度】${work.plan.angles[0]}`)
+  if (work.plan?.outline?.length) {
+    lines.push('', '【大纲】')
+    work.plan.outline.forEach((line, index) => lines.push(`${index + 1}. ${line}`))
+  }
+  if (work.plan?.hooks?.length) {
+    lines.push('', '【开头候选】')
+    for (const hook of work.plan.hooks) lines.push(`- ${hook}`)
+  }
+  if (work.body?.trim()) lines.push('', '【正文】', work.body.trim())
+  if (profile?.redLines?.length) lines.push('', `【红线】${profile.redLines.join('；')}`)
+  lines.push('', `【回链标签】${linkTag(work.id)}`)
+  return lines.join('\n')
+}
