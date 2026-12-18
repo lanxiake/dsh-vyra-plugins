@@ -2725,6 +2725,17 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.9.0 draws the recording toolbar at the selection edge (QQ-style)
+        // and drops the confirm key: mouse-up completes the box.
+        '0.9.0': {
+          publishTimestamp: 1797638400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.8.4 fixes parseSelectLine (escaped regexes were lost, so the box
         // result was never parsed) and accepts both wire formats.
         '0.8.4': {
