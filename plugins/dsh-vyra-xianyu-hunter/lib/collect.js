@@ -182,14 +182,33 @@ function planSubjects(subjects, limit, healthById) {
  * 而插件读的是配置里的 snapshotDir，两处会错开——表现为「搜到了却读不到」。
  */
 function buildArgv(config, keywords, limit) {
+  const out = baseArgv(config)
+  out.push(...keywords, '--limit', String(limit))
+  return [...out, ...accountArgs(config)]
+}
+
+/**
+ * 详情 argv：collectCommand + 前缀 + script + --data-dir + --details id,id,... + 账号池参数。
+ * 和搜索共用账号池、间隔与冷却，避免两条链路各自打满同一个账号。
+ */
+function buildDetailArgv(config, itemIds) {
+  return [...baseArgv(config), '--details', itemIds.join(','), ...accountArgs(config)]
+}
+
+/** 公共前缀：解释器前缀 + 脚本 + --data-dir（必须显式传，原因见 buildArgv 注释） */
+function baseArgv(config) {
   const prefix = Array.isArray(config.collectPrefix) && config.collectPrefix.length
     ? config.collectPrefix.map(String)
     : ['run', '--with', 'goofish-cli', 'python']
   const out = [...prefix, String(config.collectScript)]
   const dataDir = String(config.dataDir || config.snapshotDir || '').trim()
   if (dataDir) out.push('--data-dir', dataDir)
-  out.push(...keywords, '--limit', String(limit))
-  // 账号池参数：不传就沿用 collect.py 的默认值（日限额 50 / 间隔 8-15s / 冷却 30min）
+  return out
+}
+
+/** 账号池参数：不传就沿用 collect.py 的默认值（日限额 50 / 间隔 8-15s / 冷却 30min） */
+function accountArgs(config) {
+  const out = []
   const dailyLimit = toFinite(config.accountDailyLimit)
   if (dailyLimit !== null && dailyLimit >= 1) {
     out.push('--daily-limit', String(Math.floor(dailyLimit)))
@@ -208,8 +227,11 @@ function buildArgv(config, keywords, limit) {
   return out
 }
 
-/** spawn 一次；超时 kill 并把结果结算成 timedOut，不让 close 事件缺失把整轮挂住。 */
-function spawnOnce({ command, argv, cwd, timeoutMs }) {
+/**
+ * spawn 一次；超时 kill 并把结果结算成 timedOut，不让 close 事件缺失把整轮挂住。
+ * onStdout(chunk) 可选：边跑边拿输出（详情进度用），回调抛错不影响子进程。
+ */
+function spawnOnce({ command, argv, cwd, timeoutMs, onStdout }) {
   return new Promise((resolve) => {
     let child
     try {
@@ -247,6 +269,13 @@ function spawnOnce({ command, argv, cwd, timeoutMs }) {
     }, timeoutMs)
     child.stdout?.on('data', (chunk) => {
       stdout += String(chunk)
+      if (typeof onStdout === 'function') {
+        try {
+          onStdout(String(chunk))
+        } catch {
+          /* 进度回调失败忽略 */
+        }
+      }
     })
     child.stderr?.on('data', (chunk) => {
       stderr += String(chunk)
@@ -436,5 +465,81 @@ export async function runCollect({ subjects, config = {}, onProgress } = {}) {
   }
 }
 
+/** 详情单条预算（含同账号随机间隔）；整批超时 = 条数 × 它，且不少于 TIMEOUT_MS */
+export const DETAIL_TIMEOUT_PER_ITEM_MS = 45_000
+
+/** 解析 --details 的输出：[DETAIL] <id> … 记成功，[FAIL] <id> … 记失败 */
+function parseDetailLines(stdout) {
+  const fetched = []
+  const failed = []
+  const lines = []
+  for (const line of String(stdout ?? '').split(/\r?\n/)) {
+    const ok = line.match(/^\s*\[DETAIL\]\s+(\d+)/)
+    const bad = line.match(/^\s*\[FAIL\]\s+(\d+)/)
+    if (ok) {
+      fetched.push(ok[1])
+      lines.push(line.trim())
+    } else if (bad) {
+      failed.push({ itemId: bad[1], reason: line.replace(/^\s*\[FAIL\]\s+\d+\s*/, '').trim() })
+      lines.push(line.trim())
+    } else if (/^\s*\[FAIL\]/.test(line)) {
+      lines.push(line.trim())
+    }
+  }
+  return { fetched, failed, lines }
+}
+
+/**
+ * 抓一批商品详情（collect.py --details）。和 runCollect 共用串行锁：采集器同一时刻只跑一个。
+ * onProgress({ fetched, failed, total }) 每出一行结果回调一次。
+ * 任何失败都不抛（锁被占用除外），由调用方按 error / failed 展示。
+ * @returns {Promise<{requested:number, fetched:string[], failed:Array<{itemId:string,reason:string}>, lines:string[], elapsedMs:number, error:string|null}>}
+ */
+export async function runDetails({ itemIds, config = {}, onProgress } = {}) {
+  if (running) throw new Error('上一轮还没结束')
+  const cfg = config && typeof config === 'object' ? config : {}
+  const ids = [...new Set((Array.isArray(itemIds) ? itemIds : []).map((x) => String(x || '').trim()).filter((x) => /^\d+$/.test(x)))]
+  const startedAt = Date.now()
+  const empty = { requested: ids.length, fetched: [], failed: [], lines: [], elapsedMs: 0, error: null }
+  if (!ids.length) return empty
+  const script = String(cfg.collectScript ?? '').trim()
+  if (!script) return { ...empty, lines: ['[FAIL] config · 没有配置 collectScript，无法抓详情'], error: 'missing_collect_script' }
+
+  const command = String(cfg.collectCommand ?? 'uv') || 'uv'
+  const timeoutMs = Math.max(toFinite(cfg.scanTimeoutMs) ?? TIMEOUT_MS, ids.length * DETAIL_TIMEOUT_PER_ITEM_MS)
+  running = true
+  try {
+    let pending = ''
+    let fetched = 0
+    let failed = 0
+    const outcome = await spawnOnce({
+      command,
+      argv: buildDetailArgv({ ...cfg, collectScript: script }, ids),
+      cwd: dirname(script),
+      timeoutMs,
+      onStdout: (chunk) => {
+        pending += chunk
+        const parts = pending.split(/\r?\n/)
+        pending = parts.pop() ?? ''
+        for (const line of parts) {
+          if (/^\s*\[DETAIL\]/.test(line)) fetched += 1
+          else if (/^\s*\[FAIL\]/.test(line)) failed += 1
+          else continue
+          notifySafely(onProgress, { fetched, failed, total: ids.length })
+        }
+      },
+    })
+    const parsed = parseDetailLines(outcome.stdout)
+    let error = null
+    if (outcome.error === 'spawn_failed') error = `起不了采集进程：${String(outcome.stderr || '').trim().slice(0, 200)}`
+    else if (outcome.timedOut) error = `详情抓取超时（${timeoutMs} ms），已终止`
+    else if (outcome.code !== 0) error = `采集进程退出码 ${outcome.code}`
+    return { requested: ids.length, ...parsed, elapsedMs: Date.now() - startedAt, error }
+  } finally {
+    running = false
+  }
+}
+
 /** 仅供测试：暴露 argv 构造，钉死「必须带 --data-dir」这条约束。 */
 export const buildArgvForTest = buildArgv
+export const buildDetailArgvForTest = buildDetailArgv

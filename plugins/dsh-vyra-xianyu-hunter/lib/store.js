@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, join } from 'node:path'
 
 const FILE_PATTERN = /^snapshots-(\d{4}-\d{2}-\d{2})\.jsonl$/
+const DETAIL_PATTERN = /^details-(\d{4}-\d{2}-\d{2})\.jsonl$/
 const MAX_TITLE_CHARS = 30
 
 function readJson(file, fallback) {
@@ -224,9 +225,9 @@ export function createState({ dataDir }) {
  * 快照：只读 jsonl，按目录签名缓存
  * ------------------------------------------------------------------ */
 
-function signatureOf(dir) {
+function signatureOf(dir, pattern = FILE_PATTERN) {
   try {
-    const files = readdirSync(dir).filter((n) => FILE_PATTERN.test(n)).sort()
+    const files = readdirSync(dir).filter((n) => pattern.test(n)).sort()
     return files
       .map((name) => {
         try {
@@ -321,6 +322,110 @@ export function createSnapshots({ dir }) {
     meta() {
       const data = parse()
       return { dir, files: data.files, days: data.days, missing: Boolean(data.missing) }
+    },
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 商品详情：collect.py --details 写的 details-YYYY-MM-DD.jsonl，同一商品取最近一次
+ * ------------------------------------------------------------------ */
+
+/** 数字字段：空 / 非数字 → null（不补 0，缺就是缺） */
+function numOrNull(value) {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+/**
+ * 详情行 → detail。键名与 collect.py 的 parse_detail 一致，外加 fetchedAt / account。
+ * 这是详情的唯一形状适配点，详情接口字段变化只改 collect.py 与这里。
+ */
+export function normalizeDetail(row) {
+  const r = row && typeof row === 'object' ? row : {}
+  const text = (v) => String(v ?? '')
+  const optText = (v) => (v === null || v === undefined || v === '' ? null : String(v))
+  return {
+    itemId: text(r.itemId ?? r.item_id),
+    title: text(r.title),
+    publishedAt: text(r.publishedAt),
+    browse: numOrNull(r.browse),
+    want: numOrNull(r.want),
+    collect: numOrNull(r.collect),
+    sold: optText(r.sold),
+    soldNum: numOrNull(r.soldNum),
+    rating: optText(r.rating),
+    reviews: numOrNull(r.reviews),
+    sellerNick: text(r.sellerNick),
+    sellerId: text(r.sellerId),
+    sellerItemCount: numOrNull(r.sellerItemCount),
+    sellerSoldTotal: numOrNull(r.sellerSoldTotal),
+    sellerRegisterAt: text(r.sellerRegisterAt),
+    sellerRegDays: numOrNull(r.sellerRegDays),
+    sellerGood: numOrNull(r.sellerGood),
+    sellerBad: numOrNull(r.sellerBad),
+    sellerCredit: text(r.sellerCredit),
+    category: text(r.category),
+    skillName: text(r.skillName),
+    description: text(r.description),
+    status: text(r.status),
+    fetchedAt: text(r._ts ?? r.fetchedAt),
+    account: text(r._account ?? r.account),
+  }
+}
+
+/**
+ * 详情读取器：按目录签名缓存，目录一变就重读。
+ * @returns {{ get(itemId: string): object|null, all(): Map<string, object>, meta(): object }}
+ */
+export function createDetails({ dir }) {
+  let cache = { signature: null, data: null }
+
+  function parse() {
+    const signature = signatureOf(dir, DETAIL_PATTERN)
+    if (signature === null) return { byId: new Map(), files: 0, missing: true }
+    if (cache.signature === signature && cache.data) return cache.data
+    const files = readdirSync(dir).filter((n) => DETAIL_PATTERN.test(n)).sort()
+    const byId = new Map()
+    for (const name of files) {
+      let body = ''
+      try {
+        body = readFileSync(join(dir, name), 'utf8')
+      } catch {
+        continue
+      }
+      for (const line of body.split(/\r?\n/)) {
+        const text = line.trim()
+        if (!text) continue
+        let row
+        try {
+          row = JSON.parse(text)
+        } catch {
+          continue
+        }
+        if (!row || row._kind !== 'detail') continue
+        const detail = normalizeDetail(row)
+        if (!detail.itemId) continue
+        const prev = byId.get(detail.itemId)
+        // 同一商品抓过多次：取最近一次（复查头部商品时浏览、想要会更新）
+        if (!prev || detail.fetchedAt >= prev.fetchedAt) byId.set(detail.itemId, detail)
+      }
+    }
+    const data = { byId, files: files.length, missing: false }
+    cache = { signature, data }
+    return data
+  }
+
+  return {
+    get(itemId) {
+      return parse().byId.get(String(itemId || '')) || null
+    },
+    all() {
+      return parse().byId
+    },
+    meta() {
+      const data = parse()
+      return { dir, files: data.files, count: data.byId.size, missing: Boolean(data.missing) }
     },
   }
 }
