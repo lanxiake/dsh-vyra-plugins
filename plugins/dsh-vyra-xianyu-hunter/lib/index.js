@@ -12,8 +12,11 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { createInventory, createSnapshots, createState } from './store.js'
+import { createDetails, createInventory, createSnapshots, createState } from './store.js'
 import { buildReport, summarizeSnapshot } from './metrics.js'
+import { buildTopicAnalysis, deriveItem } from './analysis.js'
+import { pickDetailTargets } from './details.js'
+import { createTopicJobs } from './topic-jobs.js'
 import { normalizeSubject, metricsFor, subjectDataQuality, TYPES } from './subject.js'
 import { buildPlan, validateDraft } from './plan.js'
 import { pickSamples, buildPatternMessages, parsePatterns } from './writing-patterns.js'
@@ -66,7 +69,12 @@ async function classifyWithCtx(ctx, keyword, items) {
   const { llm, route } = await llmAndRoute(ctx)
   return classifyItems(llm, route, keyword, items)
 }
-import { runCollect, cooldownLeftMs, dueSubjects, cadenceMsOf, healthOf } from './collect.js'
+import { runCollect, runDetails, cooldownLeftMs, dueSubjects, cadenceMsOf, healthOf } from './collect.js'
+
+/** 本地日期 YYYY-MM-DD（与 collect.py 写文件、写 fetchedAt 用的本地时间一致） */
+function localDay(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
 
 export const name = 'dsh-vyra-xianyu-hunter'
 export const inject = ['tools', 'sessionController', 'agents']
@@ -235,6 +243,8 @@ export function apply(ctx, config = {}) {
 
   const state = createState({ dataDir: cfg.dataDir })
   const snaps = createSnapshots({ dir: cfg.snapshotDir })
+  // collect.py --details 和快照写在同一个目录
+  const details = createDetails({ dir: cfg.snapshotDir })
   const inventory = createInventory({ file: cfg.inventoryFile })
   const researchStore = createResearchStore({ dataDir: cfg.dataDir })
 
@@ -528,7 +538,8 @@ export function apply(ctx, config = {}) {
     const counts = { direct: 0, alternative: 0, irrelevant: 0, unjudged: 0 }
     const stats = { byAi: 0, byRule: 0, manual: 0 }
     let detailCount = 0
-    for (const it of topicPool(topic)) {
+    const pool = topicPool(topic)
+    for (const it of pool) {
       const v = lookup(it.itemId)
       counts[v ? v.class : 'unjudged'] += 1
       if (v) {
@@ -545,22 +556,10 @@ export function apply(ctx, config = {}) {
       }
     }
     const dayList = [...daySet].sort()
-    // 课题级机会分：取第一个有快照的启用搜索词（报告口径与旧页面一致）
-    let score = null
-    let scorePartial = false
-    for (const { subject } of topicSubjects(topic)) {
-      try {
-        const rep = reportOf(subject)
-        const opp = rep && rep.opportunity
-        if (opp && Number.isFinite(Number(opp.score))) {
-          score = Number(opp.score)
-          scorePartial = Boolean(opp.partial)
-          break
-        }
-      } catch {
-        /* 单个词算不出分不影响课题摘要 */
-      }
-    }
+    // 课题级机会分：5 维新口径（只读判定缓存，不触发模型）
+    const { score: opp } = analysisOf(topic, pool)
+    const score = opp.score
+    const scorePartial = opp.partial
     return {
       ...topic,
       keywords,
@@ -574,24 +573,99 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  /** 单条商品在课题各词全部快照里的出现记录：每天取第一条（看想要数变化） */
+  /**
+   * 课题内每条商品在各词全部快照里的出现记录：同一天取第一条，按天升序（想要增量、想要历史用）。
+   * @returns {Map<string, Array<{day:string, keyword:string, want:number|null, price:number|null, rank:number|null}>>}
+   */
+  function topicHistories(topic) {
+    const byItem = new Map()
+    for (const { word, subject } of topicSubjects(topic)) {
+      for (const p of payloadsOf(subject)) {
+        const day = String(p.day || '').slice(0, 10)
+        if (!day) continue
+        for (const hit of p.items || []) {
+          const id = String(hit.itemId || hit.item_id || '')
+          if (!id) continue
+          if (!byItem.has(id)) byItem.set(id, new Map())
+          const days = byItem.get(id)
+          if (days.has(day)) continue
+          days.set(day, {
+            day,
+            keyword: word,
+            want: hit.want != null ? Number(hit.want) : parseWantRaw(hit),
+            price: parsePriceRaw(hit.price),
+            rank: hit.rank == null ? null : Number(hit.rank),
+          })
+        }
+      }
+    }
+    return new Map([...byItem].map(([id, days]) => [id, [...days.values()].sort((a, b) => (a.day < b.day ? -1 : 1))]))
+  }
+
+  /** 单条商品的想要历史 */
   function itemHistory(topic, itemId) {
+    return topicHistories(topic).get(itemId) || []
+  }
+
+  /** 课题级每日直接竞品：各词同一天的样本合并去重后，只留判为直接竞品的（环比用） */
+  function topicDays(topic, lookup) {
     const byDay = new Map()
     for (const { word, subject } of topicSubjects(topic)) {
       for (const p of payloadsOf(subject)) {
         const day = String(p.day || '').slice(0, 10)
-        const hit = (p.items || []).find((x) => String(x.itemId || x.item_id || '') === itemId)
-        if (!hit || !day || byDay.has(day)) continue
-        byDay.set(day, {
-          day,
-          keyword: word,
-          want: hit.want != null ? Number(hit.want) : parseWantRaw(hit),
-          price: parsePriceRaw(hit.price),
-          rank: hit.rank == null ? null : Number(hit.rank),
+        if (!day) continue
+        if (!byDay.has(day)) byDay.set(day, [])
+        byDay.get(day).push({
+          word,
+          items: (p.items || []).map((it) => ({ ...it, price: parsePriceRaw(it.price), want: it.want != null ? Number(it.want) : parseWantRaw(it) })),
         })
       }
     }
-    return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1))
+    return [...byDay].map(([day, groups]) => ({
+      day,
+      items: mergeTopicItems(groups).filter((it) => {
+        const v = lookup(it.itemId)
+        return v && v.class === 'direct'
+      }),
+    }))
+  }
+
+  /**
+   * 课题分析（5.4 指标 + 5 维机会分）。只读判定缓存，不触发模型判定；未判定的商品不进任何指标。
+   * @param {object} topic
+   * @param {Array} [pool] 已算好的 topicPool，避免重复读快照
+   */
+  function analysisOf(topic, pool = topicPool(topic)) {
+    const lookup = verdictLookup(topic)
+    const items = pool.map((it) => {
+      const v = lookup(it.itemId)
+      return v ? { ...it, class: v.class, reason: v.reason, judgeMode: v.judgeMode } : { ...it, class: null }
+    })
+    return {
+      topicId: topic.id,
+      intentHash: topic.intentHash,
+      unjudged: items.filter((it) => !it.class).length,
+      ...buildTopicAnalysis({
+        items,
+        keywords: topic.keywords.filter((k) => k.enabled !== false),
+        history: topicHistories(topic),
+        days: topicDays(topic, lookup),
+        now: Date.now(),
+      }),
+    }
+  }
+
+  /** 商品抽屉数据：最新样本 + 详情派生字段 + 想要历史 + 判定记录 */
+  async function itemView(topic, itemId) {
+    const { items } = await judgeTopic(topic)
+    const item = items.find((it) => it.itemId === itemId)
+    if (!item) throw new Error('这个商品不在课题最新的样本里')
+    const v = verdictLookup(topic)(itemId) || {}
+    return {
+      item: { ...item, ...deriveItem(item, Date.now()) },
+      history: itemHistory(topic, itemId),
+      judge: { class: item.class, reason: item.reason, mode: item.judgeMode, auto: v.auto || null },
+    }
   }
 
   /**
@@ -784,13 +858,26 @@ export function apply(ctx, config = {}) {
       rank: Number.isFinite(Number(it.rank)) ? Number(it.rank) : null,
       firstSeen: firstSeen.get(String(it.itemId || it.item_id || '')) || null,
       badge: String(it.badge || '').trim() || null,
-      // 详情页补抓字段（有就展示，没有前端显示未抓详情）
-      summary: String(it.summary || ''),
-      description: String(it.description || ''),
-      category: String(it.category || ''),
-      detailFetched: it.detailFetched === true || it.detail_fetched === true,
+      ...detailFieldsOf(it),
       capturedAt: latest?.capturedAt || '',
     }))
+  }
+
+  /**
+   * 详情字段：优先用 details-*.jsonl 里最近一次的详情；没有时退回旧版采集器写在快照里的正文与分类。
+   * detail 为 null 表示没抓过（前端显示「未抓详情」与「抓取详情」按钮）。
+   */
+  function detailFieldsOf(it) {
+    const detail = details.get(String(it.itemId || it.item_id || ''))
+    return {
+      detail,
+      // 详情接口给的是精确标题；搜索页标题可能被截断
+      ...(detail && detail.title ? { title: detail.title } : {}),
+      summary: String(it.summary || ''),
+      description: String((detail && detail.description) || it.description || ''),
+      category: String((detail && detail.category) || it.category || ''),
+      detailFetched: Boolean(detail) || it.detailFetched === true || it.detail_fetched === true,
+    }
   }
 
   /** "¥1.67" / "1,299" / 1.67 → 1.67；解析不出返回 null */
@@ -828,6 +915,7 @@ export function apply(ctx, config = {}) {
     return {
       collectScript: cfg.collectScript,
       collectCommand: cfg.collectCommand,
+      collectPrefix: cfg.collectPrefix,
       dataDir: cfg.snapshotDir || cfg.dataDir,
       perKeywordLimit: cfg.perKeywordLimit,
       scanTimeoutMs: cfg.scanTimeoutMs,
@@ -862,6 +950,18 @@ export function apply(ctx, config = {}) {
     }
     return result
   }
+
+  /** 课题采集任务：搜索 → 判定 → 详情，后台跑，面板按 jobId 轮询 */
+  const topicJobs = createTopicJobs({
+    search: async (topic) => {
+      const result = await collectRun(topicSubjects(topic).map((x) => x.subject.id))
+      evaluateAll()
+      return result
+    },
+    judge: (topic) => judgeTopic(topic),
+    pickTargets: (_topic, items) => pickDetailTargets(items, (id) => details.get(id), localDay()),
+    fetchDetails: (itemIds, onProgress) => runDetails({ itemIds, config: collectConfig(), onProgress }),
+  })
 
   /** 自动采集：到点的对象各自按 cadence 触发，手动对象不碰。 */
   let autoTimer = null
@@ -1072,13 +1172,36 @@ export function apply(ctx, config = {}) {
         return { removed: true, droppedSubjects: [...drop] }
       }
       case 'topics.collect': {
+        // 立即返回任务快照；进度用 topics.collectStatus 轮询
         const topic = topicOf(body.id)
         if (!topic) throw new Error(`没有课题 ${body.id}`)
-        const ids = topicSubjects(topic).map((x) => x.subject.id)
-        if (!ids.length) throw new Error('这个课题没有启用的搜索词')
-        const result = await collectRun(ids)
-        const ev = evaluateAll()
-        return { ...result, alertsCreated: ev.created }
+        if (!topicSubjects(topic).length) throw new Error('这个课题没有启用的搜索词')
+        const left = cooldownLeftMs(state.files.collect, cfg.scanCooldownMinutes)
+        if (left > 0) throw new Error(`采集冷却中，还需 ${Math.ceil(left / 60000)} 分钟`)
+        return { job: topicJobs.start(topic) }
+      }
+      case 'topics.collectStatus': {
+        // 传 jobId 查指定任务；只传课题 id 时给该课题最近一个任务（重新进入采集页时恢复进度）
+        const job = body.jobId ? topicJobs.get(body.jobId) : topicJobs.latestFor(String(body.id || ''))
+        return { job }
+      }
+      case 'topics.analysis': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        return analysisOf(topic)
+      }
+      case 'topics.fetchDetail': {
+        // 商品抽屉里的「抓取详情」：单条同步抓，返回刷新后的抽屉数据
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const itemId = String(body.itemId || '')
+        if (!/^\d+$/.test(itemId)) throw new Error('商品 ID 不对')
+        const res = await runDetails({ itemIds: [itemId], config: collectConfig() })
+        if (res.error) throw new Error(res.error)
+        if (!res.fetched.length) {
+          throw new Error((res.failed[0] && res.failed[0].reason) || res.lines.join('；') || '详情没抓到')
+        }
+        return itemView(topic, itemId)
       }
       case 'topics.items': {
         const topic = topicOf(body.id)
@@ -1088,16 +1211,7 @@ export function apply(ctx, config = {}) {
       case 'topics.item': {
         const topic = topicOf(body.id)
         if (!topic) throw new Error(`没有课题 ${body.id}`)
-        const itemId = String(body.itemId || '')
-        const { items } = await judgeTopic(topic)
-        const item = items.find((it) => it.itemId === itemId)
-        if (!item) throw new Error('这个商品不在课题最新的样本里')
-        const v = verdictLookup(topic)(itemId) || {}
-        return {
-          item,
-          history: itemHistory(topic, itemId),
-          judge: { class: item.class, reason: item.reason, mode: item.judgeMode, auto: v.auto || null },
-        }
+        return itemView(topic, String(body.itemId || ''))
       }
       case 'topics.judge': {
         // 手动改判；class 为空表示清除改判、恢复自动判定
