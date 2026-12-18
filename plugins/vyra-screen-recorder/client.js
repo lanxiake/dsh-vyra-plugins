@@ -3479,7 +3479,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
     // 构建时由 scripts/build-client.mjs 换成真实版本号，显示在选源框底部。
     // 用来判断浏览器加载的到底是哪一版：改了代码但界面没变时，先看这里。
-    const VSR_VERSION = '0.8.3'
+    const VSR_VERSION = '0.8.4'
 
     const DEFAULT_SETTINGS = {
       dir: '',

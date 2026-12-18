@@ -625,8 +625,10 @@ async function selectRegionNative(preset) {
 /** 解析 "OK rect=x,y,w,h"；取消时 rect 为空。 */
 function parseSelectLine(line) {
   const text = String(line || '')
-  if (!text.startsWith('OK')) throw new Error(text.replace(/^ERRs*/, '') || '框选失败')
-  const match = /rect=([-d]+),([-d]+),(d+),(d+)/.exec(text)
+  if (!text.startsWith('OK')) throw new Error(text.replace(/^ERR\s*/, '') || '框选失败')
+  // 常驻服务输出 "OK rect=x,y,w,h"；一次性脚本输出 "OK x,y,w,h"（没有 rect=
+  // 前缀）。两种都要认——以前这里只认前者，走回退路径时永远解析不出来。
+  const match = /(?:rect=)?(-?\d+),(-?\d+),(\d+),(\d+)/.exec(text)
   if (match === null) return null
   const x = Number(match[1]); const y = Number(match[2]); const w = Number(match[3]); const h = Number(match[4])
   if (!(w > 0 && h > 0)) return null
@@ -2393,6 +2395,7 @@ export const __test = {
   startSession, stopSession, discardSession,
   wgcArgsFor, wgcRecorderPath,
   captureShotFast, startShotServer, stopShotServer,
+  parseSelectLine,
   parseShortcut, formatShortcut, resolveOcrEngine, splitPatchRows, parseEngineRows,
   pickOcrEngine, runOcr, ocrEngines, winrtLanguages, allowedTarget, clipboardDir,
   handleOcr, handleOcrStatus, handleClipboard,

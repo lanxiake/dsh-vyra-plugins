@@ -8,7 +8,7 @@ import { __test } from '../index.js'
 const {
   safeName, normalizeSource, clamp, readFrames, countFrames,
   normalizeSettings, recordingsDir, screenshotsDir,
-  captureShotFast, stopShotServer,
+  captureShotFast, stopShotServer, parseSelectLine,
 } = __test
 
 test('safeName 去掉路径和非法字符', () => {
@@ -240,4 +240,18 @@ test('VSR_NO_WGC=1 时强制走 GDI', () => {
     if (before === undefined) delete process.env.VSR_NO_WGC
     else process.env.VSR_NO_WGC = before
   }
+})
+
+test('parseSelectLine 认常驻服务与一次性脚本两种输出', () => {
+  // 常驻服务：OK rect=x,y,w,h
+  assert.deepEqual(parseSelectLine('OK rect=100,200,300,400'), { x: 100, y: 200, w: 300, h: 400 })
+  // 一次性脚本：OK x,y,w,h（没有 rect= 前缀）
+  assert.deepEqual(parseSelectLine('OK 100,200,300,400'), { x: 100, y: 200, w: 300, h: 400 })
+  // 负坐标（多显示器在左侧）
+  assert.deepEqual(parseSelectLine('OK -1920,0,640,480'), { x: -1920, y: 0, w: 640, h: 480 })
+  // 取消：有 OK 不带坐标
+  assert.equal(parseSelectLine('OK '), null)
+  assert.equal(parseSelectLine('OK rect='), null)
+  // 失败要抛
+  assert.throws(() => parseSelectLine('ERR 找不到窗口'), /找不到窗口/)
 })
