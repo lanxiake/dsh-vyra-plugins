@@ -31,7 +31,7 @@ import { createWriter } from './lib/writer.js'
 import { createDeskSync } from './lib/desk-sync.js'
 import { studioRoutes } from './lib/studio-routes.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
-import { buildToolDefs } from './lib/tool-defs.js'
+import { buildStudioToolDefs } from './lib/studio-tools.js'
 
 /** The plugin name, used for the log prefix and the route tag. */
 export const pluginName = 'media-studio'
@@ -246,7 +246,7 @@ async function start(ctx, config = {}) {
   // throws on read, which aborted this whole `start()` before anything knew.
   const disposers = []
   if (typeof ctx.tools?.register === 'function') {
-    for (const definition of buildToolDefs(service, agentReach, ctx)) {
+    for (const definition of buildStudioToolDefs({ studio, runner })) {
       const dispose = ctx.tools.register(definition)
       if (typeof dispose === 'function') disposers.push(dispose)
     }
