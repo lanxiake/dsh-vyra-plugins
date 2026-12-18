@@ -1,0 +1,55 @@
+{
+  "item_id": "1104106996350",
+  "title": "闲鱼自动发货系统",
+  "description": "闲鱼自动发货系统\n咸鱼自动发货软件，无需鱼小铺，手机安卓和电脑都能用。\n\n[钉子]免费版无隐藏收费，免费!!（不带自动回复）\n\n[火]自动发货不用手动点击，支持多规格发货。\n\n[红旗]手机安卓和电脑都能用，不需本地挂机，操作简单。\n\n[灯泡]内附有保姆级教程+工具，需要的不墨迹，直接拍——直接拍！\n\n[蓝圆]标价即售价，永久使用！\n\n[五角星]虚拟商品发货后不退换＃发布技能来赚钱",
+  "price": "1",
+  "status": "在线",
+  "category": "软件/网站开发",
+  "want_count": 45,
+  "browse_count": 712,
+  "published_at": "2026-11-25 19:51:22",
+  "seller_nick": "小优素材库",
+  "seller_id": "863685686",
+  "seller_item_count": 1112,
+  "seller_reg_days": 2458,
+  "seller_credit": "信用极好",
+  "location": "自贡",
+  "raw": {
+    "data": {
+      "itemDO": {
+        "browseCnt": 712,
+        "wantCnt": 45,
+        "collectCnt": 25,
+        "soldCnt": 0,
+        "GMT_CREATE_DATE_KEY": "2026-11-25 19:51:22"
+      },
+      "sellerDO": {
+        "itemCount": 1112,
+        "hasSoldNumInteger": 19791,
+        "registerTime": 1585174465000,
+        "userRegDay": 2458,
+        "remarkDO": {
+          "sellerGoodRemarkCnt": 494,
+          "sellerBadRemarkCnt": 8
+        }
+      },
+      "skillServiceDO": {
+        "skillName": "软件开发",
+        "itemInfoList": [
+          {
+            "title": "已售",
+            "desc": "20+"
+          },
+          {
+            "title": "好评",
+            "desc": "100%"
+          },
+          {
+            "title": "评价",
+            "desc": "2"
+          }
+        ]
+      }
+    }
+  }
+}

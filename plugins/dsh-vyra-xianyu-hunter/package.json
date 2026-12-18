@@ -32,6 +32,7 @@
     "lib",
     "!lib/ui",
     "collector/collect.py",
+    "collector/goofish_run.py",
     "collector/search_test.py",
     "icon.svg",
     "cordis.patch.yml",
@@ -57,6 +58,6 @@
     }
   },
   "scripts": {
-    "test": "node scripts/build-client.mjs --check && node tests/intent-test.mjs && node tests/intake-test.mjs && node tests/judge-test.mjs && node tests/topics-test.mjs && node tests/topics-rpc-test.mjs && node tests/snapshot-title-test.mjs && node tests/smoke.mjs && node tests/scheduler-test.mjs && node tests/assistant-rpc-test.mjs && node tests/item-overrides-test.mjs && node tests/probe-test.mjs && node tests/relevance-test.mjs && node tests/research-test.mjs && node tests/want-missing-test.mjs"
+    "test": "node scripts/build-client.mjs --check && node tests/intent-test.mjs && node tests/intake-test.mjs && node tests/judge-test.mjs && node tests/topics-test.mjs && node tests/topics-rpc-test.mjs && node tests/snapshot-title-test.mjs && node tests/smoke.mjs && node tests/scheduler-test.mjs && node tests/assistant-rpc-test.mjs && node tests/item-overrides-test.mjs && node tests/probe-test.mjs && node tests/relevance-test.mjs && node tests/research-test.mjs && node tests/want-missing-test.mjs && python tests/collect-details-test.py"
   }
 }

@@ -3,9 +3,10 @@
 每条关键词调一次 goofish-cli 搜索（沿用 ~/.goofish-cli 登录态），
 把结构化结果按天追加到 snapshots 里，供后续算趋势。
 
-可选：对筛出来的高想要商品再补抓一次详情（item get），把完整 description 拿回来。
-搜索结果页只给标题摘要（常见 100-150 字），详情页才有 300-1000 字的分模块介绍。
-写方案时要仿写真实写法，光看摘要学不到东西，所以这个开关默认开。
+采集分两步（第 2 期起）：
+  1. 搜索：每个关键词搜一次，快照写 snapshots-<今天>.jsonl。这一步不做任何相关性判断。
+  2. 详情：Node 侧按课题意图判完类、选好要抓的商品后，用 --details <id,id,...> 再调一次，
+     逐条 item get，解析发布时间、浏览、想要、收藏、已售、卖家档案等，写 details-<今天>.jsonl。
 
 前置条件（插件 README 里也写了）：
   1. 装了 uv
@@ -21,7 +22,7 @@
     uv run --with goofish-cli python collect.py 抖音下载 小红书下载
     uv run --with goofish-cli python collect.py --file keywords.txt --limit 30
     uv run --with goofish-cli python collect.py --data-dir /path/to/data 关键词
-    uv run --with goofish-cli python collect.py --no-detail 关键词     # 只搜不抓详情，快
+    uv run --with goofish-cli python collect.py --details 1104106996350,1023456789  # 只抓详情
     uv run --with goofish-cli python collect.py --account 2221xxxx 关键词   # 固定单账号
     uv run --with goofish-cli python collect.py --gap 10-20 --daily-limit 30 关键词
     uv run --with goofish-cli python collect.py --no-rotate 关键词    # 关掉轮换
@@ -43,10 +44,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SEARCH_SCRIPT = HERE / "search_test.py"
-
-# 每个关键词最多抓几条详情。抓一条要几秒，30 条全抓会把一轮拖到几分钟，
-# 而写方案只需要几条最好的范本，所以只抓想要数最高的前 N 条。
-DETAIL_TOP_N = 6
+# 详情经这个包装脚本调 goofish，和搜索一样带浏览器通道补丁
+GOOFISH_RUN = HERE / "goofish_run.py"
 
 
 def _resolve_data_dir(argv: list[str]) -> Path:
@@ -69,6 +68,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 TODAY = datetime.now().strftime("%Y-%m-%d")
 OUT = DATA_DIR / f"snapshots-{TODAY}.jsonl"
+DETAILS_OUT = DATA_DIR / f"details-{TODAY}.jsonl"
 
 
 def _parse(price: str | None) -> float | None:
@@ -117,18 +117,128 @@ def split_search_title(raw: str | None) -> tuple[str, str]:
     return title, summary
 
 
-def item_detail(item_id: str, timeout: int = 60, cookie_path: str | None = None) -> dict | None:
-    """抓一次商品详情，拿完整 description。
+def _int(value) -> int | None:
+    """宽松转整数：数字 / 数字字符串；「20+」「1.2万+」取下界；转不出返回 None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(万|w|W)?", str(value).replace(",", ""))
+    if not m:
+        return None
+    n = float(m.group(1))
+    if m.group(2):
+        n *= 10000
+    return int(n)
 
-    失败返回 None，不影响主流程——详情只是锦上添花，
-    拿不到就还是用搜索结果的标题摘要。
+
+def _first_int(*values) -> int | None:
+    """依次尝试，返回第一个能转成整数的值。"""
+    for v in values:
+        n = _int(v)
+        if n is not None:
+            return n
+    return None
+
+
+def _dig(obj, *path):
+    """按路径取嵌套字段，任一层缺失返回 None。"""
+    for key in path:
+        if not isinstance(obj, dict):
+            return None
+        obj = obj.get(key)
+    return obj
+
+
+def _ms_to_day(ms) -> str:
+    """毫秒时间戳 → YYYY-MM-DD；读不出返回空串。"""
+    n = _int(ms)
+    if not n or n <= 0:
+        return ""
+    try:
+        return datetime.fromtimestamp(n / 1000).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def parse_ids(text: str) -> list[str]:
+    """「111,222 333」→ ['111', '222', '333']：只留纯数字，去重保序。"""
+    out: list[str] = []
+    for part in re.split(r"[,，\s]+", str(text or "")):
+        p = part.strip()
+        if p.isdigit() and p not in out:
+            out.append(p)
+    return out
+
+
+def parse_detail(j: dict, item_id: str = "") -> dict | None:
+    """goofish item get 的 JSON → 拍平的详情字段（键名与 Node 侧 detail 对齐）。
+
+    顶层字段优先，缺了再去 raw.data 里找；每个字段都可缺，缺的给 None / 空串，
+    只影响依赖它的那个指标。服务类商品的「已售 / 好评 / 评价」在 skillServiceDO.itemInfoList。
     """
-    env = {**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8"}
+    if not isinstance(j, dict):
+        return None
+    data = _dig(j, "raw", "data") or {}
+    item = data.get("itemDO") or {}
+    seller = data.get("sellerDO") or {}
+    skill = data.get("skillServiceDO") or {}
+    info = {
+        str(x.get("title") or ""): str(x.get("desc") or "")
+        for x in (skill.get("itemInfoList") or [])
+        if isinstance(x, dict)
+    }
+    sold = info.get("已售") or None
+    sold_num = _int(sold)
+    if sold is None:
+        n = _int(item.get("soldCnt"))
+        if n:
+            sold, sold_num = str(n), n
+    title = str(j.get("title") or "")
+    desc = str(j.get("description") or "")
+    # 详情正文通常以标题开头，重复部分去掉，只留正文增量
+    if title and desc.startswith(title):
+        desc = desc[len(title):].lstrip()
+    published = str(j.get("published_at") or item.get("GMT_CREATE_DATE_KEY") or "").strip()
+    return {
+        "itemId": str(j.get("item_id") or item_id),
+        "title": title,
+        "publishedAt": published.replace(" ", "T"),
+        "browse": _first_int(j.get("browse_count"), item.get("browseCnt")),
+        "want": _first_int(j.get("want_count"), item.get("wantCnt")),
+        "collect": _int(item.get("collectCnt")),
+        "sold": sold,
+        "soldNum": sold_num,
+        "rating": info.get("好评") or None,
+        "reviews": _int(info.get("评价")),
+        "sellerNick": str(j.get("seller_nick") or ""),
+        "sellerId": str(j.get("seller_id") or ""),
+        "sellerItemCount": _first_int(j.get("seller_item_count"), seller.get("itemCount")),
+        "sellerSoldTotal": _int(seller.get("hasSoldNumInteger")),
+        "sellerRegisterAt": _ms_to_day(seller.get("registerTime")),
+        "sellerRegDays": _first_int(j.get("seller_reg_days"), seller.get("userRegDay")),
+        "sellerGood": _int(_dig(seller, "remarkDO", "sellerGoodRemarkCnt")),
+        "sellerBad": _int(_dig(seller, "remarkDO", "sellerBadRemarkCnt")),
+        "sellerCredit": str(j.get("seller_credit") or ""),
+        "category": str(j.get("category") or ""),
+        "skillName": str(skill.get("skillName") or ""),
+        "description": desc.strip(),
+        "status": str(j.get("status") or ""),
+    }
+
+
+def item_detail(item_id: str, timeout: int = 60, cookie_path: str | None = None) -> tuple[dict | None, str]:
+    """抓一次商品详情。返回 (详情, 错误文本)：成功时错误为空串，失败时详情为 None。
+
+    错误文本带上子进程输出尾部，调用方据此判断是不是风控。
+    """
+    # 与 search_one 一致：不让 goofish 拉起 Chrome 刷 cookie（没装 Chrome 时会直接失败）
+    env = {**os.environ, "NO_COLOR": "1", "PYTHONIOENCODING": "utf-8", "GOOFISH_NO_CHROME_BOOTSTRAP": "1"}
     if cookie_path:
         env["GOOFISH_COOKIES_PATH"] = str(cookie_path)
     try:
         proc = subprocess.run(
-            ["uv", "run", "--with", "goofish-cli", "goofish", "item", "get", str(item_id), "--format", "json"],
+            ["uv", "run", "--with", "goofish-cli", "python", str(GOOFISH_RUN), "item", "get", str(item_id), "--format", "json"],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -137,164 +247,64 @@ def item_detail(item_id: str, timeout: int = 60, cookie_path: str | None = None)
             env=env,
         )
     except subprocess.TimeoutExpired:
-        return None
-    except Exception:  # noqa: BLE001
-        return None
+        return None, f"详情超时（{timeout}s）"
+    except Exception as exc:  # noqa: BLE001
+        return None, f"起不了 goofish：{exc}"
 
     out = (proc.stdout or "").strip()
     start = out.find("{")
     if start < 0:
-        return None
+        return None, (proc.stderr or out or "没有 JSON 输出")[-300:]
     try:
         j = json.loads(out[start:])
     except json.JSONDecodeError:
-        return None
-    if not isinstance(j, dict):
-        return None
-    desc = j.get("description") or ""
-    return {
-        "item_id": str(j.get("item_id") or item_id),
-        "title": str(j.get("title") or ""),
-        "description": str(desc),
-        "category": j.get("category") or "",
-        "seller_nick": j.get("seller_nick") or "",
-        "location": j.get("location") or "",
-        "status": j.get("status") or "",
-    }
+        return None, out[-300:]
+    detail = parse_detail(j, item_id)
+    if not detail:
+        return None, "详情 JSON 结构不对"
+    return detail, ""
 
 
-def _want_of(item: dict) -> int:
-    w = _want(item.get("extra") or "")
-    return w if w is not None else 0
+def run_details(ids: list[str], state: dict, pool: list[dict], rotate: bool,
+                gap: tuple[float, float], daily_limit: int, cooldown_min: int) -> None:
+    """--details 模式：逐条抓详情，追加写 details-<今天>.jsonl。
 
-
-# 平台词：所有商品标题都可能带，不能作为「同类」依据
-_PLATFORM = ("闲鱼", "淘宝", "拼多多", "抖音", "快手", "小红书")
-
-
-def _keyword_cores(keyword: str) -> list[str]:
-    """把关键词拆成判据词元。
-
-    返回两类：
-      - 强判据：去掉平台词后 ≥3 字的（「自动发货」「数据分析」），命中即可判同类
-      - 弱判据：去掉平台词后只剩 2 字的（「闲鱼客服」→「客服」），
-        必须和平台词同时出现才算——因为微博充值商品的正文里一句
-        「不用联系客服」就能命中，单看 2 字词会放进一堆无关商品。
+    每条都按健康度重新挑账号（轮换时），同账号两次请求之间随机等待；
+    命中风控的账号冷却并换下一个账号重试一次。每行输出立即 flush，Node 侧据此显示进度。
     """
-    parts = [p for p in re.split(r"[、，,/\s|]+", keyword) if len(p) >= 2] or [keyword]
-    cores = []
-    for p in parts:
-        core = p
-        for w in _PLATFORM:
-            core = core.replace(w, "")
-        if len(core) >= 3:
-            cores.append(core)
-        if len(p) >= 3:
-            # 原词也保留：标题确实可能写全称
-            cores.append(p)
-    return cores
-
-
-def _weak_cores(keyword: str) -> list[str]:
-    """弱判据：去掉平台词后剩 2 字的词。"""
-    parts = [p for p in re.split(r"[、，,/\s|]+", keyword) if len(p) >= 2] or [keyword]
-    out = []
-    for p in parts:
-        core = p
-        for w in _PLATFORM:
-            core = core.replace(w, "")
-        if len(core) == 2:
-            out.append(core)
-    return out
-
-
-def is_related(title: str, keyword: str) -> bool:
-    """标题是不是真的在卖这个关键词的东西。
-
-    搜「闲鱼客服」会搜出大量微博会员、KFC 券这种高热商品——它们的标题里
-    既没有「闲鱼客服」，也没有「闲鱼」+「客服」同现，只是正文里顺带提过
-    「联系客服」。如果不筛就去抓详情，抓回来的全是无关文案。
-    """
-    t = str(title or "")
-
-    # 强判据：命中即可
-    for term in _keyword_cores(keyword):
-        if term in t:
-            return True
-
-    # 弱判据：2 字核心词必须出现在标题**前段**（商品名位置）+ 平台词同现。
-    #
-    # 为什么限定前段：微博充值商品的标题是
-    #   「【直充秒到】新浪微博vip会员月卡30天 微博会员…填微博昵称充值！」
-    # 正文里那句「不用联系客服」说的恰恰是「不用找卖家客服」，
-    # 跟「闲鱼客服工具」意思相反。只看「含客服」会把整页无关商品放进来。
-    # 商品名通常写在最前面，所以用前 15 字判断。
-    weak = _weak_cores(keyword)
-    if weak:
-        head = t[:15]
-        has_platform = any(w in t for w in _PLATFORM)
-        has_weak = any(w in head for w in weak)
-        if has_platform and has_weak:
-            return True
-
-    return False
-
-
-def enrich_details(payload: dict, keyword: str = "", top_n: int = DETAIL_TOP_N,
-                   cookie_path: str | None = None) -> dict:
-    """给「相关且想要数高」的前 N 条补上详情 description。
-
-    先按 is_related 筛掉无关商品，再按想要数排序——
-    否则抓回来的是微博充值、KFC 券那种 600 字的无关长文，学了反而有害。
-
-    cookie_path 与搜索用同一个账号，保持会话一致（换账号抓详情会让
-    同一轮采集在平台侧呈现成「两个账号交替访问同一批商品」，更像机器）。
-    """
-    items = payload.get("items") or []
-    if not items:
-        return {"fetched": 0, "failed": 0, "skipped": 0}
-
-    pool = [i for i in items if i.get("item_id")]
-    related = [i for i in pool if is_related(i.get("title") or "", keyword)]
-    skipped = len(pool) - len(related)
-    # 同类商品太少时退回全部，避免抓不到详情
-    use = related if len(related) >= 2 else pool
-
-    ranked = sorted(
-        use,
-        key=lambda i: (_want_of(i), len(str(i.get("title") or ""))),
-        reverse=True,
-    )[:top_n]
-
-    fetched = failed = 0
-    for it in ranked:
-        d = item_detail(it["item_id"], cookie_path=cookie_path)
-        if not d or not d["description"]:
-            failed += 1
-            continue
-        # 详情 description 开头内嵌了标题（titleDescSeparate=false），
-        # 用详情接口返回的精确标题把标题和正文拆开，去掉开头重复的标题。
-        title = str(d.get("title") or "").strip()
-        desc = d["description"]
-        if title:
-            old_summary = str(it.get("summary") or "").strip()
-            combined = " ".join(x for x in (str(it.get("title") or "").strip(), old_summary) if x)
-            it["title"] = title
-            if combined.startswith(title):
-                rest = combined[len(title):].strip()
-                if rest:
-                    it["summary"] = rest
-        else:
-            title = str(it.get("title") or "")
-        if title and desc.startswith(title):
-            desc = desc[len(title):].lstrip()
-        it["description"] = desc.strip()
-        it["category"] = d["category"]
-        it["detail_fetched"] = True
-        fetched += 1
-
-    payload["items"] = items
-    return {"fetched": fetched, "failed": failed, "skipped": skipped}
+    if not ids:
+        print("[FAIL] --details 没有给出商品 ID", flush=True)
+        return
+    with DETAILS_OUT.open("a", encoding="utf-8") as fh:
+        for item_id in ids:
+            acct = _next_account(state, daily_limit) if rotate else pool[0]
+            if acct is None:
+                print(f"[FAIL] {item_id} · 没有可用账号（全部冷却中或日限额用完）", flush=True)
+                continue
+            _wait_account_gap(state, acct["unb"], gap[0], gap[1])
+            detail, err = item_detail(item_id, cookie_path=acct["cookie"])
+            risk = detail is None and _is_risk_control(err)
+            _mark(state, acct["unb"], detail is not None, cooldown_min if risk else 0)
+            _save_account_state(state)
+            if detail is None and risk and rotate:
+                alt = _next_account(state, daily_limit, exclude={acct["unb"]})
+                if alt is not None:
+                    _wait_account_gap(state, alt["unb"], gap[0], gap[1])
+                    detail, err = item_detail(item_id, cookie_path=alt["cookie"])
+                    risk2 = detail is None and _is_risk_control(err)
+                    _mark(state, alt["unb"], detail is not None, cooldown_min if risk2 else 0)
+                    _save_account_state(state)
+                    if detail is not None:
+                        acct = alt
+            if detail is None:
+                print(f"[FAIL] {item_id} @ {acct['unb']}：{(err or '详情为空')[:160]}", flush=True)
+                continue
+            row = {"_kind": "detail", "_ts": datetime.now().isoformat(timespec="seconds"),
+                   "_account": acct["unb"], **detail}
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.flush()
+            print(f"[DETAIL] {item_id} @ {acct['unb']} | 浏览 {detail['browse']} | 想要 {detail['want']} "
+                  f"| 发布 {detail['publishedAt'] or '—'}", flush=True)
 
 
 def search_one(keyword: str, limit: int = 30, timeout: int = 240, cookie_path: str | None = None) -> dict:
@@ -517,15 +527,11 @@ def main() -> None:
         limit = int(args[i + 1])
         del args[i : i + 2]
 
-    # 详情抓取默认开；--no-detail 关掉（只要快照趋势时用，搜一轮 8 秒）
-    want_detail = True
-    if "--no-detail" in args:
-        args.remove("--no-detail")
-        want_detail = False
-    top_n = DETAIL_TOP_N
-    if "--detail-top" in args:
-        i = args.index("--detail-top")
-        top_n = int(args[i + 1])
+    # --details <id,id,...>：只抓详情，不搜索
+    detail_ids: list[str] | None = None
+    if "--details" in args:
+        i = args.index("--details")
+        detail_ids = parse_ids(args[i + 1] if i + 1 < len(args) else "")
         del args[i : i + 2]
 
     # 多账号轮换参数
@@ -585,6 +591,11 @@ def main() -> None:
     print(f"[pool] {len(pool)} 个可用账号：{', '.join(a['unb'] for a in pool)}"
           f"{'（轮换）' if rotate else '（固定）'}", file=sys.stderr)
 
+    if detail_ids is not None:
+        run_details(detail_ids, state, pool, rotate, (gap_min, gap_max), daily_limit, cooldown_min)
+        print(f"\n落盘：{DETAILS_OUT}")
+        return
+
     rows = []
     with OUT.open("a", encoding="utf-8") as fh:
         for kw in keywords:
@@ -630,18 +641,10 @@ def main() -> None:
             _save_account_state(state)
 
             # 搜索接口的 title 是「标题 + 简介摘要」拼在一起的，入库前先拆开。
-            # 之后 enrich_details 抓到详情会用详情接口的精确标题覆盖 title。
             for it in payload.get("items") or []:
                 title, summary = split_search_title(it.get("title"))
                 it["title"] = title
                 it["summary"] = summary
-
-            detail_note = ""
-            if want_detail:
-                d = enrich_details(payload, kw, top_n, cookie_path=acct["cookie"])
-                detail_note = f" | 详情 {d['fetched']} 条"
-                if d["failed"]:
-                    detail_note += f"（{d['failed']} 条失败）"
 
             fh.write(json.dumps({"_kind": "search", "_account": acct["unb"], **payload},
                                 ensure_ascii=False) + "\n")
@@ -651,7 +654,7 @@ def main() -> None:
             print(
                 f"[OK] {row['keyword']:<12} @ {acct['unb']:<14} 匹配 {row['match_count']} | "
                 f"取样 {row['sampled']} | 价 {row['price_min']}-{row['price_max']} "
-                f"中位 {row['price_median']} | 想要 {row['want_total']} | {row['elapsed_s']}s{detail_note}"
+                f"中位 {row['price_median']} | 想要 {row['want_total']} | {row['elapsed_s']}s"
             )
 
     print(f"\n落盘：{OUT}")
