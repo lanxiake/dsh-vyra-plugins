@@ -110,8 +110,10 @@ const DEFAULT_SETTINGS = {
   // outputFps 把镜头运动补到 30——画面里的镜头是顺的，底层内容跟着采集率走。
   fps: 24,
   outputFps: 30,
-  quality: 65,
-  maxEdge: 1920,
+  // 录屏清晰度：JPEG 质量与最长边。以前 65 / 1920 在 2K 屏上会被压到 1080p
+  // 再叠一层低质量压缩，字会发虚。默认提到 88 / 2560（4K 屏 3840 也照原样采）。
+  quality: 88,
+  maxEdge: 2560,
   maxSeconds: 3600,
   includeSystemAudio: true,
   includeMic: true,
@@ -211,8 +213,17 @@ function normalizeSettings(raw) {
     format: value.format === 'webm' ? 'webm' : 'mp4',
     fps: clamp(value.fps, 4, MAX_FPS, DEFAULT_SETTINGS.fps),
     outputFps: clamp(value.outputFps, 4, MAX_FPS, DEFAULT_SETTINGS.outputFps),
-    quality: clamp(value.quality, 40, 90, DEFAULT_SETTINGS.quality),
-    maxEdge: clamp(value.maxEdge, 320, 2560, DEFAULT_SETTINGS.maxEdge),
+    // 老设置里如果还是旧的默认值（65 / 1920），一次性抬到清晰度更高的默认值；
+    // 用户自己调过的不动（只要不是恰好等于旧默认）。
+    quality: clamp(
+      value.quality === 65 && value.qualityTier !== 2 ? 88 : value.quality,
+      40, 92, DEFAULT_SETTINGS.quality,
+    ),
+    maxEdge: clamp(
+      value.maxEdge === 1920 && value.qualityTier !== 2 ? 2560 : value.maxEdge,
+      320, 3840, DEFAULT_SETTINGS.maxEdge,
+    ),
+    qualityTier: 2,
     maxSeconds: clamp(value.maxSeconds, 10, MAX_SECONDS, DEFAULT_SETTINGS.maxSeconds),
     includeSystemAudio: value.includeSystemAudio !== false,
     includeMic: value.includeMic !== false,

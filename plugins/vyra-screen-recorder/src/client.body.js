@@ -109,8 +109,8 @@ window.__ModuleLoader__.load({
       format: 'mp4',
       fps: 24,
       outputFps: 30,
-      quality: 65,
-      maxEdge: 1920,
+      quality: 88,
+      maxEdge: 2560,
       maxSeconds: 3600,
       includeSystemAudio: true,
       includeMic: true,
@@ -974,7 +974,7 @@ window.__ModuleLoader__.load({
 
     // -------------------------------------------------------------- encoding
     function pickVideoCodec(width, height, fps, format) {
-      const bitrate = Math.min(8000000, Math.max(1500000, Math.round(width * height * fps * 0.1)))
+      const bitrate = Math.min(16000000, Math.max(3000000, Math.round(width * height * fps * 0.18)))
       return (async () => {
         if (typeof VideoEncoder === 'undefined') throw new Error(L('当前环境不支持 WebCodecs', 'WebCodecs unavailable'))
         if (format === 'mp4') {
@@ -2417,13 +2417,13 @@ window.__ModuleLoader__.load({
             }, ...[24, 30].map(value => h('option', { key: value, value: String(value) }, value + ' fps'))),
               L('开效果时镜头按这个帧率出片；采集跟不上会自动沿用上一帧。', 'Used when effects are on; the last captured frame is reused if capture is slower.')),
             field(L('JPEG 质量', 'JPEG quality'), h('input', {
-              className: 'vsr-input', type: 'number', min: 40, max: 90, value: draft.quality,
+              className: 'vsr-input', type: 'number', min: 40, max: 92, value: draft.quality,
               onChange: event => setDraft({ ...draft, quality: Number(event.target.value) }),
             })),
             field(L('长边上限', 'Max edge'), h('select', {
               className: 'vsr-select', value: String(draft.maxEdge),
               onChange: event => setDraft({ ...draft, maxEdge: Number(event.target.value) }),
-            }, ...[1280, 1920, 2560].map(value => h('option', { key: value, value: String(value) }, String(value))))),
+            }, ...[1280, 1920, 2560, 3840].map(value => h('option', { key: value, value: String(value) }, String(value))))),
             field(L('最长时长', 'Max duration'), h('select', {
               className: 'vsr-select', value: String(draft.maxSeconds),
               onChange: event => setDraft({ ...draft, maxSeconds: Number(event.target.value) }),
@@ -3154,7 +3154,10 @@ window.__ModuleLoader__.load({
         if (event.button !== 0 || textInput) return
         const point = localPoint(event)
         // 优先用这一下自己算出来的部位：鼠标从别处移进来立刻按下时 hover 还没跟上。
-        const zone = (phase === 'select' ? '' : hover) || hitSelection(point, selRef.current)
+        let zone = (phase === 'select' ? '' : hover) || hitSelection(point, selRef.current)
+        // 标注阶段点选区内部必须是落笔，不能当成「移动选区」——截图编辑器里
+        // 选区通常就是整张图，之前的写法导致按下就被吃掉，画不出矩形/文字。
+        if (phase === 'annotate' && zone === 'move') zone = ''
         // 点在把手、边或选区内部：缩放 / 移动选区。标注阶段的笔只在选区内部落笔，
         // 所以两种操作不会抢同一个点位。
         if (zone !== '') {
@@ -3189,7 +3192,11 @@ window.__ModuleLoader__.load({
         const point = localPoint(event)
         const drag = dragRef.current
         if (!drag) {
-          const zone = hitSelection(point, selRef.current)
+          let zone = hitSelection(point, selRef.current)
+          // 标注阶段选区一般就是整张图：里面全算「移动选区」的话就永远画不出
+          // 东西（按下就被当成拖动选区吃掉了）。标注阶段只有边/角能拖，里面
+          // 一律落笔。
+          if (phase === 'annotate' && zone === 'move') zone = ''
           if (zone !== hover) setHover(zone)
           return
         }
@@ -3577,6 +3584,16 @@ window.__ModuleLoader__.load({
       const sizeLabel = sel
         ? Math.max(0, Math.round(sel.w * imageW / disp.w)) + ' × ' + Math.max(0, Math.round(sel.h * imageH / disp.h))
         : ''
+      // 工具条贴着图片下沿（下面放不下就翻到上沿），和 QQ 一样紧挨着选区，
+      // 不再固定贴在窗口底部 —— 图片缩到窗口中间时那会离得很远。
+      const viewW = typeof window !== 'undefined' ? window.innerWidth : 1280
+      const viewH = typeof window !== 'undefined' ? window.innerHeight : 800
+      const imageLeft = Math.max(0, (viewW - disp.w) / 2)
+      const imageTop = Math.max(0, (viewH - disp.h) / 2)
+      const barHeight = 56
+      const belowTop = imageTop + disp.h + 10
+      const barTop = belowTop + barHeight <= viewH ? belowTop : Math.max(8, imageTop - barHeight - 10)
+      const barStyle = { left: Math.round(imageLeft), top: Math.round(barTop), bottom: 'auto', transform: 'none' }
       return h('div', { className: 'vsr-overlay vsr-overlay-shot vsr-overlay-capture' },
         h('div', { className: 'vsr-shot-stage' },
           h('div', {
@@ -3606,7 +3623,7 @@ window.__ModuleLoader__.load({
           h('span', null, isRegion ? S.regionHint : S.shotHint),
           sizeLabel ? h('span', { className: 'vsr-shot-size' }, sizeLabel) : null,
           ),
-        phase === 'annotate' && !isRegion ? h('div', { className: 'vsr-toolbar-floating' },
+        phase === 'annotate' && !isRegion ? h('div', { className: 'vsr-toolbar-floating', style: barStyle },
           h('div', { className: 'vsr-toolgroup' },
             ...[['pen', '✎', S.pen], ['rect', '▭', S.rect], ['ellipse', '◯', S.ellipse], ['arrow', '↗', S.arrow], ['text', 'T', S.text], ['mosaic', '▦', S.mosaic]].map(([key, glyph, label]) =>
               h('div', { key, className: 'vsr-tip-host' },
@@ -3672,7 +3689,7 @@ window.__ModuleLoader__.load({
             h('div', { className: 'vsr-tip-host' },
               h('button', { type: 'button', className: 'vsr-btn-primary', onClick: confirmCurrent }, S.useShot),
               h(Tip, { label: S.useShot })))) : null,
-        phase === 'select' ? h('div', { className: 'vsr-toolbar-floating' },
+        phase === 'select' ? h('div', { className: 'vsr-toolbar-floating', style: barStyle },
           h('div', { className: 'vsr-toolgroup' },
             h('button', { type: 'button', className: 'vsr-btn-text', onClick: closeShot }, S.cancel),
             sel ? h('button', { type: 'button', className: 'vsr-btn-text', onClick: reselect }, S.reselect) : null,
@@ -3928,7 +3945,7 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 /* 截图 / 框选浮层：底图铺满整个窗口，所以浮层本身不能有遮罩和模糊，
    否则用户框到的颜色和最后截出来的颜色对不上。 */
 .vsr-overlay-capture { background: #000; backdrop-filter: none; overflow: hidden; }
-.vsr-overlay-capture .vsr-shot-stage { position: absolute; inset: 0; display: block; }
+.vsr-overlay-capture .vsr-shot-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .vsr-modal { width: 420px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #1f2329); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.38); overflow: hidden; }
 .vsr-modal-narrow { width: 360px; }
 .vsr-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; font-size: 14px; }
