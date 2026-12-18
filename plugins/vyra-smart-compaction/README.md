@@ -1,155 +1,160 @@
-# dsh-smart-compaction
+# dsh-vyra-smart-compaction
 
-Tiered, agent-decided context compaction for DeepSeek Harness.
+**简体中文** · [English](README.en.md)
+
+为 DeepSeek Harness 提供分层、由智能体决定的上下文压缩：先感知上下文压力，在安全范围内确定性地预剪枝可重新获取的工具结果，超过阈值时再提示模型调用压缩工具，或用 `/smart-compact` 主动压缩历史。
+
+## 安装
 
 ```sh
 dsh plugin --profile web add dsh-vyra-smart-compaction
+# DSH Desktop
+dsh plugin --profile desktop add dsh-vyra-smart-compaction
 ```
 
+安装后重启 DSH 并刷新页面。插件以宿主级行 `smart-compaction`（`dsh-vyra-smart-compaction`）挂载，对所有 Agent 和 Agent 预设生效，不额外挂载第二套压缩后端：具体到每个 Agent，通过其预设自己的 compaction 服务执行，未提供时回退到宿主的 `compaction` 服务。
 
-The design is ported from the **lumii** agent runtime's `compact/` subsystem
-(reverse-engineered in `docs/analysis/lumii-compaction-analysis.md`) and mapped
-onto this harness's own services, so nothing is rebuilt that the harness already
-owns: `@deepseek-ai/dsh-compaction-basic` keeps the summary, the retention
-policy, the log-recorded transaction bracket and overflow recovery.
+更新与卸载：
 
-## What it adds
+```sh
+dsh plugin --profile web update dsh-vyra-smart-compaction
+dsh plugin --profile web remove dsh-vyra-smart-compaction
+```
 
-| Layer | What it does | Cost |
+## 它解决什么
+
+- **便宜的剪枝先做**：重复的工具结果和过长的可重新获取结果，不需要调用模型就能省下大量 token。
+- **不破坏前缀缓存**：每轮只在压力进入剪枝段且预计回收量达到门槛时才提交；提交后进入 re-arm 跑道，避免反复改写。
+- **智能体有决策依据**：`context_report` 告诉模型当前压力、各阈值、可回收量、token 分布和最大条目；`compact_context` 由模型决定何时压缩以及保留多少最近轮次。
+- **不阻塞轮次**：确定性预剪枝只发生在步骤前/命令/工具路径中，出错只记录警告并继续，不会让对话失败。
+
+## 压力分档
+
+每次测量基于会话的 `tokenMeter`，可用窗口 = 上下文窗口 − 预留输出 tokens（下限 1000）；上下文窗口优先取 `tokenMeter.contextPressure(session).contextWindow`，缺失时用 `defaultContextWindow`。压力比例 = 当前 tokens / 可用窗口：
+
+| 档位 | 条件 | 含义 |
 |---|---|---|
-| Pressure ladder | Measures the session once per step with the singleton `ctx.tokenMeter` and classifies pressure against three ratios. | one `measure()` per step (O(surface)) |
-| Deterministic prune | Inside the prune band, collapses duplicate tool results and replaces an oversized old result with a small clue-preserving micro-summary. Never touches user/assistant text, the newest `protectLastN` nodes, or tools whose output is not re-obtainable. | no model call |
-| Reclaim gate + re-arm runway | A pass that would free less than `pruneMinReclaimTokens` is abandoned before writing; after a committed pass nothing is re-scanned until pressure climbs past `after + max(reclaimed, triggerTokens, minReclaim)`. | avoids prefix-invalidating churn |
-| `context_report` tool | Tokens vs the usable window, the next threshold, what pruning could still free, the largest history items, and a recommendation. | one tool call, no model request |
-| `compact_context` tool | The **agent decides**: it picks the span, how many recent turns stay verbatim, and when. Returns before/after tokens. | one summarization request |
-| `/smart-compact` command | The same reduction on demand, human-initiated. | one summarization request |
-| Pressure line | One runtime-context line once pressure leaves the calm band. | ~20 tokens, only when relevant |
-| Composer chip | A live `Context 74.2% · trigger` chip; hidden while calm. | one poll every 5 s |
+| `calm` | `< pruneRatio` | 低于剪枝带，不做任何动作 |
+| `prune` | `≥ pruneRatio` 且 `< triggerRatio` | 确定性剪枝带；满足回收门槛时自动提交剪枝 |
+| `trigger` | `≥ triggerRatio` 且 `< emergencyRatio` | 建议模型调用 `compact_context`，默认低于宿主自动压缩的 0.80 触发线 |
+| `emergency` | `≥ emergencyRatio` | 立即调用 `compact_context`，再读大结果可能溢出请求 |
 
-## Why the shape is this
+## 配置
 
-- **Deterministic first, model second.** A summary call costs a full auxiliary
-  request; dedup and micro-summaries cost nothing and often free enough that no
-  summary is needed at all.
-- **A reclaim gate, not just a trigger.** Rewriting a surface node invalidates
-  the provider's warm prefix, so a marginal pass costs more in cache misses than
-  it frees. Both the gate and the re-arm runway exist for that one reason.
-- **The log stays the truth.** Every replacement is a new `tool/result` with
-  `surfaceOp: replace` citing the node it shadows (`sourceEventSeqs`), preceded by
-  a `compaction/prune` shadow-price record. The original text is still in the
-  append-only log, and replay reproduces the same surface.
-- **The model decides with facts.** `context_report` exists because a model
-  cannot choose to compact something it cannot see. The tool descriptions state
-  the trigger and the effect; the numbers come from the same resolved config the
-  ladder uses.
+在 `cordis.patch.yml` 的 `smart-compaction` 行 `config` 中覆盖以下字段；未写的字段使用代码默认值。未知键会在挂载时直接报错。
 
-## Configuration
-
-Every field is optional and validated at activation; an unknown key refuses the
-mount. Defaults follow lumii's numbers (`0.48` prune band, `4096` reclaim gate,
-`3000` micro-summary floor, `200` dedup floor, `20` protected tail, `6` retained
-turns).
-
-| Field | Default | Meaning |
+| 字段 | 默认值 | 说明 |
 |---|---|---|
-| `pruneRatio` | `0.48` | Usable-window fraction where deterministic pruning starts. |
-| `triggerRatio` | `0.72` | Fraction where the report and prompt tell the model compaction is worthwhile. |
-| `emergencyRatio` | `0.9` | Fraction where the advice becomes "compact now". |
-| `pruneMinReclaimTokens` | `4096` | Skip a pass that would free fewer tokens than this. |
-| `pruneMinResultChars` | `3000` | Only results at least this long become micro-summaries. |
-| `dedupMinChars` | `200` | Minimum length for duplicate detection. |
-| `pruneRearm` | `true` | Honour the re-arm runway. |
-| `protectLastN` | `20` | Newest surface nodes never rewritten. |
-| `keepRecentTurns` | `6` | User turns kept verbatim by a recommended-mode compaction. |
-| `maxNodesPerPass` | `40` | Replacements per pass. |
-| `headChars` / `tailChars` | `1500` / `600` | Head/tail budgets when `microSummary` is false. Must leave room below `pruneMinResultChars`. |
-| `microSummary` | `true` | Clue-preserving summary instead of a head/tail slice. |
-| `reobtainableTools` | `read, list_dir, glob, grep, bash, pwsh, web_search, web_fetch, cordis_inspect_query, team_task_list, team_task_get, list_mcp_resources, read_mcp_resource, memory_search, memory_read, memory_project` | Results that may be rewritten because re-running the tool is cheap. The trailing entries are read-only inspection and recall tools: calling them again returns the same answer. |
-| `defaultContextWindow` | `128000` | Capacity used before the routed model declares one. |
-| `reportTopNodes` | `8` | Largest items listed by `context_report`. |
-| `pressureContextLine` | `true` | Emit the runtime-context pressure line. |
+| `pruneRatio` | `0.48` | 进入确定性剪枝带的比例，取值 (0, 1] |
+| `triggerRatio` | `0.72` | 建议压缩的比例，必须大于 `pruneRatio` 且不大于 `emergencyRatio` |
+| `emergencyRatio` | `0.9` | 紧急压缩比例 |
+| `pruneMinReclaimTokens` | `4096` | 一次非强制剪枝至少需回收的估算 token 数，否则放弃提交 |
+| `pruneMinResultChars` | `3000` | 可进入微摘要/截断的结果最小字符数（下限 200） |
+| `dedupMinChars` | `200` | 参与重复检测的最小字符数（下限 0） |
+| `pruneRearm` | `true` | 提交后是否启用 re-arm 跑道 |
+| `protectLastN` | `20` | 最新的 N 个 surface 节点永不改写（下限 0） |
+| `keepRecentTurns` | `6` | 模型压缩时按原样保留的最近用户轮数（下限 1） |
+| `maxNodesPerPass` | `40` | 单轮最多替换的节点数（下限 1） |
+| `headChars` | `1500` | `microSummary: false` 时保留的结果头部字符数（下限 0） |
+| `tailChars` | `600` | `microSummary: false` 时保留的结果尾部字符数（下限 0） |
+| `microSummary` | `true` | 超长结果用结构化微摘要替换；关闭时改用头尾截断 |
+| `reobtainableTools` | 见下 | 允许确定性剪枝的工具名数组，必须是非空字符串数组 |
+| `defaultContextWindow` | `128000` | 未声明上下文窗口时的回退值（下限 1000） |
+| `reportTopNodes` | `8` | 报告默认列出的最大节点数（下限 1） |
+| `pressureContextLine` | `true` | 压力离开 `calm` 后是否注入运行时上下文行 |
 
-Reducing `triggerRatio` makes the agent compact **earlier and more often**;
-raising it does the opposite. It only changes what the agent is advised to do and
-when the pressure line appears — the shipped backend's own automatic trigger is
-untouched.
+配置校验还会检查：`headChars + tailChars + 64 ≤ pruneMinResultChars`，否则头尾替换可能让结果变长；`pruneMinReclaimTokens` 下限 0、`pruneMinResultChars` 下限 200。
 
-## Composition
+默认的 `reobtainableTools`：`read`、`list_dir`、`glob`、`grep`、`bash`、`pwsh`、`web_search`、`web_fetch`、`cordis_inspect_query`、`team_task_list`、`team_task_get`、`list_mcp_resources`、`read_mcp_resource`、`memory_search`、`memory_read`、`memory_project`。
 
-The bundle inserts one host-plane row and one client row. It reads
-`tokenMeter`, `toolResultPruner`, `commands`, `connection` and `compaction`
-through `ctx.get()` guards, so it mounts in any profile: absent peers degrade the
-feature, they do not fail the mount.
+## 确定性剪枝
 
-## Limits and guarantees
+只处理 `tool/result` 事件，且同时满足：工具名在 `reobtainableTools` 中、字符数不小于 `dedupMinChars`、不在最新 `protectLastN` 个 surface 节点内、不是归档/重复/宿主剪枝器留下的标记结果。
 
-Guarantees the self-test pins (`node test/selftest.mjs`, 21 checks; the threshold
-and tool-call-argument cases are pinned separately by `node
-test/prune-args.test.mjs`, 9 checks):
+- **重复结果**：同一内容的较早结果保留原文且永不进入摘要；后续重复项替换为固定标记，提示与更早的该工具结果相同、完整内容仍在会话日志中、需要时重新运行该工具。
+- **超长非重复结果**：字符数达到 `max(pruneMinResultChars, dedupMinChars)` 时改写。`microSummary` 开启时替换为带行数/字符数与重跑提示的微摘要；关闭时保留头 `headChars` 与尾 `tailChars`，中间写入 `[... N characters pruned by smart-compaction ...]`。仅当替换后更短才采用。
+- **提交**：追加一条 `compaction/prune` 影子价格记录，并用 `surfaceOp: { op: "replace", startSeq, endSeq }` 与 `sourceEventSeqs` 写入替换结果；单条替换失败只警告并继续。
 
-- **User and assistant text is never rewritten.** Only `tool/result` content changes.
-- **The retained tail is a promise.** `compact_context` refuses (no model call, no
-  log write) when the session holds no more user turns than the requested tail,
-  and the result states the number of turns it actually kept.
-- **No unbalanced span.** The compacted range always starts before and ends after
-  a complete assistant-tool-call / tool-result pair.
-- **Nothing is written when the reclaim gate refuses**, and a pass never rewrites
-  its own output on a later pass.
-- **The append-only log keeps the original text.** Every replacement cites the
-  node it shadows through `sourceEventSeqs`, preceded by a `compaction/prune`
-  shadow-price record.
-- **A failing replacement never fails the step**: the surface keeps the original
-  node and the failure is logged.
+调度门槛：
 
-Known limits:
+- 压力低于 `pruneRatio` 时跳过，除非强制。
+- 启用 `pruneRearm` 且当前压力小于 `rearmTokens` 时跳过。提交后 `rearmTokens = 提交后 tokens + max(实际回收, floor(可用窗口 × pruneRatio), pruneMinReclaimTokens)`。
+- 同一轮已经剪枝过时不重复执行，除非强制。
+- 非强制模式要求本次预计回收 ≥ `pruneMinReclaimTokens`。
+- 每次最多提交 `maxNodesPerPass` 条替换。
+- 压缩完成、生成摘要或插件销毁时清理该会话的剪枝状态。
 
-- Pruning is content-blind by design: it keeps the clue lines and says how to
-  re-obtain the full output rather than guessing which middle lines mattered.
-- **An oversized tool-call `arguments` cannot be pruned on this host.** The
-  assistant message that carries it is the only place the text exists, and the
-  session's surface contract forbids replacing an `assistant/message`:
-  a positional replacement must cite every shadowed node through
-  `sourceEventSeqs`, while `assistant/message` is rejected outright for carrying
-  `sourceEventSeqs` (it "embeds its source stream"). Both rules are enforced in
-  `@deepseek-ai/dsh-session`'s surface fold, so there is no legal append that
-  shrinks those arguments. The deterministic tier therefore reclaims from
-  `tool/result` nodes only; the summarizer remains the only tier that shrinks a
-  large `write`/`edit` call, by compacting the whole span that contains it.
-- The reclaim gate's saving is an estimate (the meter's own 4-character
-  heuristic); the number reported after a pass is measured from the meter.
-- The dedup rule keeps the oldest copy of an identical result verbatim and never
-  also summarizes it, so a duplicated group always retains one readable original.
-- The client chip polls `/api/smart-compaction/pressure`; if the route is
-  unreachable it hides rather than renders an error.
+## 工具
 
-## Verification status
+### `context_report`
 
-- Host half: registered live and exercised in a real session — `context_report`
-  appears in the tool catalog and returns measured pressure; the runtime-context
-  pressure line appears once pressure leaves the calm band. The agent-decided
-  path ran end to end in a live session: `compact_context {keepRecentTurns: 6}`
-  compacted 536 surface items and freed 163837 tokens through the plugin's own
-  `finishCompaction`, which also proves it reached the preset-scoped compaction
-  backend (`agentPresets.serviceFor(agent, 'compaction')`) rather than reporting
-  "no compaction backend".
-- Tests: `node test/selftest.mjs` → 25 checks, exit 0; `node test/prune-args.test.mjs`
-  → 9 checks, exit 0. The tail-split checks were proven non-vacuous by
-  re-introducing the defect and watching them fail (`163 !== 6`).
-- Retained tail: the promise is computed by one exported pure function,
-  `tailPlan(userTurnCount, keepRecentTurns)`, and both the cut and the sentence in
-  the tool result read the same value. A session at or below the requested tail
-  has no span and is declined rather than compacted; the result then makes no
-  "stay verbatim" claim.
-- Client half: the slot row is registered in the live page
-  (`conversation.composer.dock` → `smart-compaction-pressure`). The chip's own
-  rendering was not visually confirmed; the client inspect channel timed out for
-  the verifier, so treat the pixels as unverified while the registration is
-  proven.
-- The two analyses this design rests on are in `docs/analysis/`; the first
-  independent verification round, including four defects that were then fixed, is
-  in `docs/verification/smart-compaction-verification.md`; the round-2 re-check,
-  including the new N1 defect (a printed turn count that was the complement of the
-  promise) and its red test, is in `docs/verification/smart-compaction-reverification.md`.
+报告当前会话的上下文压力。参数：`topNodes`（可选整数，覆盖默认的 `reportTopNodes`）。输出始终包含 `summary`、`usedPercent`、`rung`、`pressureTokens`、`usableTokens`、`contextWindow`、`recommendation`；详细文本还包含阈值、re-arm 跑道、确定性剪枝计划、历史统计、按节点类型的 token 分布、基线 tokens 与最大节点排行。没有宿主会话时返回 `unavailable` 占位结果；测量不可用时给出说明而不是报错。
+
+建议文案随档位变化：低于剪枝带提示无需动作；剪枝带说明自动剪枝还能回收多少或没有便宜可回收项；`emergency` 要求立即调用 `compact_context`；`trigger` 建议在继续大量读取前压缩，并说明会保留最近 `keepRecentTurns` 轮。
+
+### `compact_context`
+
+调用压缩后端把较早历史总结为摘要，并保留最近若干轮原文。参数：
+
+- `mode`：`recommended`（默认）压缩保留尾部之前的全部历史；`range` 只压缩 `startSeq` 到 `endSeq`。
+- `keepRecentTurns`：`recommended` 模式下按原样保留的用户轮数。
+- `startSeq` / `endSeq`：`range` 模式必填的整数，边界不能拆开 assistant 工具调用与对应结果。
+
+行为：若当前压力已达到 `pruneRatio`，先强制执行一次确定性预剪枝，降低随后摘要请求的读入量。`recommended` 模式会拒绝用户轮数不超过保留轮数、或切分会拆开工具调用/结果的区间；`range` 模式先做参数校验再调用压缩引擎。输出 `summary`、被替换项数 `replacedItems`（阴影序列数）与 `replacedTokens`（阴影 token 数），摘要中给出压缩前后压力与释放量；失败时返回可操作的错误说明，不抛出。
+
+## 命令与界面
+
+### `/smart-compact`
+
+无参数命令（带参数会报 `Usage: /smart-compact (no arguments)`）。需要会话与压缩后端；压缩正在运行或 Agent 不空闲时返回不可用错误。压力达到 `pruneRatio` 时先强制剪枝，然后调用 `compactNow`；没有可压缩历史时返回提示；成功时报告压缩条数、估算摘要 tokens、压缩前后压力，并附带预剪枝说明。
+
+### 输入框压力条
+
+客户端在 `conversation.composer.dock` 注册 `smart-compaction-pressure`（order 20），每 5 秒轮询一次 `GET /api/smart-compaction/pressure?session=<id>`，带上浏览器凭据。无会话、报告不可用、`ok !== true` 或档位为 `calm` 时隐藏；否则显示按钮 `◱ Context <百分比> · <档位>`，展开后显示建议、`<pressureTokens> / <usableTokens> tokens of a <contextWindow>-token window`，以及提示用户运行 `/smart-compact` 或让 Agent 用 `compact_context` 决策。紧急档位用错误色、触发档位用警告色，其余用次级色；请求失败时隐藏。
+
+### HTTP 接口
+
+`GET /api/smart-compaction/pressure?session=<id>` 通过 `connection.fetch.register` 注册（挂载时连接服务尚未就绪时，会在 `ctx.inject(['connection'])` 后补注册）：
+
+- 未知会话：HTTP 404 `{ ok: false, reason: "unknown-session" }`。
+- 测量不可用：返回报告内容（`ok` 不为 true）。
+- 正常：`{ ok: true, usedPercent, usedRatio, rung, pressureTokens, usableTokens, contextWindow, recommendation }`。
+
+### 运行时上下文行
+
+`pressureContextLine` 开启且档位不是 `calm` 时，注入 `smart-compaction:pressure` 上下文行：`Context pressure X/Y tokens (P% of the usable window): ...`。`trigger` 及以下提示按需调用 `context_report`，紧急档位提示调用 `context_report` 后再 `compact_context`（保留最近 `keepRecentTurns` 轮原文）。
+
+## 项目结构
+
+```text
+vyra-smart-compaction/
+├── package.json          # 包清单与导出（. / ./client / ./locale/*.json / ./icon）
+├── cordis.patch.yml      # 宿主行与默认配置注释
+├── index.js              # 配置校验、压力测量、剪枝规划/提交、工具、命令、路由、上下文行
+├── client.js             # 输入框压力条（轮询与展开面板）
+├── icon.svg              # 图标
+├── assets/qq-group.png   # 交流群二维码
+└── locale/{en,zh}.json   # 插件元数据
+```
+
+## 开发自检
+
+```sh
+node --check index.js
+node --check client.js
+```
+
+## 已知边界
+
+- 确定性剪枝只改写 `tool/result`，不会改用户消息、assistant 消息或最新 `protectLastN` 个节点。
+- 仅对 `reobtainableTools` 中的工具生效；默认清单可按项目实际工具集覆盖。
+- 没有 `tokenMeter` 时无法测量压力，工具和命令返回明确的不可用说明；没有压缩后端时 `compact_context` 只会说明无法总结，不会回退执行其他压缩。
+- 非强制剪枝如果达不到 `pruneMinReclaimTokens` 会放弃本次提交，以保留前缀缓存收益；需要立即回收时可使用强制路径（例如达到剪枝带后调用 `compact_context` 或 `/smart-compact`）。
+- `triggerRatio` 默认 0.72，刻意低于宿主压缩后端自带的 0.80 自动触发线，让建议段先于宿主自动压缩出现。
+
+## License
+
+[MIT](./LICENSE)
 
 ## 交流群
 

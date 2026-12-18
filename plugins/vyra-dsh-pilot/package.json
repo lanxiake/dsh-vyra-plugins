@@ -26,6 +26,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "README.en.md",
     "skills/SKILL.md",
     "docs/DETAIL.md",
     "docs/SKILL-REGISTRATION.md",

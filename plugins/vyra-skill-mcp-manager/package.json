@@ -23,6 +23,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "README.en.md",
     "vendor",
     "assets/qq-group.png"
   ],

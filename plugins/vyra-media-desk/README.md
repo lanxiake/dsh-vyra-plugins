@@ -15,6 +15,7 @@
   <a href="#三步上手">安装</a> ·
   <a href="#要花钱吗">要花钱吗</a> ·
   <a href="#问答">问答</a> ·
+  <strong>简体中文</strong> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -172,32 +173,32 @@
 切到「发现」，添加这条索引地址（加一次就够）：
 
 ```
-https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/plugins/vyra-media-desk/index.json
+https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json
 ```
 
-GitHub 直连不通时，换成这个 CDN 镜像，代价是它最多可能比最新发布晚 12 小时：
+海外网络可以直接用 GitHub Pages 这份：
 
 ```
-https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/vyra-media-desk/index.json
+https://lanxiake.github.io/dsh-vyra-plugins/index-github.json
 ```
 
-列表里会出现「自媒体工作台」，点安装即可。它装的就是同一个 npm 包 `dsh-media-desk`，索引只是省掉手输包名这一步。
+列表里会出现「自媒体工作台」，点安装即可。它装的就是同一个 npm 包 `dsh-vyra-media-desk`，索引只是省掉手输包名这一步。
 
-不想加索引，也可以在「插件」→「添加插件」里输入包名 `dsh-media-desk` 点安装，或者用命令行。桌面版要先完全退出（⌘Q）再装，装好重新打开；网页版装好后重启 `dsh web`。终端里没有 `dsh` 的话，先在桌面版菜单里选「管理 dsh 命令」。
+不想加索引，也可以在「插件」→「添加插件」里输入包名 `dsh-vyra-media-desk` 点安装，或者用命令行。桌面版要先完全退出（⌘Q）再装，装好重新打开；网页版装好后重启 `dsh web`。终端里没有 `dsh` 的话，先在桌面版菜单里选「管理 dsh 命令」。
 
 ```bash
-dsh plugin --profile desktop add dsh-media-desk
+dsh plugin --profile desktop add dsh-vyra-media-desk
 ```
 
 ```bash
-dsh plugin --profile web add dsh-media-desk
+dsh plugin --profile web add dsh-vyra-media-desk
 ```
 
-**2. 更新。** 有新版本时，插件页会显示可更新，点一下就行；用命令行装的重跑一次上面的命令。工作台自己也会查 npm 上的最新版本（每小时最多一次，只读版本号）：有新版本时顶栏出现 `↑ v新版本号` 的小提示，设置底部能看到当前版本，点提示去 npm 页面看升级命令。想离线安装的话，也可以到 [Releases](https://github.com/woniuniuniu/dsh-media-desk/releases/latest) 下载 `dsh-media-desk-*.tgz`，把包名换成 `"file:$PWD/dsh-media-desk-版本号.tgz"`。
+**2. 更新。** 有新版本时，插件页会显示可更新，点一下就行；用命令行装的重跑一次上面的命令。工作台自己也会查 npm 上的最新版本（每小时最多一次，只读版本号）：有新版本时顶栏出现 `↑ v新版本号` 的小提示，设置底部能看到当前版本，点提示去 npm 页面看升级命令。想离线安装的话，可以在 `plugins/vyra-media-desk` 目录执行 `npm pack` 生成 `dsh-vyra-media-desk-*.tgz`，再把包名换成 `"file:$PWD/dsh-vyra-media-desk-版本号.tgz"`。
 
 **3. 打开。** 侧栏会出现「自媒体工作台」。第一次看到的都是示例数据，方便你先看看每个页面长什么样；点右上角「示例数据 · 清空」，换成自己的。
 
-卸载时把 `add` 换成 `remove dsh-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
+卸载时把 `add` 换成 `remove dsh-vyra-media-desk`。你的内容一直在 `~/.dsh/media-desk/`，不会跟着删。
 
 <br>
 
@@ -219,7 +220,7 @@ dsh plugin --profile web add dsh-media-desk
 | | 用什么 | 不接会怎样 |
 | --- | --- | --- |
 | **写脚本** | DeepSeek Harness 里你已经配好的模型 | 只能出结构草稿 |
-| **画封面、配图、分镜** | 自己的生图 API Key，或 DSH 已注册的订阅生图工具，在插件设置里选 | 脚本和分镜文案照常，封面变成纯文字版 |
+| **画封面、配图、分镜** | 自己的生图 API Key、DSH 已注册的订阅生图工具，或「代码生图」（本机 Edge/Chrome 无头渲染 HTML，不花钱），在插件设置里选 | 脚本和分镜文案照常，封面变成纯文字版 |
 | **导入自己的账号**（可选） | 第三方服务 Monid，按次计费：小红书一个账号约 0.02 美元（一毛多），抖音、B 站、TikTok、Instagram、X 不到 1 美分 | 手动录数据，或贴内容提炼风格 |
 
 生图支持 OpenAI 兼容图片接口（`POST {接口地址}/images/generations`），也支持阿里云百炼：千问图像走同步接口，万相 2.5 及以下走异步任务接口。设置里预填了 OpenAI、xAI、火山方舟、智谱、硅基流动、阿里云百炼、百炼 Token Plan 和百炼万相（异步），也可以自定义。填好点「试画一张」就知道通没通。一次成稿默认 9 张图，数量可调；也可以在「一键成稿」前取消「生成图片」，这次只出文字版，之后仍能单张补画。密钥只存在本机的 `settings.json`，权限 600，不进内容数据，也不会发给文字模型。
@@ -237,6 +238,15 @@ dsh plugin --profile web add dsh-media-desk
 这是工作台的独立后台操作，不继承当前聊天会话的权限、历史开关或账号偏好；宿主全局工具策略与订阅插件当前开关仍生效。需要人工审批但没有可用会话时，宿主会拒绝调用。工具使用自己的默认提供方、账号选择及回退规则（例如 ChatGPT 未登录时可能使用 Grok），工作台不会在失败后自动换到 HTTP，也不额外重试工具请求。
 
 当前纯 Code Mode / PTC 执行器不接受直接的根生图工具调用，会被检测为不可用；请使用支持直接调用的原生工具执行器或保留 HTTP 生图。未安装工具或旧宿主不支持上述接口时，原有 HTTP 功能不受影响。
+
+### 使用代码生图（不用模型、不用密钥）
+
+把设置里的「生图来源」切到「代码生图」：成稿时封面、配图和分镜图不再调用生图模型，而是把每张图的提示词当成 HTML/CSS 描述，用本机无头浏览器（Edge / Chrome / Chromium）渲染成 PNG。
+
+- 提示词直接写成 HTML（`<!doctype html>…`）就按原样渲染；否则走通用排版模板：第一行当大标题，其余行当要点列表。
+- 不调用生图模型、不消耗额度、不需要 API Key（渲染的是本地生成的 HTML；如果你在提示词里写了外部图片或脚本链接，浏览器仍会联网加载）；尺寸在「高级」里填，支持 `1080x1440`（宽x高）或 `3:4`、`16:9` 这类比例，留空或无法解析时回退 `1080x1440`。
+- 找不到浏览器时不可用（`codeImageAvailable: false`），错误会明确说没检测到浏览器；可用环境变量 `MEDIA_DESK_BROWSER` 指定浏览器路径。
+- 它只负责「出图」，效果上限取决于 HTML/CSS 的排版，写不出照片级画面；适合封面大字、信息图、要点卡片这类画面。
 
 ## 导入自己的账号
 
@@ -341,30 +351,29 @@ dsh plugin --profile web add dsh-media-desk
 
 ## 开发
 
+这个仓库里的副本从上游 [dsh-media-desk](https://github.com/woniuniuniu/dsh-media-desk) `v2.7.2` 引入、更名为 `dsh-vyra-media-desk` 后继续开发，详见 [SOURCE.md](SOURCE.md)。
+
 ```bash
-npm install && npm test        # Host 逻辑测试
-npm run watch                  # 监听 client/ 并重新打包
-npm run index                  # 发布后更新 index.json 的版本和发布时间
-scripts/dev-sandbox.sh         # 在隔离的 DSH_HOME 里跑网页版，不碰 ~/.dsh
-node scripts/mock-llm.mjs      # 模拟文字和生图模型，不花额度
-npm pack                       # 打出可安装的 tgz
+node test/agent-tool.test.mjs  # Agent 工具、技能与 service 对接
+node test/skill.test.mjs       # 技能正文契约
+node test/host-apply.test.mjs  # 宿主装载与路由注册
+node test/code-image.test.mjs  # 代码生图（本机有浏览器时真实渲染一张 PNG）
+npm pack                       # 打出可安装的 tgz（先 --dry-run 核对文件）
 ```
 
-`index.json` 是插件市场索引，`npm run index` 会按 npm 上的最新发布刷新里面的版本号和发布时间，所以每次发版后跑一次，索引里才是新版本。
-
-`scripts/mock-monid.mjs` 是假的 `monid` 命令，内容全是编的，用来不花钱测导入流程：包成名为 `monid` 的可执行文件放到 `PATH` 最前面。
+浏览器界面以 `dist/client.js` 形式分发；它的源码 `client/` 不随本仓库提供。
 
 | 目录 | 内容 |
 | --- | --- |
-| `client/` | 界面：灵感墙、成稿、对话、内容、排期、复盘、风格、设置 |
-| `src/` | Host 接口、成稿流水线、提示词、生图、风格提炼、Monid 导入、本地存储 |
-| `scripts/` | 打包、沙盒、模拟模型、示例素材生成、插件市场索引 |
-| `assets/` | 示例图片和视频，全部由 `scripts/gen-assets.py` 程序绘制 |
-| `docs/assets/` | 本页的展示图 |
+| `src/` | Host 接口、成稿流水线、提示词、生图（含代码生图）、风格提炼、Monid 导入、Agent 工具与技能、本地存储 |
+| `dist/client.js` | 浏览器半边的打包产物：灵感墙、成稿、对话、内容、排期、复盘、风格、设置 |
+| `assets/` | 示例图片和视频 |
+| `docs/assets/` | 本页的中英文展示图 |
+| `test/` | 自检脚本 |
 
 改了 `src/` 要重启 DeepSeek Harness。
 
-**安全：** 每个接口都经过 Host 鉴权；模型输出和读到的外部内容只取固定字段、限制长度，操作走白名单；粘贴的链接不能访问本机和内网；调用 `monid` 不经过 shell，账号 ID 只接受固定格式。漏洞请走 [Security Advisories](https://github.com/woniuniuniu/dsh-media-desk/security/advisories/new) 私下报告。
+**安全：** 每个接口都经过 Host 鉴权；模型输出和读到的外部内容只取固定字段、限制长度，操作走白名单；粘贴的链接不能访问本机和内网；调用 `monid` 不经过 shell，账号 ID 只接受固定格式。漏洞请走 [Security Advisories](https://github.com/lanxiake/dsh-vyra-plugins/security/advisories/new) 私下报告。
 
 <br>
 

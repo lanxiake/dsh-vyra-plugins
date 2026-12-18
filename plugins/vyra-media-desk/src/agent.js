@@ -98,7 +98,7 @@ export function skillBody() {
 - **风格**：\`style_extract {text?|urls?[], name?}\` 从一段文字或最多 5 个链接提炼风格卡并设为当前风格。
 - **账号**：\`account_refresh {id?, url, platform?, handle?}\` 抓取主页信息更新账号档案；\`monid_import {text}\` 用 Monid 导入平台账号（会花 Monid 余额，先确认）。
 - **上传**：\`upload {path}\` 把本地图片/视频放进工作台素材库，返回 \`src\`，再 \`add_item {media:{src}, kind:"image"|"video"}\`。
-- **设置**：\`settings\` 读当前设置（密钥只显示末四位），\`settings_update {patch}\` 改设置（生图接口、助手模型、导出目录、图片数量、语言等），\`settings_test\` 验证生图配置。设置里不要填真实密钥以外的未知字段。
+- **设置**：\`settings\` 读当前设置（密钥只显示末四位），\`settings_update {patch}\` 改设置（生图接口、助手模型、导出目录、图片数量、语言等），\`settings_test\` 验证生图配置。生图来源 \`image.source\` 可选 \`http\`（图片 API）、\`tool\`（DSH 生成工具）、\`code\`（代码生图：不用模型和密钥，用本机无头浏览器把 HTML 渲染成图，提示词写 HTML 或纯文本要点即可）。设置里不要填真实密钥以外的未知字段。
 - **其他**：\`chat_clear\` 清空工作台对话记录；\`undo\` 撤回最近一次改动（和界面上的撤销是同一个栈）；\`account_refresh\` 抓取主页信息更新账号档案；\`monid_status\` 查看 Monid 连接状态和余额（未安装/未配置密钥时返回对应状态）。
 
 ## ops 一览（\`ops {ops:[...], label?}\`）

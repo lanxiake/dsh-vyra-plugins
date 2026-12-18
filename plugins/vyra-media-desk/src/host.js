@@ -8,6 +8,7 @@ import { assistantModelOverride, callModel, defaultSelection, modelInfo, modelSt
 import { createMediaDeskTool, mediaDeskSkill } from './agent.js'
 import { generateImage } from './images.js'
 import { generateToolImage, imageTool } from './image-tool.js'
+import { codeImageAvailable, generateCodeImage } from './code-image.js'
 import { createMonidRunner } from './monid.js'
 import { Producer } from './produce.js'
 import { createDeskService } from './service.js'
@@ -214,8 +215,12 @@ export default {
     const settings = new Settings(store.root)
     const producer = new Producer({
       store, settings, callText: options => callModel(ctx, options),
-      ready: saved => imageReady(saved, Boolean(imageTool(ctx))),
-      generate: (image, prompt, options) => image.source === 'tool' ? generateToolImage(ctx, image, prompt, options) : generateImage(image, prompt, options),
+      ready: saved => imageReady(saved, Boolean(imageTool(ctx)), codeImageAvailable()),
+      generate: (image, prompt, options) => image.source === 'tool'
+        ? generateToolImage(ctx, image, prompt, options)
+        : image.source === 'code'
+          ? generateCodeImage(image, prompt, options)
+          : generateImage(image, prompt, options),
     })
     const desk = { settings, producer, monid: createMonidRunner(), versionCheck: createVersionCheck() }
     const service = createDeskService({ ctx, store, desk })

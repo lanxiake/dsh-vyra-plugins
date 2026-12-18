@@ -48,6 +48,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "README.en.md",
     "docs/使用详情-英文.md",
     "docs/使用详情.md",
     "docs/preview.svg",

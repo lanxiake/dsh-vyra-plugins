@@ -33,7 +33,9 @@
     "assets/logo.png",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "README.md",
+    "README.en.md"
   ],
   "keywords": [
     "dsh",

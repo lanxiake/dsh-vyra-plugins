@@ -30,6 +30,7 @@
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
+    "README.en.md",
     "assets/qq-group.png"
   ],
   "engines": {

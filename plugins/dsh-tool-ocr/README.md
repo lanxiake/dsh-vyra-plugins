@@ -5,6 +5,8 @@
 
 给 **DeepSeek Harness** 用的自建工具插件：图片 OCR + PDF 文本抽取。
 
+**简体中文** · [English](README.en.md)
+
 > **Compatibility**: built and tested against dsh `0.2.0-rc.2` (preview).
 > The `apply(ctx)` plugin spec is stable; verify against your own dsh version if newer.
 
@@ -32,7 +34,13 @@ Agent 能读文本文件，但读不了**图里的字**。你发给它一张发�
 | 图片（截图、照片、表格） | 直接交给 OCR 引擎 |
 
 关键点：**（1）它会先判断是不是电子版**，不会把电子 PDF 白跑一遍 OCR；
-**（2）引擎是你自己配的**，tesseract / PaddleOCR / 公司内部 API 客户端都能接。
+**（2）引擎是你自己配的**，tesseract / PaddleOCR / 公司内部 API 客户端都能接；
+**（3）Windows 上可以零安装直接取字**，用系统内置的 `Windows.Media.Ocr`。
+
+支持的输入扩展名：
+
+- 图片：`.png`、`.jpg`、`.jpeg`、`.webp`、`.bmp`、`.tif`、`.tiff`、`.gif`
+- PDF：`.pdf`
 
 ---
 
@@ -46,19 +54,22 @@ ocr_read(path, engine?, lang?, pages?, saveAs?)
 
 - `path` —— 图片或 PDF 的**绝对路径**
 - `engine` —— 用哪个 OCR 引擎；不填走默认
-- `lang` —— 语言提示，如 `chi_sim+eng`
-- `pages` —— PDF 页码范围，如 `1-3` 或 `2,5`
-- `saveAs` —— 把抽出的文字另存到输出目录
+- `lang` —— 语言提示，如 `chi_sim+eng`；对 `mode: winrt` 引擎是识别器语言，空或 `system` 跟系统走
+- `pages` —— PDF 页码范围，如 `1-3` 或 `2,5`（当前对 PDF 按最小–最大页的连续区间处理，`2,5` 会读第 2–5 页；超过 `maxPages` 的部分会被截断并在 `note` 里提示）
+- `saveAs` —— 把抽出的文字另存到输出目录（`outputDir`）下的这个文件名
 
-**返回**：`text`（正文）+ `kind`（image / pdf）+ `engine`（实际用的引擎）
-+ `pages` + `textPath` + `note`（走了哪条路径、有什么提醒）。
+**返回**：`source`（解析后的绝对路径）+ `text`（正文）+ `kind`（image / pdf）
++ `engine`（实际用的引擎）+ 可选的 `pages`（仅在 PDF 且传了 `pages` 时出现）
++ `textPath`（传了 `saveAs` 时）+ `note`（走了哪条路径、有什么提醒）。
 
 `note` 是有意暴露给你的：Agent 能据此判断「这次结果可不可信」，
-而不是把一堆字照单全收。
+而不是把一堆字照单全收。常见提示包括：没有文字层、已栅格化并 OCR 了 N 页、
+为 winrt 转换成了 PNG、`pdftotext` / `pdftoppm` 缺失、页码被 `maxPages` 截断。
 
 ### `ocr_status`
 
-报告本机哪些引擎真能用（逐个探 `--version`），以及当前后端是什么。
+报告本机哪些引擎真能用（命令引擎逐个探 `--version`；`mode: winrt` 报告系统
+装了哪些识别语言，如 `languages: zh-Hans-CN`），以及当前后端是什么。
 **动手 OCR 之前先问一句**，能避免白跑一次几秒到几十秒的任务。
 
 ---
@@ -68,14 +79,15 @@ ocr_read(path, engine?, lang?, pages?, saveAs?)
 默认 `backend: native` —— 只用 poppler 读 PDF 文字层，不需要装任何 OCR。
 
 **不想装东西？用 Windows 自带的 OCR。** Windows 10/11 内置 `Windows.Media.Ocr`，
-识别语言跟着系统语言包走，插件用 `mode: winrt` 调它：
+识别语言跟着系统语言包走，插件用 `mode: winrt` 调它；`backend: winrt` 时即使
+`engines` 为空也会隐式使用系统 OCR：
 
 ```yaml
 # ~/.dsh/profiles/<profile>/cordis.patch.yml
 - id: tool-ocr
   name: "@yuehancn/dsh-tool-ocr"
   config:
-    backend: command      # 或者 winrt：没配任何引擎时也默认用系统 OCR
+    backend: winrt        # 不配 engines 也默认用系统 OCR；也可以写 command 再显式配 winrt 引擎
     engines:
       - id: windows
         label: Windows OCR（系统自带，中英文）
@@ -139,6 +151,38 @@ ocr_read(path, engine?, lang?, pages?, saveAs?)
 
 ---
 
+## 配置项
+
+插件配置写在 profile 的 `cordis.patch.yml` 里，`tool-ocr` 行的 `config` 下：
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `backend` | `native` | 默认后端：`native`（仅 PDF 文字层）/ `command`（外部命令引擎）/ `winrt`（Windows 内置 OCR） |
+| `engines` | `[]` | 引擎列表（字段见下表） |
+| `outputDir` | `ocr-output` | 抽取文本、PDF 栅格化图片和分页引擎输出的写入目录；相对路径按插件进程工作目录解析 |
+| `keepIntermediate` | `false` | 为 `true` 时保留为 winrt 准备的 `.ocr.png` 转换图 |
+| `timeoutMs` | `300000` | 单次调用的时间预算（毫秒） |
+| `maxPages` | `50` | 单次 PDF 调用最多处理的页数；超出会被截断并在 `note` 提示 |
+| `read` | `true` | 是否注册 `ocr_read` 工具 |
+| `status` | `true` | 是否注册 `ocr_status` 工具 |
+
+`engines` 条目字段：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `id` | 是 | 模型用 `engine` 参数按 id 选择引擎 |
+| `label` | 否 | 在 `ocr_status` 输出里展示的人类可读名称 |
+| `mode` | 否 | `command` 或 `winrt`；省略时没有 `command` 视为 `winrt`，否则视为 `command` |
+| `command` | `mode: command` 时是 | 直接 `spawn` 的可执行文件（不走 shell 拼接） |
+| `args` | 否 | 参数模板；省略时默认 `["{input}", "{output}"]`，支持上表的占位符 |
+| `lang` | 否 | 默认语言提示；winrt 引擎为空或 `system` 表示跟随系统 |
+| `isDefault` | 否 | 模型未指定引擎时使用；没有默认则用第一个配置的引擎 |
+| `timeoutMs` | 否 | 单引擎覆盖调用预算（实际取它与全局 `timeoutMs` 的较小值） |
+
+环境变量 `OCR_POWERSHELL` 可覆盖 Windows OCR 驱动调用的 PowerShell 可执行文件（默认 `powershell.exe`）。
+
+---
+
 ## 依赖
 
 插件本体只在 Node 里跑，**不装任何 Python 包**。外部依赖按需：
@@ -150,8 +194,8 @@ ocr_read(path, engine?, lang?, pages?, saveAs?)
 | `pdftoppm`（poppler） | 把 PDF 页栅格化成图 | 扫描 PDF 无法 OCR |
 | 任一 OCR 引擎 | 识别图里的字 | `backend: native` 且没配引擎时，图片输入直接报错，提示你配置 |
 
-**Windows 装 poppler**：下载 poppler-windows 解压，把 `bin` 加进 PATH，
-或直接把 `pdftotext.exe` 的完整路径写进 config 的 `command`。
+**Windows 装 poppler**：下载 poppler-windows 解压，把 `bin` 加进 `PATH`。
+当前版本按名称从 `PATH` 解析 `pdftotext` / `pdftoppm`，没有单独配置 poppler 路径的键。
 **Windows 装 tesseract**：用 UB-Mannheim 的安装包，记得勾中文语言包
 （`chi_sim`），否则 `-l chi_sim` 会报缺 traineddata。
 
@@ -160,35 +204,18 @@ ocr_read(path, engine?, lang?, pages?, saveAs?)
 ## 安全说明
 
 - 插件**只读你给的那个文件**，不扫目录、不上传、不联网。
-- OCR 引擎是**你配置的本地命令**，插件用 `spawn` 直接调用，
+- OCR 引擎是**你配置的本地命令**，插件用 `spawn` 直接调用（`shell: false`），
   不经 shell 拼接 —— 路径里的空格、引号、中文都不会出问题。
-- 抽取的文字写到 `outputDir`，仅此一处写盘。
+- 写盘只发生在 `outputDir`：抽取的文本（`saveAs` 时）、PDF 栅格化页图、分页引擎的
+  文本输出，以及 winrt 需要的 `.ocr.png` 转换图（`keepIntermediate` 为 false 时用完删除）。
+- PDF 栅格化页图与分页引擎输出会留在 `outputDir`，定期清理即可。
 
 ---
 
-## 跑测试
+## 验证
 
-三个套件，85 条断言，全部针对**真实的 dsh 运行时**跑（不是 mock 掉 `defineTool`）：
-
-```bash
-# 1) 把 dsh 的依赖链放进 node_modules（复用本机已装的 profile）
-PROFILE=~/.dsh/profiles/desktop/node_modules/@deepseek-ai
-mkdir -p node_modules/@deepseek-ai
-cp -r "$PROFILE/." node_modules/@deepseek-ai/
-
-# 2) 跑全部
-node _test/run-all.mjs
-```
-
-| 套件 | 覆盖什么 |
-|---|---|
-| `test-logic.mjs` | 页码解析、类型判定、参数模板、引擎选择、Config 默认值 |
-| `test-integration.mjs` | 插件加载、工具注册、开关生效、输出 schema、错误路径 |
-| `test-e2e.mjs` | **真跑子进程**：调一个模拟引擎，验证抽取、存盘、选引擎、失败透传 |
-
-`test-e2e.mjs` 用 `_test/fixtures/mock-ocr.mjs` 冒充 tesseract，
-遵守同样的 `{input} {output}` 约定 —— 所以除了识别模型本身，
-spawn、参数替换、读结果、错误处理全都真跑过。
+本仓库快照不包含上游的测试目录（`_test/`）。安装后可直接让 Agent 调 `ocr_status`，
+确认当前后端、已配置引擎以及 `pdftotext` / `pdftoppm` 是否可用，再调用 `ocr_read` 试一张图或 PDF。
 
 ---
 

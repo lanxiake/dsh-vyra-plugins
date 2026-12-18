@@ -1,9 +1,7 @@
-<p align="right">
-  <strong>English</strong> · <a href="./README_ZH.md">简体中文</a>
-</p>
+**简体中文** · [English](README.en.md)
 
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="dsh-agent-teams turns one DeepSeek Harness session into a coordinated multi-agent team">
+  <img src="./assets/readme/hero.svg" width="100%" alt="dsh-agent-teams 把一个 DeepSeek Harness 会话变成可协作的多智能体团队">
 </p>
 
 <div align="center">
@@ -13,172 +11,164 @@
 </div>
 
 <p align="center">
-  <a href="https://dshfind.com/en/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://img.shields.io/badge/recommended%20by-dshfind-FFD700?style=flat-square" alt="Recommended by dshfind"></a>
-  <a href="https://dshfind.com/en/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://dshfind.com/api/badge/NanmiCoder/dsh-agent-teams?lang=en" alt="dshfind score"></a>
-  <a href="https://dshfind.com/en/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://dshfind.com/api/badge/NanmiCoder/dsh-agent-teams?metric=downloads&amp;lang=en" alt="dshfind downloads"></a>
+  <a href="https://dshfind.com/zh/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://img.shields.io/badge/%E7%94%B1%20dshfind-%E6%8E%A8%E8%8D%90-FFD700?style=flat-square" alt="由 dshfind 推荐"></a>
+  <a href="https://dshfind.com/zh/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://dshfind.com/api/badge/NanmiCoder/dsh-agent-teams?lang=zh" alt="dshfind 评分"></a>
+  <a href="https://dshfind.com/zh/plugins/NanmiCoder/dsh-agent-teams?ref=badge"><img src="https://dshfind.com/api/badge/NanmiCoder/dsh-agent-teams?metric=downloads&amp;lang=zh" alt="dshfind 下载量"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/@nanmicoder/dsh-agent-teams"><img src="https://img.shields.io/npm/v/@nanmicoder/dsh-agent-teams?style=flat-square&amp;color=5B4CF0" alt="npm version"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B7285?style=flat-square" alt="MIT license"></a>
-  <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Web%20%2B%20Headless-5B4CF0?style=flat-square" alt="DSH Web and Headless"></a>
+  <a href="https://www.npmjs.com/package/@nanmicoder/dsh-agent-teams"><img src="https://img.shields.io/npm/v/@nanmicoder/dsh-agent-teams?style=flat-square&amp;color=5B4CF0" alt="npm 版本"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-0B7285?style=flat-square" alt="MIT 许可证"></a>
+  <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Web%20%2B%20Headless-5B4CF0?style=flat-square" alt="DSH Web 与 Headless"></a>
 </p>
 
-## Local extension: members composed from an agent preset
+## 本地扩展：成员使用 Agent 预设
 
-This repository's snapshot adds an optional `agent_preset` to `agent_teams_add_member`, `agent_teams_create`'s `plan.members[]`, and `agent_teams_edit_plan`. When set, the member is composed from that preset (for example a `code-reviewer` created by the Agent manager): the preset's prompt, tools and skills apply, the team protocol arrives in the member's first message, and `tool_policy` still layers on top; a cold restart restores the preset recorded in the member session. The staged-plan Web editor offers a preset dropdown per member. Requires `memberProvider: spawn`; the `fork` provider cannot mount an independent preset.
+本仓库的这份快照（`0.1.31-vyra.1`）在 `agent_teams_add_member`、`agent_teams_create` 的 `plan.members[]` 和 `agent_teams_edit_plan` 上增加了可选的 `agent_preset`。填写后，成员由该预设（例如 Agent 管理器创建的 `code-reviewer`）组装：预设的提示词、工具与技能生效，团队协议放在成员的首条消息里，`tool_policy` 仍叠加生效；冷重启后按成员会话记录的预设恢复。暂存计划的 Web 编辑器会在成员行提供预设下拉。要求 `memberProvider: spawn`，且 profile 中挂载了 `@deepseek-ai/dsh-agent-preset-registry`；`fork` provider 不支持独立预设。
 
-## One prompt. A working team.
+## 一句话，拉起一支真正协作的团队
 
-`dsh-agent-teams` turns the current DeepSeek Harness session into a captain that can assemble durable sub-agents, split a goal into dependency-aware tasks, and coordinate work through direct messages.
+`dsh-agent-teams` 让当前 DeepSeek Harness 会话成为队长：创建可续聊的子 Agent、把目标拆成有依赖的任务，并通过直达消息协调成员工作。
 
-Ask in natural language. The plugin provides the team protocol, 14 coordination tools, persistent state, an automatic shared-task scheduler, and a live Web UI—without requiring a separate workflow engine.
+你只需用自然语言提出目标。插件会提供精简的固定团队协议、14 个业务工具、持久化状态、自动共享任务调度和实时 Web UI，不需要额外的 Workflow 引擎。
 
 <p align="center">
-  <img src="./assets/readme/workspace.png" width="100%" alt="AgentTeams native workspace with members, task dependencies, and progress">
+  <img src="./assets/readme/workspace.png" width="100%" alt="DeepSeek Harness 对话与 AgentTeams 实时活动面板，展示成员、任务依赖和回报">
 </p>
 
-## Releases
+## 版本更新
 
-[Latest release](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) restores plugin activation on Harness `0.2.2-rc.2`, adapts member creation and messaging, and prevents duplicate completion wakeups. The recommended host is Harness `0.2.1-rc.2`. See the [tested matrix](./compatibility.json) and [release notes](./release-notes/v0.1.30.md).
+本仓库收录的快照版本为 `0.1.31-vyra.1`，在上游 `0.1.30` 的基础上加入了上方「成员使用 Agent 预设」本地扩展。上游[最新发布](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) 修复 Harness `0.2.2-rc.2` 的插件启用失败，适配成员创建与消息，并避免完成通知重复唤醒队长。推荐宿主为 Harness `0.2.1-rc.2`。详见[测试矩阵](./compatibility.json)和[上游发布说明](./release-notes/v0.1.30.md)。
 
-## Why AgentTeams?
+## 为什么需要 AgentTeams？
 
-| Capability | What it changes |
+| 能力 | 带来的变化 |
 | --- | --- |
-| **Captain-led delegation** | The current session creates the team, assigns roles, and consolidates the final result. |
-| **Durable members** | Members are continuable DSH sub-agents that can be woken for focused follow-up turns. |
-| **Dependency-aware tasks** | Tasks move through explicit states and cannot be claimed before their dependencies finish. |
-| **Automatic reuse and safe takeover** | Idle members claim the next ready task; reassignment revokes stale attempts before new work starts, and cold recovery retries stranded open attempts. |
-| **Direct messaging** | Members send durable mailbox messages directly to teammates or the captain—no relay required. |
-| **Live activity panel** | The Web UI combines segmented progress, a collapsible roster, and an interactive task DAG; running tasks show the member's model, and completed archives retain their full member and task history. |
-| **Plan before execution** | Normal `/agent-teams` runs stage an unspawned roster and DAG first. The Web panel uses the host model catalog for member routes. Returning to chat stops the planning turn, asks what should change, and revises the same draft; discarding archives the draft, aborts the turn, and explicitly prevents automatic recreation. Only **Approve & Run** enables scheduling; each member starts with its first ready task. |
-| **Quality gates** | Opt-in quality tasks support requirements → implementation → verification → review → integration contracts, automatic repair/re-review, and explicit resume. Scope control is a completion-time audit, not host write interception. See [docs/quality-gates.md](./docs/quality-gates.md). |
+| **队长式委派** | 当前会话负责建队、分配角色并汇总最终结果。 |
+| **可续聊成员** | 成员是可持续唤醒的 DSH 子 Agent，可以继续执行聚焦的后续轮次。 |
+| **带依赖的任务** | 任务有明确状态；依赖未完成时不能领取。 |
+| **自动续领与安全接管** | 空闲且没有未完成任务的成员会领取下一项就绪任务；转派会先撤销旧 attempt 再启动新工作，冷恢复会重试遗留的未完成 attempt，迟到结果无法覆盖新状态。 |
+| **成员直达消息** | 成员通过持久化邮箱直接联系队友或队长，不需要队长中转。 |
+| **实时活动面板** | Web UI 用分段进度、可折叠成员树和可交互 DAG 展示实时工作；运行中的子任务会标出使用的模型，团队结束后仍保留完整成员与任务历史。 |
+| **先计划，再执行** | 普通 `/agent-teams` 流程会先暂存未生成的成员阵容和 DAG。Web 面板使用宿主模型目录选择成员路由。返回对话会停止规划轮次、询问需要修改什么，并修订同一份草案；放弃会归档草案、中止轮次，并明确阻止自动重建。只有点击「**确认并启动团队**」才会启用调度；每个成员从自己的第一项就绪任务开始。 |
+| **质量门禁** | 可选的质量任务支持需求 → 实现 → 验证 → 审查 → 集成契约，支持自动修复/复审和显式恢复。范围控制是完成时审计，不是宿主写入拦截。详见[质量门禁文档](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/quality-gates.md)。 |
 
-The conversation card and activity panel use Harness's official locale service. They follow live language changes between English and Simplified Chinese—including status labels, dynamic summaries, controls, archive markers, and accessibility text—without a page reload or a separate plugin setting.
+对话卡片与活动面板接入 Harness 官方多语言服务，会随宿主在简体中文和英文之间实时切换；任务/成员状态、动态摘要、操作按钮、历史归档标识和无障碍文案都会同步更新，无需刷新页面，也不增加插件自己的语言设置。
 
-## Install and choose versions
+## 安装与版本选择
 
-**Recommended pair: DeepSeek Harness `0.2.1-rc.2` + AgentTeams `0.1.30`. The host remains an RC.**
+> 本仓库的快照 `0.1.31-vyra.1` 通过本仓库插件市场索引安装。下面的表格与命令描述上游 `0.1.30`；从 npm 或上游 GitHub 安装得到的是上游版本，不包含本仓库的 `agent_preset` 本地扩展。
 
-| Use case | DeepSeek Harness | AgentTeams plugin |
+**推荐组合：DeepSeek Harness `0.2.1-rc.2` + 上游 AgentTeams `0.1.30`（本仓库快照 `0.1.31-vyra.1` 使用同一兼容范围）。宿主仍为 RC 版本。**
+
+| 使用场景 | DeepSeek Harness | AgentTeams 上游插件 |
 | --- | --- | --- |
-| **Recommended** | **`0.2.1-rc.2`** | **`0.1.30`** |
-| Preview host | `0.2.2-rc.2`, `0.2.2-rc.1`, `0.2.1-rc.3` | `0.1.30` |
-| Previous recommended RC | `0.2.1-rc.1`, `0.2.0-rc.2`, `0.1.7-rc.2` | `0.1.30` |
-| Legacy RC | `0.1.5-rc.1`, `0.1.5-rc.2`, `0.1.5-rc.3` | `0.1.30` |
-| Retaining an older RC | `0.1.2-rc.1` | `0.1.30` |
-| Developer Alpha testing | `0.1.2-alpha.5` | `0.1.30` |
-| Retaining an older Alpha | `0.1.2-alpha.2` | `0.1.30` |
-| Other installable hosts | At or above `0.1.2-alpha.2` | `0.1.30` |
+| **推荐版本** | **`0.2.1-rc.2`** | **`0.1.30`** |
+| 预览宿主 | `0.2.2-rc.2`、`0.2.2-rc.1`、`0.2.1-rc.3` | `0.1.30` |
+| 上一推荐 RC | `0.2.1-rc.1`、`0.2.0-rc.2`、`0.1.7-rc.2` | `0.1.30` |
+| 保留旧 RC | `0.1.5-rc.1`、`0.1.5-rc.2`、`0.1.5-rc.3` | `0.1.30` |
+| 保留旧 RC | `0.1.2-rc.1` | `0.1.30` |
+| 开发者测试 Alpha | `0.1.2-alpha.5` | `0.1.30` |
+| 保留旧 Alpha | `0.1.2-alpha.2` | `0.1.30` |
+| 其他可安装宿主 | `0.1.2-alpha.2` 及以上 | `0.1.30` |
 
-CI verifies the exact hosts listed above the last row. The installer accepts other hosts at or above the minimum version.
+CI 验证表中最后一行之前的精确宿主版本。安装器也接受达到最低版本要求的其他宿主。
 
-### Desktop app
+### 桌面端
 
-In the app sidebar, open **Plugins → Add plugin**. You can install directly from GitHub by pasting this repository URL into the plugin input, without a version, tag, or commit suffix:
+在应用侧栏打开「**插件 → 添加插件**」，可以直接通过 GitHub 地址安装。在插件输入框中粘贴下面的仓库地址，无需追加版本号、tag 或 commit：
 
 ```text
 https://github.com/NanmiCoder/dsh-agent-teams
 ```
 
-This installs from the default branch and is available immediately after release. The equivalent shorthand is also supported:
+此方式从默认分支安装，刚发布后即可使用。也支持下面的等价简写：
 
 ```text
 github:NanmiCoder/dsh-agent-teams
 ```
 
-For npm installation, enter the versioned spec `@nanmicoder/dsh-agent-teams@0.1.30`. Desktop's pnpm 11 defaults to a 24-hour minimum release age: for 24 hours after a release, a bare package name or `@latest` installs the previous version even when the preview shows the newest one, and the installation fails if that version is incompatible with your host. An exact version installs immediately. Changing registry mirrors does not remove this policy. GitHub access is required for the Git route; it may contain newer code than npm.
+从 npm 安装时输入带版本号的包名 `@nanmicoder/dsh-agent-teams@0.1.30`。桌面端的 pnpm 11 默认不自动安装发布未满 24 小时的版本：新版发布后的 24 小时内，不带版本号或使用 `@latest` 都会装到上一个版本，即使预览显示的是新版；如果上一个版本与你的宿主不兼容，安装会失败。写明版本号可以立即安装该版本；更换镜像源不会消除这项规则。GitHub 方式需要能够访问 GitHub，默认分支代码可能先于 npm 发布。
 
-Install it, then choose **Enable now**. If the host asks for a restart, restart the desktop app. Do not disable compatibility checks or the global release-age policy to install the plugin.
+安装完成后点击「**立即启用**」；宿主提示需要重启时，重启桌面应用。无需关闭兼容检查或全局发布等待期规则。
 
-The desktop app supplies its own Harness core and package manager. Upgrading the global CLI does not upgrade that core, and an ordinary standalone CLI cannot manage its desktop profile. The CLI carrier installed by the desktop app can manage that profile in `0.2.1-rc.2`. Check the embedded core against the compatibility list. Harness `0.2.1-rc.2` is now the exact published target; its RC status is unchanged. The earlier source-only `0.2.0` prediction is no longer a support declaration. See the [release migration evidence](./docs/harness-0.2.1-rc.2/README.md).
+桌面端自带 Harness 内核与包管理器，升级全局 CLI 不会升级桌面端；普通独立 CLI 不能管理桌面 profile，桌面端自带的 CLI carrier 在 `0.2.1-rc.2` 可以管理该 profile。请对照兼容清单检查内嵌内核。Harness `0.2.1-rc.2` 是当前精确的已发布目标，仍属于 RC；此前仅基于源码的 `0.2.0` 预测已不再作为支持声明。详见[迁移验收记录](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/harness-0.2.1-rc.2/README.md)。
 
-### CLI / Web: 1. Install DeepSeek Harness
+### CLI / Web：1. 安装 DeepSeek Harness
 
 ```sh
 npm install --global @deepseek-ai/dsh
 dsh --version
 ```
 
-The command selects the host's npm `latest`; check `dsh --version` against the support matrix after upgrading. Alpha is opt-in: select an exact Alpha version from the table and lock all host dependencies as described in the [maintenance guide](./docs/maintenance-workflow.md).
+此命令安装宿主的 npm `latest`；升级后请用 `dsh --version` 对照兼容清单。Alpha 仅供主动测试：手动指定表中的 Alpha 版本，并按[维护指南](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/maintenance-workflow.md)锁定整组宿主依赖。
 
-### CLI / Web: 2. Install the AgentTeams plugin
+### CLI / Web：2. 安装 AgentTeams 插件
 
-Install or upgrade from npm with an exact version (currently `0.1.30`):
+从 npm 安装或升级插件时写明版本号（本快照对应的上游正式版为 `0.1.30`）：
 
 ```sh
 dsh plugin --profile web add --save-exact @nanmicoder/dsh-agent-teams@0.1.30
 ```
 
-For a CLI-managed installation, replace `web` with your active CLI profile. **Stop and restart that profile's Harness process, then refresh the browser.** Installing the plugin does not upgrade Harness; the host and plugin have independent `latest` channels.
+CLI 管理的安装可将 `web` 换成实际使用的 CLI profile。**安装后，停止并重新启动该 profile 的 Harness 进程，再刷新浏览器。** 安装插件不会自动升级宿主；Harness 的 `latest` 与插件的 `latest` 是两个独立渠道。
 
-Alternatively, install or update from the latest GitHub default branch without a tag or commit suffix:
+也可以从 GitHub 默认分支安装或更新，无需追加 tag 或 commit：
 
 ```sh
 dsh plugin --profile web add github:NanmiCoder/dsh-agent-teams
 ```
 
-To update, run the command again with the new version, then restart the profile; a bare package name can retain an already installed exact version. For 24 hours after a release, a bare package name or `@latest` installs the previous version. If a registry mirror has not synced the release, append `--registry=https://registry.npmjs.org` to the npm command. GitHub default-branch code may be newer than npm `latest`. The default branch includes the verified server, client, and type build outputs in `lib/`. The repository distributes these outputs so installation does not need a `prepare` hook or build-script approval. Source maintainers must run `pnpm build` and update the committed outputs whenever the source changes. Existing npm releases remain immutable.
+更新时把命令里的版本号换成新版本再运行，然后重启对应 profile；已有安装只重复裸包名时，包管理器可能保留旧的精确版本。不带版本号或使用 `@latest` 时，新版发布后的 24 小时内会装到上一个版本。镜像源尚未同步新发布时，可在 npm 命令后追加 `--registry=https://registry.npmjs.org`。GitHub 默认分支的代码可能先于 npm `latest` 发布；默认分支包含已验证的 `lib/` 构建产物。仓库随代码分发服务端、客户端和类型产物，安装时不需要执行 `prepare` 或批准构建脚本。源码维护者每次修改源码后，都需运行 `pnpm build` 并更新已提交的产物。已经发布的 npm 产物保持不变。
 
-For a manually cloned checkout, run `pnpm install --frozen-lockfile` and `pnpm build` after pulling, then restart the corresponding Harness process. Updating Git alone does not update local build output. See the [maintenance guide](./docs/maintenance-workflow.md).
+手动克隆源码的用户，拉取代码后需重新运行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再重启对应的 Harness；只更新 Git 不会更新本地构建产物。详见[维护指南](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/maintenance-workflow.md)。
 
-> For `0.1.0-*` / `0.1.1-*` hosts older than `0.1.2-alpha.2`, keep a working pair and follow the [older-version and diagnostic guide](./docs/maintenance-workflow.md).
+> 低于 `0.1.2-alpha.2` 的旧 `0.1.0-*` / `0.1.1-*` 宿主，请先保留已工作的组合，参考[旧版本与诊断指引](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/maintenance-workflow.md)。
 
-See the full [compatibility matrix](./compatibility.json), [source installation and Alpha testing guide](./docs/maintenance-workflow.md), and [verification coverage and platform limits](./docs/maintenance-2026-09-06/release/README.md).
+完整[兼容清单](./compatibility.json)、[源码安装与 Alpha 验证](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/maintenance-workflow.md)、[已验证范围与平台限制](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/maintenance-2026-09-06/release/README.md)。
 
-Then ask for a team directly:
+接着直接用自然语言拉团队：
 
-> Use AgentTeams to review the commits after v0.5.3 from performance, security, and product perspectives. Return one consolidated report.
+> 使用 AgentTeams 审查 v0.5.3 之后的提交，分别从性能、安全和产品角度分工，最后输出一份汇总报告。
 
-## View teams in the workspace
+## 在工作区查看团队
 
-Click **View team** in the current chat header or the team card below a reply to open the native **Team collaboration** tab. The entry belongs to its chat, rather than the general workspace start page.
+从当前聊天标题栏或回复下方的团队卡片点击「**查看团队**」，在原生「团队协作」标签页中查看成员分工、任务依赖和执行进度。入口跟随所属聊天，不放在通用工作区开始页。
 
-Team and task content starts immediately: wide panes use columns and narrow panes stack them. Select a task to locate its owner; member icons open their conversations. Closing the tab does not stop the team, and its chat can reopen it. Completed teams retain their archives. Older hosts keep the activity panel.
+页面直接呈现团队和任务内容；宽屏并排展示，窄分栏自动堆叠。点击任务可定位负责成员，成员图标可打开对应会话。关闭标签页不会停止团队；回到所属聊天可以再次打开。已完成团队保留归档，旧宿主继续使用活动面板。
 
-## How it works
+## 工作方式
 
-1. For a request to use AgentTeams, the captain follows the core protocol already in its system instructions. It continues an existing team and uses `agent_teams_status` when current state needs checking. When no team exists, the goal becomes a staged plan for review.
-2. The captain adds role-specific members backed by continuable sub-agents.
-3. The goal becomes tasks with owners and explicit dependencies.
-4. The shared scheduler uses real `running / idle / ready` state to atomically claim one ready task per idle member and wake it. An interrupted resident attempt stays parked and can resume through a direct message without losing its capability; after a cold process restart, the scheduler retries stranded open work with a fresh attempt.
-5. Members update with the current `attempt_id`; reassignment or captain takeover revokes the old attempt and waits for the old worker to quiesce before a new attempt starts.
-6. The captain presents the combined result, then archives the complete team record.
+1. 当用户请求使用 AgentTeams 时，队长遵循已在系统提示词中的核心协议：继续已有团队，必要时用 `agent_teams_status` 确认当前状态；没有当前团队时，目标会先变成一份待审阅的暂存计划。
+2. 队长按角色添加由可续聊子 Agent 驱动的成员。
+3. 目标被拆成有负责人和显式依赖的任务。
+4. 共享调度器依据真实 `running / idle / ready` 状态，为每个空闲成员原子领取一项就绪任务并唤醒它。驻留成员被中断时会停驻当前 attempt，可通过直接消息继续而不丢 capability；只有冷进程重启后的遗留任务才会生成新 attempt 恢复。
+5. 成员携带当前 `attempt_id` 更新任务；转派或队长接管会先撤销旧 attempt、等待原成员安静，再启动新 attempt。
+6. 队长汇总结果，随后归档完整团队记录。
 
-Team state is stored under `<workspace>/.agent-teams/`; the Web panel reads that disk truth and combines it with live sub-agent activity.
+团队状态保存在 `<workspace>/.agent-teams/`；Web 面板读取这份磁盘真相，并与实时子 Agent 活动合并展示。
 
-Member creation is zero-interaction by default: a member on the captain's current LLM route snapshots that provider, model, and reasoning effort, while a member on a requested alternative route snapshots the target model's default effort; later continuations restore the resolved snapshot. Only an explicit heterogeneous-team request (for example, “backend on provider A/model X, frontend on provider B/model Y”) supplies a member-specific `provider` + `model`; there is no per-member model or reasoning prompt.
+成员创建默认零交互：成员沿用队长当前 LLM 路由时会快照该 provider、model 与思考强度；用户要求改用其他路由时，则快照目标模型的默认强度，成员后续续跑仍使用最终解析出的快照。只有当用户明确提出异构分工（例如「后端用 provider A/model X，前端用 provider B/model Y」）时，队长才会把对应的 `provider` + `model` 传给该成员；不会为每个成员单独询问模型或思考强度。
 
-Captain sessions keep the concise core protocol and the original 14 native team tools from their first request. All business tools are directly available; no loading tool or extra activation call is needed. Configured profiles retain their bounded directory in the fixed system prompt. Creating, approving, continuing or ending a team does not rewrite the system prompt or tool schemas. Core rules remain available after history compaction or discarded code-mode tool results. Members receive four team tools, fixed member instructions, and their ordinary coding/research tools. Web approval wakes the captain with a control message; later member reports wake it again. See the [fixed protocol and benchmark contract](./docs/progressive-loading.md).
+队长会话从第一轮起保留精简的核心协议和原有 14 个原生团队工具，所有业务工具直接可用，无需额外的加载工具或激活调用。已配置 profile 的精简目录固定在系统提示词中。创建、批准、继续或结束团队都不会改写系统提示词和工具 schema；会话压缩或代码模式丢弃工具结果后，核心规则仍会保留。成员保留四个团队工具、固定成员说明及普通编程/研究工具。Web 批准后会以控制消息唤醒队长，后续成员报告会再次唤醒它。详见[固定协议与 benchmark 标准](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/progressive-loading.md)。
 
-## Slash command
+## Slash 命令
 
-No “use AgentTeams” phrasing required. The plugin registers the
-closed-namespace `/agent-teams` host command, so the Web GUI slash menu shows
-an `agent-teams` placeholder with an input hint: pick it (or type the
-command), describe the goal, and press Enter.
+无需再说「用 AgentTeams」。插件注册了封闭命名空间的 `/agent-teams` 宿主命令，Web GUI 的 slash 菜单会显示 `agent-teams` 占位项与输入提示：选中它（或直接输入命令）、描述目标、回车即可。
 
 ```
-/agent-teams research the pricing pages of three competitors
+/agent-teams 调研三家竞品的定价页
 ```
 
-The command pipeline claims the line, then preserves that exact input as an
-ordinary user follow-up so it remains visible in the main chat. The gesture
-boundary adds the deterministic activation directive at pre-step, so the
-first model request follows the staged planning protocol without a mandatory helper call. The invocation is also durably
-logged (`command/run` / `command/done`).
+这一行被命令管线认领后，会按用户提交的原文作为普通用户消息送入主会话，因此聊天记录中仍能看到完整的 `/agent-teams …`。手势边界会在 pre-step 注入确定性激活指令，因此第一轮模型请求会直接遵循暂存规划协议，不需要额外的辅助调用。调用也会持久化记录（`command/run` / `command/done`）。
 
-Surfaces without command adjudication (for example the headless CLI) get the
-same deterministic activation through a gesture boundary: any genuine user
-message starting with `/agent-teams` activates the protocol for the rest of
-the text. Mid-sentence mentions stay ordinary prose.
+没有命令裁决的表面（例如 headless CLI）同样享有确定性激活：任何以 `/agent-teams` 开头的真实用户消息，都会为其余文本激活该协议；句子中间出现的字样仍是普通文本。
 
-Historical panels require saved team state or archives. Sessions from early versions that deleted teams without retaining archives do not yet support reconstructing the full panel from logs.
+历史面板依赖保存的团队状态或归档。早期版本删除团队时未保留归档的会话，暂不支持从日志重建完整面板。
 
-## Configuration
+## 配置
 
-Defaults work without extra setup. A trusted profile can override member behavior:
+默认配置可以直接使用。受信任的 Profile 可以覆盖成员行为：
 
 ```yaml
 - id: agent-teams
@@ -195,52 +185,54 @@ Defaults work without extra setup. A trusted profile can override member behavio
         deny: [web_search]
 ```
 
-`memberMaxDepth` defaults to `0`: team members cannot create nested subagents. Set `1` to explicitly permit one descendant level; the limit also covers runtime/code-tool calls. Default members report through team messages only, avoiding duplicate native parent reports. Idle roster members make no model requests. Task assignments start distinct turns; coordination joins the nearest model step. Acceptance and consumption are tracked separately. Removal/archive drains the selected branch and its pending input before reporting success.
+`memberMaxDepth` 默认 `0`，团队成员不能再创建子代理；显式设为 `1` 可允许一层后代，运行时和代码工具调用同样受限。默认成员统一通过团队消息汇报，避免再走宿主消息重复通知队长。无任务成员不调用模型；任务分配开启独立轮次，纠正消息进入最近的模型步骤。消息投递与读取分别记录；移除和归档必须等成员分支及待处理输入清理完成后才报告成功。
 
-`toolPolicies` is owner configuration: reusable per-member tool policies keyed by id. A member *selects* one by id — `tool_policy` on `agent_teams_add_member`, a member row of an inline `plan`, or a profile member row. The Captain model can select a declared policy but can never submit raw allow/deny lists or invent one at runtime.
+`toolPolicies` 是部署方配置：按 id 复用的成员工具策略。成员只能「按 id 选择」——`agent_teams_add_member` 的 `tool_policy`、内联 `plan` 的成员行，或 profile 成员行的 `tool_policy`。队长模型只能选择已声明的策略，不能提交原始 allow/deny 列表，也不能在运行时新建策略。
 
-- `deny` hides the named global tools from that member's schemas and rejects their invocation.
-- `allow` keeps only the named global tools. The four coordination tools (`agent_teams_claim_task`, `agent_teams_update_task`, `agent_teams_send_message`, `agent_teams_status`) are always added to an allow list.
-- The captain-only tool list is always denied and cannot be reopened by a policy; a policy may not deny a required coordination tool.
-- Unknown ids, empty policies, and empty lists fail at mount or before a member is persisted.
-- `agent_teams_status` shows the selected policy id per member; the complete resolved filter is kept in `team.json` for audit, and the child's durable descriptor reapplies it after a restart.
-- Teams and members created without a policy keep their previous tool set and record shape. An empty `tool_policy` on `agent_teams_edit_plan` clears a staged member's policy.
+- `deny` 让指定全局工具从该成员的 schema 中消失，并拒绝其调用。
+- `allow` 只保留列出的全局工具；四个协调工具（`agent_teams_claim_task`、`agent_teams_update_task`、`agent_teams_send_message`、`agent_teams_status`）始终会被加入 allow 列表。
+- 队长专属工具始终被拒绝，策略无法重新打开；策略也不允许拒绝必须保留的协调工具。
+- 未知 id、空策略、空列表会在挂载时或写入成员前直接失败。
+- `agent_teams_status` 会显示每个成员选择的策略 id；完整生效过滤器保存在 `team.json` 供审计，重启后由子会话的持久 descriptor 重新应用。
+- 未配置策略的团队与成员保持原有工具集和记录结构；`agent_teams_edit_plan` 传空 `tool_policy` 可清除暂存成员的策略。
 
-This is model tool visibility and invocation policy for global tools, not an OS sandbox or an authorization boundary.
+这是全局工具的模型可见性与调用限制，不是 OS 沙箱，也不是授权边界。
 
-`memberProvider` is the sub-agent runtime backend (`spawn` / `fork`), not an LLM provider. Cross-LLM-provider routing uses the optional `provider` + `model` fields of `agent_teams_add_member`; `memberModel` is only a model default for all members. A member on the captain's current provider/model inherits the captain's reasoning effort, while a changed provider or model automatically uses the target model's default. To request a particular effort, pass the optional `reasoning_effort` field — one of the target model's supported effort ids, or `"default"` to force the model's own default.
+普通调研、仓库审计可用 `agent_teams_create({name, description, approval: "required", plan: {members: [{name: "researcher"}], tasks: [{id: "audit", subject: "审计现有实现", assignee: "researcher"}]}})` 一次创建完整草案。任务的 `dependencies` 引用同一批中的 `id`，支持前向引用并校验环；结果返回实际任务 ID。`kind=review` 专用于对既有 implementation/repair 任务的质量复审，普通仓库审计使用默认的 `kind=work`。
 
-`slashCommand: false` disables the deterministic `/agent-teams` activation surfaces (slash command and gesture boundary), leaving the natural-language trigger as the only entry point.
+这里的 `memberProvider` 指子 Agent 的运行后端（`spawn` / `fork`），不是 LLM provider。跨 LLM provider 由 `agent_teams_add_member` 的可选 `provider` + `model` 参数表达；`memberModel` 只是所有成员的模型默认覆盖。成员沿用队长当前 provider/model 时会继承队长的思考强度；provider 或 model 任一改变时会自动使用目标模型的默认档。需要指定特定强度时，可传入可选的 `reasoning_effort` 参数（目标模型支持的档位 id，或 `"default"` 表示强制使用模型自身默认档）。
 
-## Boundaries
+`slashCommand: false` 可关闭确定性的 `/agent-teams` 激活面（slash 命令与手势边界），仅保留自然语言触发。
 
-- One captain leads one active team at a time.
-- Idle members with no open task are automatically reused for ready work. An idle member that still owns an open attempt is parked until messaged or explicitly reassigned; messages that cannot be delivered live remain durable and are retried at a later status boundary.
-- State is file-backed and serialized within one DSH process; concurrent processes editing the same team are not coordinated.
-- The activity panel reports persisted state as-is. Models may occasionally finish work without performing the expected task-state update.
+## 使用边界
 
-See [docs/usage.md](./docs/usage.md) for the full tool reference, state model, Web UI behavior, configuration, and known limits.
+- 一个队长同一时间只能带一个活动团队。
+- 没有开放任务的空闲成员会自动续领就绪任务；仍持有开放 attempt 的空闲成员会停驻，直到收到消息或被显式转派；暂时无法实时投递的消息会持久保存在邮箱中，并在后续状态边界重投。
+- 状态使用文件持久化，并在单个 DSH 进程内串行操作；多个进程同时修改同一团队不协同。
+- 活动面板如实展示持久化状态；模型偶尔可能完成工作却没有按协议更新任务状态。
 
-## Plugin development Skill
+完整工具列表、状态模型、Web UI 行为、配置与已知限制见[使用指南](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/usage.md)。
 
-Community upgrade, audit, benchmark, testing and release skills are vendored with a pinned source revision. See [skills/README.md](./skills/README.md) for local rules and [CONTRIBUTING.md](./CONTRIBUTING.md) for the contribution workflow.
+## 插件开发 Skill
 
-The repository also ships the open Agent Skills package [`dsh-plugin-development`](./skills/dsh-plugin-development/SKILL.md):
+仓库已引入社区升级、审计、benchmark、测试和发布 skills，来源与项目规则见 [skills/README.md](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/skills/README.md)，贡献入口见 [CONTRIBUTING.md](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/CONTRIBUTING.md)。
+
+另提供开放 Agent Skills 包 [`dsh-plugin-development`](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/skills/dsh-plugin-development/SKILL.md)：
 
 ```sh
 npx skills add NanmiCoder/dsh-agent-teams --skill dsh-plugin-development
 ```
 
-## Documentation
+## 文档
 
-| Guide | Covers |
+| 指南 | 内容 |
 | --- | --- |
-| [Usage](./docs/usage.md) | Architecture, UI behavior, tools, configuration, limits, and validation |
-| [Verification](./docs/verification-guide.md) | Offline, composition, real e2e, and GUI verification |
-| [Plugin development](./docs/developing-dsh-plugins.md) | Human-readable guide built from this plugin |
-| [README writing](./docs/readme-writing-guide.md) | Repository documentation conventions |
+| [使用指南](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/usage.md) | 架构、UI 行为、工具、配置、限制与验证 |
+| [验证指南](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/verification-guide.md) | 离线、组合、真实 e2e 与 GUI 验证 |
+| [插件开发](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/developing-dsh-plugins.md) | 基于本插件整理的人类可读开发指南 |
+| [README 写作](https://github.com/NanmiCoder/dsh-agent-teams/blob/main/docs/readme-writing-guide.md) | 仓库文档约定 |
 
-## Development
+## 开发
 
 ```sh
 pnpm install
@@ -248,35 +240,35 @@ pnpm build
 pnpm verify
 ```
 
-## Named multi-role profiles
+## 命名多角色团队配置
 
-Configure one or more complete team profiles in `cordis.patch.yml`. A profile always supplies the roster (independent provider/model/role/reasoning effort). Set `taskPlanning: captain` when the Captain should derive the DAG from the user's goal; omit it or set `taskPlanning: seed` to keep a fixed template workflow:
+在 `cordis.patch.yml` 的 `profiles` 中配置一个或多个完整团队模板。每个 profile 始终提供成员阵容（可独立指定 provider、model、role、reasoning_effort）。`taskPlanning: captain` 表示由队长根据用户目标设计 DAG；省略该字段或设为 `taskPlanning: seed` 时，展开模板中的固定任务图：
 
 ```yaml
 profiles:
   demo-delivery:
-    description: Ship a small feature
-    protocol: Discuss requirements, review, test, then prepare release; do not deploy automatically.
+    description: 交付一个小功能
+    protocol: 讨论需求、审查、测试，然后准备发布；不要自动部署。
     members:
       - name: analyst
         model: gpt-5.6-sol
-        role: Analyze requirements
+        role: 分析需求
       - name: implementer
         model: gpt-5.6-terra
-        role: Implement the approved solution
+        role: 实现已批准的方案
     tasks:
       - id: requirements
-        subject: Requirements discussion
+        subject: 需求讨论
         assignee: analyst
       - id: implementation
-        subject: Implement solution
+        subject: 实现方案
         assignee: implementer
         dependencies: [requirements]
 ```
 
-Use an explicit profile flag: `/agent-teams --profile demo-delivery implement the feature`. The first ordinary token is never treated as an implicit profile. Normal command runs call `agent_teams_create({ profile, approval: "required" })`: the roster and seed/Captain-designed DAG remain staged, no child session is created, and no task is claimed. Edit the plan in the activity panel using the host model catalog, return to chat so the Captain asks what to revise and then atomically updates the same draft, discard it, or click **Approve & Run**. Return/discard actions cancel any planning turn still running; discard also parks model-facing context that forbids silently creating a replacement team. Approval resolves the final provider/model/reasoning choices, commits the roster, and creates each member session only when its first task is ready. A running team is stopped from its own panel header through a confirmation dialog rather than from the composer. Direct tool clients may pass `approval: "automatic"` for the legacy immediate path. Failed review/test tasks do not unlock downstream work; automatic repair/review tasks do not depend on the failed review.
+使用显式 profile 参数：`/agent-teams --profile demo-delivery 实现这个功能`。首个普通 token 永远不会被当作隐式 profile。名称仅含小写 ASCII 字母、数字和连字符的 profile 还会额外注册 `/agent-teams-<profile-name>` 别名命令。普通命令运行会调用 `agent_teams_create({ profile, approval: "required" })`：成员阵容和 seed/队长设计的 DAG 保持暂存，不创建子会话，也不领取任务。在活动面板中使用宿主模型目录编辑计划，返回对话让队长询问需要修改什么，然后用一次原子操作更新同一份草案、放弃草案，或点击「**确认并启动团队**」。返回/放弃操作会取消仍在运行的规划轮次；放弃还会暂存面向模型的控制上下文，禁止静默创建替代团队。批准会解析最终的 provider/model/reasoning 选择、提交成员阵容，并且只有成员的第一项任务就绪时才创建其会话。运行中的团队停止入口位于该团队自己的面板标题，点击后需要二次确认，不再占用输入区域。直接工具调用方可传 `approval: "automatic"` 使用旧的立即执行路径。审查或测试失败不会解锁下游；自动 repair/review 任务不依赖失败的 review。
 
-## License
+## 许可证
 
 [MIT](./LICENSE)
 

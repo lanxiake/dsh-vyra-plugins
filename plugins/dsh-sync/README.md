@@ -3,26 +3,28 @@
 [![DSH plugin](https://img.shields.io/badge/dsh-plugin-green)](https://github.com/topics/dsh-plugin)
 [![npm version](https://img.shields.io/npm/v/@weibaohui/dsh-sync)](https://www.npmjs.com/package/@weibaohui/dsh-sync)
 
-**多机同步插件**：让多台机器上的 dsh 通过一个私有 Git 仓库（GitCode / GitHub / GitLab / Gitee / 自建，0.4.5 起）保持一致——技能、会话、设置、插件清单都能同步。除 Git 完整同步外，还支持 **WebDAV** 与 **本地文件夹** 两种纯备份协议，各协议一个页签一个开关。
+**多机同步插件**：让多台机器上的 dsh 通过一个私有 Git 仓库（GitCode / GitHub / GitLab / Gitee / 自建，0.4.5 起）保持一致——技能、会话、设置、插件清单都能同步。GitCode 与 Gitee（0.4.12 起）走完整的「分支 → PR → 合并」；GitHub / GitLab / 自建主机走只推分支的降级语义。除 Git 外，还支持 **WebDAV** 与 **本地文件夹** 两种纯备份协议，各协议一个页签一个开关。
 
 ![多机同步：仓库配置、同步开关与冲突处理](https://cdn.jsdelivr.net/gh/weibaohui/dsh-sync@main/docs/demo.gif)
+
+**简体中文** · [English](README.en.md)
 
 ## 核心功能
 
 - **多协议备份，一个协议一个页签一个开关**：
-  - **Git 仓库**（默认开）：完整的 分支 → PR → 合并 同步语义，冲突显化、AI 语义合并
+  - **Git 仓库**（默认开）：GitCode / Gitee 上是完整的 分支 → PR → 合并 同步语义，冲突显化、AI 语义合并；GitHub / GitLab / 自建主机走「只推分支」降级（跳过 PR，入口返回明确错误）
   - **WebDAV**（默认关）：填地址/账号/密码/子目录即可，兼容坚果云、Nextcloud、Alist 等一切标准 WebDAV 服务；每次同步按 sha1 清单增量上传（只传变化的文件、删除同步传播）
   - **本地文件夹**（默认关）：填一个目录（支持 `~`）即可；每次同步整目录原子镜像（tmp-swap，中断不留半截备份）
   - 未开启的协议只显示开关；开启后出现地址参数配置与「测试连接」
   - 纯备份协议的内容与布局和 git 的备份策略完全一致：`backup/<实例ID>/…`，本地永不被读回覆盖；单协议失败不影响其他协议
 - **四类内容可同步，每类独立开关 + 独立策略**：
-  - 技能 skills（默认开，策略=并集）：覆盖 `~/.dsh/skills`、`~/.agents/skills`、`~/agents/skills` 三个根；新增都收、双方改动交 AI 语义合并
+  - 技能 skills（默认开，策略=并集）：覆盖 `~/.dsh/skills`、`~/.agents/skills`、`~/agents/skills` 三个根，外加 `~/.agents/.skill-lock.json` 单文件；新增都收、双方改动交 AI 语义合并（`~/.agents` 下的两个根会解引用软链为实文件）
   - 会话 sessions（默认关，策略=备份）：写 `backup/<实例ID>/`，各机云上独立，本地永不被覆盖
   - 设置 settings.yaml（默认开，策略=备份）：机器专属配置不打架，想共享键用「AI 智能对齐」逐键并
   - 插件清单（默认开，策略=备份）：各机 bundle/依赖清单互不覆盖（跨机整文件覆盖曾致宿主 crash loop）
   - 四种策略：**备份**（各机独立，永不被覆盖）/ **并集**（新增都收、逐文件三方、冲突交 AI）/ **覆盖·远端为准**（本地只读镜像，远端删本地也删）/ **覆盖·本地为准**（只推不拉）
 - **快照：本地优先，通用上云，勾选才传**
-  - 「立即快照」默认只落本机（`~/.dsh/dsh-sync/snapshots/`，滚动保留 30 份，超窗真删除真释放）；勾选「上传到云端」才写入**所有已启用的云端协议**（git → `backup/<实例ID>/snapshots/`，WebDAV / 本地文件夹同布局），永久存档
+  - 「立即快照」默认只落本机（`$DSH_HOME/dsh-sync/snapshots/`，默认 `~/.dsh/dsh-sync/snapshots/`，滚动保留 30 份，超窗真删除真释放）；勾选「上传到云端」才写入**所有已启用的云端协议**（git → `backup/<实例ID>/snapshots/`，WebDAV / 本地文件夹同布局），永久存档
   - 每天首个同步自动打一份本地快照；范围=设置+插件清单（可选含技能），永远不含会话（体积大头）
   - 一键恢复：本地快照直接恢复；本地没有的按 **git → WebDAV → 本地文件夹** 依次回退取回；恢复前自动把当前状态再拍一份（pre-restore-*）
 - **分支 → PR → 合并**：每台机器的变更以 PR 形式提交，冲突显化为一个待合并的 PR，绝不静默覆盖
@@ -45,38 +47,31 @@ dsh plugin --profile web add @weibaohui/dsh-sync -w
 
 装完重启 `dsh web` 即生效。
 
-## 本地打包与测试
+## 本地打包与构建
 
-### 1. 打包
+本仓库是发布快照：根目录直接可运行（`src/index.js` + `client/bundle.js` + `cordis.patch.yml`），**根目录不含 `scripts` 与 `test/`**，不要直接在根目录运行 npm 构建或测试脚本。
 
-```bash
-npm run check          # 语法检查（src + client）
-npm test               # 离线测试 82 项
-npm run build:client   # 改了 client/index.js 必须先重建，否则打进去的是旧界面
-npm pack               # → weibaohui-dsh-sync-<version>.tgz
-tar -tzf weibaohui-dsh-sync-0.4.8.tgz   # 应只含 src/、client/、cordis.patch.yml、package.json、README.md
-```
+- 上游开发树在 `source/`：包含 `source/src`、`source/client`、`source/scripts/build-client.mjs` 与 `source/package.json`。
+- 重建客户端包：`node source/scripts/build-client.mjs`（由 `source/client/index.js` 生成 `source/client/bundle.js`，不需要额外依赖）；要让根目录发布快照生效，把产物复制到 `client/bundle.js`，或直接编辑根目录 `client/`。
+- `source/package.json` 里的 `npm run check` 可直接用；`npm test` 指向的 `test/` 目录与 `prepublishOnly` 所需的完整测试套件未随本快照提供（上游 0.4.12 记录为离线 94 项）。
+- `npm pack` 打包内容以 `package.json` 的 `files` 为准：`src`、`client`、`assets`、`cordis.patch.yml`、`README.en.md`，npm 还会自动附带 `package.json`、`README.md` 与 `LICENSE`。
 
-发布时 `npm publish` 会自动跑 `prepublishOnly`（build:client + check + test），无需手工前置。
-
-### 2. 装进本地 profile 验证
+### 1. 装进本地 profile 验证
 
 Desktop 的 profile 名是 `desktop`；**先完全退出 Desktop**（profile 的 `package.json` 有文件锁）：
 
 ```bash
-dsh plugin --profile desktop add file:C:\path\to\weibaohui-dsh-sync-0.4.8.tgz
+dsh plugin --profile desktop add file:C:\path\to\weibaohui-dsh-sync-<version>.tgz
 # 或从 npm 装发布版：dsh plugin --profile desktop add @weibaohui/dsh-sync -w
 # 普通 web profile：dsh plugin --profile web add @weibaohui/dsh-sync -w
 ```
 
-装完重启即生效。若只想跑一次端到端、不碰真实 profile，可用仓库内脚手架
-（真实 dsh-app-boot + 真实 dsh-settings，用 file URL 直接加载工作区 `src/index.js`）：
-`node .repro/harness4.mjs real`，结果写入 `.repro/out4-real.json`。
+装完重启即生效。本快照不含上游 `.repro/` 端到端脚手架，真机验证请直接装进测试 profile 后操作设置页。
 
-### 3. 开发期免「改一次装一次」
+### 2. 开发期免「改一次装一次」
 
 把 profile 里的安装副本换成指向源码目录的 **junction**（Windows 需开发者模式或管理员），
-之后改 `src/index.js` → 重启 dsh；改 `client/index.js` → `npm run build:client` → 刷新页面：
+之后改 `src/index.js` → 重启 dsh；改 `client/index.js` → 重新生成 `client/bundle.js`（上游开发树里是 `cd source && npm run build:client`，快照里是 `node source/scripts/build-client.mjs` 后复制）→ 刷新页面：
 
 ```powershell
 $dst = "$env:USERPROFILE\.dsh\profiles\desktop\node_modules\@weibaohui\dsh-sync"
@@ -86,19 +81,83 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 
 回滚：删除 junction，把 `dsh-sync.bak` 改回原名。
 
-### 4. 验证与排障
+### 3. 验证与排障
 
-- 设置页保存后，`GET /dsh-sync/api/status` 的 `persist.fileOk` 应为 `true`，并可看到 `~/.dsh/dsh-sync/settings.json` 生成；重启 dsh 后值应保留。
+- 设置页保存后，`GET /dsh-sync/api/status` 的 `persist.fileOk` 应为 `true`，并可看到 `$DSH_HOME/dsh-sync/settings.json`（默认 `~/.dsh/dsh-sync/settings.json`）生成；重启 dsh 后值应保留。
 - `GET /dsh-sync/api/diag` 显示 `schemaKind` / `descriptorVisible` / `lastPersist`：宿主写回失败时 `persist.hostOk=false`，此时 UI 提示「已保存到本地」。
+- 运行需要 `node >= 22.5` 与 `dsh >= 0.1.7-rc.2`；git 协议还需要本机可执行 `git`（可用 `gitBinary` 指定路径）。
 
 ## 使用
 
-1. 到 GitCode（默认）或 GitHub / GitLab / Gitee 创建一个**私有**仓库（插件不会代建）
+1. 到 GitCode（默认）/ Gitee / GitHub / GitLab / 自建主机创建一个**私有**仓库（插件不会代建）；需要 PR 流程请选 GitCode 或 Gitee
 2. 打开 Web UI → **设置页 → dsh-sync → Git 页签**，先在「仓库托管方」按钮组点选托管方（默认 GitCode，会自动补上地址前缀并保留已填的 owner/repo），再填仓库地址与 access token，保存
-3. 按需开关四类同步内容
-4. 之后每次修改，通过同步操作把本机变更推成 PR；多机之间即可保持一致
+3. 按需开关四类同步内容与各自策略
+4. 之后每次修改，通过同步操作把本机变更推成 PR（GitCode / Gitee）或分支（GitHub / GitLab / 自建）；多机之间即可保持一致
 5. 日常可点「AI 智能对齐」让 AI 先回填远端新增、语义合并双方改动；出现冲突时设置页会出现「AI 解决冲突」按钮，点一下即可
 6. 需要从其他机器恢复个别文件时，点「浏览远端」→ 在远端目录树中找到文件并勾选 → 「预览拉取」确认安全判定 → 「应用」写入本地（自动拍安全快照）
+
+## 配置项与 HTTP API
+
+### 配置项
+
+安装种子来自 profile 的 `cordis.patch.yml`（`id: dsh-sync` 的 `sync` 字段）；设置页保存后会同时写入宿主 settings 文档与自持文件 `$DSH_HOME/dsh-sync/settings.json`（`0600`，默认 `~/.dsh/dsh-sync/settings.json`）。
+
+| 键 | 默认值 | 说明 |
+| :--- | :--- | :--- |
+| `repoUrl` | `''` | Git 仓库地址（Git 协议必填） |
+| `branch` | `main` | 同步目标分支 |
+| `gitBinary` | `git` | git 可执行文件路径或名称 |
+| `token` | `''` | 仓库访问令牌，只写不回读；`null` 或 `''` 清除 |
+| `autoSync` | `true` | 启用自动同步（定时 + 启动时按需） |
+| `syncOnStartup` | `false` | 启动时先跑一次同步（需 `autoSync` 开启） |
+| `intervalMinutes` | `30` | 自动同步间隔（分钟），实际最小按 5 分钟计 |
+| `conflictMode` | `ai` | `ai`：启用 AI 冲突处理/对齐，并在 1–50 个双方改动文件时自动对齐；`manual`：关闭全部 AI 入口 |
+| `syncSkills` | `true` | 同步技能组 |
+| `syncSessions` | `false` | 同步会话组 |
+| `syncSettings` | `true` | 同步设置组（`settings.yaml` 整文件） |
+| `syncPlugins` | `true` | 同步插件清单组（`profiles/`） |
+| `skillsStrategy` | `union` | 技能组策略：`backup` / `union` / `remote` / `local` |
+| `sessionsStrategy` | `backup` | 会话组策略（策略含义见上） |
+| `settingsStrategy` | `backup` | 设置组策略 |
+| `pluginsStrategy` | `backup` | 插件清单组策略 |
+| `snapshotSkills` | `false` | 快照是否包含技能（默认只含设置 + 插件清单） |
+| `snapshotAuto` | `true` | 每天首个同步自动打一份本地快照 |
+| `snapshotLocalKeep` | `30` | 本地快照滚动保留份数 |
+| `gitEnabled` | `true` | 启用 Git 协议 |
+| `webdavEnabled` | `false` | 启用 WebDAV 备份 |
+| `webdavUrl` | `''` | WebDAV 地址（允许用空串清空） |
+| `webdavUsername` | `''` | WebDAV 用户名 |
+| `webdavPassword` | `''` | WebDAV 密码，不回显；`null` 清除，`''` 保持原值 |
+| `webdavDir` | `dsh-sync` | WebDAV 上备份的子目录（相对 DAV 根，不存在时首次备份自动逐段创建） |
+| `localEnabled` | `false` | 启用本地文件夹备份 |
+| `localDir` | `''` | 本地备份目录（支持 `~`） |
+
+离线路径：影子仓库在 `$DSH_HOME/dsh-sync/repo`，快照在 `$DSH_HOME/dsh-sync/snapshots/`，设置文件在 `$DSH_HOME/dsh-sync/settings.json`（默认 `~/.dsh/...`）。
+
+`PUT /dsh-sync/api/settings` 的保存语义：非空字符串 = 写入；`null` = 显式清除（三处同删并写入墓碑，避免重启被 config 层复活）；`''` = 保持不变，但会记入 `ignored`（`webdavUrl` / `webdavUsername` / `webdavDir` / `localDir` 例外，允许空串）；`token` 传 `null` 或 `''` 均清除，`webdavPassword` 仅 `null` 清除、`''` 保持。响应返回 `settings`（脱敏）、`hasToken`、`persist`、`applied`、`cleared`、`ignored`。
+
+### HTTP API
+
+宿主通过 `ctx.webServer.register` 以 `/dsh-sync/api` 前缀注册，请求经宿主 `ctx.connection.requestRejection` 校验；客户端 API 基址由 `document.baseURI` 推导，支持子路径反向代理部署。作业类接口 `POST` 启动、`GET ?id=` 轮询状态与输出。
+
+| 方法与路径 | 用途 |
+| :--- | :--- |
+| `GET /dsh-sync/api/status` | 同步状态、开关、策略、协议状态、持久化与冲突挂账 |
+| `POST /dsh-sync/api/sync` | 立即执行一次同步 |
+| `GET /dsh-sync/api/diag` | 宿主 settings 通道与持久化诊断 |
+| `PUT /dsh-sync/api/settings` | 保存/清除设置（含私仓校验与 `allowUnverifiedRepo` 二次确认） |
+| `POST /dsh-sync/api/protocol/test` | 测试 Git / WebDAV / 本地文件夹连通性 |
+| `POST /dsh-sync/api/conflict/run`，`GET ?id=` | 启动 / 查询 AI 解决冲突作业 |
+| `POST /dsh-sync/api/align/run`，`GET ?id=` | 启动 / 查询 AI 智能对齐作业 |
+| `POST /dsh-sync/api/prune-branches` | 清理已合并的 `sync/*` 遗留分支 |
+| `POST /dsh-sync/api/snapshot/run` | 打快照（可选上传云端） |
+| `GET /dsh-sync/api/snapshot/list` | 列出本地与云端快照 |
+| `POST /dsh-sync/api/snapshot/restore` | 恢复快照（恢复前自动拍 `pre-restore-*`） |
+| `GET /dsh-sync/api/remote/browse` | 列出远端实例与根目录树 |
+| `GET /dsh-sync/api/remote/tree?path=` | 浏览远端子目录（只读） |
+| `POST /dsh-sync/api/remote/pull` | 预览计划 / 应用选择性拉取 |
+| `POST /dsh-sync/api/remote/align`，`GET ?id=` | 启动 / 查询远端文件 AI 对齐作业 |
+| `GET /dsh-sync/api/remote/preview?path=` | 预览远端文本文件（上限 64 KB） |
 
 ## Windows 用户注意（路径转换）
 
@@ -122,7 +181,7 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 点「保存」后设置被写到**两处**，任何一处成功都能跨重启生效：
 
 1. **宿主 settings 文档**（profile 的 `cordis.patch.yml`）——由 dsh 的 settings/config-editor 服务写回，成功时与宿主设置页完全一致；
-2. **自持文件** `~/.dsh/dsh-sync/settings.json`（`0600`，仅本机）——不依赖宿主 settings 通道，保存即落盘。
+2. **自持文件** `$DSH_HOME/dsh-sync/settings.json`（默认 `~/.dsh/dsh-sync/settings.json`，`0600`，仅本机）——不依赖宿主 settings 通道，保存即落盘。
 
 重启后的合并优先级：**内置默认 < 插件 config.sync < 宿主文档 < 自持文件 < 本次运行内存覆写**。
 若宿主通道在运行中被确认写入过（文档 mtime 更新），则以宿主文档为准；否则自持文件生效——这正是为了在宿主写回失败时仍能跨重启保留设置（见下）。
@@ -133,8 +192,8 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
   schemastery 加载已加固：逐候选校验 `.volatile()` 是否存在，全部不可用才降级，并且**始终**打印一行警告。
 - **排障端点**：`GET /dsh-sync/api/diag` 返回 `schemaKind` / `schemasterySource` / `schemasteryError` / `descriptorVisible` / `documentPath` / `lastPersist` / `settingsFile` / `fileSettingsKeys` 等；
   `GET /dsh-sync/api/status` 的 `persist` 字段给出 `fileOk` / `fileError` / `hostOk` / `hostError`。
-- token / webdavPassword 与宿主文档一致地存放在自持文件里（明文、仅本机、`0600`），**永不回显**；置空保存即清除。
-- 卸载或换机时可安全删除 `~/.dsh/dsh-sync/settings.json`，插件会回到默认值。
+- token / webdavPassword 与宿主文档一致地存放在自持文件里（明文、仅本机、`0600`），**永不回显**；token 传 `null` 或 `''` 清除，webdavPassword 传 `null` 清除（`''` 保持原值）。
+- 卸载或换机时可安全删除 `$DSH_HOME/dsh-sync/settings.json`（默认 `~/.dsh/dsh-sync/settings.json`），插件会回到默认值。
 
 ## 托管方支持与泄露风险（0.4.5）
 
@@ -144,12 +203,14 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
   > 如果是公开仓库，上传后有密钥泄露危险：同步的 settings 组会整文件上传本机 `~/.dsh/settings.yaml`（可能含其它插件的明文密钥）。请确认该仓库是私有仓库、并接受此风险后再继续。
 
   确认后本次保存才放行（`allowUnverifiedRepo` 标记不落盘，每次保存都要重新确认）。**请务必确认仓库为私有。**
-- **非 GitCode 的功能差异**：PR 创建/合并、「AI 冲突处理」(`conflict/run`)、「清理遗留分支」(`prune-branches`) 在 GitCode 与 Gitee 上全量可用（0.4.12 起，issue #18；Gitee 走 `access_token` query 认证）；GitHub / GitLab / 自建走「只推分支」的降级路径（`prSkipped`），这些入口会返回明确错误而不是静默失败。PR 创建/合并失败不再抛错中断，返回结构化结果（`prFailed`/`mergeRejected` + `branch`/`prNumber` + 响应体里的业务原因），避免孤儿分支堆积。
+- **各托管方的功能差异**：PR 创建/合并、「AI 冲突处理」(`conflict/run`)、「清理遗留分支」(`prune-branches`) 在 GitCode 与 Gitee 上全量可用（Gitee 自 0.4.12 / issue #18 起，走 `access_token` query 认证）；GitHub / GitLab / 自建走「只推分支」的降级路径（`prSkipped`），这些入口会返回明确错误而不是静默失败。PR 创建/合并失败不再抛错中断，返回结构化结果（`prFailed`/`mergeRejected` + `branch`/`prNumber` + 响应体里的业务原因），避免孤儿分支堆积。
 - **登录用户名按托管方**：GitHub 需要 `x-access-token`，其余用 `oauth2`（经 `DSH_SYNC_USER` 传给 askpass 助手；token 依旧只走环境变量、不进 argv）。
 
-## 更新日志（0.4.3 → 0.4.10）
+## 更新日志（0.4.3 → 0.4.12）
 
-0.4.3–0.4.5 围绕同一条问题链：**「点保存 → 提示成功 → 重启 dsh 后设置回到默认」**。0.4.3 修根因，0.4.4 补面板状态层与保存语义，0.4.5 扩展托管方并明确泄露风险闸门；0.4.6 收尾同一批 Windows 环境下暴露的问题（覆盖镜像不生效 + 测试夹具的环境假设）；0.4.7 修另一条独立的线：「浏览远端」报 400（浏览 ref 的非快进更新被 git 拒绝）；0.4.8 修桌面版 AI 对齐不可用（apiproxy 基地址写死 3080）与「远端 main 被改写后同步基线失效、会话日志永久挂账」。
+0.4.3–0.4.5 围绕同一条问题链：**「点保存 → 提示成功 → 重启 dsh 后设置回到默认」**。0.4.3 修根因，0.4.4 补面板状态层与保存语义，0.4.5 扩展托管方并明确泄露风险闸门；0.4.6 收尾同一批 Windows 环境下暴露的问题（覆盖镜像不生效 + 测试夹具的环境假设）；0.4.7 修另一条独立的线：「浏览远端」报 400（浏览 ref 的非快进更新被 git 拒绝）；0.4.8 修桌面版 AI 对齐不可用（apiproxy 基地址写死 3080）与「远端 main 被改写后同步基线失效、会话日志永久挂账」。0.4.9 与 0.4.10 修复 issue #14 / #15，0.4.12 修复 issue #18（Gitee PR 从不创建）并抽象 provider 层。
+
+> 说明：版本号从 0.4.10 直接跳到 0.4.12，本仓库中没有 0.4.11 的改动说明或版本表记录。下面各条中的「离线测试 N 项」是上游发布时的历史记录；本快照未附带 `test/` 目录。
 
 ### 0.4.3 —— 修复「保存后重启又回默认」
 
@@ -187,7 +248,7 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 - 设置页 Git 页签新增「仓库托管方」按钮组：**GitCode（默认）/ GitHub / GitLab / Gitee / 其他·自建**；切换只改地址前缀，保留已填的 owner/repo；
 - 保存时按 host 判定仓库是否私有：GitCode（`PRIVATE-TOKEN` + `api.gitcode.com/api/v5`）、GitHub（`Authorization: Bearer` + `api.github.com`）、GitLab（`PRIVATE-TOKEN` + urlencoded project path）、Gitee（`access_token` 查询参数）；**公共仓库一律拒绝保存**（回传 `isPublic`）；
 - **自建/未知主机无法校验私有性**：返回 `400 { code: 'UNVERIFIED_REPO', needConfirm: true, host }`，由风险弹窗让用户显式确认后带 `allowUnverifiedRepo: true` 重发；该标记不落盘，每次保存都要重新确认；
-- 非 GitCode 的能力边界：PR 创建/合并、`conflict/run`（AI 冲突处理）、`prune-branches`（清理遗留分支）仍是 GitCode 专属，其他托管方走「只推分支」降级（`prSkipped`），入口返回明确错误而不是静默失败；
+- 非 GitCode 的能力边界：PR 创建/合并、`conflict/run`（AI 冲突处理）、`prune-branches`（清理遗留分支）仍是 GitCode 专属，其他托管方走「只推分支」降级（`prSkipped`），入口返回明确错误而不是静默失败；（**0.4.12 起 Gitee 也已全量支持这些入口**，仅 GitHub / GitLab / 自建仍走降级路径）；
 - askpass 用户名按托管方：GitHub 用 `x-access-token`，其余用 `oauth2`（经 `DSH_SYNC_USER` 传给 askpass 助手；token 依旧只走环境变量、不进 argv）。
 
 **泄露风险（使用者必读）**：见上一节「托管方支持与泄露风险（0.4.5）」——settings 组会把本机 `~/.dsh/settings.yaml` 整文件上传，其中可能含其它插件的明文密钥，因此「仓库是不是私有」是唯一的防泄露闸门；填自建/未知主机时请自行确认仓库为私有。
@@ -294,6 +355,21 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 
 **验证**：伪 WebDAV 服务器新增 `strictParents` 模式复刻坚果云 409 行为，回归覆盖 basePath 先建顺序（MKCOL 日志断言 `/dsh-sync` 先于 `/dsh-sync/backup`）、ensureBase 缓存、首次同步即成功、空 basePath 零行为变化；全量 86 项通过。
 
+### 0.4.12 —— Gitee 远端 PR 从不创建（issue #18）+ provider 层
+
+**现象**：Gitee 远端同步只推分支，PR 永远不创建，导致孤儿分支堆积。
+
+**根因**：`parseRepoUrl` 只认 `gitcode.com`，Gitee 地址解析为 `null` → 永远走 `prSkipped`。另测出 Gitee 的 `PRIVATE-TOKEN` 头返回 401，必须用 `access_token` query 认证。
+
+**改动**：
+
+- 引入 provider 抽象：`PROVIDER_API_BASE`、`providerSupportsPr`、`providerRequest`（Gitee 走 `access_token` query，GitCode 保持 `PRIVATE-TOKEN` 头）、`detectRepoProvider`、`parseRepoUrl` 多平台化（返回 `{provider, owner, repo}`，保留路径子串回退；GitHub / GitLab / 自建仍返回 null，保持旧降级行为）；
+- PR 创建/合并、`conflict/run`（AI 冲突处理）、`prune-branches` 对 Gitee 全量可用；
+- PR 创建/合并失败不再 `throw`（不再中断同步），返回结构化结果（`prFailed` / `mergeRejected` + `branch` / `prNumber`）并附带响应体里的业务原因（如 Gitee 405「此 Pull Request 未通过设置的审查」）；
+- `finalizeConflictBranch` 在无 PR 能力时不再谎报 `merged:true`；`createPullRequest` 支持透传 `prune_source_branch`；
+- 前端 `tokenLabel` / 提示文案去掉 GitCode 硬编码，地址占位符跟随所选托管方；
+- 离线测试 94 项（新增 Gitee 适配 7 项）。
+
 ## 联系我 :飞书群
 
 ![link](https://foruda.gitee.com/images/1774880015525784725/4fd67005_77493.png "link")
@@ -302,7 +378,7 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 
 本插件与 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`@deepseek-ai/dsh`）的版本对应关系：
 
-> 各版本的详细改动说明见上文「更新日志」。
+> 各版本的详细改动说明见上文「更新日志」。表中「离线测试 N 项」为上游发布时的历史记录，本仓库快照未附带测试目录；0.4.11 没有独立记录。
 
 | 插件版本 | 适配 dsh 版本 | 备注 |
 |---------|--------------|------|

@@ -1,0 +1,37 @@
+{
+  "name": "dsh-vyra-fishshop",
+  "version": "0.1.0",
+  "icon": "./icon.svg",
+  "type": "module",
+  "description": "超级鱼小铺：在闲鱼客服插件之上，把鱼小铺卖家后台（seller.goofish.com）的商品编辑/SKU/擦亮/下架/媒体/类目与本地经营数据暴露给 AI，可操作、可分析。",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "builtin-skills",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "assets/qq-group.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "fishshop",
+    "xianyu",
+    "goofish",
+    "seller"
+  ],
+  "license": "MIT"
+}

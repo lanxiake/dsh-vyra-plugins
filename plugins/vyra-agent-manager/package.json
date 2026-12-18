@@ -19,7 +19,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "README.md",
+    "README.en.md"
   ],
   "dsh": {
     "bundle": {

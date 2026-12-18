@@ -1,5 +1,7 @@
 # dsh-vyra-tool-usage-stats · 工具分析
 
+**简体中文** · [English](README.en.md)
+
 **看工具到底在用没用、错在哪，然后把证据丢给模型去改。**
 
 ```sh
@@ -14,7 +16,7 @@ dsh plugin --profile web add dsh-vyra-tool-usage-stats
 - **排行**：每个工具被调多少次、失败多少次、失败率、最后使用时间
 - **失败原因**：展开某一行的失败数，看最近几次失败的时间、错误码、错误摘要
 - **多选复制**：勾选工具 → 「复制错误日志」→ 粘进对话输入框
-- **5 档统计范围**：所有 / 最近 30 天 / 最近 7 天 / 最近 3 天 / 今天
+- **5 档统计范围**：所有 / 最近 30 天 / 最近 7 天 / 最近 3 天 / 今天（面板默认打开「最近 3 天」）
 - **导出 JSON**：把全部统计与失败记录下载下来，可以拿到别处聚合
 
 ## 为什么是「复制」而不是插件自己去问模型
@@ -62,7 +64,7 @@ dsh plugin --profile web add dsh-vyra-tool-usage-stats
 两个都在插件配置里改：
 
 ```yaml
-- id: tool-usage-stats
+- id: dsh-vyra-tool-usage-stats
   config:
     retainDays: 90
     retainFailures: 20
@@ -76,13 +78,21 @@ dsh plugin --profile web add dsh-vyra-tool-usage-stats
 
 ## 安装
 
-在客户端「设置 → 插件 → 索引源」加入：
+在客户端「设置 → 插件 → 索引源」加入（国内 / 海外任选一条）：
 
 ```
-https://lanxiake.github.io/dsh-vyra-plugins/index.json
+https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/index.json
 ```
 
-然后搜索「工具分析」安装。
+```
+https://lanxiake.github.io/dsh-vyra-plugins/index-github.json
+```
+
+然后搜索「工具分析」安装。也可以直接在终端安装：
+
+```sh
+dsh plugin --profile web add dsh-vyra-tool-usage-stats
+```
 
 ## 开发
 

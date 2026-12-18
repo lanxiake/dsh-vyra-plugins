@@ -37,7 +37,9 @@
     "src",
     "client",
     "assets",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md"
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.4"

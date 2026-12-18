@@ -44,7 +44,7 @@ export class Settings {
     const next = structuredClone(current)
     const image = patch.image ?? {}
     if (image.source !== undefined) {
-      if (!['http', 'tool'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
+      if (!['http', 'tool', 'code'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
       next.image.source = image.source
     }
     if (image.protocol !== undefined) {
@@ -113,13 +113,14 @@ export class Settings {
   }
 }
 
-export function imageReady(settings, toolAvailable = false) {
+export function imageReady(settings, toolAvailable = false, codeAvailable = false) {
+  if (settings.image.source === 'code') return codeAvailable
   if (settings.image.source === 'tool') return toolAvailable
   return Boolean(settings.image.baseUrl && settings.image.model && settings.image.apiKey)
 }
 
 /** 发给浏览器的版本：只告诉它有没有密钥和末四位。 */
-export function publicSettings(settings, toolAvailable = false) {
+export function publicSettings(settings, toolAvailable = false, codeAvailable = false) {
   const { apiKey, ...image } = settings.image
-  return { ...settings, image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' }, imageToolAvailable: toolAvailable, imageReady: imageReady(settings, toolAvailable) }
+  return { ...settings, image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' }, imageToolAvailable: toolAvailable, codeImageAvailable: codeAvailable, imageReady: imageReady(settings, toolAvailable, codeAvailable) }
 }

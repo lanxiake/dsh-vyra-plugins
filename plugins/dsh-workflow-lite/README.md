@@ -1,12 +1,8 @@
+**简体中文** · [English](README.en.md)
+
 <div align="center">
   <img width="140" src="./assets/icon-full.webp" alt="dsh-workflow-lite 图标"><br>
   <img width="360" src="./assets/wordmark.png" alt="dsh-workflow-lite">
-</div>
-
-<div align="center">
-
-简体中文 | [English](./README.en.md)
-
 </div>
 
 <div align="center">
@@ -24,10 +20,6 @@
 > **实验阶段**：功能和数据格式仍在调整，后续任何版本都可能包含不兼容的改动。
 
 **使用文档**：<https://xiaoso456.github.io/dsh-workflow-lite/>——安装、上手、画布展示和各项设置，带截图。
-
-![dsh-workflow-lite：画布 → 计划提示词 → 模型执行](./assets/hero.zh.png)
-
-[![版本线，详见更新记录](./assets/versions.zh.png)](./CHANGELOG.md)
 
 ## 安装
 
@@ -90,12 +82,14 @@ dsh web
 
 ## 路径变量
 
-资源里的路径和产出根目录可以写下面两个变量，执行时换成实际的位置：
+资源里的路径、记忆卡和产出根目录可以写下面这些变量，执行时换成实际的位置：
 
 | 变量 | 写在哪 | 换成什么 |
 |---|---|---|
-| `{workflow}` | 资源里的文件、文件夹路径，如 `{workflow}/refs/notes.md` | 这个工作流自己的目录（默认 `~/.dsh/workflow-lite/assets/<工作流名>/`）。在哪个工作区执行都读写同一份，工作流改名、导出时一起带走 |
+| `{workflow}` | 资源里的文件、文件夹路径，如 `{workflow}/refs/notes.md` | 这个工作流自己的目录（默认 `~/.dsh/workflow-lite/assets/<工作流名>/`）。在哪个工作区执行都读写同一份，工作流改名、导出时一起带走；导出成 Skill 时换成包内的 `{skill}/assets` |
+| `{memory}` | 记忆卡那一项，如 `{memory}/<记忆 id>`（由插件写入，无需手改） | 插件的记忆库（默认 `~/.dsh/workflow-lite/memories/`）；导出成 Skill 时换成包内的 `{skill}/memory` |
 | `{instance}` | 「工作流设置」里的「产出根目录」，如默认值 `.workflow-lite/runs/{instance}/out` | 这次执行的实例 id，每次执行的产出各放一处 |
+| `{skill}` | 导出成 Skill 时计划里的包内路径，如 `{skill}/steps/a.md` | 加载 Skill 时宿主给出的目录，由执行者替换；插件不替换 |
 
 旧版本写的 `{assets}/…` 照样能用，打开工作流时会自动改成 `{workflow}/…`。
 

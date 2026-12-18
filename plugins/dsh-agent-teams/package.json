@@ -25,7 +25,7 @@
     "cordis.patch.yml",
     "release-notes",
     "README.md",
-    "README_ZH.md",
+    "README.en.md",
     "compatibility.json",
     "scripts/doctor.mjs",
     "scripts/compatibility.mjs",

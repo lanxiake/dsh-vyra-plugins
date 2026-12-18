@@ -1,0 +1,13 @@
+- insert:
+    - id: fishshop
+      name: 'dsh-vyra-fishshop'
+      config:
+        # 写操作守卫：true 时商品写操作（改价/改标题/下架/删除/SKU）直接拒绝，
+        # AI 只能读和出建议；false 时允许 AI 直接执行写操作（风险自负）。
+        readOnly: false
+        # 每个写操作前强制人工确认（在 pending_tasks 队列里点确认）。
+        # 目前简化实现：true 时写操作改为返回「需确认」的提案；确认由人工在
+        # 闲鱼客服面板/对话里完成。默认关闭——自动回复场景里多一道确认更顺手。
+        confirmWrites: false
+        # 数据库路径：与闲鱼客服插件共享同一个库（只读访问）。
+        dataFile: ''

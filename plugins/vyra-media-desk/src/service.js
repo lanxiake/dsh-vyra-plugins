@@ -12,6 +12,7 @@ import { fetchAccount, importPosts, monidStatus, postsToMaterial, resolveAccount
 import { applyOps, newId } from './ops.js'
 import { applyRevision } from './produce.js'
 import { imageTool } from './image-tool.js'
+import { codeImageAvailable } from './code-image.js'
 import { publicSettings } from './settings.js'
 import { normalizeStyle, referenceExcerpt, stylePrompts } from './style.js'
 import { dshHome } from './store.js'
@@ -47,7 +48,7 @@ async function planTurn(ctx, state, message, focusId) {
  */
 export function createDeskService({ ctx, store, desk }) {
   const { settings, producer } = desk
-  const publicOut = cfg => publicSettings(cfg, Boolean(imageTool(ctx)))
+  const publicOut = cfg => publicSettings(cfg, Boolean(imageTool(ctx)), codeImageAvailable())
 
   async function readState() {
     if (!desk.settled) { desk.settled = true; await producer.settleAll().catch(() => {}) }
@@ -298,7 +299,7 @@ export function createDeskService({ ctx, store, desk }) {
 
     async settingsTest() {
       const cfg = await settings.read()
-      if (!producer.ready(cfg)) throw httpError(tr(cfg.image.source === 'tool' ? '未找到订阅生图工具，或默认执行器不支持直接调用；请检查插件和执行器后刷新工作台' : '先填好接口地址、模型和密钥'), 400)
+      if (!producer.ready(cfg)) throw httpError(tr(cfg.image.source === 'tool' ? '未找到订阅生图工具，或默认执行器不支持直接调用；请检查插件和执行器后刷新工作台' : cfg.image.source === 'code' ? '未检测到可用于代码生图的浏览器（Edge / Chrome / Chromium）' : '先填好接口地址、模型和密钥'), 400)
       await store.read()
       const { buffer, ext } = await producer.generate(cfg.image, 'A single paper boat on calm water, black and white pencil line art sketch, plain white paper background, no text.')
       const name = `${newId('t')}${ext}`

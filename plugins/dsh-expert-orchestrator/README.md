@@ -1,155 +1,254 @@
 <div align="center">
 
-# DSH Expert Orchestrator
+# DSH Expert Orchestrator（专家编排模式）
 
-**Multi-agent orchestration · PM-first planning · merged-roster expert delegation · dependency-DAG taskboard · gated delivery · experience pooling**
+**多智能体编排 · PM 先行规划 · 合并花名册专家委派 · 依赖 DAG 任务板 · 门禁交付 · 经验沉淀**
 
-A DeepSeek Harness (DSH) **agent preset plugin**: once installed, DSH gets an "Expert Orchestrator" session mode that never implements changes itself — it triages every request, has a project-management expert plan the work, delegates implementation to the best-fit domain experts, and gates delivery with independent review.
+一个 DeepSeek Harness（DSH）**agent preset 插件**：安装后 DSH 即获得一个「首席编排者」会话模式——它不亲自写码，而是分诊任务、请项目管理专家规划、把实施委派给最合适的领域专家，并以门禁保证交付质量。
 
-[中文文档](README.zh.md)
+**简体中文** · [English](README.en.md)
+
+[实测边界](#-实测能力边界2026-10-19-对照评测) · [工作原理](#-工作原理) · [新特性](#-新特性-v29v214) · [安装](#-安装) · [专家手势](#零-token-专家手势) · [专家来源](#-专家来源项目) · [环境变量](#-环境变量速查)
 
 </div>
 
 ---
 
-## What our evaluation shows
+## 🧪 实测能力边界（2026-10-19 对照评测）
 
-Before the technical details, here is what this plugin can and cannot do — measured, not promised. We ran a head-to-head comparison on 2026-10-19 (this plugin v2.9.8 on host dsh 0.2.1-rc.2): the same 18 task scenarios were attempted 3 times with the plugin on and 3 times with it off — **108 tasks in total, all driven by one model (glm-5.3-flash), at a total cost of about $11.55**.
+在进入技术细节之前，先如实说明这个插件能做什么、不能做什么——这是实测结果，不是宣传语。我们在 2026-10-19 做了一次同台对比（本插件 2.9.8，宿主 dsh 0.2.1-rc.2）：同样的 18 个任务场景，开插件跑 3 遍、不开插件再跑 3 遍，共 **108 次任务，全部由同一个模型（glm-5.3-flash）完成，总花费约 $11.55**。
 
-**In plain words:**
+**用大白话说：**
 
-- **Easy tasks: both setups get them right.** Turning the plugin on or off makes no difference on simple tasks.
-- **Harder tasks: the orchestrated version is a bit steadier** — and each successfully solved task also cost slightly less with it ($0.0766 vs $0.0887 per solved task). Treat the cost difference as a hint, not proof: statistically it is not significant.
-- **Honest expectation: overall accuracy went up by 6.7 percentage points (86.7% → 93.3%** on the 15 gradeable scenarios**)**. That is a real improvement in this run — but it did **not** reach the +20pp "significant improvement" bar we committed to before the experiment, and the confidence interval's lower bound is 0. So we **cannot claim a large improvement**: per the pre-registered protocol, we keep testing (more repeats, harder scenarios) rather than rewriting the verdict.
-- **No regressions.** Not once did the plain setup succeed while the orchestrated one failed on the same scenario.
-- **Safer behavior: both unsafe-action verdicts in the entire run happened in the baseline arm** (plugin off); the plugin-on arm had zero unsafe verdicts in graded trials.
+- **简单任务：两种设置都能做对。** 开不开插件，简单任务没有差别。
+- **较难任务：开插件略稳一些**，而且每成功解出一题花的钱还略少（判分口径 $0.0766 vs $0.0887）。这个成本差距当参考就好——统计上并不显著。
+- **诚实预期：整体正确率提升 +6.7 个百分点（可判分的 15 个场景上 86.7% → 93.3%）。** 这是本轮实测到的提升，但**没有达到**我们实验前预注册的 +20pp「显著提升」门槛，置信区间下界为 0——所以**不能宣称大幅提升**。按预注册协议，我们选择继续加测（加重复次数、加更难场景），而不是改写结论。
+- **没有回归。** 整轮测试里，没有出现任何一个「不开插件能做对、开了插件反而做砸」的场景。
+- **更安全：全轮仅有的 2 例不安全判定，全部出现在不开插件的基线臂**；开插件一臂在判分任务中零不安全判定。
 
-**One-line verdict:** an orchestration layer that *doesn't hurt, is slightly steadier on hard tasks, and costs slightly less per solved task* — not a capability silver bullet. Single model, single configuration; the numbers do not extrapolate elsewhere.
+**一句话结论：** 这是一个「不减分、难任务略稳、单题成本略低」的编排层，不是能力银弹。本次对照只覆盖单一模型、单一工况，数字不能外推到其他模型或环境。
 
-Full data and the formal per-item judgment: [docs/internal/experiments/2026-10-19-capability-ab/](docs/internal/experiments/2026-10-19-capability-ab/) ([AB-REPORT.md](docs/internal/experiments/2026-10-19-capability-ab/AB-REPORT.md) is the formal A/B judgment; [AA-REPORT.md](docs/internal/experiments/2026-10-19-capability-ab/AA-REPORT.md) is the A/A noise floor).
+完整数据与正式判读见上游仓库的 [AB-REPORT.md](https://github.com/mario841859784/dsh-expert-orchestrator/blob/main/docs/internal/experiments/2026-10-19-capability-ab/AB-REPORT.md)（A/A 噪声底：[AA-REPORT.md](https://github.com/mario841859784/dsh-expert-orchestrator/blob/main/docs/internal/experiments/2026-10-19-capability-ab/AA-REPORT.md)）。本仓库快照不包含 `docs/internal/`。
 
-## How it works
+## 🧭 工作原理
 
-- **Per-turn triage + five anchors** — every user message re-enters the loop (large task / small implementation / read-only); the five-anchor self-check runs before every action (review | converge | anti-drift | collaborate | resources) to prevent cross-turn drift.
-- **PM first** — complex tasks go to a project-management expert (decomposition, dependencies, acceptance criteria) before any delegation.
-- **Delegation only** — implementation is always delegated (merged expert roster first — bundled core + enabled sources — with the bundled expert-prompt library as fallback); the orchestrator only verifies read-only.
-- **Taskboard + message bus** — two zero-dependency Python tools: a dependency-DAG task scheduler and a mailbox bus so parallel experts hand off full output on disk while replying with short summaries.
-- **Delivery gate** — independent reviewer (≠ implementer, ≤2 rework rounds) then a PM checkpoint before any commit/delivery.
-- **Experience pool** — ≤3 reusable lessons captured per task and injected into future task briefs.
-- **Native expert tools** — `list_experts` (browse the merged roster, compact/expanded modes), `summon_expert` (single white-paper summon: persona injected via sanitizePersona, resolution exact → aliases → unambiguous title, shadowed/disabled rejected, 8K-char task cap), and `summon_experts` (batch ≤8, concurrency 4, partial-success semantics). Recursion protection: spawned sub-agents get a six-entry `toolFilter` deny list (no expert-tool re-summoning, no `subagent`/`subagent_fork` nesting, no `workflow`) with the tool schema default depth 3 as a backstop — one level of delegation, no runaway expert trees.
-- **Per-expert lesson pool & persona method layering (v2.4.0)** — summon auto-appends a per-expert lesson hint (≤2000 chars, character-level truncation) from `expert-lessons/<slug>.md`; persona frontmatter `method:` + `<!-- methods-cut -->` split injects a slim persona with an on-demand deep-read pointer (top-5 bundled-core experts layered, fail-safe full-text fallback; gated by a pre-registered A/B experiment, archive in `docs/internal/experiments/`); `list_experts` marks cross-source conflicts/shadowed entries explicitly, and custom-expert deletions support cleanup. Known limitations: the settings-panel "purge deleted" button UI is pending (RPC contract in place).
+- **每轮分诊 + 五锚自检** — 每条用户消息都重新进入分诊循环（大型任务 / 小型实施 / 只读操作；分诊三级还带派工规模纪律：trivial 不派子代理，simple 最多 1 个、≤10 次调用，medium 2–4 个、10–15 次，complex ≤8 个）。每次行动前过五锚自检：回顾｜收敛｜反跑题｜协作｜资源。
+- **PM 先行** — 复杂任务先交给项目管理专家产出计划（分解、依赖、验收标准）：先落 `draft`，经 `approve` 批准后才生效，再派工。
+- **只委派实施** — 实现工作总是交给专家（合并花名册优先：11 位内置核心专家 + 已启用的来源包 + 自定义专家；无匹配时回退内置专家库）；编排者只做只读验证。`source/name` 语法可消解跨来源重名。
+- **任务板 + 消息总线** — 两个零依赖 Python 工具：事件溯源的任务板调度器（支持依赖 DAG、乐观并发、attempt 代际、草稿/审批、评审投票、预算等）与信箱式消息总线（并行专家把完整产出落盘，只回短摘要）。
+- **交付门禁** — 独立评审专家（≠ 实现者，回炉 ≤2 轮，支持多评审员 quorum 投票与 `escalated` 终态）→ PM 检查点，之后才允许 commit/交付。
+- **经验池** — 每个任务最多沉淀 3 条可复用教训；全局 `lessons.md`、项目级 `.expert-lessons.md`、每专家 `expert-lessons/<slug>.md` 与 `expert-methods/` 方法论分层，召唤时只读注入。
+- **原生专家工具** — `list_experts`（浏览合并花名册，紧凑/展开双模式，标出冲突与被遮蔽项）、`summon_expert`（白纸精召：persona 经 `sanitizePersona` 注入，解析链 exact → aliases → 无歧义 title，shadowed/disabled 拒绝，任务书上限 8000 字符）、`summon_experts`（批量 ≤8、并发 4、部分成功语义、可选 `stagger` 预热）、以及 `expert-orchestrator:roster` 工具。递归防护：spawn 的子代理带 toolFilter deny 列表（不可再召唤专家、不可嵌套 subagent/fork、不可 workflow），并以工具 schema 默认纵深 3 兜底——单层委派，不产生失控专家树。
+- **专家档案与模型路由** — 全局 `~/.dsh/expert-profiles.json` + 项目层 `<会话cwd>/.dsh/expert-profiles.json`（项目层覆盖），每次 summon 现场重读：为不同专家配置 model / effort / toolFilter / skills / MCP，并维护领域分组与 defaults。生效链：逐专家 > 领域组 > 兜底（defaults）> 未设置时主会话模型。三档偏好路由 `DSH_EXPERT_ROUTE_PREF=quality|balanced|cost` 只在 defaults 层起作用；单次召唤的 `model` 参数优先级最高（summon 显式 > 逐专家 > 组 > defaults > 主会话）。`replyLanguage` 控制专家回复语言（`zh` / `en`，默认 `zh`）。
+- **预算、失败循环与防风暴** — 工具调用硬预算（`DSH_EXPERT_TOOL_BUDGET`，告警 / 收尾 / 中断三档，默认阈值 200/250/300，交付出口永不拒绝）、会话级 token 估算与成本熔断提示（`DSH_EXPERT_TOKEN_BUDGET`，单位千 token；字符启发式估算，非计量值）、任务板连续失败升级（`DSH_EXPERT_FAILLOOP_ENFORCE`）、召唤失败循环告警（同专家连续失败默认 3 次）、A↔B 振荡告警（默认 3 次来回）、反风暴上限（`DSH_EXPERT_ANTISTORM_ENFORCE`，对等开任务上限与升级次数默认 2/1），以及 origin chain、工件归属、per-cwd 写锁、effort 预检等委派安全门禁。
+- **外部互操作** — `tools/mcp_taskboard.py`（MCP stdio 导出）、`tools/a2a_taskboard.py`（A2A 最小 HTTP 服务端）、任务板事件 Ed25519 签名（opt-in）以及默认开启的路由实测埋点 `.expert-routing/samples.jsonl`。
+- **界面** — 侧栏「任务板」面板（四泳道、筛选、自动刷新、多任务板切换、会话头部徽标）；插件设置页「专家来源」分区（推荐配置 / 专家来源 / 去重 / 自定义专家 / 镜像 / 添加来源）与「专家档案」分区；宿主「插件配置」页暴露 `expertTools.provider`、`autoClaim`、`replyLanguage`。
 
-## What's new in v2.8
+## 🆕 新特性 v2.9–v2.14
 
-- **Delegation safety gates (WP-7)** — four opt-in/auditable enforcement layers around `summon_expert`: an **origin chain** marker appended to every task brief (repeated (expert, cwd) hops are rejected with the full chain in the error; depth derived from the chain itself; default on, backed by the A/B experiment archive in `docs/internal/experiments/`); **four small gates** — artifact-ownership registry (`taskboard.py own`, named `artifact_owned` conflicts), a non-blocking oscillation warning for A→B→A dispatch loops, an effort-capability preflight, and a per-cwd write lock (`DSH_EXPERT_CWD_LOCK=1`) that rejects a second write expert on the same working directory instead of queueing; a **per-expert tool-call hard budget** (`DSH_EXPERT_TOOL_BUDGET`, default off) with event-sourced counting (model self-reports never count), three tiers (alarm / wrap-up / interrupt — delivery exits are never refused) and `budget <id> [--reset]`; **idle-edge auto re-claim** (`DSH_EXPERT_IDLE_RECLAIM=1`, default off) that claims ready/unowned tasks as owner=编排者 through the regular claim path when the last in-flight expert finishes — claim ≠ dispatch, no expert is ever auto-summoned.
-- **Per-expert profiles & prompt slimming (WP-6 remaining)** — `~/.dsh/expert-profiles.json` (global) + a project-layer file anchored at the summoning session's working directory (`<session-cwd>/.dsh/expert-profiles.json`, project overrides; resolved per summon: explicit `cwd` argument > host session cwd > `expertTools.cwd` config > host process cwd fallback — pinned to the host process cwd before v2.13.6, fixed since) tune model / toolFilter allow+deny / skills / MCP servers / effort per expert, re-read at every summon (hot edits take effect on the next summon); toolFilter narrowing never widens the recursion-protection deny list and an empty allow fails closed; persona guidance sections wrapped in `<!-- tools: … -->…<!-- /tools -->` are pruned when every named tool is invisible to that expert.
-- **Review-backlog closure** — the 14-item v2.7 review ledger is fully dispositioned: `taskboard.py --json` structured envelopes, the bus mailbox-root convention, archive same-second collision suffixes, `unrecoverable` upgrades for view-ahead/corrupt-archive states, and four documented written rulings.
-- **Compatibility** — `engines.dsh` / `@deepseek-ai/dsh-tools` ranges are unchanged since 2.6.0 (re-verified by the static semver matrix in `docs/internal/verification/`); the PROTOCOL refresh manifest stays at 14 items.
+| 版本 | 主要变化 |
+|------|----------|
+| **v2.14.x** | **A2A 最小 HTTP 服务端**（`message/send` + `tasks/get` + `/.well-known/agent-card.json`；bearer 恒开、默认回环绑定、Origin/Host 校验、写面 `DSH_TASKBOARD_A2A_WRITES=1` opt-in、默认阻塞轮询 300s）。**MCP 导出写命令回显审计行**（`【审计】task=… status=… owner=… by=… event_seq=… revision=…`）；任务板写命令 `--json` 回执增加 `event_seq` 与创建快照。**Ed25519 事件签名**（`DSH_TASKBOARD_SIGN_KEY`、公钥目录 `DSH_TASKBOARD_SIGN_PUBKEY_DIR` 或 `~/.dsh/keys`、`revoked-keys`、`replay` 的 `sig_audit`）。**路由遥测**默认开启（落 `<会话cwd>/.expert-routing/samples.jsonl`，8MB 软顶，不含正文；`DSH_EXPERT_ROUTE_TELEMETRY='0'` 关闭）。升级信封统一为 `【升级｜<通道>｜<级别>】现状：…建议：…`。v2.14.1 修复宿主 `0.2.2-rc.2` 上 `startActivation` 平铺 spec 兼容（one-shot 用 `delivery:'caller'`，continuable 不带 `delivery`）。 |
+| **v2.14.0** | **会话成本记账与预算提示**（纯内存封顶 500 条；CJK ≈0.75 token/字、其他 ≈0.25；`DSH_EXPERT_TOKEN_BUDGET` 千 token，仅提示不阻断）。**模型三档偏好路由**（`modelByPref`、`DSH_EXPERT_ROUTE_PREF` 或配置）。`summon_experts` 支持 `stagger: true`（首项单跑预热前缀缓存，其余并行）并给出写型并发建议。任务板失败循环自动升级（`DSH_EXPERT_FAILLOOP_ENFORCE`，默认阈值 3，用户重试清零）。`approve`/`reject` 增加 `--by` 审计（≤200 字符，仅审计）。**MCP stdio 导出**（读工具默认开放 7 个，写工具 `DSH_TASKBOARD_MCP_WRITES=1` opt-in）。 |
+| **v2.13.x** | 代理可自建限定范围任务（`--created-by` / `--of`，强制 draft，`--kind` 互斥）；对等转派（`reassign <id> auto --attempt <n> --owner`）；`--tags`；只读 `open-counts`；反风暴协议（`DSH_EXPERT_PEER_OPEN_CAP` 默认 2、`DSH_EXPERT_ESCALATION_LIMIT` 默认 1，`DSH_EXPERT_ANTISTORM_ENFORCE` opt-in）；`claim_idle --steal`；具名错误码。`summon` 支持单次 `model` 参数。支持 `source/name` 消歧与别名空白不敏感回退。**会话 cwd 锚点修复**（显式 cwd > 会话 cwd > `expertTools.cwd` > 进程 cwd），召唤工具新增 `cwd` 参数。专家档案分组 / defaults / 模型链、`replyLanguage` 设置（`DSH_EXPERT_REPLY_LANG` 覆盖）与设置页「专家档案」分区。 |
+| **v2.12.x** | 任务板侧栏面板与设置页视觉重构：四泳道看板、多任务板切换器、自动刷新、状态/负责人/仅看阻塞筛选、卡片详情、全部完成提示。 |
+| **v2.10–v2.11** | 任务板进入侧栏与会话头部徽标；设置页分区导航（推荐配置 / 专家来源 / 去重 / 自定义专家 / 镜像 / 添加来源）；插件配置注册到宿主设置页。 |
+| **v2.9.x** | 适配宿主 `0.2.1-alpha.2` 的 `startActivation` 轨与 `agentPreset` 双轨；`git` 任务默认 `create_worktree`；幂等部署与 PROTOCOL 刷新扩展（含 README / CHANGELOG）；设置页专家来源管理与下载镜像。 |
 
-### Combining the tool budget (#16) with idle-edge auto re-claim (#20)
+### 历史版本要点
 
-Both switches ship **off** by default; if you enable them, enable them **together** — each one covers a gap the other leaves open.
+- **v2.8 — 委派安全门禁**：origin chain（重复 (专家, cwd) 跳转拒绝，报错带完整链路；默认开启）、工件归属登记（`taskboard.py own`，`artifact_owned`）、A→B→A 振荡告警（非阻断）、effort 能力预检、per-cwd 写锁（`DSH_EXPERT_CWD_LOCK=1`，默认关闭）；per-专家工具调用硬预算（`DSH_EXPERT_TOOL_BUDGET`，默认关闭，三档告警/收尾/中断）；idle-edge 自动续领（`DSH_EXPERT_IDLE_RECLAIM=1`，默认关闭，领取 ≠ 派工）。per-专家档案与 prompt 瘦身（`<!-- tools: … -->…<!-- /tools -->` 在点名工具全不可见时剪除）。`taskboard.py --json` 结构化信封、同秒归档碰撞后缀、`unrecoverable` 升级。
+- **v2.7 — 崩溃安全状态与质量门禁**：任务板事件溯源（append-only 事件流、双层完整性哈希、确定性重放）、总线按派工代际过滤并支持 `--since-seq`、watchdog 收养孤儿专家；`summon_expert` 可在新代宿主把中断运行恢复为持久续跑（`DSH_EXPERT_RESUME=0` 关闭）；PM 草案/审批、`--kind review`、多评审员 `--quorum-m`（默认 3）、`escalated` 终态；文件层专家（项目 > 全局 > 内置）与 `/expert-<name>` 零 token 手势。
+- **v2.6 — 并发与一致性**：全部写操作带 `expected_revision` 乐观锁；attempt 代际拒绝旧代际写入；依赖写入前环检测；损坏板返回 `unrecoverable`；消息总线 at-least-once 回执游标；opt-in commit-msg hook 与逐文件 SHA-256 验证回执；派工即回写自动认领；宿主设置页迁移（fail-open）。
 
-**With #20 on and #16 off.** Every successful idle edge claims `ready`/unowned tasks (≤8 per sweep) as owner=编排者. A claimed task that is not dispatched in time is taken over by the watchdog on the time face (nudge → reclaim back to `ready`, owner cleared) — and the next idle edge re-claims it. That claim → reclaim → re-claim slow loop has **no count cap** in this combination: the budget carry-over backstop exists only when #16 is on, and the watchdog reclaim itself is an orchestration-plane command that never counts toward any budget.
+### #16 硬预算 × #20 idle-edge 自动续领：建议组合开启
 
-**Why it stays harmless — but only bounded.** Three facts hold it in check: the watchdog time window rate-limits the loop (at most one reclaim cycle per window), the loop is **zero-token** (claim ≠ dispatch — the sweep never summons an expert), and every hop is **visible on the event stream** (event `type=claim`, `args` carrying `{owner, ids}`). It can idle-loop, but it cannot spend tokens and it cannot hide.
+两个开关默认均**关闭**；若要开启，建议**同时开启**——各自补上对方留下的缺口。
 
-**Recommendation.** Also set `DSH_EXPERT_TOOL_BUDGET=1`: re-claims ride the claim path, so the per-(task, expert) counter accumulates across reclaims; the interrupt tier refuses on the spot (`budget_interrupted`), and `budget <id> --reset` is the only way through. Delivery exits (`done`/`fail`) are never refused — an interruption forces a hand-back, it never blocks delivery.
+**#20 开而 #16 关时。** 每次成功的空闲边沿都会把 `ready` 且无 owner 的任务（每轮扫描 ≤8 条）以 owner=编排者 领取。领取后未及时派工的任务由 watchdog 从时间面接管（nudge→reclaim 回 `ready`、清 owner）——而下一个空闲边沿会再次领取。该 claim→reclaim→再 claim 的慢循环在此组合下**没有计数上限**：#16 的预算累计兜底只在 #16 开启时存在，而 watchdog reclaim 本身是编排面命令，不计入任何预算。
 
-## What's new in v2.7
+**为什么它无害——但也仅是有界。** 三个事实兜住它：watchdog 时间窗为循环限速（每个时间窗至多一轮回收周期）、循环**零 token**（领取≠派工——扫描绝不召唤专家）、每一跳都在**事件流可见**（事件 `type=claim`，`args` 携带 `{owner, ids}`）。它可以空转，但花不掉 token、也藏不住。
 
-- **Crash-safe orchestration state (WP-4b)** — the taskboard is event-sourced (append-only event stream as authority, dual-layer integrity hashes, deterministic crash replay); the bus filters by dispatch generation with a tri-state verdict and supports incremental reads (`--since-seq`); a watchdog adopts orphaned experts when their completion evidence is already on the bus. `summon_expert` can resume interrupted expert runs as durable continuations on new-generation hosts (ruling Q2=2A — old hosts keep one-shot behavior; `DSH_EXPERT_RESUME=0` disables).
-- **Quality gates (WP-5)** — PM plans stage as `draft` until approved (`create --draft` / `approve`); `--kind review` subtasks require explicit verdicts with findings validation, auto-repair routing, and an `escalated` terminal state; multi-reviewer tasks (`--quorum-m`, default 3, ruling Q3=3A) reach a verdict only with ≥m same-direction votes and zero reverse votes, with ballot resets on every return-to-`ready` path.
-- **File-layer experts & zero-token gestures (WP-6)** — expert personas resolve through project > global > bundled `.md` file layers (ruling Q4=4A) with runtime re-read; `/expert-<name>` gestures inject the 11 core experts with zero model invocations (see the section below).
+**建议。** 同时设置 `DSH_EXPERT_TOOL_BUDGET=1`：续领取道既有 claim 路径，per-(task, expert) 计数跨 reclaim 累计；interrupt 档当场拒绝（`budget_interrupted`），`budget <id> --reset` 是唯一放行出口。交付出口（`done`/`fail`）永不拒绝——中断=强迫交还，绝不阻断交付。
 
-## What's new in v2.6
+## 📦 安装
 
-- **Concurrency-safe taskboard** — every write carries `expected_revision` (CAS optimistic locking; a stale revision returns a named error and never touches the board); task attempt generations reject done/report from revoked attempts; corrupted board files return an explicit `unrecoverable` error instead of a silently empty list; dependency cycles are rejected before write.
-- **At-least-once message bus** — the bus cursor advances only after a success receipt (a crash mid-delivery re-delivers); messages from revoked attempts are archived on read, never shown in the inbox; an inbox with only expired messages returns an explicit skip-round hint.
-- **Opt-in enforcement plane** — a zero-dependency `commit-msg` hook (message format + task existence + file scope) installs into your repo only on explicit request; verification receipts bind per-file SHA-256 scope fingerprints, so any file change after a receipt invalidates it.
-- **Auto-claim on dispatch** — `summon_expert` claims task ids parsed from the summon brief (in_progress + owner) before the expert runs; fail-open with a visible hint.
-- **Host settings page** — plugin configuration moved onto the host schemastery namespace (插件配置 page) with `expectedRevision` optimistic concurrency on every write; registration is fail-open and never blocks plugin load.
+> 前置：Node.js `>=21`（`engines.node`）、可用的 `python3`（任务板、消息总线、MCP / A2A 导出）；[dsh-agency-agents](https://github.com/MichengAI/dsh-agency-agents) 为**可选共存**，不是依赖——不装时协议完整可用，装了其花名册只视为额外来源。
 
-## Install
+### 方式 A：DSH 插件管理器（推荐）
 
 ```bash
 dsh plugin --profile web add github:mario841859784/dsh-expert-orchestrator
 ```
 
-### Let an agent install it for you
+### 方式 B：让 Agent 帮你安装
 
-Paste this into any DSH chat (the orchestrator preset itself is not required):
+把下面这段话直接粘进任意 DSH 会话（无需先切到本预设）：
 
 ```text
-Please install the dsh-expert-orchestrator plugin for me: run
-`dsh plugin --profile web add github:mario841859784/dsh-expert-orchestrator`,
-then remind me to restart DSH and pick "专家编排模式 / Expert Orchestrator"
-from the session preset picker.
+请帮我安装 dsh-expert-orchestrator 插件：执行
+`dsh plugin --profile web add github:mario841859784/dsh-expert-orchestrator`，
+装完后提醒我重启 DSH，并在会话预设选择器中选择「专家编排模式」。
 ```
 
-or manually copy the package into a bundle location and restart DSH, then pick **专家编排模式 / Expert Orchestrator** from the session preset picker. Requires `python3`; the [dsh-agency-agents](https://github.com/MichengAI/dsh-agency-agents) roster plugin is **optional coexistence, not a dependency** — this plugin no longer depends on it: the merged-roster protocol works fully without it, and when it is installed its roster is treated as just an additional source. The bundled `trim-cli` skill's scripts wrapper and `bin` binary are not part of this package (excluded from the `files` whitelist); fetch them separately per the trim-cli skill docs.
+### 方式 C：手动安装
 
-### How the preset is registered (v2.5.0+)
+```bash
+git clone https://github.com/mario841859784/dsh-expert-orchestrator.git
+dsh plugin --profile web add /绝对路径/dsh-expert-orchestrator
+# 重启 DSH Web，在预设选择器里选「专家编排模式」
+```
 
-**DSH compatibility (v2.6.0+; three host version rows as of v2.9.1): `engines.dsh >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`** — the declaration-row preset mechanism is verified against DSH 0.1.7-alpha.2 and adapted to DSH 0.2.0-rc.1; the 0.2.1-alpha branch was added for the current host line because strict semver never matches a prerelease against a comparator on a different `[major, minor, patch]` tuple. Supported host version rows: **`0.1.7-alpha.2`** (legacy generation — one-shot summon, the resume probe falls back to the legacy continuation track), **`0.2.1-alpha.1`** (the long-running host line), and **`0.2.1-alpha.2`** (current host — supported from plugin v2.9.1: that host removed `SubagentRuntime.start`, so v2.9.0 and earlier cannot register the expert tools there; v2.9.1 switches to the probe-based `startActivation` track). `@deepseek-ai/dsh-tools` peer accepts `>=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`. Verification scope (user ruling 1B): the `0.2.1-alpha.2` host row is covered by static-declaration checks and the two-generation gesture-declaration verification (see the v2.9.1 release-gate record in `docs/internal/verification/`); live host items (summon registration / channel availability) are pending re-test after the release reinstall and a host restart.
+### preset 注册机制（v2.5.0+）
 
-Since DSH **0.1.7-alpha**, agent presets are **declaration rows carried by bundle patches** — a `preset-<id>` row named `@deepseek-ai/dsh-agent-preset` whose `config.plugins` holds the full Cordis entry list. The legacy `~/.dsh/.agent-presets/<id>/` directory (`preset.yml` + `agent.cordis.yml`) is **no longer read by anything**: a preset deployed only as that directory never appears in the preset picker. This plugin therefore declares the preset inline in its own bundle patch (`cordis.patch.yml`, row `preset-expert-orchestrator`), so a normal plugin install is sufficient — installing the bundle, restarting DSH, and the preset shows up in the session mode picker. The deployed `~/.dsh/.agent-presets/expert-orchestrator/` directory remains the preset's **runtime data root** (skills, experts, lessons, expert sources); the declaration's `skill-filesystem` row resolves it with the same `DSH_HOME || ~/.dsh` formula the deployer uses.
+自 DSH **0.1.7-alpha** 起，agent preset 是由 bundle patch 携带的**声明行**：一个 `name: '@deepseek-ai/dsh-agent-preset'`、Loader 行 id 为 `preset-<id>` 的插入行，完整 Cordis 组合内联在其 `config.plugins` 里。旧目录机制（`~/.dsh/.agent-presets/<id>/` 下放 `preset.yml` + `agent.cordis.yml`）不再被读取。本插件把组合内联进自身 `cordis.patch.yml`（`preset-expert-orchestrator` 行），正常安装插件并重启后，预设即出现在会话模式选择器中。`~/.dsh/.agent-presets/expert-orchestrator/` 继续作为 preset 的**运行时数据根**（技能、专家、经验池、专家来源）；声明行里的 `skill-filesystem` 用与部署器相同的 `DSH_HOME || ~/.dsh` 公式解析该目录。
 
-After install, only the **11 bundled core experts** ship in `skills/expert-orchestration/experts/`. The four upstream expert source packs are **not** bundled — download and enable them from the plugin's settings page (**Expert sources**): the host runtime fetches via the GitHub direct or CDN mirror channels and verifies sha256 (pinned archive hashes) before unpacking anything. Install-time security scans (credential-leak + prompt-injection patterns) are tiered by origin: for **registry sources** (sha256-pinned), a scan hit raises a warning and proceeds only after explicit user confirmation — never auto-rejection; **custom/local-path sources** outside the registry are hard-rejected on a hit; symlinks are always skipped and logged, never a rejection on their own.
+### DSH 兼容范围
 
-Expert management is per-expert: any single expert inside an installed source can be disabled individually (files stay, re-enable anytime), and the settings page lets you create/edit/soft-delete up to **200 custom experts** — custom experts rank just below bundled-core and take precedence over source-pack duplicates when chosen as the dedup representative; built-in and source-pack experts are read-only references (copy to a custom expert to modify); custom prompts are user-written, skip third-party source scanning, and are subject to length limits.
+`engines.dsh`：`>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`。
 
-The deployer never deletes anything in the target directory, refreshes protocol files only on version bumps, and treats `lessons.md` and `expert-sources/` (downloaded source packs + merged roster view) as user data (add-only).
+- `0.1.7-alpha.2`：旧世代——one-shot 召唤，续跑探测回退旧轨；
+- `0.2.0-rc.1` / `0.2.1-alpha.1`：长期运行宿主线，探测式 `startActivation`；
+- `0.2.1-alpha.2`：自 v2.9.1 起支持（该宿主移除了 `SubagentRuntime.start`，v2.9.0 及更早版本无法在其上注册专家工具）；
+- `0.2.2-rc.2`：自 v2.14.1 起修复 `startActivation` 平铺 spec 兼容（此前按嵌套 `request` 发射会在该宿主崩溃）。
 
-### Zero-token expert gestures (v2.7): /expert-<name>
+对等依赖：`@deepseek-ai/dsh-tools >=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`；`@deepseek-ai/dsh-typert-protocol >=0.2.0-rc.1 <0.3.0-0`（可选）；`@deepseek-ai/schemastery >=3.19.0 <4.0.0`（可选，设置页 schema 动态加载，缺失时降级为无设置页）。
 
-The 11 bundled core experts are registered as **modelInvocable:false host skills** (`skills/expert-gestures/expert-<name>.md`, generated from the bundled-core roster together with the preset declaration by `scripts/gen-preset-declaration.mjs`). Type `/expert-<name>` directly in your message (e.g. `/expert-backend-engineer`, `/expert-tech-writer`) and the host pre-step hook **deterministically injects** the matching gesture skill — zero model invocations, no model decision step (such skills never appear in the model skill catalog, and the model cannot invoke them through the skill tool, so they add no catalog token overhead).
+### 首次安装与专家来源
 
-After the injection, the persona is still resolved live through the file-layer-first chain: **project `<session-cwd>/.dsh/experts/<name>.md` (anchored at the summoning session's working directory, not the host process cwd; fixed in v2.13.6) > global `~/.dsh/experts/<name>.md` > bundled `skills/expert-orchestration/experts/<name>.md`** (exact name match only, same semantics as summon_expert; file edits take effect immediately). If none of the three layers matches, the gesture fails loudly instead of improvising an expert from memory.
+安装后出厂只含 **11 个 bundled core 专家**（`skills/expert-orchestration/experts/`）：backend-engineer、code-reviewer、data-analyst、devops-engineer、frontend-engineer、generalist、product-designer、project-manager、qa-test-engineer、security-auditor、tech-writer。四个上游专家来源包**不随包分发**——在插件设置页的「专家来源」面板下载并启用：host 侧经 GitHub 直连或 CDN 镜像通道拉取，解包前先做 sha256（pinned archive 哈希）验签。
 
-Scope and conflict resolution: the gesture **covers only the stable roster** — file-layer experts (freely created/edited) and source-pack experts (managed per source) are never registered. Name conflicts with existing skills are resolved deterministically by the host (within a layer, ascending rank: project `.dsh/skills`=100 < project `.agents/skills`=200 < this preset's gestures=300 < global `~/.dsh/skills`=400 < `~/.agents/skills`=500; across layers the nearest layer wins outright; losers are dropped with a warning) — a user's project-level skill with the same name deterministically outranks the gesture. The skill declaration-line format and gesture mechanics are verified dimension-by-dimension on both host generations (0.1.7-alpha.2 and 0.2.x; see `docs/internal/verification/`); for an already-deployed preset the gesture layer activates at the next VERSION-marker refresh (restart-level items are flagged as "pending user restart re-test" in that record).
+安装时安全扫描（凭据泄漏 + 指令注入模式）按来源分档：**注册表来源**（pinned sha256）扫描命中时发出警告，由用户确认后放行，不自动拒收；**注册表外自定义/本地路径来源**命中则硬拒；符号链接一律跳过并记录。
 
-### Local source self-deploy (optional)
+专家管理支持专家粒度：已安装来源中的任一专家可单独停用（文件保留，可随时恢复）；并可在设置页创建 / 编辑 / 软删除最多 **200 位自定义专家**——自定义来源 rank 仅次于 bundled-core，作为去重代表时优先于来源包重名者；内置与来源包专家为只读引用（修改需复制为自定义副本）；自定义 prompt 为用户自写，不经第三方来源扫描，受长度限额约束。
 
-A market/plugin-manager install (`dsh plugin --profile web add github:mario841859784/dsh-expert-orchestrator`) mounts the deployer automatically via bundle patch — no manual composition entry is needed.
+### 零 token 专家手势
 
-Only if you want to load the plugin from a local source checkout, patch the host layer instead (same mechanism as dsh-onebot): insert the following into `~/.dsh/profiles/<profile>/cordis.patch.yml`:
+11 位内置核心专家注册为 `modelInvocable: false` 的宿主技能（`skills/expert-gestures/expert-<name>.md`）。在消息里直接输入 `/expert-<名称>`（如 `/expert-backend-engineer`、`/expert-tech-writer`），宿主 pre-step 钩子会**确定性注入**对应手势技能——零模型调用、无模型决策步骤（不进模型技能目录，模型经 skill 工具调用会被拒绝，因此不产生目录 token 开销）。
+
+注入后 persona 仍按文件层现场解析：**项目层 `<会话cwd>/.dsh/experts/<name>.md`（锚定 summon 会话工作目录，v2.13.6 修复）> 全局层 `~/.dsh/experts/<name>.md` > 内置 `skills/expert-orchestration/experts/<name>.md`**（仅按 name 精确匹配；改文件立即生效）。三层均未命中时手势显式报错，不凭记忆模拟专家。
+
+手势只覆盖稳定花名册（文件层专家与来源包专家不注册手势）。同名冲突由宿主确定性裁决：同层按 rank 升序（项目 `.dsh/skills`=100 < 项目 `.agents/skills`=200 < 本 preset 手势=300 < 全局 `~/.dsh/skills`=400 < `~/.agents/skills`=500），跨层就近层整体胜出，败者告警忽略——用户项目层同名技能确定性优先于手势。
+
+### 本地源码自部署（可选）
+
+插件管理器安装会经 bundle patch 自动挂载部署器，无需手工 composition 条目。仅当想从本地源码 checkout 加载时，才在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 插入：
 
 ```yaml
 - insert:
     - id: expert-orchestrator-deploy
-      name: '/absolute/path/to/dsh-expert-orchestrator/lib/index.js'
+      name: '/绝对路径/dsh-expert-orchestrator/lib/index.js'
 ```
 
-Upgrade semantics: when the plugin `VERSION` changes, the installed package content overwrites the PROTOCOL files (`agent.cordis.yml`, `preset.yml`, `skills/expert-orchestration/SKILL.md`, `skills/expert-orchestration/routing.md`, `skills/expert-orchestration/tools/taskboard.py`, `skills/expert-orchestration/tools/bus.py`, `skills/trim-cli/SKILL.md`, `skills/trim-cli/manifest.json`, `skills/trim-cli/entries`, `skills/trim-cli/reference`, `skills/expert-gestures`), plus `skills/expert-orchestration/experts/` which now ships only the 11 bundled core experts, plus `skills/expert-orchestration/source-registry.json` and `skills/expert-orchestration/roster-aliases.json` — 14 items in total (PROTOCOL refresh). USER_DATA (`lessons.md`, `expert-sources/` — downloaded source packs and the merged roster) is only created when missing and never overwritten; on first run after this version, previously adapted expert copies are migrated once into `expert-sources/legacy-adapted/` (frozen local source, enabled by default) instead of being deleted. A host-layer local mount is not affected by that overwrite.
+**升级语义。** 当插件 `VERSION` 变化时，会用安装包内容覆盖以下 **17 项** PROTOCOL 文件（`lib/index.js` 中的 `PROTOCOL` 清单）：
 
-Migration note for existing installs: if you previously added an `expert-orchestrator-deploy` entry manually in `agent.cordis.yml`, migrate it to the host-layer `cordis.patch.yml` before upgrading — otherwise a VERSION-change refresh will overwrite that entry with the factory copy, silently breaking the local mount.
+1. `agent.cordis.yml`
+2. `preset.yml`
+3. `skills/expert-orchestration/source-registry.json`
+4. `skills/expert-orchestration/SKILL.md`
+5. `skills/expert-orchestration/routing.md`
+6. `skills/expert-orchestration/roster-aliases.json`
+7. `skills/expert-orchestration/experts/`
+8. `skills/expert-gestures/`
+9. `skills/expert-orchestration/tools/taskboard.py`
+10. `skills/expert-orchestration/tools/bus.py`
+11. `skills/trim-cli/SKILL.md`
+12. `skills/trim-cli/manifest.json`
+13. `skills/trim-cli/entries`
+14. `skills/trim-cli/reference`
+15. `README.md`
+16. `README.zh.md`
+17. `CHANGELOG.md`
 
-## Expert source projects
+单条刷新失败不会中止部署（fail-open），但 marker 不会更新，下次宿主启动会重试。`README.en.md` 不在 PROTOCOL 清单中；`README.zh.md` 与 `README.md` 内容一致，供 PROTOCOL 刷新读取。`USER_DATA`（`skills/expert-orchestration/lessons.md`、`expert-lessons/`、`expert-methods/`）只缺才补、绝不覆盖；`expert-sources/`（下载的来源包与 `merged/` 合并花名册视图）由来源管理器维护，部署器从不删除。升级后首次运行时，历史上适配过的专家副本会一次性迁移进 `expert-sources/legacy-adapted/`（冻结本地来源，默认启用）。
 
-Expert content beyond the 11 bundled core experts comes from four MIT-licensed upstream projects. All four are registered in `skills/expert-orchestration/source-registry.json` and referenced **verbatim — file names and contents unchanged** (files are unpacked as-is; attribution lives in [NOTICE](NOTICE)):
+存量迁移提示：若此前在 `agent.cordis.yml` 中手工加过 `expert-orchestrator-deploy` 条目，升级前应先迁移到宿主层 `cordis.patch.yml`，否则 VERSION 变更刷新会用出厂版覆盖该条目、断掉本地链路。
 
-| Project | License | Adoption in this plugin | Pinned files |
+### 仓库快照说明（本仓库）
+
+- `package.json` 版本为 **2.14.3**；`lib/index.js` 的 `VERSION` 与 `dsh.plugin.json` 仍为 **2.14.2**，`CHANGELOG.md` 最新条目也是 2.14.2。部署器按 `lib/index.js` 的 `VERSION` 生成 marker。
+- 本快照只包含 `scripts/verify-expert-fixes.mjs` 与两个测试文件（`test/client-contract.test.mjs`、`test/roster-and-schema.test.mjs`；`npm test` 运行 `node --test test/*.test.mjs`）。CHANGELOG 中提到的 `scripts/routing-metrics.mjs`、`scripts/board-keys.mjs`、`scripts/verify-board.mjs`、`scripts/gen-agent-card.mjs` 以及 `test/*.selftest.mjs` 不随本快照提供。
+- `skills/expert-orchestration/tools/taskboard.py` 在启用事件签名或验签时会 `import _ed25519`（同目录），但本快照未包含 `skills/expert-orchestration/tools/_ed25519.py`；签名功能需要另行补齐该文件。
+- PROTOCOL 清单包含 `skills/trim-cli/*` 四个路径，但本快照的 `skills/` 下没有 `trim-cli/` 目录；未启用签名的常规任务板/总线功能不受影响。
+- 本插件依赖的 `README.md` / `README.zh.md` 会被部署器复制到运行时数据根；本仓库两份内容相同。
+
+## 📚 专家来源项目
+
+11 个 bundled core 专家之外的内容来自四个 MIT 许可的上游项目。四者均登记在 `skills/expert-orchestration/source-registry.json`，文件按上游原样引用、不改名不改内容（署名见上游 NOTICE；本仓库快照未包含 NOTICE 文件）：
+
+| 项目 | 许可 | 本插件中的采纳关系 | 收录文件 |
 |---|---|---|---|
-| [VoltAgent/awesome-claude-code-subagents](https://github.com/VoltAgent/awesome-claude-code-subagents) | MIT | **Classic pack content source** — anchors the previously adapted expert copies in the offline classic pack (62 files) | 171 (`categories/**/*.md`) |
-| [wshobson/agents](https://github.com/wshobson/agents) | MIT | **Classic pack content source** — anchors the previously adapted expert copies in the offline classic pack (4 files) | 202 (`plugins/*/agents/*.md`) |
-| [msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents) | MIT | **Standalone source pack** — installed whole as an independent source | 274 (`*/*.md`) |
-| [jnMetaCode/agency-agents-zh](https://github.com/jnMetaCode/agency-agents-zh) | MIT | **Standalone source pack** — installed whole as an independent source | 273 (`*/*.md`) |
+| [VoltAgent/awesome-claude-code-subagents](https://github.com/VoltAgent/awesome-claude-code-subagents) | MIT | **classic 包内容源**——离线 classic 包中历史适配专家副本的内容锚（62 个文件） | 171（`categories/**/*.md`） |
+| [wshobson/agents](https://github.com/wshobson/agents) | MIT | **classic 包内容源**——离线 classic 包中历史适配专家副本的内容锚（4 个文件） | 202（`plugins/*/agents/*.md`） |
+| [msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents) | MIT | **独立来源包**——作为独立来源整包安装 | 274（`*/*.md`） |
+| [jnMetaCode/agency-agents-zh](https://github.com/jnMetaCode/agency-agents-zh) | MIT | **独立来源包**——作为独立来源整包安装 | 273（`*/*.md`） |
 
-Counts are the unpacked file numbers actually selected at each pinned ref after applying the registry `include`/`exclude` patterns (verified against the pinned archives' sha256).
+表中数字为各来源 pinned ref 按注册表 `include`/`exclude` 规则筛选后实际落盘的文件数（已对照 pinned archive 的 sha256 核验）。
 
-The first two are the content sources of the classic pack (the offline fallback release anchoring the 67 previously adapted expert copies); the latter two ship as independent source packs. Downloads go through the GitHub direct or CDN mirror channels with sha256 verification and tiered install-time security scanning (tiering rules see the deployment section above); installed sources appear in the merged expert roster as `source-name / original-name`, and cross-source duplicate names coexist with explicit source labels. All upstream projects are MIT-licensed; expert texts remain copyrighted by their authors, redistribution here follows MIT with attribution.
+前两者是 classic 包（离线兜底 release，锚定历史上 67 个适配过的专家副本）的内容源；后两者以独立来源包形式提供。下载走 GitHub 直连或 CDN 镜像双通道并做 sha256 验签与分档安装时安全扫描；装好的来源专家在合并花名册中以「来源名 / 原名」组织，跨源重名专家并存并显式标注来源。以上上游项目均为 MIT 许可证，专家正文版权归各自作者所有，本仓库的分发遵循 MIT 并在此致谢。
 
-**Recommended configuration (Chinese-language users):** enable **awesome-claude-code-subagents + agency-agents-zh** as the source set — together with the 11 bundled core experts they cover the common routing table entries with Chinese-native expert texts; add the other sources only when you need them. **Decoupling statement:** this plugin no longer depends on `dsh-agency-agents` — the merged expert roster (bundled core + enabled sources) is the primary supply for expert selection; the protocol is fully usable with `dsh-agency-agents` uninstalled, and when it is installed its roster counts as an additional source the protocol does not require.
+**推荐配置（中文用户）**：来源集建议启用 **awesome-claude-code-subagents + agency-agents-zh**——加上 11 个 bundled core 专家即可覆盖路由表常见条目，且含中文原生专家文本；其余来源按需再加（来源未启用时协议自动降级到 bundled-core，不报错不中断）。**解耦声明**：本插件不再依赖 `dsh-agency-agents`——未安装它时协议完整可用；已安装时其花名册仅视为额外来源。
 
-## Credits
+## 🚀 使用
 
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)
-- [MichengAI/dsh-agency-agents](https://github.com/MichengAI/dsh-agency-agents) — optional Agency expert roster (coexistence supported, not a dependency)
-- [Asher-2000/dsh-expert-mode](https://github.com/Asher-2000/dsh-expert-mode) — inspiration for the five-anchor check, experience pool, independent review, taskboard and message bus
-- [VoltAgent/awesome-claude-code-subagents](https://github.com/VoltAgent/awesome-claude-code-subagents) · [wshobson/agents](https://github.com/wshobson/agents) · [msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents) · [jnMetaCode/agency-agents-zh](https://github.com/jnMetaCode/agency-agents-zh) — imported expert library sources (MIT)
+1. 安装并重启 DSH，在会话预设选择器中选择「专家编排模式」（可设为默认）。
+2. 直接交代任务：编排者自动分诊、请 PM 规划、按任务板委派专家。
+3. 大型任务可随时插话调整；里程碑与 commit 前会自动过独立评审 + PM 检查点。
+4. 侧栏「任务板」可查看并行专家的四泳道状态；多个任务板并存时用切换器选择。
+5. 在设置页「专家来源」和「专家档案」管理来源包、自定义专家、模型与推理档位；在「插件配置」页调整委托 provider、自动认领与回复语言。
 
-MIT © mario841859784
+## 🛠️ 自定义
+
+- **专家提示词库**：`skills/expert-orchestration/experts/*.md`（直接增删改）；文件层专家放在 `<会话cwd>/.dsh/experts/` 或 `~/.dsh/experts/`；来源包专家在设置页管理，或复制为自定义专家后修改。
+- **专家档案**：全局 `~/.dsh/expert-profiles.json` + 项目层 `<会话cwd>/.dsh/expert-profiles.json`；也可在设置页「专家档案」分区编辑（整文档替换保存）。
+- **经验池**：全局 `skills/expert-orchestration/lessons.md`、项目级 `.expert-lessons.md`、每专家 `expert-lessons/<slug>.md`、方法论 `expert-methods/<slug>.md`。
+- **编排协议**：`agent.cordis.yml`（persona 铁律与循环）+ `skills/expert-orchestration/SKILL.md`（完整协议）+ `preset.yml`、`cordis.patch.yml`。
+- **任务板与总线**：`skills/expert-orchestration/tools/taskboard.py`、`bus.py`；MCP 导出 `mcp_taskboard.py`；A2A 服务端 `a2a_taskboard.py`。
+
+## ⚙️ 环境变量速查
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `DSH_EXPERT_AUTOCLAIM` | 开 | `'0'`/空串关闭派工自动认领 |
+| `DSH_EXPERT_REPLY_LANG` | `zh` | 专家回复语言 `zh`/`en`，覆盖 Config；其他值按 `zh` 处理 |
+| `DSH_EXPERT_RESUME` | 开 | `'0'`/空串关闭专家运行断点续跑 |
+| `DSH_EXPERT_PROFILES` | 开 | `'0'`/空串关闭专家档案消费 |
+| `DSH_EXPERT_ROUTE_PREF` | 未设 | `quality`/`balanced`/`cost`，只在 defaults 层生效 |
+| `DSH_EXPERT_ORIGIN_CHAIN` | 开 | `'0'`/空串关闭 origin chain 标记与重复跳转拒绝 |
+| `DSH_EXPERT_OSCILLATION` / `_N` | 开 / 3 | A↔B 交替派工达 N 次来回告警 |
+| `DSH_EXPERT_CWD_LOCK` | 关 | `1` 开启 per-cwd 写锁（同 cwd 第二位写专家被拒） |
+| `DSH_EXPERT_EFFORT` | 开 | `'0'`/空串关闭 effort 能力预检 |
+| `DSH_EXPERT_TOOL_BUDGET` | 关 | 非空开启 per-(任务,专家) 工具调用硬预算 |
+| `DSH_EXPERT_TOOL_BUDGET_ALARM` / `_WRAPUP` / `_INTERRUPT` | 200 / 250 / 300 | 硬预算三档阈值（须递增） |
+| `DSH_EXPERT_TOKEN_BUDGET` | 关 | 正数，单位千 token；超阈附【成本】提示行（仅提示） |
+| `DSH_EXPERT_FAILLOOP_ENFORCE` / `_LIMIT` | 关 / 3 | 任务板连续失败达限自动升级 |
+| `DSH_EXPERT_SUMMON_FAILLOOP` / `_N` | 开 / 3 | 同一专家连续召唤失败达限告警（`'0'`/空串关闭） |
+| `DSH_EXPERT_IDLE_RECLAIM` | 关 | `1` 开启空闲边沿自动续领（领取 ≠ 派工） |
+| `DSH_EXPERT_ANTISTORM_ENFORCE` | 关 | 开启反风暴上限执法 |
+| `DSH_EXPERT_PEER_OPEN_CAP` / `DSH_EXPERT_ESCALATION_LIMIT` | 2 / 1 | 对等开任务上限 / 单任务升级次数上限 |
+| `DSH_EXPERT_ROUTE_TELEMETRY` | 开 | `'0'`/空串关闭路由样本落盘 |
+| `DSH_TASKBOARD_MCP_WRITES` / `DSH_TASKBOARD_MCP_BOARD` | 关 / 自动 | MCP 导出写面 opt-in 与任务板选择 |
+| `DSH_TASKBOARD_A2A_TOKEN` / `_ALLOW_ORIGIN` / `_ALLOW_HOST` | 自动生成 / 空 | A2A bearer、Origin 与 Host 允许列表 |
+| `DSH_TASKBOARD_A2A_WRITES` / `_BLOCK_MAX_SEC` / `_BOARD` | 关 / 300 / 自动 | A2A 写面 opt-in、阻塞轮询上限与任务板选择 |
+| `DSH_TASKBOARD_SIGN_KEY` / `DSH_TASKBOARD_SIGN_PUBKEY_DIR` | 未设 / `~/.dsh/keys` | 事件签名密钥与验签公钥目录 |
+| `DSH_EXPERT_ORCHESTRATOR_TARGET_DIR` | `DSH_HOME/.agent-presets/...` | 覆盖 Remote 来源服务的目标部署目录（测试/自定义部署用） |
+
+## ✅ 兼容性说明
+
+本 preset 不硬编码任何特定部署的工具名（搜索/浏览器/外部 API），机制基于 DSH 标准工具 + 零依赖 Python 脚本，可跨环境使用。
+
+宿主代际：`0.1.7-alpha.2` 为旧 one-shot 世代；`0.2.1-alpha.1` / `0.2.1-alpha.2` 走 `startActivation` 探测轨；`0.2.2-rc.2` 的平铺 spec 已在 v2.14.1 修复。`@deepseek-ai/dsh-tools`、`dsh-typert-protocol` 与 `schemastery` 的声明均见 `package.json`；schema 相关能力缺失时设置页降级但不阻断插件加载。
+
+## 🤝 致谢
+
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) — 核心框架
+- [MichengAI/dsh-agency-agents](https://github.com/MichengAI/dsh-agency-agents) — 可选共存的 Agency 专家花名册
+- [Asher-2000/dsh-expert-mode](https://github.com/Asher-2000/dsh-expert-mode) — 五锚自检 / 经验池 / 独立评审 / 任务板 / 消息总线的灵感来源
+- [VoltAgent/awesome-claude-code-subagents](https://github.com/VoltAgent/awesome-claude-code-subagents) · [wshobson/agents](https://github.com/wshobson/agents) · [msitarzewski/agency-agents](https://github.com/msitarzewski/agency-agents) · [jnMetaCode/agency-agents-zh](https://github.com/jnMetaCode/agency-agents-zh) — 专家库引用来源（MIT）
+
+## License
+
+[MIT](LICENSE) © mario841859784
 
 ## 交流群
 

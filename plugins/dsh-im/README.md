@@ -39,9 +39,9 @@
       <img src="https://trendshift.io/api/badge/trendshift/repositories/169119/daily?language=JavaScript" alt="DSH-IM — Trendshift JavaScript 日榜第 3 名" width="48%" align="middle">
     </a>
   </p>
-
-  <p><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
 </div>
+
+**简体中文** · [English](README.en.md)
 
 ---
 
@@ -93,15 +93,7 @@
 
 ## 简介
 
-通过扫码、App Manifest 或已有机器人凭据把 IM 机器人接入 DeepSeek Harness，并让本机 Harness 主动连接公网 AI Office。一个插件、一个设置入口，统一管理内置 IM 渠道和 AI Office Connector。**每个 IM 渠道都支持接入多个机器人**，各机器人的连接状态、工作区、模型和会话绑定彼此独立；iMessage 是本机 Messages.app 身份接入的例外，详见[iMessage 渠道说明](docs/imessage.md)。
-
-Connect IM bots to DeepSeek Harness by scanning a QR code, using an App Manifest, or entering existing bot credentials, and let the local Harness connect outward to a public AI Office. One plugin and one settings entry manage the built-in IM channels and the AI Office Connector.
-
-## 界面
-
-![IM 机器人页面](docs/images/imbot.png)
-
-<img src="docs/images/Context_enhancement.png" alt="上下文增强页面" width="49%"> <img src="docs/images/access_mode.png" alt="访问模式页面" width="49%">
+通过扫码、App Manifest 或已有机器人凭据把 IM 机器人接入 DeepSeek Harness，并让本机 Harness 主动连接公网 AI Office。一个插件、一个设置入口，统一管理 13 个内置 IM 渠道（含邮箱）和 AI Office Connector。**每个 IM 渠道都支持接入多个机器人**，各机器人的连接状态、工作区、模型和会话绑定彼此独立；iMessage 是本机 Messages.app 身份接入的例外，仅支持 macOS 文本私聊。
 
 ## 当前内置渠道
 
@@ -117,14 +109,15 @@ Connect IM bots to DeepSeek Harness by scanning a QR code, using an App Manifest
 | Telegram | 使用 @BotFather 生成的 Bot Token | Bot API 长轮询；默认私聊直接响应、群聊被提及或回复时响应，也可为每个机器人独立启用私聊白名单安全模式；关闭思考过程留痕时，私聊、群聊和 Topic 均通过占位消息编辑展示进度并原位完成富文本回复，避免 Android 私聊 Draft 占用发送入口，平台不支持富文本时回退为普通文字 |
 | Discord | 使用 Developer Portal 生成的 Bot Token | Gateway v10 长连接；私信直接回复；服务器文字/公告频道首次 @ 后创建原生 Thread，后续在线程中无需重复 @，并通过编辑消息流式显示回答 |
 | WhatsApp | 使用手机 WhatsApp 扫码关联设备 | WhatsApp Web 长连接；默认仅响应账号自聊，也可切换到指定联系人或开放响应模式；群聊仅在被 @ 或回复机器人消息时触发，主人普通发言不触发；显示已读和“正在输入”，通过每秒编辑同一条消息显示工具进度和逐步生成的回答，长回复自动分段，编辑失败时回退为完整文字回复 |
-| iMessage | 在 macOS Messages.app 中登录 iMessage，并按[渠道说明](docs/imessage.md)授予本机权限 | 使用 macOS 原生 Messages.app 收发文本私聊；不依赖 BlueBubbles；每个 macOS 用户账户使用一个本机 iMessage 身份 |
+| iMessage | 在 macOS Messages.app 中登录 iMessage 并授予本机权限 | 使用 macOS 原生 Messages.app 收发文本私聊；不依赖 BlueBubbles；每个 macOS 用户账户使用一个本机 iMessage 身份 |
+| 邮箱 | 选择 IMAP / SMTP（任意邮箱，支持 QQ、163、Gmail 及自定义服务器；填写邮箱地址与授权码／应用密码），或使用微信扫码授权腾讯 Agent 邮箱（需要可选的 `agently-cli`） | 轮询收件箱（`INBOX`），忽略自发邮件和自动邮件并去除引用历史；回复发回同一邮件线程，使用 `Re: 原主题` 与 `In-Reply-To`／`References`；支持接收文字与附件（附件按文件交给 Harness）、回传结果文件和图片附件；访问控制使用允许发件人白名单，空名单可先保存以便连通邮箱，之后在访问设置中补充发件人 |
 | Matrix（实验功能） | 填写 homeserver 地址，并提供访问令牌，或用户 ID 与密码 | CS API 长轮询接收；私聊直接回复，房间被 @ 后响应，支持线程回复、HTML 白名单富文本与编辑式流式输出，可回传图片和结果文件；包含实验性房间消息加解密，限制见下文 |
 
 WhatsApp 会保存最近 2,000 条机器人群消息的标识，重启后仍可通过引用这些消息唤醒机器人。升级前未记录或已超出保留范围的历史消息不会作为唤醒依据；请 @ 机器人或回复其新消息。
 
 Matrix 加密目前仅供非敏感测试：默认 optional 模式尝试启动加密引擎，失败时跳过收到的加密消息；required 模式在引擎启动失败时拒绝连接。尚未实现交互式设备验证、密钥备份、SSSS 或媒体附件内容加密，本次发布未验证真实 homeserver／Element 互通，请勿将其视为完整的端到端保密保障。
 
-企业微信自建应用的回调基址、代理地址和企业可信 IP 配置，见[企业微信自建应用接入说明](docs/企业微信自建应用接入.md)。
+企业微信自建应用需在页面填写公网回调基址，并把页面生成的 Callback URL 配置到企业微信后台；同时将服务器公网 IP 加入「企业可信 IP」。代理地址留空时直连 `qyapi.weixin.qq.com`。
 
 其他 IM 平台可继续按同一渠道适配器结构接入。
 
@@ -140,13 +133,13 @@ WhatsApp、飞书、Telegram、Discord、Slack、QQ 支持自动保存实际收�
 
 记录按群共享，独立于机器人、AI 会话和工作区，默认滚动保留 **14 天**。可在 **DSH 设置 → IM机器人 → 齿轮「通用设置」→ 通用** 修改保留天数。只保存实际接收的内容，不回填完整历史；QQ 当前按应用来源隔离，Discord 线程独立保存。
 
-详见[群消息记录与群文件使用指南](docs/group-history.md)：包含六渠道权限与设置步骤、查询示例、存储位置、文件限制和排查方法。WhatsApp、飞书、QQ 已完成文字及文本附件实测；Telegram 已完成文字实测，文件暂未验证；Discord、Slack 待真实群验收。
+群内获得授权后，模型可使用 `dsh_im_group_history` 查询当前群的 `messages` 或 `files`（支持 `from`／`to` ISO 8601 时间范围、`keyword`、`cursor`，每页 1–100 条），再用 `dsh_im_group_file` 将归档附件取到会话临时副本后读取；工具只在该群的授权请求中可用，不提供跨群访问。WhatsApp、飞书、QQ 已完成文字及文本附件实测；Telegram 已完成文字实测，文件暂未验证；Discord、Slack 待真实群验收。
 
 ### 超时后的结果补发
 
 已接入的 IM 渠道共用超时任务跟踪：收到“等待模型回复超时”后，插件会继续检查原任务，完成后向原聊天或线程补发最终文字；插件重启或连接恢复后也会继续检查。`/stop` 只停止当前聊天提交的对应回合，切换会话后不再向该聊天补发旧会话的结果。无需新增设置，正常回复流程保持原样。
 
-补发仍受渠道发送权限和配额限制。明确发送失败最多尝试三次；发送结果不确定时保留记录并停止自动重试，避免重复消息。此机制恢复文字结果和终态通知，不重放问题、审批或文件工具调用。详见[延迟交付说明](docs/deferred-delivery.md)。
+补发仍受渠道发送权限和配额限制。明确发送失败最多尝试三次；发送结果不确定时保留记录并停止自动重试，避免重复消息。此机制恢复文字结果和终态通知，不重放问题、审批或文件工具调用。
 
 ### 结果文件与图片回传
 
@@ -165,11 +158,12 @@ WhatsApp、飞书、Telegram、Discord、Slack、QQ 支持自动保存实际收�
 | Telegram | 机器人必须能在当前聊天发送文档，实际可发送范围以 Bot API 返回为准。 |
 | Discord | Developer Portal 的 Bot 设置中需启用 **Message Content Intent**；机器人需有 **Send Messages**、**Create Public Threads**、**Send Messages in Threads** 和 **Read Message History** 权限；发送结果文件还需 **Attach Files**。实际附件额度由当前账号与服务器能力决定。 |
 | WhatsApp | 当前绑定会话需支持 Document Message，实际可发送范围以 WhatsApp/Baileys 返回为准。 |
+| 邮箱 | 通过 IMAP/SMTP 或腾讯 Agent 邮箱的回复邮件发送附件；实际可发送范围与大小受邮箱服务商限制。 |
 | Matrix | homeserver 需允许媒体上传，单文件实际上限由其媒体仓库配置决定；被拒绝时插件会明确提示检查媒体大小限制与上传权限。 |
 
 ## AI Office Connector
 
-[查看 AI Office Connector 说明](docs/AI-Office-Connector.md)
+AI Office Connector 让本机 Harness 主动连接公网 AI Office，Harness 无需开放端口。在设置页填写 Office Base URL、Device ID 与一次性 Device Token（Token 只写入本机凭据存储），并配置最大并发（1–4）、心跳秒数（10–300）、Workspace 映射和 Instruction Preset 映射（每行 `alias=值`；Office 只能看到 alias）。保存后插件通过协议 Hook（SSE、Heartbeat、Job、Result）连接 Office 并领取 Job；Hook 尚未部署时配置会安全保存并自动重试，HTTP 404 仅表示协议端点待上线。页面可查看连接状态、最近心跳与事件、重连次数和 Job 计数，并可测试连接、重新连接或移除连接。
 
 ## 安装
 
@@ -205,7 +199,7 @@ Git 源安装会直接拉取并构建 Git 依赖；pnpm 10 及以上版本可能
 
 安装后，在对应渠道页面按照内置引导完成扫码或凭据配置。所有 Secret 和 Token 只提交给本机 Harness Host，并写入受保护的凭据存储；状态接口和机器人列表不会回传这些凭据。
 
-插件加载时会自动挂载 `dsh-im-delivery` 技能，并向所有 Session 注册 `dsh_im_delivery_targets`、`dsh_im_send_message`、`dsh_im_send_file` 三个工具；同时提供 `dsh-im send|bots|targets|endpoint` CLI。Agent 不需要读源码或猜端口。详见 [PROACTIVE_DELIVERY.md](PROACTIVE_DELIVERY.md#通过-agent-工具发送推荐)。
+插件加载时会自动挂载 `dsh-im-accounts`、`dsh-im-delivery`、`dsh-im-manage` 三个技能，并向所有 Session 注册 `dsh_im_delivery_targets`、`dsh_im_send_message`、`dsh_im_send_file`、`dsh_im_return_file`、`dsh_im_group_history`、`dsh_im_group_file` 六个工具；同时提供 `dsh-im` CLI：无 DSH 时可离线读取 `accounts`、`targets`、`login-hint`、`endpoint`，DSH 运行时可用 `send`、`send-file`、`target`、`settings get|set`（当前 `settings set` 只允许修改 `alias`，其余设置需在设置页完成）。所有命令支持 `--json`，`--bot` 是 `--account` 的兼容别名。Agent 不需要读源码或猜端口。详见 [PROACTIVE_DELIVERY.md](PROACTIVE_DELIVERY.md#通过-agent-工具发送推荐)。
 
 如果本机必须通过正向代理访问飞书，请在启动 `dsh web` 前把 `HTTPS_PROXY` 设置为包含协议的 HTTP 代理 URL（例如 `http://proxy:8080`；也支持小写 `https_proxy`，并兼容使用 `HTTP_PROXY` 作为回退），修改后重启 Host。飞书注册和凭据验证会复用 SDK 的代理感知 HTTP 客户端，消息长连接会显式通过这个代理建立 WebSocket；长连接目前不读取 `ALL_PROXY` 或 `NO_PROXY`。
 
@@ -251,11 +245,15 @@ Logo 由 dsh-im 的浏览器适配显示，无需修改 DSH。适配保留原始
 
 ### 主动投递
 
-支持主动投递的 IM 渠道可以使用稳定的 `botId + targetId` 主动发送文字消息。机器人设置页支持从已聊会话选择或手工填写目标、保存前测试当前路由，以及复制调用参数；HTTP POST、同 Host 插件和 Connection RPC 共用同一目标配置与投递核心。
+全部 13 个内置 IM 渠道都支持使用稳定的 `botId + targetId` 主动发送文字消息。机器人设置页支持从已聊会话选择或手工填写目标、保存前测试当前路由，以及复制调用参数；HTTP POST、同 Host 插件和 Connection RPC 共用同一目标配置与投递核心。
+
+主动发送文件或图片（`dsh_im_send_file`、`dsh-im send-file`、`POST /api/dsh-im/delivery/files`）当前适用于飞书、微信、企业微信机器人、企业微信应用、钉钉和 QQ；单文件上限 30 MB，未指定 `asImage` 时按扩展名推断是否作为图片发送；其他渠道返回 `capability-unavailable`。
 
 已保存的私聊目标还可以开启默认关闭的「会话双向同步」。开启后，DSH Web／CLI 在该私聊当前 Session 中发送的用户文字和最终助手文字会同步回私聊，定时任务成功完成后的最终助手文字也会同步；IM 侧原有提问与 `/steer` 不会重复。开关自动跟随 `/session`、`/new` 和工作区切换后的当前 Session。首版仅支持当前 Host 的私聊文字；群聊、Topic、Thread 与显式远程 `harnessBaseUrl` 不支持。
 
 同步回答按渠道能力呈现 Markdown：复用飞书卡片、Telegram 富文本、QQ／钉钉／Slack 的格式消息，以及企业微信机器人、Matrix、Discord 的已有能力；WhatsApp 适配常用格式，企业微信应用和微信保留完整文本。格式降级与长消息处理沿用或复用渠道机制，发送结果未知时不新增自动重发。
+
+主动投递 HTTP 接口只接受 JSON POST（要求 `Content-Type: application/json`，请求体上限 1 MiB），接口本身不额外校验认证或 CORS：`/api/dsh-im/delivery/messages` 接收 `{botId,targetId,text,format?,idempotencyKey?}`；`/api/dsh-im/delivery/files` 接收 `{botId,targetId,path,asImage?,idempotencyKey?}`（`path` 由 Host 读取）；`/api/dsh-im/delivery/query` 支持 `bots`、`targets`、`createTarget`、`updateTarget`、`deleteTarget`、`settingsGet`、`settingsSet`（`settingsSet` 仅允许 `alias`）。幂等键在进程内按 `botId + targetId + key` 保留 24 小时，发送失败会释放该键，重复请求返回 `duplicate: true`；Host 重启后不保留。
 
 设置步骤、各渠道字段、完整调用示例、管理端点、错误码与排错说明请查看[《主动投递使用指南》](PROACTIVE_DELIVERY.md)（[English](PROACTIVE_DELIVERY.en.md)）。
 
@@ -265,7 +263,7 @@ Logo 由 dsh-im 的浏览器适配显示，无需修改 DSH。适配保留原始
 
 ### 会话 → 对话反查（宿主服务）
 
-其他插件常常只拿得到会话 id，却需要知道这个会话属于哪个渠道、哪个机器人、哪个群和哪个话题。宿主服务 `dshIm` 为此提供一个只读方法：
+其他插件常常只拿得到会话 id，却需要知道这个会话属于哪个渠道、哪个机器人、哪个群和哪个话题。宿主服务 `dshIm` 为此提供只读反查与管理方法；目前声明 `contractVersion: 2`、`receiptVersion: 1`、`inboundVersion: 1`，提供 `describeConversation`、`describeConversationSync`、`describeBot`、`listBots`、`listTargets`、`createTarget`、`updateTarget`、`deleteTarget`、`send`、`sendFile`、`sendChecked`、`consumeInbound`、`historyChecked` 与 `replyChecked`。契约 v2 新增 `updateTarget`、`deleteTarget` 并继续兼容 v1；主动投递与管理方法同设置页、CLI 和 HTTP 接口共用同一套语义。
 
 ```js
 const info = await dshIm.describeConversation(sessionId);
@@ -311,15 +309,15 @@ const info = dshIm.describeConversationSync(sessionId);
 
 ### 上下文增强
 
-[查看上下文增强说明](docs/上下文增强.md)
+每个机器人可分别开启群聊与私聊的上下文增强，两个开关默认关闭。可选字段包括 `channel`、`conversationType`、`senderId`、`senderName`、`conversationTitle`、`chatId`、`threadId`、`botId` 和 `sentAt`（当前仅微信提供），默认只带 `senderId`；插件只使用当前消息和所选且在渠道可用的字段，不额外查询或补全缺失字段。引导词上限 8,000 字符，增强内容写入 `<dsh_im_source>`、`<dsh_im_source_guidance>`、`<dsh_im_reply_to>` 与 `<dsh_im_context>` 标签；引导词仅在对应范围开启时使用，清空并保存会移除引导词但仍发送所选字段；关闭增强不会删除已写入会话历史的信息。来源信息使用 v4 的 `plugin:dsh-im` 来源字段。
 
 ### 访问模式
 
-[查看访问模式说明](docs/访问模式.md)
+私聊和群聊可分别选择 `open` 或 `allowlist`：`open` 允许所有用户访问，并可设置默认命令权限和按用户覆盖；`allowlist` 只允许名单中的用户，每个用户可单独设置 `canExecuteCommands`。不同渠道的初始默认值不同：新接入的飞书和 QQ 机器人默认开放，其余渠道沿用各自的初始策略（例如微信默认拒绝、Telegram 默认开放）；通过接入流程确认的所有者或扫码接入者可以访问并执行命令，不受页面访问模式限制。不支持群聊的渠道会隐藏群聊设置，保存私聊设置时保留原有群聊策略；邮箱渠道固定使用允许发件人白名单。
 
 ## 检查与安装更新
 
-[查看检查与安装更新说明](docs/检查与安装更新.md)
+DSH-IM 更新卡片会查询 npm 上的最新版本，只更新 DSH-IM，不会自动安装、自动重启 Host 或刷新页面；检测到新版本后显示已安装版本、目标版本与手动更新命令，重启需由用户手动完成。源码／链接安装只能检查版本，不会获得 npm 覆盖安装命令；未知 profile、不支持的运行环境、Node 版本不兼容、待重启、恢复中、超时或 registry 错误会分别提示。页面建议在机器人空闲时安装；安装过程带并发锁，避免同时运行多个安装。
 
 ## 机器人命令
 
@@ -367,8 +365,6 @@ Web 与机器人可同时处理同一审批，先提交的「批准一次」或�
 
 钉钉菜单使用插件内置的共享卡片模板，无需逐个机器人创建或配置模板。卡片打开后可操作 30 分钟；超时或 Host 重启后重新发送 `/m`。模板源文件保存在 `assets/dingtalk-menu-template.json`，供维护者导入卡片平台更新。
 
-[查看命令说明](docs/机器人命令.md)
-
 ## 其它功能
 
 ### 按 Agent Preset 自动分组
@@ -396,7 +392,7 @@ Web 与机器人可同时处理同一审批，先提交的「批准一次」或�
 - Harness 一级设置菜单中只注册一个「IM机器人」设置页，其中包含内置 IM 渠道和一个 AI Office Connector；
 - 内置渠道及 Office Connector 的 Host、客户端与运行时源码都在本仓库维护，不依赖外部独立插件；
 - 设置页跟随 DeepSeek Harness 的语言选择，在中文和 English 之间即时切换；机器人发出的聊天消息、命令帮助和 Telegram 命令菜单同样跟随该界面语言并即时切换，中文始终为兜底，未收录的文案原样输出；
-- 左侧使用 Logo 切换微信、飞书、钉钉、企业微信、企业微信应用、QQ、Slack、Telegram、Discord、WhatsApp、iMessage、Matrix 和 AI Office，不使用启用/停用开关；
+- 左侧使用 Logo 切换微信、飞书、钉钉、企业微信、企业微信应用、QQ、Slack、Telegram、Discord、WhatsApp、iMessage、邮箱、Matrix 和 AI Office，不使用启用/停用开关；
 - 各 IM 渠道保持独立的 RPC、凭据、连接监督和会话映射；Office Connector 另行维护设备凭据、Job 租约、审批等待与并发上限；
 - 浏览器只获得二维码、Manifest、脱敏状态，以及用户为当前 Telegram 或 WhatsApp 机器人主动保存的访问模式和白名单标识；手动输入的 Secret 或 Token 仅单向提交给本机 Host，任何 RPC 响应都不会返回 App Secret、`bot_token`、钉钉 `client_secret`、企业微信 Secret、QQ `app_secret`、Slack Bot/App Token、Telegram/Discord Bot Token、WhatsApp 关联设备密钥、Matrix 访问令牌与密码、AI Office Device Token，或从平台消息中观察到的其他原始用户标识。
 
@@ -410,11 +406,12 @@ DSH `0.2.1-rc.2` 要求内部网关请求携带调用方 `peer`。所有渠道�
 
 ```sh
 npm install
-npm run check
+npm run build
+npm run verify
 node bin/dsh-im.mjs install --source .
 ```
 
-`npm run check` 运行单元测试、构建 Host/Client 产物，并验证发布包不包含凭据或独立渠道设置页注册。
+`npm run build` 构建 Host 与 Client 产物；`npm run verify` 依次运行 Agent CLI、会话分组、Agent 工具、CLI、服务文件、幂等、HTTP 投递与发布包校验，其中发布包校验会检查凭据与独立渠道设置页注册、README 与 Host 服务契约。
 
 构建后运行 `node scripts/verify-injected-context.mjs /path/to/built/deepseek-harness`，验证发布产物中的上下文钩子能通过真实 DSH v4 JSONL 持久化，覆盖普通消息、来源信息、引导词、引用、组合和多段文本，以及关闭后重新读取、继续写入下一轮。脚本从指定宿主加载组件，使用并清理临时会话目录，无需机器人凭据或模型请求。
 
@@ -474,30 +471,9 @@ dsh web --trusted-host dsh.example.com
 
 ## 联系方式
 
-欢迎加入 QQ群，或通过邮箱、小红书或 WhatsApp 联系我。
+可通过邮箱联系作者：[longmanr307@gmail.com](mailto:longmanr307@gmail.com)。
 
-<table>
-  <tr>
-    <th align="center">邮箱</th>
-    <th align="center">QQ群</th>
-    <th align="center">小红书</th>
-    <th align="center">WhatsApp</th>
-  </tr>
-  <tr>
-    <td align="center" valign="middle">
-      <a href="mailto:longmanr307@gmail.com">longmanr307@gmail.com</a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/QQ.png"><img src="docs/images/QQ.png" alt="dsh-im QQ群二维码" width="240"></a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/xhs.jpg"><img src="docs/images/xhs.jpg" alt="小红书二维码" width="240"></a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/WhatsApp.jpg"><img src="docs/images/WhatsApp.jpg" alt="WhatsApp 二维码" width="240"></a>
-    </td>
-  </tr>
-</table>
+也欢迎加入下方的 QQ 交流群。
 
 ---
 
@@ -588,7 +564,7 @@ dsh web --trusted-host dsh.example.com
 
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-名单和贡献类型统一维护在 [`.all-contributorsrc`](.all-contributorsrc) 中。若有遗漏，欢迎通过 [Issue](https://github.com/xmanrui/dsh-im/issues) 或 PR 补充，非代码贡献同样欢迎。
+名单和贡献类型维护在上游仓库的 `.all-contributorsrc` 中。若有遗漏，欢迎通过 [Issue](https://github.com/xmanrui/dsh-im/issues) 或 PR 补充，非代码贡献同样欢迎。
 
 维护者可运行 `npx --yes --package=all-contributors-cli@6.26.1 all-contributors add <username> <type[,type...]>` 添加贡献者及贡献类型；手动修改配置后，运行 `npx --yes --package=all-contributors-cli@6.26.1 all-contributors generate` 同步更新中英文 README。也可在仓库安装 [All Contributors Bot](https://allcontributors.org/en/bot/installation/) 后，通过 Issue 或 PR 评论中的 `@all-contributors please add @username for code, doc, test` 更新名单。
 

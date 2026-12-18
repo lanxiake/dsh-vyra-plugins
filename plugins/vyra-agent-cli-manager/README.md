@@ -1,34 +1,38 @@
 > [!IMPORTANT]
 > 这是 [dsh-ccgui](https://github.com/zhukunpenglinyutong/dsh-ccgui) 的**二次开发分支**
 > `dsh-vyra-agent-cli-manager`，随 [dsh-vyra-plugins](https://github.com/lanxiake/dsh-vyra-plugins) 维护。
-> 下文的功能说明与用法沿用上游；本分支改了什么、为什么改、授权归属，见本仓库的提交记录；
-> 新增的 Agent CLI 管理能力（安装/升级/卸载/配置，以及各 CLI 自己的 MCP、技能、提示词）见
-> 插件页的「设计」一节。上游文档里的 `dsh-ccgui` 安装命令对本分支不适用。
+> 下文的功能说明与用法沿用上游；本分支改了什么、为什么改、授权归属，见本仓库的提交记录。
+> 本分支新增的 Agent CLI 管理能力（升级、MCP、技能、提示词、模型来源、CLI 列表）见下文
+> 「Agent CM 设置」等章节。**安装和卸载 CLI 有意不在插件内提供**，仍通过 DSH 插件管理或
+> 终端完成。上游文档里的 `dsh-ccgui` 安装命令对本分支不适用。
+
+**简体中文** · [English](README.en.md)
 
 ---
+
 <div align="center"><a name="readme-top"></a>
 
 <img width="120" alt="dsh-vyra-agent-cli-manager logo" src="./assets/logo.png" />
 
 # DSH CCGUI
 
-**在 DeepSeek Harness 里直接使用 Claude Code、Kimi、Codex、PI、OMP 等 Agent CLI**
+**在 DeepSeek Harness 里直接使用 Claude Code、Kimi、Codex、PI、OMP、OpenCode、CodeBuddy 等 Agent CLI，并集中管理它们**
 
-[![CI][ci-shield]][ci-link] [![Coverage][coverage-shield]][coverage-link] [![License][license-shield]][license-link] ![DSH][dsh-shield]
+[![License][license-shield]][license-link] ![DSH][dsh-shield]
 
 ![][stars-shield] ![][forks-shield] ![][issues-shield] ![][contributors-shield]
 
-[快速开始](#快速开始) · [功能](#功能) · [接入其他 CLI](#接入其他-cli) · [已知限制](#已知限制) · [开发](#开发)
+[快速开始](#快速开始) · [功能](#功能) · [Agent CM 设置](#agent-cm-设置) · [配置项](#配置项) · [HTTP 路由](#http-路由) · [已知限制](#已知限制) · [开发](#开发)
 
 </div>
 
-在输入框旁选一个 CLI，就像用模型一样和它对话。工具调用、审批和改动摘要都走 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的原生界面。
+在输入框旁选一个 CLI，就像用模型一样和它对话。工具调用、审批和改动摘要都走 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的原生界面。同一个插件还在设置页提供 `Agent CM`：升级 CLI、管理 MCP、技能和提示词、为 CLI 选择模型来源，以及调整输入框 CLI 菜单。
 
 ---
 
 ## 快速开始
 
-需要 DSH `>=0.2.2-rc.1 <0.3.0`，以及已安装并登录的 CLI。
+需要 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js `>=22`，以及已安装并登录的 CLI。
 
 1. 点 DSH 左侧栏的「插件」，再点右上角「添加插件」，输入 `dsh-vyra-agent-cli-manager`，点「安装」。
 2. 提示“请重启 DSH 加载它”时，Cmd+Q 完全退出再打开，不要点“立即启用”，否则新旧代码混在一个进程里会启动失败。
@@ -39,10 +43,10 @@
 
 ```sh
 # DSH 桌面版：先 Cmd+Q 完全退出，再用应用内置的 dsh 安装
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.0.2
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.4.0
 
 # DSH 命令行版（dsh web）
-dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.0.2
+dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.0
 ```
 
 卸载把 `add ...` 换成 `remove dsh-vyra-agent-cli-manager`。
@@ -50,21 +54,23 @@ dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.0.2
 </details>
 
 > [!TIP]
-> 从源码安装时先 `pnpm install && pnpm run build`，再在「添加插件」里填仓库的本地路径（命令行则把 `dsh-vyra-agent-cli-manager@1.0.2` 换成仓库路径）；pnpm 的 peerDependencies 警告可以忽略。
+> 从本仓库或源码安装时，`lib/` 是已提交的运行产物，**不需要**安装依赖、构建或 `pnpm run build`；在「添加插件」里填仓库本地路径（命令行则把 `dsh-vyra-agent-cli-manager@1.4.0` 换成仓库路径或 `link:./plugins/vyra-agent-cli-manager`）即可。
 
 <div align="right"><a href="#readme-top">返回顶部 ↑</a></div>
 
-| 功能 | Claude<br>Code | Kimi<br>CLI | Codex<br>CLI | PI<br>CLI | OMP<br>CLI | Open<br>Code |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| 真实账号验证 | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 免安装（`npx` 自动拉取） | ✅ | ✅ | ✅ | ✅ | 先装 `omp` | 先装 `opencode` |
-| 会话中途换模型<br><sub>输入框右侧的模型菜单</sub> | ✅ | 尚未验证 | ✅ | ✅ | ✅ | ✅ |
+| 功能 | Claude<br>Code | Kimi<br>CLI | Codex<br>CLI | PI<br>CLI | OMP<br>CLI | Open<br>Code | CodeBuddy<br>CLI |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 真实账号验证 | ✅ | 尚未验证 | ✅ | 尚未验证 | 尚未验证 | ✅ | 尚未验证 |
+| 免安装（`npx` 自动拉取） | ✅ | ✅ | ✅ | ✅ | 先装 `omp` | 先装 `opencode` | 先装 `codebuddy` |
+| 会话中途换模型<br><sub>输入框右侧的模型菜单</sub> | ✅ | 尚未验证 | ✅ | ✅ | ✅ | ✅ | 尚未验证 |
+
+> 「尚未验证」来自内置 CLI 目录的验证标记：对应 CLI 仍会出现在菜单和管理页里，只是没有用真实账号逐项验证。「DSH 自身」也在 `Agent CM → Agent CLI` 和技能/提示词管理里，但它不经过 ACP 桥接，也没有升级命令。
 
 ## 功能
 
 ### 切换 CLI 和模型
 
-CLI 和模型各有一个菜单。CLI 会话里的模型菜单列出当前 CLI 真实可用的模型，第一项是它自己的默认模型，超过 4 项可搜索，中途换模型下一条消息生效；CLI 报出同名的模型时，靠右侧的倍率小字区分，小字区分不了时在名字后面补上 id，旁边是推理等级。模型行前是厂商图标，识别不出厂商的模型用中性的问号图标占位，不借用任何品牌的图标。不在 CLI 上的会话（比如原生 DeepSeek）沿用 DSH 自己的模型选择，包括其中的推理等级和智能体团队协作开关；原生菜单用的是全局模型目录，插件只把里面列的其他 CLI 隐藏掉（这类会话本来也切不过去），DeepSeek 账号自己的模型和开关保持原位。CLI 只能在发第一条消息前切换，要换就新建会话。
+CLI 和模型各有一个菜单。CLI 会话里的模型菜单列出当前 CLI 真实可用的模型，第一项是它自己的默认模型，超过 4 项可搜索，中途换模型下一条消息生效；CLI 报出同名的模型时，靠右侧的倍率小字区分，小字区分不了时在名字后面补上 id，旁边是推理等级。模型行前是厂商图标，识别不出厂商的模型用中性的问号图标占位，不借用任何品牌的图标。不在 CLI 上的会话（比如原生 DeepSeek）沿用 DSH 自己的模型选择，包括其中的推理等级和智能体团队协作开关；原生菜单用的是全局模型目录，插件只把里面列的其他 CLI 隐藏掉（这类会话本来也切不过去），DeepSeek 账号自己的模型和开关保持原位。CLI 只能在发第一条消息前切换，要换就新建会话，已开始时悬停提示「要换 CLI，请新建会话」。
 
 <details>
 <summary>细节</summary>
@@ -85,12 +91,13 @@ Claude Code 这类 CLI 只认自己厂商的环境变量和登录状态，没登
 <details>
 <summary>细节</summary>
 
-- 设置保存在浏览器本地，改完对**之后启动**的 CLI 生效；已经在跑的会话要新建才用新设置。模型菜单里 CLI 的默认行会显示成 DSH 的模型名。
+- 设置保存在浏览器本地（`localStorage`），改完对**之后启动**的 CLI 生效；已经在跑的会话要新建才用新设置。模型菜单里 CLI 的默认行会显示成 DSH 的模型名。
 - 端点地址和凭据名可以不写：不写就从 DSH 里这个提供方的配置读（比如 `llm-pi-ai.providers.<名字>` 的 `baseURL` 和 `apiKeyEnv`）。凭据每次启动时现读，换了 key 不用重启。
 - 必须写的是这几种变量名：`baseURLEnv`、`modelEnv`（以及可选的 `apiKeyEnv` / `apiKeyEnvs`）。Claude Code 读 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`，Codex 读 `OPENAI_*`。没写变量名的 CLI 即使选了跟随 DSH 也会按自己的配置启动，并在日志里说明原因——否则插件会把另一家的变量名塞给这个 CLI。
 - `defaultModel` 是菜单选「默认」时写进去的模型 id，用所有 CLI 都认的 `厂商/模型` 形式，例如 `ydy-ds/deepseek-v4.1-flash-1017`。
 - 解析不出来的路由（DSH 里没有这个提供方、提供方没配地址、读不到凭据）不会瞎猜：CLI 按原样启动，日志里写明原因，这一页上也会标出问题。
 - 这一页不显示、也不会上传凭据内容，只显示读了哪个变量名。
+- 模型列表缓存位于 `<DSH_HOME>/dsh-vyra-agent-cli-manager/models.json`。
 
 </details>
 
@@ -119,13 +126,9 @@ Claude Code 这类 CLI 只认自己厂商的环境变量和登录状态，没登
 
 </details>
 
-### 变更面板
-
-右侧栏「变更」把改动分成已暂存、未暂存、未跟踪，可以暂存、撤销、提交、推拉、切换分支，点开文件看行内 diff。
-
 ### 启动脚本
 
-在会话标题栏保存常用命令，按工作目录分别记住。点一下在单独的终端标签里运行，再点会先关掉上一次的。
+在会话标题栏保存常用命令，按工作目录分别记住（`localStorage` 键 `dsh-vyra-agent-cli-manager.launchScripts:<cwd>`）。点一下在单独的终端标签里运行，再点会先关掉上一次的终端再新开。脚本名最多 40 个字符，命令最多 4000 个字符。
 
 ### 新建 Worktree
 
@@ -146,26 +149,44 @@ worktree 收在所属项目下面的「Worktrees · N」分组里，展开后每
 
 ### 文件和终端
 
-「工作区文件」里右键「添加到对话」，把 `@路径` 插到光标处；标题栏的终端按钮一键开关右侧栏终端。
+「工作区文件」里右键「添加到对话」，把 `@路径` 插到光标处；当它打开一个引导页标签时，插件还会替换掉这个唯一的引导标签。标题栏的终端按钮一键开关右侧栏终端。标签页默认更紧凑，会话文件默认显示为工作区文件。
 
 ### 会话状态
 
 会话列表里每个会话前是它所用 CLI 的图标，回合进行中旁边多一个呼吸的蓝点。
 
-### Agent CLI Manager 设置
+### 变更面板（当前版本无界面）
 
-DSH 设置里的「Agent CLI Manager 设置」可以调整 CLI 菜单的顺序和开关，插件加的每项界面交互也能单独关掉，恢复 DSH 原样。
+旧版右侧栏的「变更」界面在当前版本**没有注册**。插件仍保留 `/dsh-vyra-agent-cli-manager/git/<op>` 后端路由（`status`、`branches`、`diff`、`stage`、`unstage`、`discard`、`commit`、`push`、`pull`、`checkout`、`create-branch`、`worktree-info`、`worktree-add`、`worktree-of`），客户端目前只调用其中的 worktree 操作；如果其它插件提供了变更面板标签，插件会通过 `CHANGES_KIND = "vyra-agent-cli-manager-changes"` 识别并打开它。
+
+### 其它界面增强
+
+- 启动脚本、Worktree、文件右键「添加到对话」、终端开关、紧凑标签这些行为由浏览器本地保存的功能开关控制（`dsh-vyra-agent-cli-manager.features`）；当前设置页没有改写这些开关的入口，它们默认开启。
+- 该功能开关对象还认识 `filesDefault`、`gitChanges`、`compactTabs`、`terminalEntry`、`launchScripts`、`worktree` 等键，属于保留的本地设置。
+
+### Agent CM 设置
+
+DSH 设置里的 **Agent CM** 分页提供 CLI 升级与统一管理。入口位于设置页（`dsh-vyra-agent-cli-manager.settings`，`order: 50`）。当前版本有五个页签：
+
+| 页签 | 能做什么 |
+| --- | --- |
+| **Agent CLI** | 查看内置 CLI 目录中每个 CLI 的安装状态与版本：未安装 / 本地版本 / 最新版本 / 有新版 / 未实测；已安装且有新版时出现「升级」。每个 CLI（包括 DSH 自身）都可以展开「技能」和「提示词」，查看、编辑或创建提示词文件（最多 200k 字符，原子写入，自动创建父目录）。这里**不提供安装和卸载**。 |
+| **模型来源** | 只列出配置里写了 `models` 的 CLI；选择「跟随 DSH」或「使用 CLI 自己的配置」，显示端点、凭据变量名以及解析问题。设置保存在浏览器本地。 |
+| **MCP** | 查看各 CLI 的 MCP 矩阵，支持搜索、添加 stdio/http 服务器、在 CLI 间复制或移除。Codex 通过 `codex mcp` 管理 TOML，且不能在这里读取；OpenCode 只能在这里添加远程 MCP，移除以 JSON 文件为准；被禁用的 CLI 会显示原因。 |
+| **技能** | 查看各 CLI 的技能矩阵与搜索；用链接方式启用/禁用技能（真实目录不会被插件删除）；从粘贴的 `SKILL.md`、GitHub 仓库（可指定仓库内路径）或本地目录添加技能到 `~/.agents/skills`；「整理」会把散落的同名副本合并进共享库，内容不同的副本备份为 `.replaced`。 |
+| **CLI 列表** | 调整输入框 CLI 切换菜单里的顺序和显示项。列出的 CLI 来自打开过的会话；第一次使用前先打开任一场景的会话。DeepSeek 是内置提供方，始终显示且锁定。CodeBuddy CLI 默认关闭，需要在需要时打开。关闭的 CLI 不再出现在菜单中，行内标出「已关闭」。 |
+
+关于弹层里有版本号胶囊、QQ 交流群入口（群号 1121362543，二维码 `assets/qq-group.png`）和 GitHub 链接。命令行偏好保存在 `localStorage` 的 `dsh-vyra-agent-cli-manager.cli-prefs`。
 
 <details>
-<summary>细节</summary>
+<summary>升级与探测细节</summary>
 
-- 入口在左侧栏底部的设置，排在「插件市场」后面。设置保存在浏览器本地。
-- DeepSeek 是内置模型提供方，始终保留，不能关闭。关掉的 CLI 不再出现在菜单里，行内标出「已关闭」。
-- 「界面交互」页签可分别关闭：右侧栏默认打开工作区文件、会话顶部的终端按钮、启动脚本。
-- 「更多功能」页签列出还没开放的功能（会话自动命名、WorkTree、Git 信息自动生成、增强提示词、AI 账号限额提示），目前只有说明。
-- 「版本记录」页签一个版本一页，翻页查看每个版本改了什么，当前运行的版本会标出来。
-- CodeBuddy CLI 尚未用真实账号验证，默认关闭，需要时在这里打开。
-- 列出的 CLI 来自打开过的会话，第一次使用前先打开任一会话。
+- 状态探测会检查本地是否已安装并读取版本（约 10 秒超时），并查询 npm 上的最新版本（约 8 秒超时），同时用于「本地版本 / 最新版本 / 有新版 / 未实测」。
+- 升级命令按 CLI 目录执行：Claude Code `claude update`、Codex `codex update`、OpenCode `opencode upgrade`、Kimi `kimi upgrade`、PI `pi update`、OMP `omp update`、CodeBuddy `codebuddy update`；DSH 没有升级命令。升级最长 10 分钟，返回输出末尾 8KB。
+- 技能矩阵会把 `.agents/skills` 与各 CLI 自己的技能目录合并显示：Claude Code `.claude/skills`、Codex `.codex/skills`、OpenCode `.config/opencode/skill`、Kimi `.kimi-code/skills`、PI `.pi/agent/skills`、OMP `.omp/agent/skills`、CodeBuddy `.codebuddy/skills`、DSH `.dsh/skills`（以及共享的 `.agents/skills`）。由于链接启用/禁用是按目录操作的，插件不会删除真实目录。
+- 提示词文件路径：Claude Code `.claude/CLAUDE.md`、Codex `.codex/AGENTS.md`、OpenCode `.config/opencode/AGENTS.md`、Kimi `.kimi-code/AGENTS.md`、PI `.pi/agent/AGENTS.md`、OMP `.omp/agent/AGENTS.md`、CodeBuddy `.codebuddy/CODEBUDDY.md`、DSH `.dsh/AGENTS.md`。
+- MCP 配置文件按 CLI 使用 JSON（如 `opencode.json`）；Codex 只通过 `codex mcp` 子命令读写，因此读取状态不可用；添加技能时校验 frontmatter 的 `name` / `description`，单个技能最大 256KB，同名目录会被替换。
+- 密钥类字段在 MCP 矩阵和界面输出中会做脱敏；凭据内容不会通过模型来源页或接口返回。
 
 </details>
 
@@ -231,15 +252,47 @@ OpenCode（项目的 `opencode.json`）：
 
 <div align="right"><a href="#readme-top">返回顶部 ↑</a></div>
 
+## 配置项
+
+`cordis.patch.yml` 里 `config` 支持的字段：
+
+| 字段 | 默认 / 说明 |
+| --- | --- |
+| `agents` | 要暴露给 DSH 的 CLI 列表。每项包含 `id`、`name`、`command`、`args`、可选的 `env`，以及可选的 `models`。每个 agent 会注册为模型提供方 `cli-<id>`。 |
+| `agents[].models` | 让该 CLI 使用 DSH 里已配置的模型：`provider`、`model`、`baseURLEnv`、`apiKeyEnv`、`apiKeyEnvs`、`modelEnv`、`defaultModel`，可选的 `baseURL` 覆盖；详见「让 CLI 用 DSH 里配好的模型」。 |
+| `disposeGraceMs` | 默认 `3000`，关闭时等待子进程优雅退出的时间。 |
+| `disposeEofGraceMs` | 默认 `6000`，关闭时等待输入 EOF 的时间。 |
+| `cancelGraceMs` | 默认 `10000`，取消回合时等待的宽限时间。 |
+| `startTimeoutMs` | 默认 `120000`，CLI 启动超时。Claude Code 首次启动较慢时可调大。 |
+| `reviewProvider` | 「EXP 自动审查」使用的非 CLI 模型提供方；不配置时该预设会提示去配置或改用其它预设。 |
+| `reviewModel` | 审查模型；不填时使用该提供方的第一个模型。 |
+
+内置目录还包含 `dsh`（DSH 自身）用于「Agent CLI」和技能/提示词管理；它不是通过 `agents` 配置项启动的 ACP CLI。默认目录里的 CLI 启动命令（`claude`、`kimi`、`codex`、`pi`、`omp`、`opencode`、`codebuddy`）可在 `cordis.patch.yml` 中覆盖。
+
+## HTTP 路由
+
+启用 Web 服务时，插件注册以下前缀路由（均要求来自同源、已认证的连接）：
+
+- **`/dsh-vyra-agent-cli-manager/cli/<op>`**（仅 `POST`，请求体上限 8KB，经 `connection.requestRejection` 校验）：`status`、`upgrade`、`mcp`、`mcp-matrix`、`mcp-add`、`mcp-copy`、`mcp-remove`、`skills`、`skills-matrix`、`skill-enable`、`skill-disable`、`skill-install`、`skill-consolidate`、`prompt`、`prompt-write`、`model-sources`。请求过大返回 413，参数错误 400，上游失败 502，未知错误 500。安装/卸载 CLI 不在路由里。
+- **`/dsh-vyra-agent-cli-manager/git/<op>`**（仅 `POST`，请求体上限 1MB，同样需要认证）：`status`、`branches`、`diff`、`stage`、`unstage`、`discard`、`commit`、`push`、`pull`、`checkout`、`create-branch`、`worktree-info`、`worktree-add`、`worktree-of`。
+- **`/dsh-vyra-agent-cli-manager/modes`**：提供 CLI 模式相关数据。
+
+插件只向模型注册一个工具 **`cli_tool`**，并且只在 CLI 路由的步骤中开放（通过 `tools.register` 的 `when` 条件判断当前模型提供方是否为 CLI）。它只负责把 CLI 上报的工具调用记录到 DSH 会话与界面上，**不会再次执行命令**；真实工具由 CLI 自己执行，其它模型看不到这个工具。插件注入宿主的 `llm`、`agents`、`subprocess`、`tools` 服务，把 CLI 的工具调用和审批接到 DSH 原生界面。
+
+<div align="right"><a href="#readme-top">返回顶部 ↑</a></div>
+
 ## 已知限制
 
 - 不支持 `/compact`、fork、回滚和运行中插话；运行中发的消息会排队到这一轮结束。
 - CLI 会话按 **CLI 自己的原生模式**运行，DSH 的权限预设（`/permission`）只用于 DSH 自己的模型路由，两套互不转换。插件按 CLI 维度读取并缓存它通过 ACP `category: "mode"` 报告的模式集合，option id 与名字原样保留；CLI 何时发权限请求由它自己的模式决定，插件只把请求转发给 DSH 审批卡片，不代为放行。README 开头「审批与停止」表里的 auto / 手动模式就是各 CLI 自己的模式，配置和版本不同结果也可能不同。这份集合就是输入框左侧 CLI 名字右边的「CLI 模式」按钮：选项按 CLI 报来的名字列出，选中即把该 id 原样发给 CLI，会话里的 CLI 进程已在运行时马上生效，进程还没起来时则跟着下一条消息一起发出（按钮上有标注）；CLI 一个模式都没报告时这个按钮不出现，DSH 的访问模式控件照常显示；报告了模式时访问模式控件让位给它，仍可用 `/permission` 切换。CLI 问不问由它自己的模式决定，访问模式只影响问了之后由谁来答（见[审批与停止](#审批与停止)）。
 - 「EXP 自动审查」的 reviewer 请求会转给一个非 CLI 的 stateless 模型路由，不会进入 CLI 会话历史。这个路由必须在插件配置里用 `reviewProvider`（必填，不能是 CLI）和 `reviewModel`（可选，不填就用该提供方的第一个模型）指定；插件不会替你挑选，因为审查请求带着对话内容，自动挑选会把代码和费用交给你没选过的提供方。没配置时这个预设会提示去配置或改用其它预设。CLI 模型的推理等级不会带过去，审查模型按它自己的默认等级运行。这是请求路由的技术兼容，不代表 CLI 会话改用 DSH 权限预设。
-- 只转发文本和你自己写的消息、定时任务；图片和 DSH 写给自己模型的提醒不会发给 CLI。
+- 用户消息会发给 CLI；用户上传的图片在 CLI 支持图片（ACP 报告 `acceptsImages`）时以 base64 图片块转发，图片已被离线转成文本或 CLI 不支持图片时改发文字占位；DSH 写给自己模型的内部提醒不会发给 CLI。
 - CLI 会话不显示 tok/s、token 用量和缓存命中：ACP 每轮只给一个累计用量，换算不成 DSH 按单次请求统计的口径，显示出来会是错的。上下文用量也不准，CLI 自己管理上下文；窗口按 1000M 申报，是为了让 DSH 的压缩永远不启动。
 - DSH 侧的上下文压缩对 CLI 会话不生效，包括 billion-context 这类插件的自动压缩、压缩提醒和 compress / search_context 等工具。CLI 每轮只收到新发的消息，对话历史存在 CLI 自己那边，DSH 压缩的是一份 CLI 不读的副本，压了也不会让 CLI 发给模型的上下文变小。上下文由 CLI 自己压缩（比如 Claude Code 的自动压缩）。如果想让 CLI 的模型请求经过某个代理，可以在 agent 配置的 `env` 里设置 CLI 认的地址变量，比如 Claude Code 的 `ANTHROPIC_BASE_URL`。
 - 每个打开的会话占一个 CLI 进程，会话关闭或 DSH 退出时才结束。
+- 设置页当前没有「界面交互」「更多功能」「版本记录」页签；旧版本留下的浏览器本地功能开关仍会被读取，但界面不提供改写入口；变更面板也没有注册界面（见「变更面板」）。
+- MCP 矩阵对 Codex 只能写不能读（由 `codex mcp` 管理）；OpenCode 的远程 MCP 可在此添加，移除要改 `opencode.json`；技能的链接开关不会删除真实技能目录。
+- 安装、卸载 CLI 不在插件里提供；请在 DSH 插件管理或终端中执行。
 
 <details>
 <summary>更多限制</summary>
@@ -299,73 +352,14 @@ DSH 启动 CLI 时会去掉名字含 `KEY`、`PASSWORD`、`SECRET`、`TOKEN` 的
 
 ## 开发
 
-```sh
-pnpm check           # 全量门禁：格式、类型、lint、架构、死代码、类型覆盖率、测试覆盖率
-pnpm build           # 改了 src/ 就跑，生成 lib/
-pnpm size            # 改文件前先看体量；标为 SPLIT SOON 的文件先拆再改
-
-pnpm test            # 单元和集成测试
-pnpm run coverage
-pnpm run typecheck
-```
-
-完成标准、架构边界和代码约定见 [AGENTS.md](AGENTS.md)：改了行为要在 `tests/` 补测试或调整测试；改了 `src/client/` 的界面或交互，还要跑下面的 `node e2e/fake-cli.mjs`，跑不了要明确说明，不要声称已验证。检查不通过时改代码，不要改规则或降低门槛。
-
-<details>
-<summary>端到端测试</summary>
-
-驱动真实的 DSH Web 界面，全程隔离在 `/tmp` 并关闭遥测。需要一份已构建的 DSH 源码（没有 `.git` 时构建要加 `DSH_CLIENT_COMMIT_HASH=0000000`）：
+本插件不需要构建步骤：`lib/` 是仓库内已提交的 JavaScript 运行产物，修改代码后直接运行检查即可。当前仓库没有 `src/`、类型检查、lint 或 e2e 测试脚本。
 
 ```sh
-export DSH_REPO=/path/to/deepseek-harness
-export CHROMIUM_PATH=/path/to/chromium   # Playwright 自带的浏览器版本不匹配时才需要
-
-e2e/start-server.sh &             # 另开一个终端也可以
-node e2e/fake-cli.mjs             # 脚本化的假 CLI，结果确定
-node e2e/worktree.mjs             # 项目右键新建 Worktree（新分支、PR、嵌套分组、失败提示）
-
-# 真实 CLI，会消耗对应账号的额度，只发几条短消息。选一个便宜的模型：
-E2E_CLI='Claude Code' E2E_CLI_ID=claude E2E_MODEL='Haiku 5.5' node e2e/real-cli.mjs
-E2E_CLI='Codex CLI' E2E_CLI_ID=codex E2E_KEEPS_BACKGROUND_COMMANDS=1 node e2e/real-cli.mjs
-E2E_CLI='PI CLI' E2E_CLI_ID=pi E2E_MODEL='deepseek/DeepSeek V4.1 Flash' node e2e/real-cli.mjs
-E2E_CLI='OMP CLI' E2E_CLI_ID=omp node e2e/real-cli.mjs
-E2E_CLI=OpenCode E2E_CLI_ID=opencode E2E_MODEL='opencode/DeepSeek V4.1 Flash Free' node e2e/real-cli.mjs
-E2E_CLI='CodeBuddy CLI' E2E_CLI_ID=codebuddy node e2e/real-cli.mjs   # 要先登录
-E2E_CLI='Kimi CLI' E2E_CLI_ID=kimi node e2e/real-cli.mjs             # 要先登录
-
-# 停掉服务后重启，验证恢复会话、且不重放失败的消息：
-e2e/start-server.sh --keep &
-E2E_CLI_ID=opencode node e2e/real-cli-resume.mjs   # 每个 CLI 各跑一次
-node e2e/fake-cli-resume.mjs
+cd plugins/vyra-agent-cli-manager
+node --test test/               # 当前包含 test/model-source.test.mjs、test/prompt-write.test.mjs
 ```
 
-真实 CLI 的测试会在它们各自的历史里留下几条工作目录在 `/tmp` 下的会话。
-
-</details>
-
-<details>
-<summary>发版</summary>
-
-推送 `v*` 标签才会发版，合并到 main 不会。标签推上去后，[Release 工作流](.github/workflows/release.yml)会跑 `pnpm check`、发布到 npm、创建 GitHub Release。npm 用 Trusted Publishing 认这个仓库的 `release.yml`，不需要令牌。
-
-```sh
-# 1. 在开发分支上开发，分支名不要和标签同名（用 dev/1.0.2，不用 v1.0.2）
-git checkout -b dev/1.0.2
-git push -u origin dev/1.0.2
-# 开 PR 合到 main，CI 通过后合并
-
-# 2. 合并后在 main 上发版
-git checkout main && git pull
-npm version patch -m "chore: release v%s"   # 修复用 patch，新功能用 minor，不兼容改动用 major
-git push --follow-tags
-```
-
-- `npm version` 会改 `package.json` 的版本号、提交并打标签，标签和版本号对不上时工作流会拒绝发布。
-- 不要在 GitHub 网页上用「Draft a new release」发版：工作流最后创建 Release 时会因为它已存在而失败。
-- npm 上发布过的版本号不能重发。某次发布中途失败，修好后重跑工作流即可，已在 npm 上的版本会跳过发布、只补建 Release。
-- 新版本在 npm 上可能先显示 Validating，自动审核通过后才能安装。
-
-</details>
+贡献或修改时请直接更新 `lib/` 与对应测试；运行 `node --test test/` 确认本插件测试通过。不要声称跑过仓库里并不存在的门禁或端到端脚本。
 
 ## 贡献者
 
@@ -384,14 +378,10 @@ git push --follow-tags
 
 ## 协议
 
-MIT。`src/stdio-transport.ts` 改编自 DSH 的 `subagent-acp`（同为 MIT），见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。ACP 行为依据[公开规范](https://agentclientprotocol.com/protocol/overview)和对真实 CLI 的抓包实现。
+MIT（© 2026 zhukunpenglinyutong 与 lanxiake）。stdio 传输层改编自 DSH 的 `subagent-acp`（同为 MIT），第三方声明与图标归属见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。ACP 行为依据[公开规范](https://agentclientprotocol.com/protocol/overview)和对真实 CLI 的抓包实现。
 
 <!-- LINK GROUP -->
 
-[ci-shield]: https://img.shields.io/github/actions/workflow/status/lanxiake/dsh-vyra-plugins/ci.yml?branch=main&label=CI&labelColor=black&style=flat-square
-[ci-link]: https://github.com/lanxiake/dsh-vyra-plugins/actions/workflows/ci.yml
-[coverage-shield]: https://img.shields.io/codecov/c/github/lanxiake/dsh-vyra-plugins?label=coverage&labelColor=black&style=flat-square
-[coverage-link]: https://codecov.io/gh/lanxiake/dsh-vyra-plugins
 [license-shield]: https://img.shields.io/github/license/lanxiake/dsh-vyra-plugins?color=white&labelColor=black&style=flat-square
 [license-link]: ./LICENSE
 [dsh-shield]: https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1%20%3C0.3.0-4d6bfe?labelColor=black&style=flat-square

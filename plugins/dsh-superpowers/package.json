@@ -41,6 +41,7 @@
     "vendor/superpowers/**",
     "cordis.patch.yml",
     "README.md",
+    "README.en.md",
     "assets/qq-group.png"
   ],
   "dsh": {
