@@ -8,6 +8,7 @@
  */
 
 import { fail } from './outcome.js'
+import { renderToolResult } from './tool-render.js'
 
 /** JSON Schema 的字符串字段。 */
 const str = (description) => ({ type: 'string', description })
@@ -68,7 +69,7 @@ export function buildStudioToolDefs({ studio, runner }) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('结果') },
+      output: { schema: obj('结果'), render: renderToolResult },
       execute: wrap(async (input) => {
         if (input.action === 'list') {
           return { ok: true, items: inspirations.list({ q: input.q, tag: input.tag }).slice(0, 30) }
@@ -102,7 +103,7 @@ export function buildStudioToolDefs({ studio, runner }) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('结果') },
+      output: { schema: obj('结果'), render: renderToolResult },
       execute: wrap(async (input) => {
         if (input.action === 'list') return { ok: true, items: works.list({ stage: input.stage, q: input.q }).map(brief) }
         if (input.action === 'get') {
@@ -130,7 +131,7 @@ export function buildStudioToolDefs({ studio, runner }) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('结果') },
+      output: { schema: obj('结果'), render: renderToolResult },
       execute: wrap(async (input) => {
         if (input.action === 'list') return { ok: true, items: lessons.list() }
         if (input.action === 'add') return lessons.add({ text: input.text, kind: input.kind, fromWorkId: input.fromWorkId })

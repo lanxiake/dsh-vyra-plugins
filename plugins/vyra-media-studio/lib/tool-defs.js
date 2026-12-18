@@ -10,6 +10,7 @@
  */
 
 import { createTools } from './tools.js'
+import { renderToolResult } from './tool-render.js'
 
 /** A JSON-schema string member. */
 const str = (description) => ({ type: 'string', description })
@@ -52,7 +53,7 @@ export function buildToolDefs(service, reach, ctx) {
       name: 'media_studio_state',
       description: '看看「内容决策」工作区现在什么样：在用哪个账号、各张表里有多少条、定位句写的什么。不知从哪下手就先调它。',
       parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: { schema: obj('工作区状态') },
+      output: { schema: obj('工作区状态'), render: renderToolResult },
       execute: wrap(() => tools.media_studio_state()),
     },
     {
@@ -71,7 +72,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action', 'kind'],
         additionalProperties: false,
       },
-      output: { schema: obj('结果') },
+      output: { schema: obj('结果'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_assets(input)),
     },
     {
@@ -91,7 +92,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('线索或失败原因') },
+      output: { schema: obj('线索或失败原因'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_discover(input)),
     },
     {
@@ -112,7 +113,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('拆解结果或还缺哪几处') },
+      output: { schema: obj('拆解结果或还缺哪几处'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_teardown(input)),
     },
     {
@@ -133,7 +134,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('选题或字段错误') },
+      output: { schema: obj('选题或字段错误'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_idea(input)),
     },
     {
@@ -153,7 +154,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('工单或写作包') },
+      output: { schema: obj('工单或写作包'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_draft(input)),
     },
     {
@@ -178,7 +179,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('发布记录或检查结果') },
+      output: { schema: obj('发布记录或检查结果'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_publish(input)),
     },
     {
@@ -201,7 +202,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('诊断或回写记录') },
+      output: { schema: obj('诊断或回写记录'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_attribute(input)),
     },
     {
@@ -213,7 +214,7 @@ export function buildToolDefs(service, reach, ctx) {
         properties: { accountId: accountArg },
         additionalProperties: false,
       },
-      output: { schema: obj('今日摘要') },
+      output: { schema: obj('今日摘要'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_today(input)),
     },
     {
@@ -265,7 +266,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('源列表或一次运行的结果') },
+      output: { schema: obj('源列表或一次运行的结果'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_collect(input)),
     },
     {
@@ -300,7 +301,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('结论、研究项目或选题') },
+      output: { schema: obj('结论、研究项目或选题'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_research(input)),
     },
     {
@@ -335,7 +336,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['action'],
         additionalProperties: false,
       },
-      output: { schema: obj('大纲、发布包或排期队列') },
+      output: { schema: obj('大纲、发布包或排期队列'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_package(input)),
     },
     {
@@ -364,7 +365,7 @@ export function buildToolDefs(service, reach, ctx) {
         required: ['items'],
         additionalProperties: false,
       },
-      output: { schema: obj('写进去的那一期，或者为什么没写') },
+      output: { schema: obj('写进去的那一期，或者为什么没写'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_feed_write(input)),
     },
     {
@@ -379,7 +380,7 @@ export function buildToolDefs(service, reach, ctx) {
         },
         additionalProperties: false,
       },
-      output: { schema: obj('最近几期的条目') },
+      output: { schema: obj('最近几期的条目'), render: renderToolResult },
       execute: wrap((input) => tools.media_studio_feed_read(input)),
     },
   ]

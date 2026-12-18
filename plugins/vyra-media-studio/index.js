@@ -246,19 +246,28 @@ async function start(ctx, config = {}) {
   // `tools` is declared in `inject` above: on this host an undeclared service
   // throws on read, which aborted this whole `start()` before anything knew.
   const disposers = []
-  if (typeof ctx.tools?.register === 'function') {
-    // 第一阶段新旧并存：旧页面还在用的采集、热点和排班工具继续注册，
-    // 第二阶段清理旧页面时和 lib/tools.js 一起删掉。
-    const definitions = [
-      ...buildStudioToolDefs({ studio, runner }),
-      ...buildToolDefs(service, agentReach, ctx),
-    ]
-    for (const definition of definitions) {
-      const dispose = ctx.tools.register(definition)
-      if (typeof dispose === 'function') disposers.push(dispose)
+  try {
+    if (typeof ctx.tools?.register === 'function') {
+      // 第一阶段新旧并存：旧页面还在用的采集、热点和排班工具继续注册，
+      // 第二阶段清理旧页面时和 lib/tools.js 一起删掉。
+      const definitions = [
+        ...buildStudioToolDefs({ studio, runner }),
+        ...buildToolDefs(service, agentReach, ctx),
+      ]
+      for (const definition of definitions) {
+        const dispose = ctx.tools.register(definition)
+        if (typeof dispose === 'function') disposers.push(dispose)
+      }
+    } else {
+      ctx.logger?.info?.('media-studio: no tool registry on this host, skipping agent tools')
     }
-  } else {
-    ctx.logger?.info?.('media-studio: no tool registry on this host, skipping agent tools')
+  } catch (error) {
+    // 工具注册失败时把已经挂上的路由和工具撤掉，否则宿主保留这条
+    // `/api/media-studio` 前缀，下次重载会报 duplicate prefix route。
+    for (const dispose of disposers) { try { dispose() } catch { /* already gone */ } }
+    try { await registered?.() } catch { /* 宿主可能没有返回清理函数 */ }
+    try { await media?.() } catch { /* 同上 */ }
+    throw error
   }
 
   ctx.effect(() => async () => {

@@ -48,7 +48,17 @@ function makeContext() {
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     storage: undefined,
     emit: () => {},
-    tools: { register(definition) { registered.push(definition.name); return () => {} } },
+    tools: {
+      register(definition) {
+        const { name, output } = definition
+        if (!output || typeof output !== 'object' || typeof output.render !== 'function')
+          throw new TypeError(`tool "${name}" must declare output { schema, render, presentationMeta? }`)
+        if (!output.schema || typeof output.schema !== 'object' || output.schema.type !== 'object')
+          throw new TypeError(`tool "${name}" must declare an object output.schema`)
+        registered.push(name)
+        return () => {}
+      },
+    },
     effect(factory) { effects.push(factory); return () => {} },
     webServer: {
       bindHost: '127.0.0.1:53801',
