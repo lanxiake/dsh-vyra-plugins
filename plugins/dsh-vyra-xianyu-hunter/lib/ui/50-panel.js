@@ -722,6 +722,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         if (!topic) return
         setStage(topic.stage || suggestStage(topic))
         setDrawers([])
+        setLegacyReport(false)
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
       }, [topic && topic.id, topicSubjectIds.join('|')])
 

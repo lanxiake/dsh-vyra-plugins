@@ -71,6 +71,7 @@ assert.equal(a.kpis.alt.sub, '想要合计 420')
 
 assert.deepEqual(a.ageGroups.map((g) => [g.key, g.count, g.dailyWantMedian]), [['0-7', 1, 8], ['8-30', 1, 22.5], ['31-90', 1, 3.85], ['91-', 0, null]])
 assert.deepEqual(a.priceBands.map((b) => b.count), [0, 2, 1, 1, 0, 0], '价格带左闭右开，缺价格的不计')
+assert.deepEqual(a.priceBands.map((b) => b.key), ['<30', '30-80', '80-150', '150-300', '300-600', '>600'], '价格带 key 与界面 A_PRICE_LABEL 的连字符键一一对应')
 assert.deepEqual(a.keywords.map((k) => [k.word, k.direct, k.unique, k.wantTotal]), [['小程序代上架', 2, 1, 340], ['APP代上架', 3, 2, 220], ['网站代部署', 1, 1, 20]])
 assert.deepEqual(a.publishMonths.filter((m) => m.count).map((m) => [m.label, m.count]), [['2026-10', 1], ['2026-12', 2]])
 

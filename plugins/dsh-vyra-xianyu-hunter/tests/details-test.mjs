@@ -49,6 +49,17 @@ assert.deepEqual(res.failed.map((f) => f.itemId), ['502'])
 assert.deepEqual(progress.at(-1), { fetched: 1, failed: 1, total: 2 })
 assert.equal(createDetails({ dir }).get('501').browse, 900, '详情已落盘可读')
 
+/* 3b. 退出码 0 但没有任何逐条结果：stderr 里的原因要带进 error（账号池为空时的真实返回） */
+const silent = join(dir, 'silent-collect.mjs')
+writeFileSync(silent, 'console.error("[FAIL] 没有可用账号：测试原因")\n')
+const silentRes = await runDetails({
+  itemIds: ['901'],
+  config: { collectScript: silent, collectCommand: process.execPath, collectPrefix: ['--no-warnings'], dataDir: dir },
+})
+assert.deepEqual(silentRes.fetched, [])
+assert.deepEqual(silentRes.failed, [])
+assert.match(silentRes.error || '', /没有可用账号/)
+
 /* 4. 空列表直接返回，不起进程；缺脚本给 error 不抛 */
 assert.equal((await runDetails({ itemIds: [] })).requested, 0)
 assert.equal((await runDetails({ itemIds: ['1'], config: {} })).error, 'missing_collect_script')
@@ -72,5 +83,8 @@ assert.equal(next.round, 'incremental')
 assert.deepEqual(next.fresh, ['d3'], '只抓没详情的直接竞品')
 assert.deepEqual(next.recheck, ['d1'], '复查想要 Top 2 里今天没抓过的')
 assert.deepEqual(next.itemIds, ['d3', 'd1'])
+const irrelevantOnly = pickDetailTargets(pool, (id) => (id === 'x1' ? { fetchedAt: '2026-12-18T08:00:00' } : null), '2026-12-18', { first: 4, fresh: 20, recheck: 5 })
+assert.equal(irrelevantOnly.round, 'first', '无关商品的旧详情不算首轮')
+assert.deepEqual(irrelevantOnly.itemIds, ['d1', 'd2', 'd3', 'a1'])
 
 console.log('details-test ok')

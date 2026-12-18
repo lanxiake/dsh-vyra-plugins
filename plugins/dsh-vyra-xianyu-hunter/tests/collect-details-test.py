@@ -9,6 +9,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+# Windows 管道默认 GBK，✓/✗ 会编码失败；统一用 UTF-8 输出
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+
 HERE = Path(__file__).resolve().parent
 # collect.py 导入时会创建数据目录，指到临时目录，避免在仓库里留下 data/
 os.environ["XIANYU_DATA_DIR"] = tempfile.mkdtemp(prefix="xh-details-test-")

@@ -31,6 +31,7 @@ const intent = { need: '微信小程序、APP、网站代发布', core: '代发�
 const items = [
   { itemId: '1', title: '微信小程序代上架', price: 99, want: 35, keywords: ['小红书下载'], class: 'direct', reason: '同时命中', judgeMode: 'rule' },
   { itemId: '2', title: '上架教程', price: 9.9, want: 12, keywords: ['小红书下载'], class: 'alternative', reason: '替代形态', judgeMode: 'rule' },
+  { itemId: '9', title: '旧详情商品', price: 49, want: 8, keywords: ['小红书下载'], class: 'direct', reason: '同时命中', judgeMode: 'rule', detailFetched: true, description: '旧版详情正文' },
 ]
 const topicsList = read('topics.list.json')
 const baseTopics = topicsList.data.topics
@@ -77,7 +78,6 @@ const fixtures = {
   report: read('report.json'),
   health: read('health.json'),
   'topics.items': { ok: true, data: { mode: 'rule', items, counts: { direct: 1, alternative: 1, irrelevant: 0 }, stats: { byAi: 0, byRule: 2, manual: 0 } } },
-  'topics.item': { ok: true, data: { item: items[0], history: [{ day: '2026-12-17', keyword: 'a', want: 20, price: 99, rank: 1 }, { day: '2026-12-18', keyword: 'a', want: 35, price: 99, rank: 2 }], judge: { class: 'direct', reason: '同时命中', mode: 'rule', auto: null } } },
   'topics.understand': { ok: true, data: { mode: 'rule', intent, keywords: [{ word: '微信小程序代发布', role: 'core', reason: '', enabled: true, probe: { ok: true, count: 30, supply: 2140, note: '' } }] } },
   'topics.create': { ok: true, data: { topic: createdTopic } },
   'topics.collect': { ok: true, data: { job: { ...doneJob, status: 'running', phase: 'search', search: null, judge: null, detail: null } } },
@@ -97,8 +97,28 @@ g.fetch = async (_u, init) => {
     return { ok: true, status: 200, json: async () => fixtures['topics.create'] }
   }
   if (body.action === 'topics.collectStatus') {
+    // 新课题首次恢复故意晚 500ms 返回空：不能覆盖刚点「立即复采」拿到的任务
+    if (!body.jobId && body.id === 'topic-new') {
+      await new Promise((r) => setTimeout(r, 500))
+      return { ok: true, status: 200, json: async () => ({ ok: true, data: { job: null } }) }
+    }
     // 进页面按课题恢复：没有任务；按 jobId 轮询：已完成
     return { ok: true, status: 200, json: async () => ({ ok: true, data: { job: body.jobId ? doneJob : null } }) }
+  }
+  if (body.action === 'topics.item') {
+    const item = items.find((x) => x.itemId === String(body.itemId)) || items[0]
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        data: {
+          item,
+          history: [{ day: '2026-12-17', keyword: 'a', want: 20, price: 99, rank: 1 }, { day: '2026-12-18', keyword: 'a', want: 35, price: 99, rank: 2 }],
+          judge: { class: item.class, reason: '同时命中', mode: 'rule', auto: null },
+        },
+      }),
+    }
   }
   if (body.action === 'topics.list' && created) {
     return { ok: true, status: 200, json: async () => ({ ok: true, data: { topics: [createdTopic, ...baseTopics] } }) }
@@ -128,7 +148,9 @@ check('课题头显示需求与机会分', root.textContent.includes('机会分 
 await stage('筛选')
 check('筛选页有三分类页签', root.querySelectorAll('.xhy-pseg button').length >= 3)
 check('筛选页列出直接竞品', root.textContent.includes('微信小程序代上架'))
-await click(root.querySelector('.xhy-ptable tr.click'))
+const firstRow = root.querySelector('.xhy-ptable tr.click')
+check('筛选表行可键盘聚焦', Boolean(firstRow) && firstRow.getAttribute('tabindex') === '0')
+await click(firstRow)
 check('详情抽屉打开且有想要历史', root.textContent.includes('想要数变化') && root.querySelectorAll('.xhy-drawer .xhy-ptable tbody tr').length === 2)
 check('未抓详情时显示「抓取详情」按钮', Boolean(btn('抓取详情')) && root.textContent.includes('未抓详情'))
 await click(btn('抓取详情'))
@@ -138,19 +160,51 @@ check('抓取详情后显示浏览量 / 转化率 / 上架天数 / 服务已售'
 check('卖家卡显示卖家档案', root.querySelector('.xhy-drawer .xhy-seller').textContent.includes('累计卖出 1,112'))
 await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
 check('详情抽屉可关闭', !root.querySelector('.xhy-drawer[aria-label="商品详情"]'))
+const legacyRow = [...root.querySelectorAll('.xhy-ptable tr.click')].find((tr) => tr.textContent.includes('旧详情商品'))
+check('旧详情商品行可点击', Boolean(legacyRow))
+if (legacyRow) {
+  await click(legacyRow)
+  check('旧版详情显示「旧详情（仅正文）」与「补齐详情」', root.textContent.includes('旧详情（仅正文）') && Boolean(btn('补齐详情')))
+  await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
+}
 await stage('分析')
 await wait(200)
 check('分析页 10 张指标卡', root.querySelectorAll('.xhy-pkpi').length === 10, String(root.querySelectorAll('.xhy-pkpi').length))
 check('分析页有机会分与待校准标签', root.textContent.includes(`机会分 ${analysis.score.score}`) && root.textContent.includes('待校准'))
 check('分析页有头部卖家卡', root.querySelectorAll('.xhy-seller.click').length === 2)
+const priceCard = [...root.querySelectorAll('.xhy-pcard')].find((c) => c.textContent.includes('价格带'))
+const priceBtn = priceCard ? [...priceCard.querySelectorAll('.xhy-phist button')].find((b) => !b.disabled) : null
+check('价格带标签带 ¥', Boolean(priceBtn) && priceBtn.textContent.includes('¥'))
+if (priceBtn) {
+  await click(priceBtn)
+  check('价格带抽屉标题带 ¥', Boolean(root.querySelector('.xhy-drawer[aria-label^="价格 ¥"]')))
+  await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
+}
+const clickableRow = [...root.querySelectorAll('.xhy-ptable tr.click')].find((tr) => tr.getAttribute('tabindex') === '0')
+check('可点击表格行可键盘聚焦', Boolean(clickableRow))
+if (clickableRow) {
+  clickableRow.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await wait(150)
+  check('键盘 Enter 打开分析抽屉', Boolean(root.querySelector('.xhy-drawer')))
+  await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
+}
 await click(root.querySelector('.xhy-pkpi'))
 check('点指标卡打开口径抽屉', root.textContent.includes('口径') && root.textContent.includes('直接竞品「N人想要」求和'))
-await click(root.querySelector('.xhy-drawer .xhy-ptable tr.click'))
+const drawerItemRow = root.querySelector('.xhy-drawer .xhy-ptable tr.click')
+check('抽屉商品行可键盘聚焦', Boolean(drawerItemRow) && drawerItemRow.getAttribute('tabindex') === '0')
+await click(drawerItemRow)
 check('抽屉里的商品可点进商品详情并能返回', root.querySelector('.xhy-drawer[aria-label="商品详情"]') && Boolean(btn('← 返回')))
 await click(btn('← 返回'))
 check('返回到口径抽屉', root.textContent.includes('直接竞品「N人想要」求和'))
 await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
-await click(root.querySelector('.xhy-seller.click'))
+const sellerCard = root.querySelector('.xhy-seller.click')
+check('卖家卡支持键盘操作', Boolean(sellerCard) && sellerCard.getAttribute('role') === 'button' && sellerCard.getAttribute('tabindex') === '0')
+if (sellerCard) {
+  sellerCard.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await wait(150)
+} else {
+  await click(sellerCard)
+}
 check('点卖家卡打开卖家抽屉', Boolean(root.querySelector('.xhy-drawer[aria-label="码上上架"]')) && root.textContent.includes('本课题里的商品'))
 document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' }))
 await wait(150)

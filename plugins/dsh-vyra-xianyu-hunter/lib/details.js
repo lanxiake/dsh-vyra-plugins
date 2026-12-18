@@ -21,10 +21,11 @@ const byWant = (a, b) => (Number(b.want) || 0) - (Number(a.want) || 0)
 export function pickDetailTargets(items, detailOf, today, budget = DETAIL_BUDGET) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.itemId)
   const direct = list.filter((it) => it.class === 'direct').sort(byWant)
+  const alternative = list.filter((it) => it.class === 'alternative').sort(byWant)
   const has = (it) => Boolean(detailOf(it.itemId))
 
-  if (!list.some(has)) {
-    const alternative = list.filter((it) => it.class === 'alternative').sort(byWant)
+  // 首轮只看直接竞品 + 替代形态有没有详情；无关商品即使有旧详情也不影响首轮判断
+  if (![...direct, ...alternative].some(has)) {
     const ids = [...direct, ...alternative].slice(0, budget.first).map((it) => it.itemId)
     return { round: 'first', itemIds: ids, fresh: ids, recheck: [] }
   }

@@ -541,6 +541,11 @@ export async function runDetails({ itemIds, config = {}, onProgress } = {}) {
     if (outcome.error === 'spawn_failed') error = `起不了采集进程：${String(outcome.stderr || '').trim().slice(0, 200)}`
     else if (outcome.timedOut) error = `详情抓取超时（${timeoutMs} ms），已终止`
     else if (outcome.code !== 0) error = `采集进程退出码 ${outcome.code}${stderrTail ? `：${stderrTail.slice(0, 200)}` : ''}`
+    else if (!parsed.fetched.length && !parsed.failed.length) {
+      // 退出码 0 却没有任何逐条结果：账号池为空时 collect.py 只在 stderr 打一行 [FAIL] 就返回
+      const reason = stderrTail || parsed.lines.join('；')
+      error = `没有抓到任何详情：${reason ? reason.slice(0, 200) : '采集器没有输出 [DETAIL] / [FAIL]'}`
+    }
     return { requested: ids.length, ...parsed, elapsedMs: Date.now() - startedAt, error, stderrTail }
   } finally {
     running = false

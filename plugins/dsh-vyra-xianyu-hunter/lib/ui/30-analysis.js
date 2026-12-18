@@ -5,6 +5,21 @@
 
 const A_PRICE_LABEL = { '<30': '¥<30', '30-80': '¥30–80', '80-150': '¥80–150', '150-300': '¥150–300', '300-600': '¥300–600', '>600': '¥>600' }
 
+/** 可点击行 / 卡片补上键盘可达：Tab 聚焦，Enter / 空格触发；表格行传 null 保留 tr 语义 */
+function keyboardActivate(activate, role = 'button') {
+  const props = {
+    tabIndex: 0,
+    onKeyDown: (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault()
+        activate(ev)
+      }
+    },
+  }
+  if (role) props.role = role
+  return props
+}
+
 /** 指标卡数值按 unit 格式化：int / money / pct（0–1 小数）/ num（一位小数） */
 function kpiText(k) {
   if (!k || k.value == null) return '—'
@@ -49,15 +64,18 @@ function AnalysisItemTable({ items, onOpenItem }) {
     h('thead', null, h('tr', null,
       h('th', null, '标题'), h('th', { className: 'rnum' }, '价格'), h('th', { className: 'rnum' }, '想要'),
       h('th', { className: 'rnum' }, '上架'), h('th', null, '卖家'))),
-    h('tbody', null, items.map((it) => h('tr', { key: it.itemId, className: 'click', onClick: () => onOpenItem(it.itemId) },
-      h('td', { style: { maxWidth: 220 } },
-        it.title || '—', ' ',
-        it.class === 'alternative' ? PTag({ tone: 'alt', children: '替代' }) : null,
-        it.detail ? null : PTag({ tone: 'warn', children: '未抓详情' })),
-      h('td', { className: 'rnum' }, money(it.price)),
-      h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
-      h('td', { className: 'rnum' }, it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
-      h('td', { className: 'sm' }, it.seller || '—')))))
+    h('tbody', null, items.map((it) => {
+      const open = () => onOpenItem(it.itemId)
+      return h('tr', Object.assign({ key: it.itemId, className: 'click', onClick: open }, keyboardActivate(open, null)),
+        h('td', { style: { maxWidth: 220 } },
+          it.title || '—', ' ',
+          it.class === 'alternative' ? PTag({ tone: 'alt', children: '替代' }) : null,
+          it.detail ? null : PTag({ tone: 'warn', children: '未抓详情' })),
+        h('td', { className: 'rnum' }, money(it.price)),
+        h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
+        h('td', { className: 'rnum' }, it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
+        h('td', { className: 'sm' }, it.seller || '—'))
+    })))
 }
 
 /** 卖家卡（分析页 Top3 与卖家抽屉共用） */
@@ -67,7 +85,11 @@ function SellerCard({ s, onClick }) {
     s.stock != null ? `在售 ${int(s.stock)} 件` : '',
     `本课题 ${int(s.count)} 条`,
   ].filter(Boolean).join(' · ')
-  return h('div', { className: `xhy-seller${onClick ? ' click' : ''}`, onClick, title: onClick ? '点开看卖家档案与全部商品' : undefined },
+  return h('div', Object.assign({
+    className: `xhy-seller${onClick ? ' click' : ''}`,
+    onClick,
+    title: onClick ? '点开看卖家档案与全部商品' : undefined,
+  }, onClick ? keyboardActivate(onClick) : {}),
     h('div', { className: 'h' },
       h('span', { className: 'xhy-face', style: { background: faceColorOf(s.name) } }, s.name.slice(0, 1)),
       h('div', { style: { minWidth: 0 } },
@@ -146,15 +168,18 @@ function AnalyzeStage({ topic, version, onOpen }) {
           h('table', { className: 'xhy-ptable' },
             h('thead', null, h('tr', null,
               h('th', null, '上架时长'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要中位'), h('th', { className: 'rnum' }, '日均想要中位'))),
-            h('tbody', null, a.ageGroups.map((g) => h('tr', {
-              key: g.key,
-              className: g.count ? 'click' : '',
-              onClick: g.count ? () => openList(`上架 ${g.label} 的直接竞品`, g.itemIds, '按详情里的发布时间分组') : undefined,
-            },
-              h('td', null, g.label),
-              h('td', { className: 'rnum' }, int(g.count)),
-              h('td', { className: 'rnum' }, g.wantMedian == null ? '—' : one(g.wantMedian)),
-              h('td', { className: 'rnum' }, g.dailyWantMedian == null ? '—' : one(g.dailyWantMedian)))))),
+            h('tbody', null, a.ageGroups.map((g) => {
+              const open = g.count ? () => openList(`上架 ${g.label} 的直接竞品`, g.itemIds, '按详情里的发布时间分组') : null
+              return h('tr', Object.assign({
+                key: g.key,
+                className: g.count ? 'click' : '',
+                onClick: open || undefined,
+              }, open ? keyboardActivate(open, null) : {}),
+                h('td', null, g.label),
+                h('td', { className: 'rnum' }, int(g.count)),
+                h('td', { className: 'rnum' }, g.wantMedian == null ? '—' : one(g.wantMedian)),
+                h('td', { className: 'rnum' }, g.dailyWantMedian == null ? '—' : one(g.dailyWantMedian)))
+            }))),
           h('div', { className: 'xhy-pnote', style: { marginTop: 8 } }, `仅基于 ${int(a.counts.detail)} 条抓过详情的直接竞品。`))),
       h('div', { className: 'xhy-pcard' },
         h('div', { className: 'ph' }, h('h3', null, '涨还是跌 · 上架时间分布'), h('span', { className: 'xhy-pq' }, '近期上新越多 = 越多人进场')),
@@ -187,15 +212,18 @@ function AnalyzeStage({ topic, version, onOpen }) {
           h('table', { className: 'xhy-ptable' },
             h('thead', null, h('tr', null,
               h('th', null, '搜索词'), h('th', { className: 'rnum' }, '直接竞品'), h('th', { className: 'rnum' }, '独有商品'), h('th', { className: 'rnum' }, '想要合计'))),
-            h('tbody', null, a.keywords.map((k) => h('tr', {
-              key: k.word,
-              className: k.direct ? 'click' : '',
-              onClick: k.direct ? () => openList(`「${k.word}」搜到的直接竞品`, k.itemIds) : undefined,
-            },
-              h('td', null, k.word, ' ', k.role === 'adjacent' ? PTag({ tone: 'alt', children: '相邻' }) : null),
-              h('td', { className: 'rnum' }, int(k.direct)),
-              h('td', { className: 'rnum' }, int(k.unique)),
-              h('td', { className: 'rnum' }, int(k.wantTotal))))))))),
+            h('tbody', null, a.keywords.map((k) => {
+              const open = k.direct ? () => openList(`「${k.word}」搜到的直接竞品`, k.itemIds) : null
+              return h('tr', Object.assign({
+                key: k.word,
+                className: k.direct ? 'click' : '',
+                onClick: open || undefined,
+              }, open ? keyboardActivate(open, null) : {}),
+                h('td', null, k.word, ' ', k.role === 'adjacent' ? PTag({ tone: 'alt', children: '相邻' }) : null),
+                h('td', { className: 'rnum' }, int(k.direct)),
+                h('td', { className: 'rnum' }, int(k.unique)),
+                h('td', { className: 'rnum' }, int(k.wantTotal)))
+            })))))),
     h('div', { className: 'xhy-pgrid g2' },
       h('div', { className: 'xhy-pcard' },
         h('div', { className: 'ph' }, h('h3', null, '课题环比'), h('span', { className: 'xhy-pq' }, '最近两次采集的直接竞品对比')),
@@ -257,12 +285,15 @@ function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
             h('table', { className: 'xhy-ptable' },
               h('thead', null, h('tr', null,
                 h('th', null, '卖家'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要合计'), h('th', { className: 'rnum' }, '占比'), h('th', null, '类型'))),
-              h('tbody', null, a.sellers.map((s) => h('tr', { key: s.name, className: 'click', onClick: () => onOpen({ type: 'seller', name: s.name }) },
-                h('td', null, s.name, s.isNew ? ' ' : '', s.isNew ? PTag({ tone: 'warn', children: '新' }) : null),
-                h('td', { className: 'rnum' }, int(s.count)),
-                h('td', { className: 'rnum' }, int(s.wantSum)),
-                h('td', { className: 'rnum' }, shareText(s.share)),
-                h('td', { className: 'sm' }, s.type || '—'))))))
+              h('tbody', null, a.sellers.map((s) => {
+                const open = () => onOpen({ type: 'seller', name: s.name })
+                return h('tr', Object.assign({ key: s.name, className: 'click', onClick: open }, keyboardActivate(open, null)),
+                  h('td', null, s.name, s.isNew ? ' ' : '', s.isNew ? PTag({ tone: 'warn', children: '新' }) : null),
+                  h('td', { className: 'rnum' }, int(s.count)),
+                  h('td', { className: 'rnum' }, int(s.wantSum)),
+                  h('td', { className: 'rnum' }, shareText(s.share)),
+                  h('td', { className: 'sm' }, s.type || '—'))
+              }))))
         : h('div', null,
             h('h4', { className: 'xhy-h4' }, `参与计算的商品（${int((k.itemIds || []).length)}）`),
             h(AnalysisItemTable, { items: itemsByIds(a, k.itemIds), onOpenItem })))

@@ -568,14 +568,20 @@
       const [error, setError] = useState('')
       const finishedRef = useRef(onFinished)
       finishedRef.current = onFinished
+      // 每次切课题 / 发起新采集都递增；晚到的旧请求响应直接丢弃，避免覆盖当前任务
+      const tokenRef = useRef(0)
+      const startingRef = useRef(false)
 
       useEffect(() => {
-        let alive = true
+        const token = ++tokenRef.current
         setJob(null)
+        setError('')
         rpc('topics.collectStatus', { id: topicId })
-          .then((res) => { if (alive && res && res.job) setJob(res.job) })
+          .then((res) => {
+            if (tokenRef.current === token && res && res.job) setJob(res.job)
+          })
           .catch(() => {})
-        return () => { alive = false }
+        return () => { tokenRef.current += 1 }
       }, [topicId])
 
       const running = Boolean(job && job.status === 'running')
@@ -583,27 +589,45 @@
       useEffect(() => {
         if (!running) return undefined
         let alive = true
-        const timer = setInterval(async () => {
+        let timer = 0
+        let notified = false
+        // 上一次请求结束再排下一次，避免慢请求叠在一起重复回调结束事件
+        const tick = async () => {
           try {
             const res = await rpc('topics.collectStatus', { jobId })
-            if (!alive || !res || !res.job) return
-            setJob(res.job)
-            if (res.job.status !== 'running' && finishedRef.current) finishedRef.current(res.job)
+            if (!alive) return
+            if (res && res.job) {
+              setJob(res.job)
+              if (res.job.status !== 'running') {
+                alive = false
+                if (!notified && finishedRef.current) {
+                  notified = true
+                  finishedRef.current(res.job)
+                }
+                return
+              }
+            }
           } catch (err) {
             if (alive) setError(errText(err))
           }
-        }, 1500)
-        return () => { alive = false; clearInterval(timer) }
+          if (alive) timer = setTimeout(tick, 1500)
+        }
+        timer = setTimeout(tick, 1500)
+        return () => { alive = false; clearTimeout(timer) }
       }, [running, jobId])
 
       async function start() {
-        if (running) return
+        if (running || startingRef.current) return
+        startingRef.current = true
         setError('')
+        const token = ++tokenRef.current
         try {
           const res = await rpc('topics.collect', { id: topicId })
-          setJob(res && res.job ? res.job : null)
+          if (tokenRef.current === token) setJob(res && res.job ? res.job : null)
         } catch (err) {
-          setError(errText(err))
+          if (tokenRef.current === token) setError(errText(err))
+        } finally {
+          startingRef.current = false
         }
       }
       return { job, error, start }
@@ -780,9 +804,12 @@
       if (intent.core) bits.push(`核心服务「${intent.core}」`)
       if (Array.isArray(intent.objects) && intent.objects.length) bits.push(`${intent.objects.length} 个服务对象`)
       bits.push('直接竞品标准', '排除项')
-      const openRow = (ev, it) => {
+      const fromFormControl = (ev) => {
         const target = ev && ev.target
-        if (target && typeof target.closest === 'function' && target.closest('select,input,textarea')) return
+        return Boolean(target && typeof target.closest === 'function' && target.closest('select,input,textarea'))
+      }
+      const openRow = (ev, it) => {
+        if (fromFormControl(ev)) return
         onOpenItem(it)
       }
       return h(React.Fragment, null,
@@ -824,7 +851,15 @@
                             return h('tr', {
                               key: it.itemId,
                               className: 'click',
+                              tabIndex: 0,
                               onClick: (ev) => openRow(ev, it),
+                              onKeyDown: (ev) => {
+                                if (fromFormControl(ev)) return
+                                if (ev.key === 'Enter' || ev.key === ' ') {
+                                  ev.preventDefault()
+                                  openRow(ev, it)
+                                }
+                              },
                             },
                               h('td', { style: { maxWidth: 360 } }, it.title || '—'),
                               h('td', { className: 'rnum' }, money(it.price)),
@@ -908,6 +943,9 @@
       const okMode = mode === 'ai' ? ['brand', 'AI 判定'] : mode === 'manual' ? ['alt', '手动判定'] : ['', '规则判定']
       const seller = it.seller || '—'
       const dt = it.detail || null
+      // 旧版快照只存过正文与分类：detail 为 null 但 detailFetched 为 true
+      const legacyDetail = !dt && it.detailFetched === true
+      const openSeller = onOpenSeller ? () => onOpenSeller(seller) : null
       const cell = (label, value) => h('div', null, h('span', null, label), h('b', null, value == null || value === '' ? '—' : value))
       const sellerBits = dt
         ? [
@@ -933,10 +971,12 @@
                 PTag({ tone: okMode[0], children: okMode[1] }),
                 dt
                   ? PTag({ tone: 'ok', children: `已抓详情${dt.fetchedAt ? ` · ${whenText(dt.fetchedAt)}` : ''}` })
-                  : PTag({ tone: 'warn', children: '未抓详情' }),
+                  : legacyDetail
+                    ? PTag({ children: '旧详情（仅正文）' })
+                    : PTag({ tone: 'warn', children: '未抓详情' }),
                 h('span', { style: { flex: 1 } }),
                 h('button', { type: 'button', className: 'xhy-btn sm', disabled: fetching, onClick: fetchDetail },
-                  fetching ? '抓取中…' : dt ? '重新抓取' : '抓取详情'),
+                  fetching ? '抓取中…' : dt ? '重新抓取' : legacyDetail ? '补齐详情' : '抓取详情'),
                 it.url
                   ? h('a', { className: 'xhy-btn sm', href: it.url, target: '_blank', rel: 'noreferrer noopener', style: { textDecoration: 'none' } }, '在闲鱼打开 ↗')
                   : h('button', { type: 'button', className: 'xhy-btn sm', disabled: true }, '在闲鱼打开 ↗')),
@@ -954,7 +994,9 @@
                 h('div', { className: 'xhy-pnote', style: { marginTop: 8 } },
                   dt
                     ? `转化率 = 想要 ÷ 浏览；日均想要 = 想要 ÷ 上架天数。${dt.publishedAt ? `发布于 ${dayText(dt.publishedAt)}。` : ''}`
-                    : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
+                    : legacyDetail
+                      ? '旧版详情只有正文与分类，没有浏览量、发布时间与卖家档案。点右上「补齐详情」补齐。'
+                      : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '想要数变化'),
                 d.history && d.history.length > 1
@@ -991,11 +1033,20 @@
                     : null)),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '卖家'),
-                h('div', {
-                  className: `xhy-seller${onOpenSeller ? ' click' : ''}`,
-                  onClick: onOpenSeller ? () => onOpenSeller(seller) : undefined,
-                  title: onOpenSeller ? '查看这个卖家在课题里的全部商品' : undefined,
-                },
+                h('div', Object.assign({
+                  className: `xhy-seller${openSeller ? ' click' : ''}`,
+                  onClick: openSeller || undefined,
+                  title: openSeller ? '查看这个卖家在课题里的全部商品' : undefined,
+                }, openSeller ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  onKeyDown: (ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault()
+                      openSeller()
+                    }
+                  },
+                } : {}),
                   h('div', { className: 'h' },
                     h('span', { className: 'xhy-face', style: { background: faceColorOf(seller) } }, seller.slice(0, 1) || '?'),
                     h('div', { style: { minWidth: 0 } },
@@ -1003,12 +1054,18 @@
                       h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
                         sellerBits.length
                           ? sellerBits.join(' · ')
-                          : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
-                    onOpenSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
+                          : legacyDetail
+                            ? `旧版详情没有卖家档案，只有昵称${it.region ? `与地区（${it.region}）` : ''}`
+                            : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
+                    openSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '商品正文'),
                 it.description
-                  ? h('pre', { className: 'xhy-pre' }, it.description)
+                  ? h(React.Fragment, null,
+                      legacyDetail
+                        ? h('div', { className: 'xhy-pnote' }, '旧版采集的详情正文（只有正文与分类）；点右上「补齐详情」拿浏览量、发布时间与卖家档案。')
+                        : null,
+                      h('pre', { className: 'xhy-pre' }, it.description))
                   : it.summary
                     ? h(React.Fragment, null,
                         h('div', { className: 'xhy-pnote' }, '未抓详情：以下是搜索页的简介摘要，不含标题。'),

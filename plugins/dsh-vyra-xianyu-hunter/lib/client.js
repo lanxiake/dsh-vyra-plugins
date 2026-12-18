@@ -2226,14 +2226,20 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const finishedRef = useRef(onFinished)
       finishedRef.current = onFinished
+      // 每次切课题 / 发起新采集都递增；晚到的旧请求响应直接丢弃，避免覆盖当前任务
+      const tokenRef = useRef(0)
+      const startingRef = useRef(false)
 
       useEffect(() => {
-        let alive = true
+        const token = ++tokenRef.current
         setJob(null)
+        setError('')
         rpc('topics.collectStatus', { id: topicId })
-          .then((res) => { if (alive && res && res.job) setJob(res.job) })
+          .then((res) => {
+            if (tokenRef.current === token && res && res.job) setJob(res.job)
+          })
           .catch(() => {})
-        return () => { alive = false }
+        return () => { tokenRef.current += 1 }
       }, [topicId])
 
       const running = Boolean(job && job.status === 'running')
@@ -2241,27 +2247,45 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!running) return undefined
         let alive = true
-        const timer = setInterval(async () => {
+        let timer = 0
+        let notified = false
+        // 上一次请求结束再排下一次，避免慢请求叠在一起重复回调结束事件
+        const tick = async () => {
           try {
             const res = await rpc('topics.collectStatus', { jobId })
-            if (!alive || !res || !res.job) return
-            setJob(res.job)
-            if (res.job.status !== 'running' && finishedRef.current) finishedRef.current(res.job)
+            if (!alive) return
+            if (res && res.job) {
+              setJob(res.job)
+              if (res.job.status !== 'running') {
+                alive = false
+                if (!notified && finishedRef.current) {
+                  notified = true
+                  finishedRef.current(res.job)
+                }
+                return
+              }
+            }
           } catch (err) {
             if (alive) setError(errText(err))
           }
-        }, 1500)
-        return () => { alive = false; clearInterval(timer) }
+          if (alive) timer = setTimeout(tick, 1500)
+        }
+        timer = setTimeout(tick, 1500)
+        return () => { alive = false; clearTimeout(timer) }
       }, [running, jobId])
 
       async function start() {
-        if (running) return
+        if (running || startingRef.current) return
+        startingRef.current = true
         setError('')
+        const token = ++tokenRef.current
         try {
           const res = await rpc('topics.collect', { id: topicId })
-          setJob(res && res.job ? res.job : null)
+          if (tokenRef.current === token) setJob(res && res.job ? res.job : null)
         } catch (err) {
-          setError(errText(err))
+          if (tokenRef.current === token) setError(errText(err))
+        } finally {
+          startingRef.current = false
         }
       }
       return { job, error, start }
@@ -2438,9 +2462,12 @@ window.__ModuleLoader__.load({
       if (intent.core) bits.push(`核心服务「${intent.core}」`)
       if (Array.isArray(intent.objects) && intent.objects.length) bits.push(`${intent.objects.length} 个服务对象`)
       bits.push('直接竞品标准', '排除项')
-      const openRow = (ev, it) => {
+      const fromFormControl = (ev) => {
         const target = ev && ev.target
-        if (target && typeof target.closest === 'function' && target.closest('select,input,textarea')) return
+        return Boolean(target && typeof target.closest === 'function' && target.closest('select,input,textarea'))
+      }
+      const openRow = (ev, it) => {
+        if (fromFormControl(ev)) return
         onOpenItem(it)
       }
       return h(React.Fragment, null,
@@ -2482,7 +2509,15 @@ window.__ModuleLoader__.load({
                             return h('tr', {
                               key: it.itemId,
                               className: 'click',
+                              tabIndex: 0,
                               onClick: (ev) => openRow(ev, it),
+                              onKeyDown: (ev) => {
+                                if (fromFormControl(ev)) return
+                                if (ev.key === 'Enter' || ev.key === ' ') {
+                                  ev.preventDefault()
+                                  openRow(ev, it)
+                                }
+                              },
                             },
                               h('td', { style: { maxWidth: 360 } }, it.title || '—'),
                               h('td', { className: 'rnum' }, money(it.price)),
@@ -2566,6 +2601,9 @@ window.__ModuleLoader__.load({
       const okMode = mode === 'ai' ? ['brand', 'AI 判定'] : mode === 'manual' ? ['alt', '手动判定'] : ['', '规则判定']
       const seller = it.seller || '—'
       const dt = it.detail || null
+      // 旧版快照只存过正文与分类：detail 为 null 但 detailFetched 为 true
+      const legacyDetail = !dt && it.detailFetched === true
+      const openSeller = onOpenSeller ? () => onOpenSeller(seller) : null
       const cell = (label, value) => h('div', null, h('span', null, label), h('b', null, value == null || value === '' ? '—' : value))
       const sellerBits = dt
         ? [
@@ -2591,10 +2629,12 @@ window.__ModuleLoader__.load({
                 PTag({ tone: okMode[0], children: okMode[1] }),
                 dt
                   ? PTag({ tone: 'ok', children: `已抓详情${dt.fetchedAt ? ` · ${whenText(dt.fetchedAt)}` : ''}` })
-                  : PTag({ tone: 'warn', children: '未抓详情' }),
+                  : legacyDetail
+                    ? PTag({ children: '旧详情（仅正文）' })
+                    : PTag({ tone: 'warn', children: '未抓详情' }),
                 h('span', { style: { flex: 1 } }),
                 h('button', { type: 'button', className: 'xhy-btn sm', disabled: fetching, onClick: fetchDetail },
-                  fetching ? '抓取中…' : dt ? '重新抓取' : '抓取详情'),
+                  fetching ? '抓取中…' : dt ? '重新抓取' : legacyDetail ? '补齐详情' : '抓取详情'),
                 it.url
                   ? h('a', { className: 'xhy-btn sm', href: it.url, target: '_blank', rel: 'noreferrer noopener', style: { textDecoration: 'none' } }, '在闲鱼打开 ↗')
                   : h('button', { type: 'button', className: 'xhy-btn sm', disabled: true }, '在闲鱼打开 ↗')),
@@ -2612,7 +2652,9 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'xhy-pnote', style: { marginTop: 8 } },
                   dt
                     ? `转化率 = 想要 ÷ 浏览；日均想要 = 想要 ÷ 上架天数。${dt.publishedAt ? `发布于 ${dayText(dt.publishedAt)}。` : ''}`
-                    : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
+                    : legacyDetail
+                      ? '旧版详情只有正文与分类，没有浏览量、发布时间与卖家档案。点右上「补齐详情」补齐。'
+                      : '未抓详情：只有搜索页的价格、想要数与标题。点右上「抓取详情」拿浏览量、发布时间、收藏、服务已售与卖家档案。')),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '想要数变化'),
                 d.history && d.history.length > 1
@@ -2649,11 +2691,20 @@ window.__ModuleLoader__.load({
                     : null)),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '卖家'),
-                h('div', {
-                  className: `xhy-seller${onOpenSeller ? ' click' : ''}`,
-                  onClick: onOpenSeller ? () => onOpenSeller(seller) : undefined,
-                  title: onOpenSeller ? '查看这个卖家在课题里的全部商品' : undefined,
-                },
+                h('div', Object.assign({
+                  className: `xhy-seller${openSeller ? ' click' : ''}`,
+                  onClick: openSeller || undefined,
+                  title: openSeller ? '查看这个卖家在课题里的全部商品' : undefined,
+                }, openSeller ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  onKeyDown: (ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault()
+                      openSeller()
+                    }
+                  },
+                } : {}),
                   h('div', { className: 'h' },
                     h('span', { className: 'xhy-face', style: { background: faceColorOf(seller) } }, seller.slice(0, 1) || '?'),
                     h('div', { style: { minWidth: 0 } },
@@ -2661,12 +2712,18 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
                         sellerBits.length
                           ? sellerBits.join(' · ')
-                          : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
-                    onOpenSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
+                          : legacyDetail
+                            ? `旧版详情没有卖家档案，只有昵称${it.region ? `与地区（${it.region}）` : ''}`
+                            : `未抓详情，只有昵称${it.region ? `与地区（${it.region}）` : ''}`)),
+                    openSeller ? h('span', { className: 'xhy-muted', style: { marginLeft: 'auto' } }, '›') : null))),
               h('div', null,
                 h('h4', { className: 'xhy-h4' }, '商品正文'),
                 it.description
-                  ? h('pre', { className: 'xhy-pre' }, it.description)
+                  ? h(React.Fragment, null,
+                      legacyDetail
+                        ? h('div', { className: 'xhy-pnote' }, '旧版采集的详情正文（只有正文与分类）；点右上「补齐详情」拿浏览量、发布时间与卖家档案。')
+                        : null,
+                      h('pre', { className: 'xhy-pre' }, it.description))
                   : it.summary
                     ? h(React.Fragment, null,
                         h('div', { className: 'xhy-pnote' }, '未抓详情：以下是搜索页的简介摘要，不含标题。'),
@@ -2680,6 +2737,21 @@ window.__ModuleLoader__.load({
    ============================================================ */
 
 const A_PRICE_LABEL = { '<30': '¥<30', '30-80': '¥30–80', '80-150': '¥80–150', '150-300': '¥150–300', '300-600': '¥300–600', '>600': '¥>600' }
+
+/** 可点击行 / 卡片补上键盘可达：Tab 聚焦，Enter / 空格触发；表格行传 null 保留 tr 语义 */
+function keyboardActivate(activate, role = 'button') {
+  const props = {
+    tabIndex: 0,
+    onKeyDown: (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault()
+        activate(ev)
+      }
+    },
+  }
+  if (role) props.role = role
+  return props
+}
 
 /** 指标卡数值按 unit 格式化：int / money / pct（0–1 小数）/ num（一位小数） */
 function kpiText(k) {
@@ -2725,15 +2797,18 @@ function AnalysisItemTable({ items, onOpenItem }) {
     h('thead', null, h('tr', null,
       h('th', null, '标题'), h('th', { className: 'rnum' }, '价格'), h('th', { className: 'rnum' }, '想要'),
       h('th', { className: 'rnum' }, '上架'), h('th', null, '卖家'))),
-    h('tbody', null, items.map((it) => h('tr', { key: it.itemId, className: 'click', onClick: () => onOpenItem(it.itemId) },
-      h('td', { style: { maxWidth: 220 } },
-        it.title || '—', ' ',
-        it.class === 'alternative' ? PTag({ tone: 'alt', children: '替代' }) : null,
-        it.detail ? null : PTag({ tone: 'warn', children: '未抓详情' })),
-      h('td', { className: 'rnum' }, money(it.price)),
-      h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
-      h('td', { className: 'rnum' }, it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
-      h('td', { className: 'sm' }, it.seller || '—')))))
+    h('tbody', null, items.map((it) => {
+      const open = () => onOpenItem(it.itemId)
+      return h('tr', Object.assign({ key: it.itemId, className: 'click', onClick: open }, keyboardActivate(open, null)),
+        h('td', { style: { maxWidth: 220 } },
+          it.title || '—', ' ',
+          it.class === 'alternative' ? PTag({ tone: 'alt', children: '替代' }) : null,
+          it.detail ? null : PTag({ tone: 'warn', children: '未抓详情' })),
+        h('td', { className: 'rnum' }, money(it.price)),
+        h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
+        h('td', { className: 'rnum' }, it.ageDays == null ? '—' : `${int(it.ageDays)} 天`),
+        h('td', { className: 'sm' }, it.seller || '—'))
+    })))
 }
 
 /** 卖家卡（分析页 Top3 与卖家抽屉共用） */
@@ -2743,7 +2818,11 @@ function SellerCard({ s, onClick }) {
     s.stock != null ? `在售 ${int(s.stock)} 件` : '',
     `本课题 ${int(s.count)} 条`,
   ].filter(Boolean).join(' · ')
-  return h('div', { className: `xhy-seller${onClick ? ' click' : ''}`, onClick, title: onClick ? '点开看卖家档案与全部商品' : undefined },
+  return h('div', Object.assign({
+    className: `xhy-seller${onClick ? ' click' : ''}`,
+    onClick,
+    title: onClick ? '点开看卖家档案与全部商品' : undefined,
+  }, onClick ? keyboardActivate(onClick) : {}),
     h('div', { className: 'h' },
       h('span', { className: 'xhy-face', style: { background: faceColorOf(s.name) } }, s.name.slice(0, 1)),
       h('div', { style: { minWidth: 0 } },
@@ -2822,15 +2901,18 @@ function AnalyzeStage({ topic, version, onOpen }) {
           h('table', { className: 'xhy-ptable' },
             h('thead', null, h('tr', null,
               h('th', null, '上架时长'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要中位'), h('th', { className: 'rnum' }, '日均想要中位'))),
-            h('tbody', null, a.ageGroups.map((g) => h('tr', {
-              key: g.key,
-              className: g.count ? 'click' : '',
-              onClick: g.count ? () => openList(`上架 ${g.label} 的直接竞品`, g.itemIds, '按详情里的发布时间分组') : undefined,
-            },
-              h('td', null, g.label),
-              h('td', { className: 'rnum' }, int(g.count)),
-              h('td', { className: 'rnum' }, g.wantMedian == null ? '—' : one(g.wantMedian)),
-              h('td', { className: 'rnum' }, g.dailyWantMedian == null ? '—' : one(g.dailyWantMedian)))))),
+            h('tbody', null, a.ageGroups.map((g) => {
+              const open = g.count ? () => openList(`上架 ${g.label} 的直接竞品`, g.itemIds, '按详情里的发布时间分组') : null
+              return h('tr', Object.assign({
+                key: g.key,
+                className: g.count ? 'click' : '',
+                onClick: open || undefined,
+              }, open ? keyboardActivate(open, null) : {}),
+                h('td', null, g.label),
+                h('td', { className: 'rnum' }, int(g.count)),
+                h('td', { className: 'rnum' }, g.wantMedian == null ? '—' : one(g.wantMedian)),
+                h('td', { className: 'rnum' }, g.dailyWantMedian == null ? '—' : one(g.dailyWantMedian)))
+            }))),
           h('div', { className: 'xhy-pnote', style: { marginTop: 8 } }, `仅基于 ${int(a.counts.detail)} 条抓过详情的直接竞品。`))),
       h('div', { className: 'xhy-pcard' },
         h('div', { className: 'ph' }, h('h3', null, '涨还是跌 · 上架时间分布'), h('span', { className: 'xhy-pq' }, '近期上新越多 = 越多人进场')),
@@ -2863,15 +2945,18 @@ function AnalyzeStage({ topic, version, onOpen }) {
           h('table', { className: 'xhy-ptable' },
             h('thead', null, h('tr', null,
               h('th', null, '搜索词'), h('th', { className: 'rnum' }, '直接竞品'), h('th', { className: 'rnum' }, '独有商品'), h('th', { className: 'rnum' }, '想要合计'))),
-            h('tbody', null, a.keywords.map((k) => h('tr', {
-              key: k.word,
-              className: k.direct ? 'click' : '',
-              onClick: k.direct ? () => openList(`「${k.word}」搜到的直接竞品`, k.itemIds) : undefined,
-            },
-              h('td', null, k.word, ' ', k.role === 'adjacent' ? PTag({ tone: 'alt', children: '相邻' }) : null),
-              h('td', { className: 'rnum' }, int(k.direct)),
-              h('td', { className: 'rnum' }, int(k.unique)),
-              h('td', { className: 'rnum' }, int(k.wantTotal))))))))),
+            h('tbody', null, a.keywords.map((k) => {
+              const open = k.direct ? () => openList(`「${k.word}」搜到的直接竞品`, k.itemIds) : null
+              return h('tr', Object.assign({
+                key: k.word,
+                className: k.direct ? 'click' : '',
+                onClick: open || undefined,
+              }, open ? keyboardActivate(open, null) : {}),
+                h('td', null, k.word, ' ', k.role === 'adjacent' ? PTag({ tone: 'alt', children: '相邻' }) : null),
+                h('td', { className: 'rnum' }, int(k.direct)),
+                h('td', { className: 'rnum' }, int(k.unique)),
+                h('td', { className: 'rnum' }, int(k.wantTotal)))
+            })))))),
     h('div', { className: 'xhy-pgrid g2' },
       h('div', { className: 'xhy-pcard' },
         h('div', { className: 'ph' }, h('h3', null, '课题环比'), h('span', { className: 'xhy-pq' }, '最近两次采集的直接竞品对比')),
@@ -2933,12 +3018,15 @@ function AnalysisDrawer({ view, onClose, onBack, onOpen }) {
             h('table', { className: 'xhy-ptable' },
               h('thead', null, h('tr', null,
                 h('th', null, '卖家'), h('th', { className: 'rnum' }, '商品'), h('th', { className: 'rnum' }, '想要合计'), h('th', { className: 'rnum' }, '占比'), h('th', null, '类型'))),
-              h('tbody', null, a.sellers.map((s) => h('tr', { key: s.name, className: 'click', onClick: () => onOpen({ type: 'seller', name: s.name }) },
-                h('td', null, s.name, s.isNew ? ' ' : '', s.isNew ? PTag({ tone: 'warn', children: '新' }) : null),
-                h('td', { className: 'rnum' }, int(s.count)),
-                h('td', { className: 'rnum' }, int(s.wantSum)),
-                h('td', { className: 'rnum' }, shareText(s.share)),
-                h('td', { className: 'sm' }, s.type || '—'))))))
+              h('tbody', null, a.sellers.map((s) => {
+                const open = () => onOpen({ type: 'seller', name: s.name })
+                return h('tr', Object.assign({ key: s.name, className: 'click', onClick: open }, keyboardActivate(open, null)),
+                  h('td', null, s.name, s.isNew ? ' ' : '', s.isNew ? PTag({ tone: 'warn', children: '新' }) : null),
+                  h('td', { className: 'rnum' }, int(s.count)),
+                  h('td', { className: 'rnum' }, int(s.wantSum)),
+                  h('td', { className: 'rnum' }, shareText(s.share)),
+                  h('td', { className: 'sm' }, s.type || '—'))
+              }))))
         : h('div', null,
             h('h4', { className: 'xhy-h4' }, `参与计算的商品（${int((k.itemIds || []).length)}）`),
             h(AnalysisItemTable, { items: itemsByIds(a, k.itemIds), onOpenItem })))
@@ -3696,6 +3784,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         if (!topic) return
         setStage(topic.stage || suggestStage(topic))
         setDrawers([])
+        setLegacyReport(false)
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
       }, [topic && topic.id, topicSubjectIds.join('|')])
 

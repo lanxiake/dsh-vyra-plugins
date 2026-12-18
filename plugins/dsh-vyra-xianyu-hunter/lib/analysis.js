@@ -19,6 +19,24 @@ export const TOPIC_WEIGHTS = Object.freeze({ demand: 30, momentum: 20, competiti
 /** 样本不足阈值：直接竞品 < 10 或详情 < 5 → partial */
 export const MIN_TOPIC_SAMPLE = Object.freeze({ direct: 10, detail: 5 })
 
+/**
+ * 机会分归一化参考值（初版，待用真实课题校准）：
+ * 达到参考值记 1 分；进入门槛按「头部已售达到参考值记 0 分」反向折算。
+ */
+export const SCORE_NORM = Object.freeze({
+  dailyWantFull: 1,
+  convFull: 0.08,
+  demandWantWeight: 0.6,
+  demandConvWeight: 0.4,
+  momentumUpScore: 0.5,
+  momentumRatioScore: 0.5,
+  competitionTop3Weight: 0.5,
+  competitionSellerWeight: 0.5,
+  sellerLogFull: 3, // log10(卖家数) = 3，即 1000 家
+  priceMedianFull: 50,
+  headSoldZero: 500,
+})
+
 /** 上架时长分组（天，闭区间） */
 export const AGE_GROUPS = Object.freeze([
   { key: '0-7', label: '7 天内', lo: 0, hi: 7 },
@@ -27,13 +45,13 @@ export const AGE_GROUPS = Object.freeze([
   { key: '91-', label: '90 天以上', lo: 91, hi: Infinity },
 ])
 
-/** 价格带（元，左闭右开） */
+/** 价格带（元，左闭右开）；key 与界面 lib/ui/30-analysis.js 的 A_PRICE_LABEL 一一对应 */
 export const PRICE_BANDS = Object.freeze([
   { key: '<30', lo: 0, hi: 30 },
-  { key: '30–80', lo: 30, hi: 80 },
-  { key: '80–150', lo: 80, hi: 150 },
-  { key: '150–300', lo: 150, hi: 300 },
-  { key: '300–600', lo: 300, hi: 600 },
+  { key: '30-80', lo: 30, hi: 80 },
+  { key: '80-150', lo: 80, hi: 150 },
+  { key: '150-300', lo: 150, hi: 300 },
+  { key: '300-600', lo: 300, hi: 600 },
   { key: '>600', lo: 600, hi: Infinity },
 ])
 
@@ -189,8 +207,8 @@ export function scoreTopic(m) {
     breakdown.push({ key, label, weight: TOPIC_WEIGHTS[key], score: Math.round(Math.min(1, Math.max(0, normalized)) * 100), evidence })
   }
   const parts = []
-  if (isNum(m.dailyWant)) parts.push([Math.min(1, m.dailyWant / 1), 0.6])
-  if (isNum(m.conv)) parts.push([Math.min(1, m.conv / 0.08), 0.4])
+  if (isNum(m.dailyWant)) parts.push([Math.min(1, m.dailyWant / SCORE_NORM.dailyWantFull), SCORE_NORM.demandWantWeight])
+  if (isNum(m.conv)) parts.push([Math.min(1, m.conv / SCORE_NORM.convFull), SCORE_NORM.demandConvWeight])
   if (parts.length) {
     const w = sum(parts.map((p) => p[1]))
     add('demand', '需求强度', sum(parts.map(([v, k]) => v * k)) / w,
@@ -198,17 +216,19 @@ export function scoreTopic(m) {
   }
   const ratio = m.newItems > 0 ? m.newItemsWithWant / m.newItems : m.detailCount > 0 ? 0 : null
   if (isNum(m.wantDelta)) {
-    add('momentum', '需求走势', (m.wantDelta > 0 ? 0.5 : 0) + (ratio ?? 0) * 0.5,
+    add('momentum', '需求走势', (m.wantDelta > 0 ? SCORE_NORM.momentumUpScore : 0) + (ratio ?? 0) * SCORE_NORM.momentumRatioScore,
       `单品想要增量中位 ${m.wantDelta} · 近 30 天上架 ${m.newItems} 条，${m.newItemsWithWant} 条已有想要`)
   } else if (ratio !== null) {
     add('momentum', '需求走势', ratio, `近 30 天上架 ${m.newItems} 条，${m.newItemsWithWant} 条已有想要（暂无单品增量）`)
   }
   if (m.sellers > 0 && isNum(m.top3)) {
-    add('competition', '竞争格局', (1 - m.top3) * 0.5 + (1 - Math.min(1, Math.log10(m.sellers) / 3)) * 0.5,
+    add('competition', '竞争格局',
+      (1 - m.top3) * SCORE_NORM.competitionTop3Weight
+        + (1 - Math.min(1, Math.log10(m.sellers) / SCORE_NORM.sellerLogFull)) * SCORE_NORM.competitionSellerWeight,
       `${m.sellers} 个卖家 · 头部 3 家占 ${round(m.top3 * 100, 0)}%`)
   }
-  if (isNum(m.priceMedian)) add('price', '价格空间', Math.min(1, m.priceMedian / 50), `价格中位 ¥${m.priceMedian}`)
-  if (isNum(m.headSold)) add('entry', '进入门槛', 1 - Math.min(1, m.headSold / 500), `头部 3 家已售中位 ${m.headSold}`)
+  if (isNum(m.priceMedian)) add('price', '价格空间', Math.min(1, m.priceMedian / SCORE_NORM.priceMedianFull), `价格中位 ¥${m.priceMedian}`)
+  if (isNum(m.headSold)) add('entry', '进入门槛', 1 - Math.min(1, m.headSold / SCORE_NORM.headSoldZero), `头部 3 家已售中位 ${m.headSold}`)
   const weightSum = sum(breakdown.map((b) => b.weight))
   const earned = sum(breakdown.map((b) => (b.score / 100) * b.weight))
   return {
