@@ -410,21 +410,26 @@ window.__ModuleLoader__.load({
      * 没法跨出去选别的应用。Host 端用分层窗口铺满整个虚拟桌面。
      *
      * @param {{x:number,y:number,w:number,h:number}|null} preset 预置选区
-     * @returns {Promise<{x:number,y:number,w:number,h:number}|null>} 取消时为 null
+     * @param {'record'|'shot'} mode 框选模式：record 会把工具条里选的参数带回来
+     * @returns {Promise<{x:number,y:number,w:number,h:number,options?:object}|null>}
      */
-    async function pickRegionNative(preset) {
-      const query = preset && Number(preset.w) > 0 && Number(preset.h) > 0
-        ? '?preset=' + encodeURIComponent([preset.x, preset.y, preset.w, preset.h].join(','))
-        : ''
-      const data = await apiJson('/select' + query)
+    async function pickRegionNative(preset, mode) {
+      const params = []
+      if (preset && Number(preset.w) > 0 && Number(preset.h) > 0) {
+        params.push('preset=' + encodeURIComponent([preset.x, preset.y, preset.w, preset.h].join(',')))
+      }
+      if (mode === 'record') params.push('mode=record')
+      const data = await apiJson('/select' + (params.length ? '?' + params.join('&') : ''))
       const rect = data && data.rect
       if (!rect || !(Number(rect.w) > 0) || !(Number(rect.h) > 0)) return null
-      return {
+      const out = {
         x: Math.round(Number(rect.x) || 0),
         y: Math.round(Number(rect.y) || 0),
         w: Math.round(Number(rect.w)),
         h: Math.round(Number(rect.h)),
       }
+      if (rect.options && typeof rect.options === 'object') out.options = rect.options
+      return out
     }
 
     /**
@@ -880,10 +885,22 @@ window.__ModuleLoader__.load({
       // choice.type === 'region'（点「框选」）：**不给预置选区**。以前这里也
       // 预置整屏，浮层一打开就像"已经框住了整个屏幕"，用户再按回车就把整屏
       // 确认掉了。和 QQ 一样，框选进来是空选区，直接拖。
-      const rect = await pickRegionNative(preset)
+      const rect = await pickRegionNative(preset, 'record')
       if (!rect) return
       const source = origin && sameRect(rect, preset) ? origin : { type: 'region', ...rect }
-      // 框完先出参数面板：格式 / 系统声音 / 麦克风 / 开始录制 / 取消。
+      // 原生工具条里已经选了格式 / 声音 / 麦克风（点「开始录制」才会回来），
+      // 直接倒计时开录，不再弹网页参数面板。
+      if (rect.options) {
+        await countdownNative(rect, 3)
+        await startRecording(source, {
+          ...options,
+          includeSystemAudio: rect.options.systemAudio !== false,
+          includeMic: rect.options.mic !== false,
+          format: rect.options.format || 'mp4',
+        })
+        return
+      }
+      // 没带参数（旧版宿主 / 回退脚本）：退回网页参数面板。
       const defaults = state.settings || DEFAULT_SETTINGS
       setState({
         recordSetup: {

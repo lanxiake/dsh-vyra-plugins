@@ -227,18 +227,41 @@ public sealed class PickerForm : LayeredForm
     private Rectangle _startRect;
     private Point _grab;
 
+    // 录屏模式：框完把工具条贴在选区边上（QQ 的做法），点「开始录制」才走。
+    private readonly bool _recordMode;
+    private bool _bar;
+    private bool _hadPreset;
+    private string _format = "mp4";
+    private bool _sound = true;
+    private bool _mic = true;
+    private readonly System.Collections.Generic.List<BarHit> _hits = new System.Collections.Generic.List<BarHit>();
+
+    private struct BarHit
+    {
+        public Rectangle Rect;
+        public string Id;
+    }
+
     public Rectangle Selection = Rectangle.Empty;
     public bool Cancelled = true;
+    /// <summary>录屏参数（工具条里选的）：格式 / 系统声音 / 麦克风。</summary>
+    public string Format = "mp4";
+    public bool Sound = true;
+    public bool Mic = true;
 
-    public PickerForm(Rectangle area, Rectangle preset)
+    public PickerForm(Rectangle area, Rectangle preset, bool recordMode)
         : base(area, false)
     {
+        _recordMode = recordMode;
         Cursor = Cursors.Cross;
         KeyPreview = true;
         if (preset.Width > 0 && preset.Height > 0)
         {
             _sel = new Rectangle(preset.Left - area.Left, preset.Top - area.Top, preset.Width, preset.Height);
             _hasSelection = true;
+            _hadPreset = true;
+            // 预置选区一进来就把工具条摆在边上（QQ 一样），不用再按确认键。
+            _bar = true;
         }
         // 测试/排障用的钩子：设了就直接取消，便于在无人值守时验证管线。
         if (Environment.GetEnvironmentVariable("VSR_OVERLAY_AUTOCANCEL") == "1")
@@ -347,7 +370,110 @@ public sealed class PickerForm : LayeredForm
             }
         }
 
+        if (_bar && hole.Width > 0 && hole.Height > 0) DrawBar(g, hole);
+
         Push();
+    }
+
+    /**
+     * 选区边上的工具条（QQ 的做法）：框完直接出现，点一下就完事，不用再按回车。
+     *
+     * 录屏：[MP4/WebM] [声音] [麦克风] [开始录制] [取消]
+     * 截图（预置选区）：[保存] [取消]
+     */
+    private void DrawBar(Graphics g, Rectangle hole)
+    {
+        _hits.Clear();
+        string[] labels;
+        string[] ids;
+        if (_recordMode)
+        {
+            labels = new string[]
+            {
+                _format.ToUpperInvariant(),
+                _sound ? "声音 ✓" : "声音 ✗",
+                _mic ? "麦克风 ✓" : "麦克风 ✗",
+                "开始录制",
+                "取消",
+            };
+            ids = new string[] { "format", "sound", "mic", "start", "cancel" };
+        }
+        else
+        {
+            labels = new string[] { "保存", "取消" };
+            ids = new string[] { "start", "cancel" };
+        }
+
+        using (Font font = new Font("Microsoft YaHei", 9.5f))
+        using (Font strong = new Font("Microsoft YaHei", 10f, FontStyle.Bold))
+        {
+            float padH = 12f;
+            float gap = 8f;
+            SizeF[] sizes = new SizeF[labels.Length];
+            float total = gap;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                sizes[i] = g.MeasureString(labels[i], i == 3 || (!_recordMode && i == 0) ? strong : font);
+                total += sizes[i].Width + padH * 2 + gap;
+            }
+            int barH = 38;
+            int barX = hole.Left;
+            int barY = hole.Bottom + 10;
+            if (barY + barH > Area.Height) barY = Math.Max(0, hole.Top - barH - 10);
+            if (barX + (int)total > Area.Width) barX = Math.Max(0, Area.Width - (int)total);
+
+            using (SolidBrush back = new SolidBrush(Color.FromArgb(245, 26, 26, 30)))
+                g.FillRectangle(back, barX, barY, (int)total, barH);
+
+            float cursor = barX + gap;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float w = sizes[i].Width + padH * 2;
+                Rectangle rect = new Rectangle((int)cursor, barY + 5, (int)w, barH - 10);
+                bool primary = _recordMode ? ids[i] == "start" : ids[i] == "start";
+                using (SolidBrush fill = new SolidBrush(primary
+                    ? Color.FromArgb(255, 74, 163, 255)
+                    : Color.FromArgb(255, 62, 62, 70)))
+                    g.FillRectangle(fill, rect);
+                using (SolidBrush text = new SolidBrush(Color.White))
+                    g.DrawString(labels[i], primary ? strong : font, text, cursor + padH, barY + (barH - sizes[i].Height) / 2);
+
+                BarHit hit = new BarHit();
+                hit.Rect = rect;
+                hit.Id = ids[i];
+                _hits.Add(hit);
+                cursor += w + gap;
+            }
+        }
+    }
+
+    /** 工具条上的点击；命中返回 true。 */
+    private bool HandleBarClick(Point p)
+    {
+        foreach (BarHit hit in _hits)
+        {
+            if (!hit.Rect.Contains(p)) continue;
+            if (hit.Id == "format") _format = _format == "mp4" ? "webm" : "mp4";
+            else if (hit.Id == "sound") _sound = !_sound;
+            else if (hit.Id == "mic") _mic = !_mic;
+            else if (hit.Id == "start")
+            {
+                Format = _format;
+                Sound = _sound;
+                Mic = _mic;
+                Confirm(_sel);
+                return true;
+            }
+            else if (hit.Id == "cancel")
+            {
+                Cancelled = true;
+                Close();
+                return true;
+            }
+            Render();
+            return true;
+        }
+        return false;
     }
 
     private static Point[] HandleCenters(Rectangle r)
@@ -367,6 +493,8 @@ public sealed class PickerForm : LayeredForm
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
         Point p = new Point(e.X, e.Y);
+        // 先看是不是点在工具条上。
+        if (_bar && HandleBarClick(p)) return;
         // 已经有选区且按在边上/角上/里面：调大小或平移，和 QQ 截图一样；
         // 按在别处才开始拖一个新框。
         if (_hasSelection)
@@ -374,6 +502,7 @@ public sealed class PickerForm : LayeredForm
             string zone = HitZone(p);
             if (zone.Length > 0)
             {
+                _bar = false;
                 _zone = zone;
                 _origin = p;
                 _startRect = _sel;
@@ -381,6 +510,7 @@ public sealed class PickerForm : LayeredForm
                 return;
             }
         }
+        _bar = false;
         _zone = "new";
         _origin = p;
         _sel = new Rectangle(p.X, p.Y, 0, 0);
@@ -426,7 +556,14 @@ public sealed class PickerForm : LayeredForm
         {
             _hasSelection = false;
             _sel = Rectangle.Empty;
+            _bar = false;
+            Render();
+            return;
         }
+        // 松开鼠标就算框完：录屏在选区边上出工具条（点「开始录制」才开录），
+        // 截图没有预置选区就直接带着这块进标注编辑器——都不必再按回车确认。
+        if (_recordMode || _hadPreset) _bar = true;
+        else { Confirm(_sel); return; }
         Render();
     }
 
@@ -651,10 +788,12 @@ public sealed class CountdownForm : LayeredForm
 public static class ScreenOverlay
 {
     /// <summary>
-    /// 打开全屏框选。返回 "x,y,w,h"；取消返回空串。
+    /// 打开全屏框选。返回 "x,y,w,h"（取消返回空串）。
+    /// mode 为 "record" 时，录屏工具条里的参数接在矩形后面：
+    ///   "x,y,w,h|mp4|1|1"（格式 | 系统声音 | 麦克风）。
     /// preset 为空串表示没有预置选区。
     /// </summary>
-    public static string Pick(string preset, int areaX, int areaY, int areaW, int areaH)
+    public static string Pick(string preset, int areaX, int areaY, int areaW, int areaH, string mode)
     {
         Rectangle area = new Rectangle(areaX, areaY, areaW, areaH);
         Rectangle presetRect = Rectangle.Empty;
@@ -671,12 +810,15 @@ public static class ScreenOverlay
                 }
             }
         }
-        using (PickerForm form = new PickerForm(area, presetRect))
+        bool recordMode = string.Equals(mode, "record", StringComparison.OrdinalIgnoreCase);
+        using (PickerForm form = new PickerForm(area, presetRect, recordMode))
         {
             Application.Run(form);
             if (form.Cancelled) return string.Empty;
             Rectangle r = form.Selection;
-            return r.Left + "," + r.Top + "," + r.Width + "," + r.Height;
+            string rect = r.Left + "," + r.Top + "," + r.Width + "," + r.Height;
+            if (!recordMode) return rect;
+            return rect + "|" + form.Format + "|" + (form.Sound ? "1" : "0") + "|" + (form.Mic ? "1" : "0");
         }
     }
 

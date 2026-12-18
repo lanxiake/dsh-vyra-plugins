@@ -48,8 +48,8 @@ test('源选择框不再预先抓整屏底图（截图模式）', () => {
 
 test('框选走原生覆盖层，不再弹网页截图浮层', () => {
   // 第六轮：框选落在真实屏幕上（Host 的分层窗口），网页浮层只用来标注。
-  assert.match(source, /async function pickRegionNative\(preset\)/, '缺少原生框选入口')
-  assert.match(source, /apiJson\('\/select' \+ query\)/, '没有调用 Host 的 /select')
+  assert.match(source, /async function pickRegionNative\(preset, mode\)/, '缺少原生框选入口')
+  assert.match(source, /apiJson\('\/select' \+ \(params\.length/, '没有调用 Host 的 /select')
   assert.doesNotMatch(source, /function openRegionCapture\(/, '仍残留网页框选浮层 openRegionCapture')
   // 选源框里的「自定义区域」行走原生框选。
   assert.match(source, /prepareRecording\(picker, choice, thumbnailRect, options\)\.catch\(/, '录制没有接上框选流程')
@@ -81,19 +81,18 @@ test('选区支持拖动把手放大缩小、拖动框内移动', () => {
   assert.match(source, /ctx\.fillRect\(rect\.left, rect\.top, rect\.width, rect\.height\)/, '把手没有绘制')
 })
 
-test('框选后出参数面板，确认才开录', () => {
+test('录屏框选带回工具条参数：直接倒计时开录', () => {
   const prepare = functionBody('prepareRecording')
   assert.ok(prepare, '缺少 prepareRecording')
-  assert.match(prepare, /pickRegionNative\(preset\)/, '没有调用原生框选')
-  // 第八轮：框完先摆参数面板（格式 / 声音 / 麦克风），不再直接开录。
-  assert.match(prepare, /setState\(\{\s*recordSetup:/, '框完没有弹参数面板')
-  assert.doesNotMatch(prepare, /await startRecording\(/, '框完仍在直接开录')
+  assert.match(prepare, /pickRegionNative\(preset, 'record'\)/, '没有按录屏模式调原生框选')
+  // 第九轮：录屏选项搬到原生工具条（QQ 那样贴在选区边上），框完直接开录。
+  assert.match(prepare, /if \(rect\.options\) \{/, '没有处理工具条带回来的参数')
+  assert.match(prepare, /countdownNative\(rect, 3\)/, '开录前没有倒计时')
+  assert.match(prepare, /includeSystemAudio: rect\.options\.systemAudio/, '没有采用工具条里的声音开关')
+  // 没带参数时仍退回网页参数面板（旧宿主 / 回退脚本）。
+  assert.match(prepare, /setState\(\{\s*recordSetup:/, '缺少退回参数面板的分支')
   // 没改过选区就用原始源（窗口走句柄），改过才按矩形录。
   assert.match(prepare, /origin && sameRect\(rect, preset\) \? origin : \{ type: 'region', \.\.\.rect \}/, '没有按是否改动选择源')
-  // 「开始录制」在面板里：先倒计时，再开录。
-  assert.match(source, /async function startFromSetup\(/, '缺少参数面板的开始录制')
-  assert.match(source, /countdownNative\(setup\.rect, 3\)/, '开始录制前没有倒计时')
-  assert.match(source, /await startRecording\(setup\.source,/, '面板没有开录')
 })
 
 test('截图浮层没有选区时整屏压暗', () => {

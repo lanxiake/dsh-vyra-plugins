@@ -20,7 +20,7 @@ test('整个桌面也走原生框选，和截图一致', () => {
   const start = source.indexOf('async function prepareRecording(')
   const body = source.slice(start, source.indexOf('\n    }', start) + 6)
   assert.match(body, /preset = \{ x: virtual\.x, y: virtual\.y, w: virtual\.w, h: virtual\.h \}/, '整屏没有预置选区')
-  assert.match(body, /pickRegionNative\(preset\)/, '整屏没有走原生框选')
+  assert.match(body, /pickRegionNative\(preset, 'record'\)/, '整屏没有走原生框选')
   assert.doesNotMatch(body, /await startRecording\(\s*\{ type: 'region', x: virtual/, '整屏仍在直接开录')
 })
 

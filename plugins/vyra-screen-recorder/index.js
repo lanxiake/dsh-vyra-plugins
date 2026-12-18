@@ -595,16 +595,19 @@ async function countdownNative(rect, seconds) {
  * 点「框选」之后要等两秒才出画面。用户拖框没有时限，所以超时给到 5 分钟。
  *
  * @param {{x?:number,y?:number,w?:number,h?:number}|null} preset 预置选区
- * @returns {Promise<{x:number,y:number,w:number,h:number}|null>} 取消时为 null
+ * @param {'record'|'shot'} mode 框选模式：record 时工具条里选的参数一起带回来
+ * @returns {Promise<{x:number,y:number,w:number,h:number,options?:object}|null>} 取消时为 null
  */
-async function selectRegionNative(preset) {
+async function selectRegionNative(preset, mode) {
   const value = preset && Number(preset.w) > 0 && Number(preset.h) > 0
     ? [preset.x, preset.y, preset.w, preset.h].map(n => Math.round(Number(n) || 0)).join(',')
     : ''
-  const line = await captureShotFast({ action: 'select', preset: value }, 5 * 60 * 1000)
+  const request = { action: 'select', preset: value }
+  if (mode === 'record') request.mode = 'record'
+  const line = await captureShotFast(request, 5 * 60 * 1000)
   if (line === null) {
     // 常驻服务不可用（非 Windows / 起不来）：退回一次性脚本。
-    const args = ['-Preset', value]
+    const args = ['-Preset', value, '-Mode', mode === 'record' ? 'record' : 'shot']
     const child = runPowerShell('select-region.ps1', args)
     let stdout = ''
     let stderr = ''
@@ -622,17 +625,29 @@ async function selectRegionNative(preset) {
   return parseSelectLine(line)
 }
 
-/** 解析 "OK rect=x,y,w,h"；取消时 rect 为空。 */
+/**
+ * 解析框选结果。
+ *
+ *   "OK rect=x,y,w,h"              常驻服务（截图）
+ *   "OK rect=x,y,w,h|mp4|1|1"      常驻服务（录屏，带工具条参数）
+ *   "OK x,y,w,h"                   一次性脚本
+ */
 function parseSelectLine(line) {
   const text = String(line || '')
   if (!text.startsWith('OK')) throw new Error(text.replace(/^ERR\s*/, '') || '框选失败')
-  // 常驻服务输出 "OK rect=x,y,w,h"；一次性脚本输出 "OK x,y,w,h"（没有 rect=
-  // 前缀）。两种都要认——以前这里只认前者，走回退路径时永远解析不出来。
-  const match = /(?:rect=)?(-?\d+),(-?\d+),(\d+),(\d+)/.exec(text)
+  const match = /(?:rect=)?(-?\d+),(-?\d+),(\d+),(\d+)(?:\|([^|\s]+)\|([01])\|([01]))?/.exec(text)
   if (match === null) return null
   const x = Number(match[1]); const y = Number(match[2]); const w = Number(match[3]); const h = Number(match[4])
   if (!(w > 0 && h > 0)) return null
-  return { x, y, w, h }
+  const rect = { x, y, w, h }
+  if (match[5] !== undefined) {
+    rect.options = {
+      format: match[5] === 'webm' ? 'webm' : 'mp4',
+      systemAudio: match[6] === '1',
+      mic: match[7] === '1',
+    }
+  }
+  return rect
 }
 
 /**
@@ -1525,7 +1540,8 @@ async function handleSelect(req, res) {
     }
   }
   try {
-    const rect = await selectRegionNative(preset)
+    const mode = url.searchParams.get('mode') === 'record' ? 'record' : 'shot'
+    const rect = await selectRegionNative(preset, mode)
     sendJson(res, 200, { ok: true, rect })
   } catch (error) {
     sendJson(res, 400, { ok: false, error: String(error && error.message || error) })

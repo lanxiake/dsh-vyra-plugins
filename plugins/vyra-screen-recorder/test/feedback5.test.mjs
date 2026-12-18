@@ -25,7 +25,7 @@ test('录屏不再直接开录：所有源都先经原生框选确认', () => {
   // 一切都要等 pickRegionNative 返回。
   const prepare = functionBody('prepareRecording')
   assert.ok(prepare, '缺少 prepareRecording')
-  assert.match(prepare, /const rect = await pickRegionNative\(preset\)/, '没有等原生框选返回')
+  assert.match(prepare, /const rect = await pickRegionNative\(preset, 'record'\)/, '没有等原生框选返回')
   assert.match(prepare, /if \(!rect\) return/, '取消框选后仍继续开录')
   assert.doesNotMatch(prepare, /openRegionCapture\(/, '仍在进网页框选浮层')
 })
@@ -34,7 +34,7 @@ test('每个源都把预置选区交给原生框选', () => {
   const prepare = functionBody('prepareRecording')
   assert.match(prepare, /preset = \{ x: virtual\.x, y: virtual\.y, w: virtual\.w, h: virtual\.h \}/, '整个桌面没有预置整屏选区')
   assert.match(prepare, /thumbnailRect\.x, y: thumbnailRect\.y/, '显示器/窗口没有用它们自己的矩形')
-  assert.match(prepare, /const rect = await pickRegionNative\(preset\)/, '没有把预置选区交给原生框选')
+  assert.match(prepare, /const rect = await pickRegionNative\(preset, 'record'\)/, '没有把预置选区交给原生框选')
 })
 
 test('窗口源保留句柄：没改选区时按窗口录', () => {
