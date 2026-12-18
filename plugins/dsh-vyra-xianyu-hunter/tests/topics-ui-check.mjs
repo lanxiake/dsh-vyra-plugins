@@ -102,6 +102,7 @@ const fixtures = {
   'topics.decide': { ok: true, data: { decision: { ...past, id: 'd-new', verdict: 'go', reason: '需求稳' }, topic: { ...baseTopics[0], stage: 'plan', cadence: 'daily', decision: { id: 'd-new', verdict: 'go', reason: '需求稳', at: past.at, score: past.score } } } },
   'topics.plan': { ok: true, data: planData },
   'topics.planExport': { ok: true, data: { content: '# 方案', filename: 'a.md' } },
+  plan: { ok: true, data: { titles: ['旧标题'], desc: '旧方案介绍', price: { entry: 9.9, main: 19.9 }, compliance: {}, media: [], evidence: [] } },
   'topics.watches': { ok: true, data: {
     rules: [{ id: 'w1', topicId: baseTopics[0].id, metric: 'sellers', op: '>=', threshold: 30, level: 'warn', channels: ['panel', 'im'] }],
     alerts: [{ id: 'a1', topicId: baseTopics[0].id, title: '课题｜卖家数 31 >= 30', firedAt: '2026-12-18T09:00:00.000Z' }],
@@ -309,7 +310,9 @@ if (sampleRow) {
   await click(root.querySelector('.xhy-drawer .xhy-iconbtn.x'))
 }
 await click(btn('逐词方案（旧）'))
+await wait(100)
 check('可切回逐词方案（旧）', !root.querySelector('.xhy-plan'))
+check('逐词方案（旧）会拉旧 plan', bodies.some((b) => b.action === 'plan'))
 await click(btn('课题方案'))
 
 /* 第 3 期：跟踪 */

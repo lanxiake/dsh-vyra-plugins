@@ -344,9 +344,10 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       }, [sel, ensureReport])
 
       useEffect(() => {
-        if (tab !== 'plan') return
+        // 逐词方案页挂在课题「方案」阶段后面时不会走旧页签，legacyView.plan 打开才拉 plan
+        if (tab !== 'plan' && !(stage === 'plan' && legacyView.plan)) return
         loadPlan(sel)
-      }, [tab, sel, loadPlan])
+      }, [tab, stage, legacyView.plan, sel, loadPlan])
 
       useEffect(() => {
         if (tab !== 'compare') return
