@@ -21,9 +21,15 @@ import { attachPipeline } from './lib/pipeline.js'
 import { createProbe } from './lib/probe.js'
 import { createPanelChat } from './lib/chat.js'
 import { createLogin } from './lib/login.js'
-import { API_PREFIX, createHandler } from './lib/routes.js'
+import { API_PREFIX, createHandler, routeTable } from './lib/routes.js'
 import { DOWNLOAD_PREFIX, createMediaHandler } from './lib/media.js'
-import { buildRoutes } from './lib/api.js'
+import { routesFor } from './lib/api.js'
+import { createStudio } from './lib/studio.js'
+import { migrateLegacy } from './lib/migrate-v3.js'
+import { createResearchRunner } from './lib/research-run.js'
+import { createWriter } from './lib/writer.js'
+import { createDeskSync } from './lib/desk-sync.js'
+import { studioRoutes } from './lib/studio-routes.js'
 import * as agentReach from './lib/bridge/agent-reach.js'
 import { buildToolDefs } from './lib/tool-defs.js'
 
@@ -147,6 +153,19 @@ async function start(ctx, config = {}) {
   })
   Object.assign(service, attachPipeline(store, service, agentReach, probe))
 
+  // 轻量中枢：灵感、作品、经验、设置。旧数据迁移失败不影响启动，下次启动会重试。
+  const studio = createStudio(store)
+  try {
+    const migrated = await migrateLegacy(store, studio)
+    if (!migrated.skipped) ctx.logger?.info?.('media-studio: migrated legacy data', migrated)
+  } catch (error) {
+    ctx.logger?.warn?.('media-studio: legacy migration failed, will retry on next start', error)
+  }
+  const runner = createResearchRunner({ store, works: studio.works, settings: studio.settings, reach: agentReach, ctx })
+  await runner.recoverInterrupted()
+  const writer = createWriter({ works: studio.works, settings: studio.settings, lessons: studio.lessons, ctx })
+  const desk = createDeskSync({ works: studio.works, settings: studio.settings })
+
   const bindHost = () => ctx.webServer?.bindHost
 
   /**
@@ -175,14 +194,17 @@ async function start(ctx, config = {}) {
     log: (message, error) => ctx.logger?.warn?.(message, error),
   })
   const handler = createHandler({
-    routes: buildRoutes(
-      service,
-      reach,
-      ctx.sessionController ? chat : undefined,
-      // 扫码登录 owns a long-lived browser process, so it lives for the whole
-      // plugin lifetime rather than per request.
-      createLogin({ log: (message) => ctx.logger?.info?.(`media-studio: ${message}`) }),
-    ),
+    routes: routeTable([
+      ...studioRoutes({ studio, runner, writer, desk, reach: agentReach }),
+      ...routesFor(
+        service,
+        reach,
+        ctx.sessionController ? chat : undefined,
+        // 扫码登录 owns a long-lived browser process, so it lives for the whole
+        // plugin lifetime rather than per request.
+        createLogin({ log: (message) => ctx.logger?.info?.(`media-studio: ${message}`) }),
+      ),
+    ]),
     bindHost,
     log: (message, error) => ctx.logger?.warn?.(message, error),
     // The AI-assisted search routes read the model through the context, which
@@ -252,7 +274,7 @@ async function start(ctx, config = {}) {
 
   ctx.logger?.info?.(`media-studio ready at ${file}${registration.registered ? ' (registered on the storage hub)' : ''}`)
 
-  return { store, service, registered: registration.registered, file }
+  return { store, service, studio, registered: registration.registered, file }
 }
 
 /**
