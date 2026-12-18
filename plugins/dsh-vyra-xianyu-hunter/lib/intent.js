@@ -153,12 +153,23 @@ export function normalizeKeywordPlan(list, max = MAX_KEYWORDS) {
     if (word.length < 2 || seen.has(norm(word))) continue
     seen.add(norm(word))
     const roleRaw = r.role ?? r.角色
-    out.push({
+    const item = {
       word,
       role: roleRaw === 'adjacent' || roleRaw === '相邻' ? 'adjacent' : 'core',
       reason: String(r.reason ?? r.理由 ?? '').trim().slice(0, 60),
       enabled: r.enabled !== false,
-    })
+    }
+    // 预检结果（有货条数 / 供给量）随课题保存，立题页再打开仍能看到，不用每次重搜
+    if (r.probe && typeof r.probe === 'object') {
+      item.probe = {
+        ok: r.probe.ok === true,
+        count: Number.isFinite(Number(r.probe.count)) ? Number(r.probe.count) : 0,
+        supply: Number.isFinite(Number(r.probe.supply)) ? Number(r.probe.supply) : null,
+        note: String(r.probe.note || '').slice(0, 80),
+      }
+    }
+    if (typeof r.exists === 'boolean') item.exists = r.exists
+    out.push(item)
   }
   const core = out.filter((k) => k.role === 'core')
   const adjacent = out.filter((k) => k.role === 'adjacent')

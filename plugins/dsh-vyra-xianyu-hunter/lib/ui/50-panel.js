@@ -76,6 +76,7 @@
       const [intakeOpen, setIntakeOpen] = useState(false)
       const [itemOpen, setItemOpen] = useState('')
       const [filterVersion, setFilterVersion] = useState(0)
+      const [autoCollect, setAutoCollect] = useState('')
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
 const [acct, setAcct] = useState({ loading: false, error: '', worker: false, dailyLimit: 50, accounts: [] })
 const [login, setLogin] = useState({ open: false, qr: '', status: 'starting', error: '', nick: '' })
@@ -1005,27 +1006,25 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
 
       function renderTop() {
         const errs = (health && Array.isArray(health.subjectsWithErrors)) ? health.subjectsWithErrors : []
-        const healthPill = errs.length
-          ? h('span', { className: 'xhy-pill warn', key: 'hp', title: errs.map((e) => `${e.name || e.id}：${e.lastError || ''}`).join('\n') },
-              h('i', null), `${errs.length} 个对象采集失败`)
-          : h('span', { className: 'xhy-pill ok', key: 'hp' }, h('i', null), '运转正常')
-        const lastCollect = health && health.lastCollectAt ? `上次采集 ${whenText(health.lastCollectAt)}` : '还没有采集记录'
-        // 冷却中显示剩余分钟，和原型一致
-        const cdLeft = Number(health && health.cooldownLeftMs) || 0
-        const cooldownPill = cdLeft > 0
-          ? h('span', { className: 'xhy-pill warn', key: 'cd', title: '采集冷却中，避免触发风控' },
-              h('i', null), `采集冷却 ${Math.ceil(cdLeft / 60000)} 分钟`)
-          : h('span', { className: 'xhy-pill ok', key: 'cd' }, h('i', null), '可采集')
+        const accounts = Array.isArray(acct.accounts) ? acct.accounts : []
+        const avail = accounts.filter((a) => a && a.available !== false && !a.cooling).length
+        const used = accounts.reduce((sum, a) => sum + (Number(a && a.used) || 0), 0)
+        const limit = accounts.reduce((sum, a) => sum + (Number(a && a.limit) || Number(acct.dailyLimit) || 50), 0)
+        const dotCls = errs.length ? 'warn' : (accounts.length && !avail) ? 'warn' : 'ok'
+        const statusTitle = [
+          errs.length ? `${errs.length} 个对象采集失败` : '',
+          acct.error ? `账号读取失败：${acct.error}` : '',
+          health && health.lastCollectAt ? `上次采集 ${whenText(health.lastCollectAt)}` : '还没有采集记录',
+        ].filter(Boolean).join(' · ')
         return h(
           'header',
           { className: 'xhy-topbar', key: 'top' },
           h('div', { className: 'xhy-brand', key: 'b' }, h(HunterMark, { size: 20 }), '闲鱼猎手'),
-          h('div', { className: 'xhy-crumb', key: 'c' },
-            '情报工作台 · ', h('b', null, '只读'), ' · 出方案不发布'),
+          h('span', { className: 'xhy-top-tag', key: 'tag' }, '商机研究'),
           h('div', { className: 'xhy-spacer', key: 's' }),
-          healthPill,
-          cooldownPill,
-          h('span', { className: 'xhy-pill', key: 'lc', title: '采集记录' }, h('i', null), lastCollect),
+          h('span', { className: 'xhy-st', key: 'st', title: statusTitle },
+            h('span', { className: `xhy-dot${dotCls === 'ok' ? '' : ` ${dotCls}`}` }),
+            `${avail} 个采集账号可用 · 今日已用 ${used}/${limit}`),
           h('button', {
             key: 'accounts',
             type: 'button',
@@ -1033,27 +1032,15 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             'data-account-entry': '1',
             onClick: () => setTab('accounts'),
             title: '扫码添加账号、多账号轮换与防风控冷却',
-          }, '账号管理', acct.accounts.length ? ` · ${acct.accounts.length}` : ''),
+          }, '账号管理'),
           h('button', {
-            key: 'ask',
+            key: 'new-topic',
             type: 'button',
-            className: 'xhy-btn sm',
-            onClick: () => setAskOpen((v) => !v),
-            title: '在当前对象的上下文里追问',
-          }, h(IcoSpark, null), askOpen ? '收起问答' : '问 AI'),
-          h('button', {
-            key: 'bell',
-            type: 'button',
-            className: 'xhy-iconbtn',
-            'data-bell': '1',
-            title: unread.length ? `${unread.length} 条未读告警` : '告警',
-            onClick: (ev) => {
-              ev.stopPropagation()
-              setAlertOpen((v) => !v)
-            },
-          },
-            h(IcoBell, null),
-            unread.length ? h('span', { className: 'n' }, unread.length > 99 ? '99+' : String(unread.length)) : null),
+            className: 'xhy-btn primary sm',
+            'data-new-topic': '1',
+            onClick: () => setIntakeOpen(true),
+            title: '写一句需求，生成意图与搜索词',
+          }, '+ 新课题'),
           alertOpen ? renderAlertsPop() : null,
         )
       }
@@ -1141,18 +1128,49 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           }))
       }
 
-      /** 主区：账号管理优先；否则阶段导航 + 当前阶段内容 */
+      /** 课题头：需求原话 + 形态 / 决策标签 + 机会分摘要 + 编号阶段导航 */
+      function renderTopicHead() {
+        const counts = topic.counts || {}
+        const enabled = (topic.keywords || []).filter((k) => k.enabled !== false).length
+        const days = Number(topic.days) || 0
+        const verdictKey = topic.decision && topic.decision.verdict
+        const verdict = verdictKey && T_VERDICT_META[verdictKey]
+        const formLabel = T_FORM_LABEL[(topic.intent && topic.intent.form) || 'other'] || T_FORM_LABEL.other
+        const cadenceLabel = T_CADENCE_LABEL[topic.cadence] || T_CADENCE_LABEL.daily
+        return h('div', { className: 'xhy-head', key: 'head' },
+          h('div', { className: 'need' },
+            topic.need,
+            PTag({ tone: 'brand', children: formLabel }),
+            verdict
+              ? PTag({ tone: verdict.tone, children: `决策：${verdict.label}` })
+              : PTag({ children: '未决策' })),
+          h('div', { className: 'sub' },
+            h('span', null,
+              '机会分 ',
+              h('b', null, topic.score == null ? '—' : int(topic.score)),
+              days < 2 ? '（首轮，趋势待积累）' : ''),
+            h('span', null, `已采 ${days} 天`),
+            h('span', null, cadenceLabel),
+            h('span', null, `搜索词 ${enabled} 个 · 直接竞品 ${int(counts.direct || 0)} 条`)),
+          h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }))
+      }
+
+      /** 主区：账号管理优先；否则课题头 + 阶段内容（滚动区统一 1180 宽） */
       function renderMain() {
         if (tab === 'accounts') {
           return h('main', { className: 'xhy-main', key: 'main' },
-            h('div', { className: 'xhy-row', style: { padding: '12px 16px 0' } },
-              h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setTab('research') }, '← 返回课题')),
-            renderAccounts())
+            h('div', { className: 'xhy-scroll' },
+              h('div', { className: 'xhy-wrap' },
+                h('div', { className: 'xhy-row' },
+                  h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setTab('research') }, '← 返回课题')),
+                renderAccounts())))
         }
         if (!topic) {
           return h('main', { className: 'xhy-main', key: 'main' },
-            h('div', { className: 'xhy-empty', style: { margin: '40px auto' } },
-              topicBoot.loading ? '读取课题…' : '还没有课题，点左上「新课题」写一句需求'))
+            h('div', { className: 'xhy-scroll' },
+              h('div', { className: 'xhy-wrap' },
+                h('div', { className: 'xhy-empty', style: { margin: '40px auto' } },
+                  topicBoot.loading ? '读取课题…' : '还没有课题，点右上「+ 新课题」写一句需求'))))
         }
         let body = null
         if (stage === 'intake') {
@@ -1163,7 +1181,13 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onDeleted: () => { setSelTopic(''); afterTopicChanged(null) },
           })
         } else if (stage === 'collect') {
-          body = h(CollectStage, { key: `collect-${topic.id}`, topic, onChanged: () => afterTopicChanged(topic) })
+          body = h(CollectStage, {
+            key: `collect-${topic.id}`,
+            topic,
+            onChanged: () => afterTopicChanged(topic),
+            autoStart: autoCollect === topic.id,
+            onAutoStartDone: () => setAutoCollect(''),
+          })
         } else if (stage === 'filter') {
           body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setItemOpen(it.itemId) })
         } else if (stage === 'analyze') {
@@ -1171,7 +1195,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
         } else if (stage === 'decide') {
           body = h(React.Fragment, null, renderKeywordSwitch(),
-            h('div', { className: 'xhy-note', key: 'decide-note', style: { margin: '12px 16px 0', borderLeftColor: BRAND } },
+            h('div', { className: 'xhy-note', key: 'decide-note', style: { borderLeftColor: BRAND } },
               '决策留档（做 / 观望 / 放弃 + 理由）在第 3 期上线；现在先看下面的洞察与机会分。'),
             renderInsight())
         } else if (stage === 'plan') {
@@ -1180,8 +1204,9 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           body = h(React.Fragment, null, renderKeywordSwitch(), renderWatchBlock())
         }
         return h('main', { className: 'xhy-main', key: 'main' },
-          h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }),
-          body)
+          renderTopicHead(),
+          h('div', { className: 'xhy-scroll' },
+            h('div', { className: 'xhy-wrap' }, body)))
       }
 
       /* ---- 调研 ---- */
@@ -2823,6 +2848,10 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       function renderAsk() {
         if (!askOpen) return null
         const hostBusy = assistantSending || assistantStarting
+        const ctxTopic = topic
+        const ctxStageLabel = (T_STAGES.find((s) => s.key === stage) || T_STAGES[0]).label
+        const ctxTitle = ctxTopic ? ctxTopic.need : (current ? current.name : '')
+        const ctxChips = ctxTopic ? TOPIC_ASK_CHIPS : ASK_CHIPS
         return h(
           'div',
           {
@@ -2840,8 +2869,8 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               h('div', { className: 'va-head-title' },
                 '闲鱼猎手 · AI 助手',
                 hostBusy ? h('span', { className: 'va-dot is-live', title: '正在处理' }) : null),
-              h('div', { className: 'va-head-sub', title: current ? current.name : '' },
-                current ? `当前：${current.name}` : '未选研究对象')),
+              h('div', { className: 'va-head-sub', title: ctxTitle },
+                ctxTopic ? `当前：${ctxTopic.need}` : (current ? `当前：${current.name}` : '未选研究对象'))),
             h('span', { className: 'va-head-fill' }),
             h('button', {
               type: 'button', className: 'va-head-btn',
@@ -2895,14 +2924,21 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
                 : (assistHistory.error ? null : h('div', { className: 'va-history-empty' }, '还没有历史会话')),
           ) : null,
           h('div', { className: 'va-body' },
+            ctxTopic
+              ? h('div', { className: 'va-ctxrow' },
+                  h('span', { className: 'va-ctx is-brand' }, `课题：${ctxTopic.need}`),
+                  h('span', { className: 'va-ctx' }, `阶段：${ctxStageLabel}`))
+              : null,
             h('div', { className: 'va-welcome' },
               h('div', { className: 'va-welcome-title' }, '闲鱼猎手 · AI 助手'),
               h('div', { className: 'va-welcome-text' },
-                current
-                  ? `当前看的是「${current.name}」。可以问它值不值得上、定多少钱、和相邻赛道比怎么样；回答只引用真实数据。`
-                  : '先选一个研究对象，它可以结合真实快照回答值不值得上、定多少钱、和相邻赛道比怎么样。'),
+                ctxTopic
+                  ? `我能看到这个课题的意图、搜索词和「${ctxStageLabel}」阶段的数据。可以点下面的问题，或直接输入。`
+                  : current
+                    ? `当前看的是「${current.name}」。可以问它值不值得上、定多少钱、和相邻赛道比怎么样；回答只引用真实数据。`
+                    : '先选一个研究对象，它可以结合真实快照回答值不值得上、定多少钱、和相邻赛道比怎么样。'),
               h('div', { className: 'va-chips' },
-                ASK_CHIPS.map((c) => h('button', {
+                ctxChips.map((c) => h('button', {
                   key: c, type: 'button', className: 'va-chip',
                   disabled: assistantHostUi && (hostBusy || !assistantReady || !assistantSessionId),
                   onClick: () => pickAssistChip(c),
@@ -3130,14 +3166,18 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               onPick: setSelTopic,
               onNew: () => setIntakeOpen(true),
             }),
-            renderMain(),
-            renderAside()),
+            renderMain()),
           renderDrawer(),
           intakeOpen
             ? h(IntakeModal, {
                 key: 'intake',
                 onClose: () => setIntakeOpen(false),
-                onCreated: (t) => { setIntakeOpen(false); afterTopicChanged(t) },
+                onCreated: (t) => {
+                  setIntakeOpen(false)
+                  setStage('collect')
+                  if (t && t.id) setAutoCollect(t.id)
+                  afterTopicChanged(t)
+                },
               })
             : null,
           itemOpen && topic

@@ -85,6 +85,38 @@ def _want(text: str | None) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def split_search_title(raw: str | None) -> tuple[str, str]:
+    """闲鱼搜索结果把「标题 + 简介摘要」拼在同一个 title 字段里。
+
+    平台标题上限 30 字，搜索卡片用空格把标题和简介摘要接在一起；
+    在标题可能结束的位置切开，返回 (标题, 简介摘要)，避免界面把两段混在一起。
+    详情接口会返回精确标题，抓过详情的商品会在 enrich_details 里再校正一次。
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return "", ""
+    # 分隔空格一定落在标题之后；标题最长 30 字
+    max_cut = min(30, len(text) - 1)
+    cut = None
+    for i in range(1, max_cut + 1):
+        if text[i] == " " and len(text[:i].strip()) >= 4:
+            cut = i
+            break
+    if cut is None:
+        sp = text.rfind(" ", 1, max_cut + 1)
+        if sp > 0:
+            cut = sp
+        elif len(text) > 30:
+            return text[:30].strip(), text[30:].strip()
+        else:
+            return text, ""
+    title = text[:cut].strip()
+    summary = text[cut + 1 :].strip()
+    if summary.endswith("..."):
+        summary = summary[:-3].rstrip()
+    return title, summary
+
+
 def item_detail(item_id: str, timeout: int = 60, cookie_path: str | None = None) -> dict | None:
     """抓一次商品详情，拿完整 description。
 
@@ -122,6 +154,7 @@ def item_detail(item_id: str, timeout: int = 60, cookie_path: str | None = None)
     desc = j.get("description") or ""
     return {
         "item_id": str(j.get("item_id") or item_id),
+        "title": str(j.get("title") or ""),
         "description": str(desc),
         "category": j.get("category") or "",
         "seller_nick": j.get("seller_nick") or "",
@@ -239,9 +272,20 @@ def enrich_details(payload: dict, keyword: str = "", top_n: int = DETAIL_TOP_N,
         if not d or not d["description"]:
             failed += 1
             continue
-        # 详情描述通常以标题开头，重复的部分去掉，只留正文增量
+        # 详情 description 开头内嵌了标题（titleDescSeparate=false），
+        # 用详情接口返回的精确标题把标题和正文拆开，去掉开头重复的标题。
+        title = str(d.get("title") or "").strip()
         desc = d["description"]
-        title = str(it.get("title") or "")
+        if title:
+            old_summary = str(it.get("summary") or "").strip()
+            combined = " ".join(x for x in (str(it.get("title") or "").strip(), old_summary) if x)
+            it["title"] = title
+            if combined.startswith(title):
+                rest = combined[len(title):].strip()
+                if rest:
+                    it["summary"] = rest
+        else:
+            title = str(it.get("title") or "")
         if title and desc.startswith(title):
             desc = desc[len(title):].lstrip()
         it["description"] = desc.strip()
@@ -584,6 +628,13 @@ def main() -> None:
 
             _mark(state, acct["unb"], True, cooldown_min)
             _save_account_state(state)
+
+            # 搜索接口的 title 是「标题 + 简介摘要」拼在一起的，入库前先拆开。
+            # 之后 enrich_details 抓到详情会用详情接口的精确标题覆盖 title。
+            for it in payload.get("items") or []:
+                title, summary = split_search_title(it.get("title"))
+                it["title"] = title
+                it["summary"] = summary
 
             detail_note = ""
             if want_detail:

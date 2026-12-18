@@ -417,7 +417,8 @@ export function apply(ctx, config = {}) {
   /** 启用的搜索词各对应一个 keyword 对象；同名对象复用，并按课题频率同步 cadence */
   function ensureKeywordSubjects(topic) {
     const list = subjects()
-    const cadence = topic.cadence === 'off' ? 'manual' : 'daily'
+    // 课题频率 → 采集对象频率：停采 = 手动，每天 = daily，每 3 天 = every3d
+    const cadence = topic.cadence === 'off' ? 'manual' : (topic.cadence === 'every3d' ? 'every3d' : 'daily')
     const keywords = topic.keywords.map((k) => {
       if (k.enabled === false) return k
       const i = list.findIndex((s) => s.type === 'keyword' && s.name === k.word)
@@ -501,25 +502,76 @@ export function apply(ctx, config = {}) {
     return { mode, items, counts: countClasses(items), stats }
   }
 
-  /** 列表用的课题摘要：每个词的最近采集日与样本数 + 已判定计数（只读缓存，不触发判定） */
+  /** 列表用的课题摘要：每个词的最近采集日、账号、耗时、样本与直接竞品数 + 课题级计数/机会分 */
   function topicSummary(topic) {
+    const lookup = verdictLookup(topic)
     const keywords = topic.keywords.map((k) => {
       const s = k.subjectId ? subjectOf(k.subjectId) : null
-      const latest = s ? payloadsOf(s).slice(-1)[0] : null
+      const latest = s ? payloadsOf(s).slice(-1)[0] || null : null
+      const kc = { direct: 0, alternative: 0, irrelevant: 0, unjudged: 0 }
+      if (s) {
+        for (const it of itemsOf(s)) {
+          const v = lookup(it.itemId)
+          kc[v ? v.class : 'unjudged'] += 1
+        }
+      }
       return {
         ...k,
         latestDay: latest?.day || null,
         sampled: latest ? latest.sampled ?? (latest.items || []).length : null,
+        account: latest?.account || '',
+        elapsedS: latest?.elapsedS ?? null,
+        latestAt: latest?.capturedAt || null,
+        counts: kc,
       }
     })
-    const lookup = verdictLookup(topic)
     const counts = { direct: 0, alternative: 0, irrelevant: 0, unjudged: 0 }
+    const stats = { byAi: 0, byRule: 0, manual: 0 }
+    let detailCount = 0
     for (const it of topicPool(topic)) {
       const v = lookup(it.itemId)
       counts[v ? v.class : 'unjudged'] += 1
+      if (v) {
+        const key = v.judgeMode === 'ai' ? 'byAi' : v.judgeMode === 'manual' ? 'manual' : 'byRule'
+        stats[key] += 1
+      }
+      if (it.detailFetched) detailCount += 1
     }
-    const days = keywords.map((k) => k.latestDay).filter(Boolean).sort()
-    return { ...topic, keywords, counts, latestDay: days.length ? days[days.length - 1] : null }
+    const daySet = new Set()
+    for (const { subject } of topicSubjects(topic)) {
+      for (const p of payloadsOf(subject)) {
+        const day = String(p.day || '').slice(0, 10)
+        if (day) daySet.add(day)
+      }
+    }
+    const dayList = [...daySet].sort()
+    // 课题级机会分：取第一个有快照的启用搜索词（报告口径与旧页面一致）
+    let score = null
+    let scorePartial = false
+    for (const { subject } of topicSubjects(topic)) {
+      try {
+        const rep = reportOf(subject)
+        const opp = rep && rep.opportunity
+        if (opp && Number.isFinite(Number(opp.score))) {
+          score = Number(opp.score)
+          scorePartial = Boolean(opp.partial)
+          break
+        }
+      } catch {
+        /* 单个词算不出分不影响课题摘要 */
+      }
+    }
+    return {
+      ...topic,
+      keywords,
+      counts,
+      stats,
+      detailCount,
+      days: dayList.length,
+      latestDay: dayList.length ? dayList[dayList.length - 1] : null,
+      score,
+      scorePartial,
+    }
   }
 
   /** 单条商品在课题各词全部快照里的出现记录：每天取第一条（看想要数变化） */
@@ -732,6 +784,12 @@ export function apply(ctx, config = {}) {
       rank: Number.isFinite(Number(it.rank)) ? Number(it.rank) : null,
       firstSeen: firstSeen.get(String(it.itemId || it.item_id || '')) || null,
       badge: String(it.badge || '').trim() || null,
+      // 详情页补抓字段（有就展示，没有前端显示未抓详情）
+      summary: String(it.summary || ''),
+      description: String(it.description || ''),
+      category: String(it.category || ''),
+      detailFetched: it.detailFetched === true || it.detail_fetched === true,
+      capturedAt: latest?.capturedAt || '',
     }))
   }
 
@@ -954,7 +1012,8 @@ export function apply(ctx, config = {}) {
         const intent = body.intent && typeof body.intent === 'object'
           ? { ...body.intent, source: intentHash(body.intent) === prev.intentHash ? prev.intent.source : 'manual' }
           : prev.intent
-        const next = normalizeTopic({
+        const prevForProbe = prev
+        let next = normalizeTopic({
           ...prev,
           intent,
           keywords: Array.isArray(body.keywords) ? body.keywords : prev.keywords,
@@ -962,6 +1021,35 @@ export function apply(ctx, config = {}) {
           cadence: body.cadence || prev.cadence,
           status: body.status || prev.status,
         })
+        if (body.probe === true) {
+          // 保存时只对「新出现的词」重新预检；老词沿用上次预检结果（或已采快照），不重复搜
+          const prevByWord = new Map(prevForProbe.keywords.map((k) => [k.word, k]))
+          let keywords = next.keywords.map((k) => {
+            if (k.probe) return k
+            const old = prevByWord.get(k.word)
+            if (!old) return k
+            const carry = {}
+            if (old.probe) carry.probe = old.probe
+            if (typeof old.exists === 'boolean') carry.exists = old.exists
+            return { ...k, ...carry }
+          })
+          const fresh = keywords.filter((k) => !prevByWord.has(k.word) && !k.probe).map((k) => k.word)
+          if (fresh.length) {
+            const probes = await probeWords(fresh)
+            keywords = keywords.map((k) => {
+              if (!fresh.includes(k.word)) return k
+              const p = probes.find((x) => x.word === k.word)
+              if (!p) return k
+              return {
+                ...k,
+                enabled: p.ok === true,
+                probe: { ok: p.ok === true, count: p.count ?? 0, supply: p.supply ?? null, note: p.note || '' },
+              }
+            })
+          }
+          next = normalizeTopic({ ...next, keywords })
+          if (!next.keywords.some((k) => k.enabled !== false)) throw new Error('至少勾选一个有货的搜索词')
+        }
         const touchesSubjects = Array.isArray(body.keywords) || Boolean(body.cadence)
         const topic = saveTopic(touchesSubjects ? ensureKeywordSubjects(next) : next)
         return { topic: topicSummary(topic), intentChanged: topic.intentHash !== prev.intentHash }

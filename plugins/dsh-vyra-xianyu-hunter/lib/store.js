@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { dirname, join } from 'node:path'
 
 const FILE_PATTERN = /^snapshots-(\d{4}-\d{2}-\d{2})\.jsonl$/
+const MAX_TITLE_CHARS = 30
 
 function readJson(file, fallback) {
   try {
@@ -19,6 +20,61 @@ function readJson(file, fallback) {
 }
 
 /**
+ * 闲鱼搜索接口把「标题 + 简介摘要」拼在同一个 title 字段里（平台标题上限 30 字，
+ * 中间用一个空格连接）。新快照由 collect.py 入库前拆开；这里兜底拆分旧快照。
+ */
+function splitSearchTitle(raw) {
+  const text = String(raw || '').trim()
+  if (!text) return { title: '', summary: '' }
+  const maxCut = Math.min(MAX_TITLE_CHARS, text.length - 1)
+  let cut = -1
+  for (let i = 1; i <= maxCut; i += 1) {
+    if (text[i] === ' ' && text.slice(0, i).trim().length >= 4) {
+      cut = i
+      break
+    }
+  }
+  if (cut < 0) {
+    const sp = text.lastIndexOf(' ', maxCut)
+    if (sp > 0) cut = sp
+    else if (text.length > MAX_TITLE_CHARS) {
+      return { title: text.slice(0, MAX_TITLE_CHARS).trim(), summary: text.slice(MAX_TITLE_CHARS).trim() }
+    } else return { title: text, summary: '' }
+  }
+  let summary = text.slice(cut + 1).trim()
+  if (summary.endsWith('...')) summary = summary.slice(0, -3).trim()
+  return { title: text.slice(0, cut).trim(), summary }
+}
+
+/**
+ * 旧快照里抓过详情的商品：详情正文开头内嵌着真实标题（没有分隔符），
+ * 用正文反推搜索 title 里标题与摘要的分界，比按空格猜更准。
+ */
+function splitLegacyDetailTitle(rawTitle, description) {
+  const text = String(rawTitle || '').trim()
+  const desc = String(description || '')
+  const descNorm = desc.replace(/\s+/g, ' ').trim()
+  if (!text || !descNorm) return null
+  const maxCut = Math.min(MAX_TITLE_CHARS, text.length - 1)
+  let found = -1
+  for (let i = 4; i <= maxCut; i += 1) {
+    if (text[i] !== ' ') continue
+    const title = text.slice(0, i).trim()
+    const rest = text.slice(i + 1).replace(/\s+/g, ' ').trim()
+    if (!title || !descNorm.startsWith(title)) continue
+    const tail = descNorm.slice(title.length).trimStart()
+    if (rest && !tail.startsWith(rest.slice(0, Math.min(20, rest.length)))) continue
+    found = i
+  }
+  if (found < 0) return null
+  const title = text.slice(0, found).trim()
+  let summary = text.slice(found + 1).trim()
+  if (summary.endsWith('...')) summary = summary.slice(0, -3).trim()
+  const cleanDesc = desc.startsWith(title) ? desc.slice(title.length).replace(/^\s+/, '') : desc
+  return { title, summary, description: cleanDesc }
+}
+
+/**
  * 原始 payload（collect.py 写的）→ 契约里的 Snapshot 形状。
  *
  * 这是整个插件唯一的「形状适配点」：下游 metrics/subject/plan 只认契约字段，
@@ -26,31 +82,56 @@ function readJson(file, fallback) {
  */
 function normalizePayload(payload, day) {
   const items = Array.isArray(payload.items)
-    ? payload.items.map((it) => ({
-        itemId: String(it.item_id ?? it.itemId ?? it.id ?? ''),
-        title: String(it.title ?? ''),
-        price: it.price ?? null,
-        // 「N人想要」在采集端可能在 extra 字符串或 labels 里，原样带上让 parseWant 解析
-        want: it.want ?? null,
-        extra: it.extra ?? '',
-        labels: Array.isArray(it.labels) ? it.labels : [],
-        seller: String(it.seller_nick ?? it.seller ?? ''),
-        region: String(it.location ?? it.region ?? ''),
-        url: String(it.url ?? ''),
-        // 下面三项原来被白名单丢掉了，导致面板拿不到；现在原样透传，由上层统一规整
-        rank: it.rank ?? null,
-        original_price: it.original_price ?? null,
-        badge: it.badge ?? '',
-      }))
+    ? payload.items.map((it) => {
+        const detailFetched = it.detail_fetched === true
+        let title = String(it.title ?? '')
+        let summary = it.summary == null ? '' : String(it.summary)
+        let description = String(it.description ?? '')
+        if (it.summary == null) {
+          const split = detailFetched && description
+            ? splitLegacyDetailTitle(title, description) || splitSearchTitle(title)
+            : splitSearchTitle(title)
+          title = split.title
+          summary = split.summary
+          if (split.description != null) description = split.description
+        } else if (detailFetched && title && description.startsWith(title)) {
+          description = description.slice(title.length).replace(/^\s+/, '')
+        }
+        return {
+          itemId: String(it.item_id ?? it.itemId ?? it.id ?? ''),
+          title,
+          summary,
+          price: it.price ?? null,
+          // 「N人想要」在采集端可能在 extra 字符串或 labels 里，原样带上让 parseWant 解析
+          want: it.want ?? null,
+          extra: it.extra ?? '',
+          labels: Array.isArray(it.labels) ? it.labels : [],
+          seller: String(it.seller_nick ?? it.seller ?? ''),
+          region: String(it.location ?? it.region ?? ''),
+          url: String(it.url ?? ''),
+          // 下面三项原来被白名单丢掉了，导致面板拿不到；现在原样透传，由上层统一规整
+          rank: it.rank ?? null,
+          original_price: it.original_price ?? null,
+          badge: it.badge ?? '',
+          // 详情页补抓到的正文与分类（collect.py 只给相关高想要 Top N 补）
+          description,
+          category: String(it.category ?? ''),
+          detailFetched,
+        }
+      })
     : []
   const supply = Number.isFinite(Number(payload.reported_match_count))
     ? Number(payload.reported_match_count)
     : payload.supply ?? null
+  const elapsedRaw = Number(payload._elapsed_s ?? payload.elapsedS)
   return {
     subjectId: payload.subjectId ?? `keyword:${payload._keyword}`,
     day: day || String(payload.day || payload._day || payload._ts || '').slice(0, 10),
     capturedAt: payload._ts || payload.capturedAt || '',
     sortBy: payload.sortBy || payload._sortBy || 'default',
+    // 哪个采集账号搜的、这一轮花了多久（采集端写在 payload 上，面板「各搜索词」用）
+    account: String(payload._account ?? payload.account ?? ''),
+    elapsedS: Number.isFinite(elapsedRaw) ? elapsedRaw : null,
     supply,
     sampled: items.length,
     items,

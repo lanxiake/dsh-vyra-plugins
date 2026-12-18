@@ -13,7 +13,7 @@ export const TYPES = Object.freeze(['keyword', 'item', 'seller'])
  */
 export const MIN_SAMPLE = Object.freeze({ trendDays: 2, perDay: 10, sellerItems: 5 })
 
-const CADENCES = Object.freeze(['manual', 'daily', '6h'])
+const CADENCES = Object.freeze(['manual', 'daily', 'every3d', '6h'])
 
 const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0
 

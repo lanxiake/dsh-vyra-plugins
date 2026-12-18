@@ -101,10 +101,11 @@ function lastAttemptOf(state) {
   return toTimeMs(state?.lastAttemptAt) ?? toTimeMs(state?.lastOkAt) ?? toTimeMs(state?.lastScanAt)
 }
 
-/** 采集周期（毫秒）：manual 不自动采；daily = 24h；6h = 6h。 */
+/** 采集周期（毫秒）：manual 不自动采；daily = 24h；every3d = 72h；6h = 6h。 */
 export function cadenceMsOf(cadence) {
   const c = String(cadence ?? '').trim()
   if (c === 'daily') return 24 * 60 * 60 * 1000
+  if (c === 'every3d') return 3 * 24 * 60 * 60 * 1000
   if (c === '6h') return 6 * 60 * 60 * 1000
   return null
 }

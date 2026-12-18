@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
     const MEDIA_SLOT = { main: '主图', cover: '封面', flow: '流程', list: '清单', doc: '文档' }
 
     const ASK_CHIPS = ['值不值得上？', '定多少钱合适？', '和相邻赛道比呢？', '这个数据可信吗？']
+    const TOPIC_ASK_CHIPS = ['为什么这条被判成替代形态？', '头部卖家的标题有什么共同点？', '只做小程序的话机会分会变吗？']
 
     /* ---------- 三个 Vyra 助手共用的右下角浮窗（与内容决策、闲鱼管家一致） ---------- */
     const ASSIST_MIN_W = 384
@@ -214,6 +215,10 @@ window.__ModuleLoader__.load({
 .va-welcome-title { font-size: 12.5px; font-weight: 700; color: var(--va-ink); }
 .va-welcome-text { font-size: 11.5px; line-height: 1.5; color: var(--va-ink-2); }
 .va-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.va-ctxrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: none; }
+.va-ctx { display: inline-flex; align-items: center; gap: 3px; padding: 0 7px; border-radius: 999px;
+  font-size: 11px; line-height: 18px; background: var(--va-bg-soft); color: var(--va-ink-2); white-space: nowrap; }
+.va-ctx.is-brand { background: color-mix(in srgb, var(--va-accent) 12%, transparent); color: var(--va-accent); }
 .va-chip { border: 1px solid var(--va-line-soft); background: var(--va-bg); color: var(--va-ink-2);
   font-family: inherit; font-size: 11.5px; line-height: 1.35; padding: 4px 8px;
   border-radius: 999px; cursor: pointer; text-align: left; }
@@ -400,7 +405,7 @@ window.__ModuleLoader__.load({
        4. 样式（只有主题 token，没有写死色值）
        ============================================================ */
 
-    const CSS_ID = 'xhy-css-v4'
+    const CSS_ID = 'xhy-css-v5'
     const B = 'var(--dsw-alias-border-l1)'
     const T1 = 'var(--dsw-alias-label-primary)'
     const T2 = 'var(--dsw-alias-label-secondary)'
@@ -409,6 +414,8 @@ window.__ModuleLoader__.load({
     // 图表第二色：DSH 主题没有 info 蓝 token，图表却需要「两条线可区分」。
     // 这里定义一个只用于图表的固定蓝，深底浅底都够对比（数据色板独立于主题是常规做法）。
     const CHART2 = '#4f8ff7'
+    // 替代形态标签色（原型 --alt）
+    const ALT = '#7c5cff'
     const OK = 'var(--dsw-alias-state-success-primary)'
     const WARN = 'var(--dsw-alias-state-warn-primary)'
     const ERR = 'var(--dsw-alias-state-error-primary)'
@@ -916,6 +923,141 @@ window.__ModuleLoader__.load({
 .xhy-err-line{border:1px solid color-mix(in srgb,${ERR} 45%,transparent);background:color-mix(in srgb,${ERR} 7%,transparent);
   border-radius:8px;padding:8px 11px;font-size:12px;line-height:1.6;color:${T1};word-break:break-word}
 .xhy-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+
+/* ==== 商机课题：生命周期原型对齐 ==== */
+.xhy-main{flex:1;min-width:0;min-height:0}
+.xhy-root .xhy-btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;font-size:13px;
+  border:1px solid ${B};background:${L1};color:${T1};white-space:nowrap;cursor:pointer;transition:background .12s}
+.xhy-root .xhy-btn:hover:not(:disabled){background:${L2}}
+.xhy-root .xhy-btn.primary{background:${BRAND};border-color:${BRAND};color:#fff;font-weight:600}
+.xhy-root .xhy-btn.primary:hover:not(:disabled){background:${BRAND};filter:brightness(1.06)}
+.xhy-root .xhy-btn.danger{background:${ERR};border-color:${ERR};color:#fff;font-weight:600}
+.xhy-root .xhy-btn.on{border-color:${BRAND};color:${BRAND};background:color-mix(in srgb,${BRAND} 10%,transparent);font-weight:600}
+.xhy-root .xhy-btn.sm{padding:2px 9px;font-size:11.5px}
+.xhy-root .xhy-btn:disabled{opacity:.5;cursor:default}
+.xhy-root .xhy-iconbtn{border:1px solid ${B};background:${L1};color:${T2};padding:0}
+.xhy-root .xhy-iconbtn:hover{background:${L2};color:${T1}}
+.xhy-root .xhy-topic{padding:8px 10px;border:0;background:transparent}
+.xhy-root .xhy-topic:hover{background:${L1}}
+.xhy-root .xhy-topic.active{background:${L1}}
+.xhy-root .xhy-stage{padding:9px 12px 11px;border:0;background:transparent}
+.xhy-root .xhy-stage.on{background:transparent}
+.xhy-topbar{height:48px;padding:0 16px;gap:10px;background:${L1}}
+.xhy-brand{gap:6px;font-size:14px}
+.xhy-top-tag{display:inline-flex;align-items:center;padding:0 7px;border-radius:999px;font-size:11px;line-height:18px;background:${L2};color:${T2};white-space:nowrap}
+.xhy-st{font-size:12px;color:${T2};display:inline-flex;align-items:center;gap:6px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.xhy-dot{width:7px;height:7px;border-radius:50%;background:${OK};display:inline-block;flex:none}
+.xhy-dot.warn{background:${WARN}}
+.xhy-dot.err{background:${ERR}}
+.xhy-btn.sm{padding:2px 9px;font-size:11.5px}
+.xhy-body{grid-template-columns:260px minmax(0,1fr)}
+.xhy-root.compact .xhy-body{grid-template-columns:220px minmax(0,1fr)}
+.xhy-rail{background:${L2};border-right:1px solid ${B};display:flex;flex-direction:column;min-height:0;min-width:0}
+.xhy-flt{display:flex;gap:4px;padding:10px 10px 6px;flex-wrap:wrap;flex:none}
+.xhy-flt button{border:1px solid ${B};background:${L1};border-radius:999px;padding:2px 9px;font-size:11.5px;color:${T2};line-height:1.55}
+.xhy-flt button.on{background:${BRAND};border-color:${BRAND};color:#fff}
+.xhy-tlist{flex:1;min-height:0;overflow:auto;padding:4px 8px 12px;display:flex;flex-direction:column;gap:3px}
+.xhy-topic{border:0;background:transparent;text-align:left;border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;width:100%;min-width:0}
+.xhy-topic:hover{background:${L1}}
+.xhy-topic.active{background:${L1};box-shadow:inset 0 0 0 1px ${B}}
+.xhy-topic .tn{font-weight:600;font-size:13px;color:${T1};overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.xhy-topic .tm{display:flex;gap:6px;align-items:center;font-size:11px;color:${T3};flex-wrap:wrap;text-align:left}
+.xhy-tfoot{padding:10px 14px;border-top:1px solid ${B};font-size:11px;color:${T3};flex:none;line-height:1.6}
+.xhy-head{padding:14px 20px 0;background:${L1};border-bottom:1px solid ${B};flex:none;min-width:0}
+.xhy-head .need{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.xhy-head .sub{margin-top:4px;font-size:12px;color:${T2};display:flex;gap:12px;flex-wrap:wrap}
+.xhy-head .sub b{color:${T1};font-weight:600}
+.xhy-stages{display:flex;gap:2px;margin-top:2px;padding:12px 0 0;overflow-x:auto;overflow-y:hidden;border-bottom:0}
+.xhy-stage{position:relative;border:0;background:transparent;padding:9px 12px 11px;font-size:13px;color:${T2};white-space:nowrap;display:flex;align-items:center;gap:6px;border-radius:0}
+.xhy-stage:hover{color:${T1}}
+.xhy-stage .n{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;border:1px solid ${B};color:${T3};flex:none}
+.xhy-stage.done .n{background:${OK};border-color:${OK};color:#fff}
+.xhy-stage.next .n{border-color:${BRAND};color:${BRAND}}
+.xhy-stage.next:before{content:"建议下一步";position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:9.5px;color:${BRAND};white-space:nowrap}
+.xhy-stage.on{color:${T1};font-weight:600;background:transparent}
+.xhy-stage.on:after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:${BRAND}}
+.xhy-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:16px 20px 100px}
+.xhy-wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:14px;min-width:0}
+.xhy-wrap>.xhy-panel{overflow:visible;padding:0;gap:11px;flex:none;min-height:0}
+.xhy-wrap .xhy-tabs{padding:0;border-bottom:1px solid ${B}}
+.xhy-wrap .xhy-ctabs{padding:0 !important}
+.xhy-pcard{background:${L1};border:1px solid ${B};border-radius:12px;box-shadow:0 1px 2px rgba(16,20,32,.06);min-width:0}
+.xhy-pcard .ph{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid ${B};flex-wrap:wrap;min-width:0}
+.xhy-pcard .ph h3{margin:0;font-size:13px;font-weight:650;color:${T1}}
+.xhy-pcard .pb{padding:12px 14px;min-width:0}
+.xhy-pcard .pb.tight{padding:0}
+.xhy-pq{font-size:11.5px;color:${T3};font-weight:400}
+.xhy-grow{flex:1;min-width:4px}
+.xhy-pgrid{display:grid;gap:10px}
+.xhy-pgrid.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.xhy-pgrid.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.xhy-pgrid.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1000px){.xhy-pgrid.g2{grid-template-columns:minmax(0,1fr)}}
+.xhy-pnote{font-size:12px;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;line-height:1.7;word-break:break-word}
+.xhy-pnote.warn{background:color-mix(in srgb,${WARN} 12%,transparent);color:${WARN}}
+.xhy-pnote b{color:${T1}}
+.xhy-ptag{display:inline-flex;align-items:center;gap:3px;padding:0 7px;border-radius:999px;font-size:11px;line-height:18px;background:${L2};color:${T2};white-space:nowrap;flex:none}
+.xhy-ptag.ok{background:color-mix(in srgb,${OK} 12%,transparent);color:${OK}}
+.xhy-ptag.warn{background:color-mix(in srgb,${WARN} 14%,transparent);color:${WARN}}
+.xhy-ptag.err{background:color-mix(in srgb,${ERR} 12%,transparent);color:${ERR}}
+.xhy-ptag.alt{background:color-mix(in srgb,${ALT} 12%,transparent);color:${ALT}}
+.xhy-ptag.brand{background:color-mix(in srgb,${BRAND} 12%,transparent);color:${BRAND}}
+.xhy-pfield{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:start;padding:6px 0}
+.xhy-pfield>label,.xhy-pfield>.pl{font-size:12px;color:${T2};padding-top:5px}
+.xhy-pfield input,.xhy-pfield select{box-sizing:border-box;padding:5px 8px;border-radius:7px;border:1px solid ${B};background:${L1};color:${T1};font-size:12.5px;max-width:100%}
+.xhy-pfield .val{font-size:12.5px;color:${T1};padding-top:3px;word-break:break-word}
+.xhy-pchips{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.xhy-pchip{display:inline-flex;align-items:center;gap:4px;border:1px solid ${B};border-radius:999px;padding:1px 4px 1px 9px;font-size:12px;background:${L1};color:${T1};line-height:1.6}
+.xhy-pchip b{font-weight:400;color:${T3};cursor:pointer;padding:0 4px}
+.xhy-pchip b:hover{color:${ERR}}
+.xhy-pchip.add{border-style:dashed;color:${T3};padding:1px 9px;cursor:pointer;background:transparent}
+.xhy-pchip.add input{width:84px;border:0;padding:0 2px;font-size:12px;background:transparent;outline:none;color:${T1}}
+.xhy-pbar{height:6px;border-radius:3px;background:${L2};overflow:hidden}
+.xhy-pbar>i{display:block;height:100%;background:${BRAND};border-radius:3px;transition:width .3s}
+.xhy-psteps{display:flex;flex-direction:column;gap:10px}
+.xhy-pstep{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start}
+.xhy-pstep .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;color:#fff;background:${T3};flex:none}
+.xhy-pstep.done .ic{background:${OK}}
+.xhy-pstep.run .ic{background:${BRAND}}
+.xhy-pstep b{font-weight:600;color:${T1}}
+.xhy-pstep .sm{font-size:11.5px;color:${T3};line-height:1.6}
+.xhy-pstep .rt{font-size:11.5px;color:${T3};white-space:nowrap}
+.xhy-pseg{display:inline-flex;border:1px solid ${B};border-radius:8px;overflow:hidden}
+.xhy-pseg button{border:0;background:${L1};padding:4px 12px;font-size:12px;color:${T2};border-right:1px solid ${B};border-radius:0}
+.xhy-pseg button:last-child{border-right:0}
+.xhy-pseg button.on{background:color-mix(in srgb,${BRAND} 10%,transparent);color:${BRAND};font-weight:600}
+.xhy-ptable{width:100%;border-collapse:collapse;font-size:12.5px}
+.xhy-ptable th{text-align:left;font-weight:600;color:${T2};font-size:11.5px;padding:7px 8px;border-bottom:1px solid ${B};white-space:nowrap}
+.xhy-ptable td{padding:7px 8px;border-bottom:1px solid ${B};vertical-align:top}
+.xhy-ptable tr:last-child td{border-bottom:0}
+.xhy-ptable .rnum{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.xhy-ptable tr.click{cursor:pointer}
+.xhy-ptable tr.click:hover td{background:color-mix(in srgb,${BRAND} 8%,transparent)}
+.xhy-ptable select,.xhy-ptable input[type=text]{box-sizing:border-box;padding:3px 6px;border-radius:6px;border:1px solid ${B};background:${L1};color:${T1};font-size:12px}
+.xhy-ptable input[type=checkbox]{margin:3px 0 0}
+.xhy-ptable .muted{color:${T3}}
+.xhy-ptable .sm{font-size:11.5px}
+.xhy-scrim{position:absolute;inset:0}
+.xhy-drawer{position:absolute;top:0;right:0;bottom:0;background:${L1};width:min(520px,96vw)}
+.xhy-drawer .dhd h3{flex:1}
+.xhy-drawer .dbd{gap:14px}
+.xhy-tagrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.xhy-h4{margin:0 0 6px;font-size:12px;color:${T2};font-weight:600}
+.xhy-kv4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.xhy-kv4>div{background:${L2};border-radius:8px;padding:6px 8px;min-width:0}
+.xhy-kv4 span{display:block;font-size:10.5px;color:${T3}}
+.xhy-kv4 b{font-size:14px;font-variant-numeric:tabular-nums;color:${T1}}
+.xhy-seller{border:1px solid ${B};border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.xhy-seller .h{display:flex;align-items:center;gap:8px;min-width:0}
+.xhy-face{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex:none}
+.xhy-pre{margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;word-break:break-word}
+.xhy-why-note{font-size:12px;color:${T2};background:${L2};border-radius:8px;padding:8px 10px;line-height:1.7;word-break:break-word}
+.xhy-modal{position:absolute;background:${L1};width:min(760px,94vw);max-height:90vh}
+.xhy-mhead{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid ${B};flex:none}
+.xhy-mhead h3{margin:0;font-size:14px;flex:1}
+.xhy-mbody{padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0}
+.xhy-mfoot{display:flex;justify-content:flex-end;gap:8px;align-items:center;padding:12px 16px;border-top:1px solid ${B};flex:none;flex-wrap:wrap}
+.xhy-mfoot .note{margin-right:auto;font-size:11.5px;color:${T3}}
 `
 
     function ensureCss() {
@@ -1490,9 +1632,10 @@ window.__ModuleLoader__.load({
 
     /* ============================================================
        商机课题（第 1 期）：课题列表 · 阶段导航 · 立题 · 采集 · 筛选 · 商品详情
+       界面与操作对齐 docs/superpowers/prototypes/2026-12-18-xianyu-hunter-lifecycle-prototype.html
        ============================================================ */
 
-    const STAGES = [
+    const T_STAGES = [
       { key: 'intake', label: '立题' },
       { key: 'collect', label: '采集' },
       { key: 'filter', label: '筛选' },
@@ -1501,24 +1644,22 @@ window.__ModuleLoader__.load({
       { key: 'plan', label: '方案' },
       { key: 'track', label: '跟踪' },
     ]
-    const CLASS_META = {
+    const T_CLASS_META = {
       direct: { label: '直接竞品', tone: 'ok' },
-      alternative: { label: '替代品', tone: 'warn' },
+      alternative: { label: '替代形态', tone: 'alt' },
       irrelevant: { label: '无关', tone: 'err' },
     }
-    const FORM_LABEL = { resource: '资料资源', tool: '工具软件', service: '人工服务', other: '其他' }
-    const ROLE_LABEL = { core: '核心词', adjacent: '相邻词' }
-    const JUDGE_MODE_LABEL = { ai: 'AI', rule: '规则', manual: '手动' }
-    const MAX_TOPIC_KEYWORDS = 5
+    const T_FORM_LABEL = { resource: '虚拟资料', tool: '工具软件', service: '代办服务', other: '其他' }
+    const T_CADENCE_LABEL = { daily: '每天复采', every3d: '每 3 天复采', off: '已停采' }
+    const T_VERDICT_META = { go: { label: '做', tone: 'ok' }, watch: { label: '观望', tone: 'warn' }, drop: { label: '放弃', tone: 'err' } }
+    const T_ROLE_META = { core: { label: '核心', tone: 'brand' }, adjacent: { label: '相邻', tone: 'alt' } }
+    const T_JUDGE_LABEL = { ai: 'AI', rule: '规则', manual: '手动' }
+    const T_MAX_KEYWORDS = 5
+    const TOPIC_CSS = ''
 
     /** 顿号/逗号/换行分隔的文本 → 去空数组 */
     function splitList(text) {
       return String(text || '').split(/[、，,\n]+/).map((s) => s.trim()).filter(Boolean)
-    }
-
-    /** 数组 → 顿号分隔文本 */
-    function joinList(list) {
-      return (Array.isArray(list) ? list : []).join('、')
     }
 
     /** 错误对象 → 文案 */
@@ -1534,178 +1675,309 @@ window.__ModuleLoader__.load({
       return 'analyze'
     }
 
-    /** 搜索词行右侧的说明：有预检结果显示货量，否则显示理由 */
-    function probeText(k) {
-      if (!k.probe) return k.reason || ''
-      if (!k.probe.ok) return `没货：${k.probe.note || '搜不到'}`
-      const supply = k.probe.supply != null ? ` · 供给 ${int(k.probe.supply)}` : ''
-      return `有货 ${int(k.probe.count)} 条${supply}${k.exists ? ' · 已在采' : ''}`
+    /** 阶段完成情况（软引导用）：从课题数据推导，不落盘 */
+    function stageProgress(topic, stage) {
+      const t = topic || {}
+      const counts = t.counts || {}
+      const total = (Number(counts.direct) || 0) + (Number(counts.alternative) || 0) + (Number(counts.irrelevant) || 0) + (Number(counts.unjudged) || 0)
+      const days = Number(t.days) || 0
+      const collected = Boolean(t.latestDay) || days > 0 || total > 0
+      const judged = total > 0 && (Number(counts.unjudged) || 0) === 0
+      const idx = T_STAGES.findIndex((s) => s.key === stage)
+      const verdict = t.decision && t.decision.verdict
+      return {
+        intake: true,
+        collect: collected,
+        filter: collected && judged,
+        analyze: idx > 3,
+        decide: Boolean(verdict) || idx > 4,
+        plan: idx > 5,
+        track: false,
+      }
     }
 
-    const TOPIC_CSS = `
-.xhy-topic{display:flex;flex-direction:column;gap:4px;padding:9px 10px;border-radius:9px;cursor:pointer;border:1px solid transparent}
-.xhy-topic:hover{background:${L2}}
-.xhy-topic.active{background:${L2};border-color:${B}}
-.xhy-topic .tn{font-size:13px;font-weight:600;color:${T1};overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xhy-topic .tm{display:flex;gap:8px;font-size:11px;color:${T3};flex-wrap:wrap}
-.xhy-stages{display:flex;gap:6px;padding:12px 16px 10px;overflow-x:auto;border-bottom:1px solid ${B}}
-.xhy-stage{padding:6px 12px;border-radius:7px;border:1px solid ${B};background:transparent;color:${T2};font-size:12.5px;cursor:pointer;white-space:nowrap}
-.xhy-stage.on{background:${BRAND};border-color:${BRAND};color:#fff}
-.xhy-stage.next:not(.on){border-color:${BRAND};color:${BRAND}}
-.xhy-stagebody{padding:14px 16px;display:flex;flex-direction:column;gap:12px;overflow:auto}
-.xhy-igrid{display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center}
-.xhy-igrid>label{font-size:12px;color:${T3}}
-.xhy-igrid input,.xhy-igrid select,.xhy-kwrow input[type=text],.xhy-kwrow select,.xhy-jrow select{box-sizing:border-box;padding:5px 8px;border-radius:7px;border:1px solid ${B};background:${L1};color:${T1};font-size:12.5px}
-.xhy-igrid input,.xhy-igrid select{width:100%}
-.xhy-kwrow{display:grid;grid-template-columns:22px 1fr 92px 1fr 26px;gap:8px;align-items:center;font-size:12px}
-.xhy-ctabs{display:flex;gap:6px;flex-wrap:wrap}
-.xhy-ctab{padding:6px 12px;border-radius:7px;border:1px solid ${B};background:transparent;color:${T2};font-size:12.5px;cursor:pointer}
-.xhy-ctab.on{border-color:${BRAND};color:${T1};background:${L2}}
-.xhy-jlist{display:flex;flex-direction:column;border:1px solid ${B};border-radius:9px;overflow:hidden}
-.xhy-jrow{display:grid;grid-template-columns:minmax(0,1fr) 70px 80px 150px 110px;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid ${B};font-size:12.5px}
-.xhy-jrow:first-child{border-top:0}
-.xhy-jrow .tt{color:${T1};cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xhy-jrow .tt:hover{color:${BRAND}}
-.xhy-jrow .why,.xhy-jrow .kw{color:${T3};font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xhy-jbadge{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;border:1px solid currentColor}
-.xhy-jbadge.ok{color:${OK}}
-.xhy-jbadge.warn{color:${WARN}}
-.xhy-jbadge.err{color:${ERR}}
-.xhy-hist{width:100%;border-collapse:collapse;font-size:12px}
-.xhy-hist th,.xhy-hist td{padding:5px 6px;border-top:1px solid ${B};text-align:left}
-.xhy-hist th{color:${T3};font-weight:500}
-`
+    /** 统一的小标签 */
+    function PTag({ tone, children, title }) {
+      return h('span', { className: `xhy-ptag${tone ? ` ${tone}` : ''}`, title }, children)
+    }
 
-    /** 左栏：课题列表（替代旧「研究对象」列表） */
-    function TopicRail({ topics, sel, loading, error, onPick, onNew }) {
-      const [q, setQ] = useState('')
-      const list = useMemo(() => {
-        const kw = q.trim().toLowerCase()
-        if (!kw) return topics
-        return topics.filter((t) => [t.need, ...(t.keywords || []).map((k) => k.word)].join(' ').toLowerCase().includes(kw))
-      }, [topics, q])
+    /** 关键字预检信息：优先用保存的 probe；老数据（迁移课题）按已采/已存在兜底 */
+    function probeView(k) {
+      if (k && k.probe && typeof k.probe === 'object') {
+        return {
+          ok: k.probe.ok === true,
+          count: Number(k.probe.count) || 0,
+          supply: k.probe.supply == null ? null : k.probe.supply,
+          note: k.probe.note || '',
+        }
+      }
+      if (k && (k.exists || k.latestDay)) {
+        return { ok: true, count: Number(k.sampled) || 0, supply: null, note: '', exists: true }
+      }
+      return { ok: false, count: 0, supply: null, note: '待预检', pending: true }
+    }
+
+    function elapsedText(sec) {
+      const n = Number(sec)
+      if (!Number.isFinite(n) || n < 0) return ''
+      if (n < 60) return `${Math.round(n)} 秒`
+      const m = Math.floor(n / 60)
+      const s = Math.round(n % 60)
+      return `${m} 分 ${String(s).padStart(2, '0')} 秒`
+    }
+
+    function faceColorOf(name) {
+      const text = String(name || '?')
+      const hue = [...text].reduce((a, c) => a + c.charCodeAt(0), 0) % 360
+      return `hsl(${hue} 60% 50%)`
+    }
+
+    /* ---------------- 左栏：课题列表 ---------------- */
+
+    function TopicRail({ topics, sel, loading, error, onPick }) {
+      const [flt, setFlt] = useState('all')
+      const filters = [['all', '全部'], ['none', '未决策'], ['go', '做'], ['watch', '观望'], ['drop', '放弃']]
+      const list = topics.filter((t) => {
+        const verdict = t.decision && t.decision.verdict
+        if (flt === 'all') return true
+        if (flt === 'none') return !verdict
+        return verdict === flt
+      })
       return h('aside', { className: 'xhy-rail' },
-        h('div', { className: 'xhy-railhead' },
-          h('div', { className: 'xhy-railtitle' },
-            h('h2', null, `商机课题${topics.length ? ` · ${topics.length}` : ''}`),
-            h('button', { type: 'button', className: 'xhy-addbtn', onClick: onNew }, h(IcoPlus, { size: 11 }), '新课题')),
-          h('label', { className: 'xhy-search' },
-            h(IcoSearch, null),
-            h('input', { value: q, placeholder: '筛选课题 / 搜索词', 'aria-label': '筛选课题', onChange: (ev) => setQ(ev.target.value) }))),
-        h('div', { className: 'xhy-list' },
+        h('div', { className: 'xhy-flt', role: 'tablist', 'aria-label': '按决策筛选课题' },
+          filters.map(([key, label]) => h('button', {
+            key,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': flt === key,
+            className: flt === key ? 'on' : '',
+            onClick: () => setFlt(key),
+          }, label))),
+        h('div', { className: 'xhy-tlist' },
           loading && !topics.length ? h('div', { className: 'xhy-empty' }, '读取课题…') : null,
           error ? h('div', { className: 'xhy-err-line', style: { margin: '6px 4px' } }, `课题读取失败：${error}`) : null,
-          !loading && !error && !topics.length ? h('div', { className: 'xhy-empty' }, '还没有课题，点「新课题」写一句需求') : null,
+          !loading && !error && !topics.length ? h('div', { className: 'xhy-empty' }, '还没有课题，点右上「+ 新课题」写一句需求') : null,
+          !loading && !error && topics.length && !list.length ? h('div', { className: 'xhy-empty' }, '这个筛选下没有课题') : null,
           list.map((t) => {
-            const c = t.counts || {}
-            const stageLabel = (STAGES.find((s) => s.key === t.stage) || STAGES[0]).label
-            return h('div', {
+            const verdictKey = t.decision && t.decision.verdict
+            const verdict = verdictKey && T_VERDICT_META[verdictKey]
+            const stg = (T_STAGES.find((s) => s.key === t.stage) || T_STAGES[0]).label
+            const form = T_FORM_LABEL[(t.intent && t.intent.form) || 'other'] || T_FORM_LABEL.other
+            const cadence = T_CADENCE_LABEL[t.cadence] || T_CADENCE_LABEL.daily
+            return h('button', {
               key: t.id,
-              role: 'button',
-              tabIndex: 0,
+              type: 'button',
               'aria-pressed': t.id === sel,
               className: `xhy-topic${t.id === sel ? ' active' : ''}`,
               onClick: () => onPick(t.id),
-              onKeyDown: (ev) => {
-                if (ev.key === 'Enter' || ev.key === ' ') {
-                  ev.preventDefault()
-                  onPick(t.id)
-                }
-              },
             },
               h('span', { className: 'tn', title: t.need }, t.need),
               h('span', { className: 'tm' },
-                h('span', null, stageLabel),
-                h('span', null, `${(t.keywords || []).filter((k) => k.enabled !== false).length} 个词`),
-                h('span', null, t.latestDay ? `采于 ${dayText(t.latestDay)}` : '未采集'),
-                c.direct ? h('span', null, `直接竞品 ${c.direct}`) : null))
-          })))
+                verdict ? PTag({ tone: verdict.tone, children: verdict.label }) : PTag({ children: '未决策' }),
+                h('span', null, `阶段：${stg}`),
+                h('span', null, `机会分 ${t.score == null ? '—' : int(t.score)}`)),
+              h('span', { className: 'tm' },
+                h('span', null, form),
+                h('span', null, `· ${cadence}`),
+                t.migratedFrom ? h('span', null, '· 由旧关键词迁移') : null))
+          })),
+        h('div', { className: 'xhy-tfoot' }, '旧的关键词对象已自动迁移为单词课题，历史快照保留。'))
     }
 
-    /** 阶段导航：七个阶段都可点；建议下一步描边高亮 */
+    /* ---------------- 阶段导航 ---------------- */
+
     function StageNav({ topic, stage, onStage }) {
-      const next = suggestStage(topic)
+      const done = stageProgress(topic, stage)
+      const nextKey = (T_STAGES.find((s) => !done[s.key]) || {}).key || ''
       return h('nav', { className: 'xhy-stages', role: 'tablist', 'aria-label': '课题阶段' },
-        STAGES.map((s) => h('button', {
-          key: s.key,
-          type: 'button',
-          role: 'tab',
-          'aria-selected': stage === s.key,
-          className: `xhy-stage${stage === s.key ? ' on' : ''}${next === s.key ? ' next' : ''}`,
-          title: next === s.key ? '建议下一步' : '',
-          onClick: () => onStage(s.key),
-        }, s.label)))
-    }
-
-    /** 列表输入框：编辑时保留原文，失焦时才拆成数组（否则打不出分隔符） */
-    function ListInput({ value, placeholder, onChange }) {
-      const joined = joinList(value)
-      const [draft, setDraft] = useState(joined)
-      useEffect(() => { setDraft(joined) }, [joined])
-      return h('input', {
-        type: 'text',
-        value: draft,
-        placeholder,
-        onChange: (ev) => setDraft(ev.target.value),
-        onBlur: () => onChange(splitList(draft)),
-      })
-    }
-
-    /** 意图编辑器：新课题确认页与「立题」阶段共用 */
-    function IntentEditor({ intent, onChange }) {
-      const it = intent || {}
-      const set = (patch) => onChange(Object.assign({}, it, patch))
-      const text = (key, label, placeholder) => [
-        h('label', { key: `${key}-l` }, label),
-        h('input', { key: `${key}-i`, type: 'text', value: it[key] || '', placeholder, onChange: (ev) => set({ [key]: ev.target.value }) }),
-      ]
-      const list = (key, label, placeholder) => [
-        h('label', { key: `${key}-l` }, label),
-        h(ListInput, { key: `${key}-i`, value: it[key], placeholder, onChange: (v) => set({ [key]: v }) }),
-      ]
-      return h('div', { className: 'xhy-igrid' },
-        ...text('core', '核心服务', '如：代发布'),
-        ...list('coreSynonyms', '同义说法', '代上架、代上线（顿号分隔）'),
-        ...list('objects', '服务对象', '微信小程序、APP、网站'),
-        h('label', { key: 'form-l' }, '形态'),
-        h('select', { key: 'form-i', value: it.form || 'other', onChange: (ev) => set({ form: ev.target.value }) },
-          Object.keys(FORM_LABEL).map((k) => h('option', { key: k, value: k }, FORM_LABEL[k]))),
-        ...text('mustHave', '判定标准', '标题满足什么才算同一门生意'),
-        ...list('alternatives', '替代形态', '上架教程、开发+上架一条龙'),
-        ...list('exclude', '排除', '小程序源码、APP会员'),
-        ...text('buyer', '目标买家', '谁会买'))
-    }
-
-    /** 搜索词编辑器：勾选启用、改词、改角色、删除、追加（最多 5 个） */
-    function KeywordEditor({ keywords, onChange }) {
-      const list = Array.isArray(keywords) ? keywords : []
-      const patch = (i, p) => onChange(list.map((k, j) => (j === i ? Object.assign({}, k, p) : k)))
-      return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
-        list.map((k, i) => h('div', { key: i, className: 'xhy-kwrow' },
-          h('input', { type: 'checkbox', checked: k.enabled !== false, 'aria-label': `启用 ${k.word}`, onChange: (ev) => patch(i, { enabled: ev.target.checked }) }),
-          h('input', { type: 'text', value: k.word, onChange: (ev) => patch(i, { word: ev.target.value }) }),
-          h('select', { value: k.role || 'core', onChange: (ev) => patch(i, { role: ev.target.value }) },
-            h('option', { value: 'core' }, ROLE_LABEL.core),
-            h('option', { value: 'adjacent' }, ROLE_LABEL.adjacent)),
-          h('span', { className: 'xhy-muted', title: k.reason || '' }, probeText(k)),
-          h('button', {
+        T_STAGES.map((s, i) => {
+          const cls = [done[s.key] ? 'done' : '', s.key === nextKey ? 'next' : '', stage === s.key ? 'on' : ''].filter(Boolean).join(' ')
+          return h('button', {
+            key: s.key,
             type: 'button',
-            className: 'xhy-iconbtn',
-            title: '删除',
-            'aria-label': `删除 ${k.word}`,
-            onClick: () => onChange(list.filter((_, j) => j !== i)),
-          }, h(IcoX, { size: 12 })))),
-        list.length < MAX_TOPIC_KEYWORDS
-          ? h('button', {
-              type: 'button',
-              className: 'xhy-btn sm',
-              style: { alignSelf: 'flex-start' },
-              onClick: () => onChange(list.concat([{ word: '', role: 'adjacent', enabled: true, reason: '手动添加' }])),
-            }, '+ 加一个词')
-          : h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, `最多 ${MAX_TOPIC_KEYWORDS} 个词`))
+            role: 'tab',
+            'aria-selected': stage === s.key,
+            className: `xhy-stage${cls ? ` ${cls}` : ''}`,
+            title: s.key === nextKey ? '建议下一步' : '',
+            onClick: () => onStage(s.key),
+          }, h('span', { className: 'n' }, done[s.key] ? '✓' : String(i + 1)), s.label)
+        }))
     }
 
-    /** 新课题弹窗：写需求 → 理解（意图 + 搜索词 + 预检）→ 确认后建课题 */
+    /* ---------------- 意图卡（立题页与新建弹窗共用） ---------------- */
+
+    /** 标签列表编辑器：可编辑时有 × 和「+ 添加」内联输入；展示时只读 */
+    function ChipEditor({ value, editable, addLabel, onChange }) {
+      const list = Array.isArray(value) ? value : []
+      const [adding, setAdding] = useState(false)
+      const [draft, setDraft] = useState('')
+      if (!editable) {
+        return h('div', { className: 'xhy-pchips' },
+          list.length
+            ? list.map((x, i) => h('span', { key: `${x}-${i}`, className: 'xhy-pchip' }, x))
+            : h('span', { className: 'xhy-muted', style: { fontSize: '12px' } }, '—'))
+      }
+      const commit = () => {
+        const parts = splitList(draft)
+        const next = list.slice()
+        for (const part of parts) {
+          if (!next.some((x) => x === part)) next.push(part)
+        }
+        if (parts.length) onChange(next)
+        setDraft('')
+        setAdding(false)
+      }
+      return h('div', { className: 'xhy-pchips' },
+        list.map((x, i) => h('span', { key: `${x}-${i}`, className: 'xhy-pchip' }, x,
+          h('b', {
+            role: 'button',
+            tabIndex: 0,
+            title: `移除 ${x}`,
+            onClick: () => onChange(list.filter((_, j) => j !== i)),
+            onKeyDown: (ev) => {
+              if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault()
+                onChange(list.filter((_, j) => j !== i))
+              }
+            },
+          }, '×'))),
+        adding
+          ? h('span', { className: 'xhy-pchip add' },
+              h('input', {
+                autoFocus: true,
+                value: draft,
+                placeholder: '输入后回车',
+                onChange: (ev) => setDraft(ev.target.value),
+                onBlur: commit,
+                onKeyDown: (ev) => {
+                  if (ev.key === 'Enter') {
+                    ev.preventDefault()
+                    commit()
+                  } else if (ev.key === 'Escape') {
+                    setDraft('')
+                    setAdding(false)
+                  }
+                },
+              }))
+          : h('span', {
+              className: 'xhy-pchip add',
+              role: 'button',
+              tabIndex: 0,
+              onClick: () => setAdding(true),
+              onKeyDown: (ev) => {
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                  ev.preventDefault()
+                  setAdding(true)
+                }
+              },
+            }, `+ ${addLabel}`))
+    }
+
+    function IntentEditor({ intent, onChange, editable }) {
+      const it = intent || {}
+      const on = editable !== false
+      const set = (patch) => onChange(Object.assign({}, it, patch))
+      const field = (label, node) => h('div', { key: label, className: 'xhy-pfield' },
+        h('label', null, label), node)
+      const textVal = (key, placeholder) => on
+        ? h('input', { type: 'text', value: it[key] || '', placeholder, onChange: (ev) => set({ [key]: ev.target.value }) })
+        : h('div', { className: 'val' }, it[key] || '—')
+      const objectsHint = (it.core && Array.isArray(it.objects) && it.objects.length >= 2)
+        ? h('div', { className: 'xhy-muted', style: { fontSize: '11.5px', marginTop: '4px' } },
+            `识别到 ${it.objects.length} 个对象共用后缀「${it.core}」，已分配给每个对象`)
+        : null
+      return h('div', { className: 'xhy-intent' },
+        field('核心服务', textVal('core', '如：代发布')),
+        field('同义说法', h(ChipEditor, {
+          value: it.coreSynonyms || [],
+          editable: on,
+          addLabel: '同义词',
+          onChange: (v) => set({ coreSynonyms: v }),
+        })),
+        field('服务对象', h('div', null,
+          h(ChipEditor, {
+            value: it.objects || [],
+            editable: on,
+            addLabel: '对象',
+            onChange: (v) => set({ objects: v }),
+          }),
+          objectsHint)),
+        field('商品形态', on
+          ? h('div', null,
+              h('select', { value: it.form || 'other', onChange: (ev) => set({ form: ev.target.value }) },
+                Object.keys(T_FORM_LABEL).map((k) => h('option', { key: k, value: k }, T_FORM_LABEL[k])),
+                T_FORM_LABEL[it.form] ? null : h('option', { value: it.form || 'other' }, T_FORM_LABEL.other)),
+              h('span', { className: 'xhy-muted', style: { fontSize: '11.5px', marginLeft: '6px' } }, '决定方案模板与合规检查'))
+          : h('div', { className: 'val' },
+              h('span', null, T_FORM_LABEL[it.form] || T_FORM_LABEL.other),
+              h('span', { className: 'xhy-muted', style: { fontSize: '11.5px', marginLeft: '6px' } }, '决定方案模板与合规检查'))),
+        field('直接竞品标准', textVal('mustHave', '标题满足什么才算同一门生意')),
+        field('替代形态', h(ChipEditor, {
+          value: it.alternatives || [],
+          editable: on,
+          addLabel: '替代形态',
+          onChange: (v) => set({ alternatives: v }),
+        })),
+        field('排除项', h(ChipEditor, {
+          value: it.exclude || [],
+          editable: on,
+          addLabel: '排除词',
+          onChange: (v) => set({ exclude: v }),
+        })),
+        field('目标买家', textVal('buyer', '谁会买')))
+    }
+
+    /* ---------------- 搜索词矩阵表 ---------------- */
+
+    function KeywordTable({ keywords, editable, onChange }) {
+      const list = Array.isArray(keywords) ? keywords : []
+      const on = editable === true
+      const patch = (i, p) => onChange(list.map((k, j) => (j === i ? Object.assign({}, k, p) : k)))
+      return h('div', { style: { overflowX: 'auto', minWidth: 0 } },
+        h('table', { className: 'xhy-ptable' },
+          h('thead', null, h('tr', null,
+            h('th', { style: { width: 28 } }),
+            h('th', null, '搜索词'),
+            h('th', null, '角色'),
+            h('th', null, '理由'),
+            h('th', null, '预检'),
+            h('th', { className: 'rnum' }, '供给量'))),
+          h('tbody', null, list.length
+            ? list.map((k, i) => {
+                const pv = probeView(k)
+                const role = T_ROLE_META[k.role === 'adjacent' ? 'adjacent' : 'core']
+                return h('tr', { key: `${k.word || ''}-${i}` },
+                  h('td', null, h('input', {
+                    type: 'checkbox',
+                    checked: k.enabled !== false && (pv.ok || (pv.pending && on)),
+                    disabled: !on || (!pv.ok && !pv.pending),
+                    'aria-label': `启用 ${k.word || ''}`,
+                    onChange: (ev) => patch(i, { enabled: ev.target.checked }),
+                  })),
+                  h('td', null, on
+                    ? h('input', {
+                        type: 'text',
+                        value: k.word || '',
+                        style: { width: 150 },
+                        'aria-label': '搜索词',
+                        onChange: (ev) => patch(i, { word: ev.target.value, probe: undefined, exists: undefined }),
+                      })
+                    : h('b', null, k.word || '—')),
+                  h('td', null, PTag({ tone: role.tone, children: role.label })),
+                  h('td', { className: 'sm muted' }, k.reason || '—'),
+                  h('td', null,
+                    pv.pending
+                      ? PTag({ children: '待预检' })
+                      : pv.ok
+                        ? PTag({ tone: 'ok', children: `有货 · ${int(pv.count)} 条` })
+                        : PTag({ tone: 'err', children: pv.note || '无货' })),
+                  h('td', { className: 'rnum' }, pv.supply == null ? '—' : int(pv.supply)))
+              })
+            : h('tr', null, h('td', { colSpan: 6, className: 'muted sm', style: { textAlign: 'center', padding: '14px 8px' } }, '还没有搜索词')))))
+    }
+
+    /* ---------------- 新课题弹窗 ---------------- */
+
     function IntakeModal({ onClose, onCreated }) {
       const [need, setNeed] = useState('')
       const [step, setStep] = useState('input') // input | loading | confirm | saving
@@ -1713,7 +1985,6 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const busy = step === 'loading' || step === 'saving'
 
-      /** 调 topics.understand，拿意图与搜索词 */
       async function understand() {
         if (need.trim().length < 2) {
           setError('先写一句需求，至少 2 个字')
@@ -1731,9 +2002,8 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 用确认后的意图与搜索词建课题 */
       async function create() {
-        const keywords = draft.keywords.filter((k) => String(k.word || '').trim())
+        const keywords = (draft.keywords || []).filter((k) => String(k.word || '').trim())
         if (!keywords.some((k) => k.enabled !== false)) {
           setError('至少勾选一个搜索词')
           return
@@ -1749,72 +2019,116 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const confirmView = draft && (step === 'confirm' || step === 'saving')
+      let body = null
+      let foot = null
+      if (step === 'input') {
+        body = h('div', { className: 'xhy-mbody' },
+          h('div', { className: 'xhy-muted', style: { fontSize: '11.5px', lineHeight: 1.6 } },
+            '输入一句需求或一个短词。长句会先由 AI 理解成结构化意图，再生成最多 5 个搜索词。'),
+          h('textarea', {
+            rows: 3,
+            value: need,
+            autoFocus: true,
+            placeholder: '微信小程序、APP、网站代发布',
+            style: { width: '100%', boxSizing: 'border-box', resize: 'vertical', padding: '7px 9px', borderRadius: 7, border: `1px solid ${B}`, background: L1, color: T1, font: 'inherit', fontSize: 13 },
+            onChange: (ev) => setNeed(ev.target.value),
+            onKeyDown: (ev) => {
+              if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+                ev.preventDefault()
+                understand()
+              }
+            },
+          }),
+          h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
+            '示例：能自动回复买家的闲鱼工具 / 小红书下载 / 简历代写'),
+          error ? h('div', { className: 'xhy-err-line' }, error) : null)
+        foot = h('div', { className: 'xhy-mfoot' },
+          h('button', { type: 'button', className: 'xhy-btn', onClick: onClose }, '取消'),
+          h('button', { type: 'button', className: 'xhy-btn primary', onClick: understand }, '理解需求'))
+      } else if (step === 'loading') {
+        body = h('div', { className: 'xhy-mbody' },
+          h('div', { className: 'xhy-psteps' },
+            h('div', { className: 'xhy-pstep done' },
+              h('span', { className: 'ic' }, '✓'),
+              h('div', null, 'AI 理解需求：识别共享后缀、同义说法、形态'),
+              h('span', null)),
+            h('div', { className: 'xhy-pstep run' },
+              h('span', { className: 'ic' }, '2'),
+              h('div', null,
+                '预检搜索词（每个词搜一次，约 10–30 秒）',
+                h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: '60%' } }))),
+              h('span', null))))
+        foot = h('div', { className: 'xhy-mfoot' },
+          h('button', { type: 'button', className: 'xhy-btn primary', disabled: true }, '预检中…'))
+      } else if (draft) {
+        body = h('div', { className: 'xhy-mbody' },
+          draft.mode === 'rule'
+            ? h('div', { className: 'xhy-pnote warn' },
+                '模型不可用，以下由规则解析。请检查意图与搜索词，无货的词默认不勾选，可手动修改后再建立。')
+            : null,
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' },
+              h('h3', null, '意图'),
+              h('span', { className: 'xhy-pq' }, '都可以改')),
+            h('div', { className: 'pb' }, h(IntentEditor, {
+              intent: draft.intent,
+              editable: true,
+              onChange: (intent) => setDraft(Object.assign({}, draft, { intent })),
+            }))),
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' },
+              h('h3', null, '搜索词'),
+              h('span', { className: 'xhy-pq' }, '最多 5 个 · 默认只勾有货的')),
+            h('div', { className: 'pb', style: { padding: '4px 8px' } }, h(KeywordTable, {
+              keywords: draft.keywords,
+              editable: true,
+              onChange: (keywords) => setDraft(Object.assign({}, draft, { keywords })),
+            }))),
+          error ? h('div', { className: 'xhy-err-line' }, error) : null)
+        foot = h('div', { className: 'xhy-mfoot' },
+          h('span', { className: 'note' }, '建立后立即开始首轮采集（搜索 → 判定 → 详情，约 5 分钟）'),
+          h('button', { type: 'button', className: 'xhy-btn', disabled: busy, onClick: onClose }, '取消'),
+          h('button', { type: 'button', className: 'xhy-btn primary', disabled: busy, onClick: create },
+            step === 'saving' ? '建立中…' : '建立课题并开始采集'))
+      }
       return h(React.Fragment, null,
         h('div', { className: 'xhy-scrim', onClick: busy ? undefined : onClose }),
-        h('div', { className: 'xhy-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新课题', style: { width: 'min(720px, 94vw)' } },
-          h('div', { className: 'mhd' }, '新课题',
-            h('div', { className: 'sub' }, '写一句想研究的生意，例如「微信小程序、APP、网站代发布」。AI 会整理成意图和搜索词，确认后再建。')),
-          h('div', { className: 'mbd' },
-            h('label', { className: 'xhy-field' },
-              h('label', null, '需求原话'),
-              h('input', {
-                value: need,
-                autoFocus: true,
-                disabled: step !== 'input',
-                placeholder: '微信小程序、APP、网站代发布',
-                onChange: (ev) => setNeed(ev.target.value),
-                onKeyDown: (ev) => { if (ev.key === 'Enter' && step === 'input') understand() },
-              })),
-            step === 'loading' ? h('div', { className: 'xhy-muted' }, '正在理解需求并预检搜索词（每个词约 10–30 秒）…') : null,
-            confirmView && draft.mode === 'rule'
-              ? h('div', { className: 'xhy-note', style: { borderLeftColor: WARN } }, '模型不可用，这是规则解析的结果，建议逐项检查。')
-              : null,
-            confirmView
-              ? h('div', { className: 'xhy-sec' },
-                  h('div', { className: 'hd' }, '意图'),
-                  h('div', { className: 'bd' }, h(IntentEditor, { intent: draft.intent, onChange: (intent) => setDraft(Object.assign({}, draft, { intent })) })))
-              : null,
-            confirmView
-              ? h('div', { className: 'xhy-sec' },
-                  h('div', { className: 'hd' }, '搜索词', h('span', { className: 'hint' }, '核心词直接对应需求；相邻词覆盖同一批买家')),
-                  h('div', { className: 'bd' }, h(KeywordEditor, { keywords: draft.keywords, onChange: (keywords) => setDraft(Object.assign({}, draft, { keywords })) })))
-              : null,
-            error ? h('div', { className: 'xhy-err-line' }, error) : null),
-          h('div', { className: 'mft' },
-            h('button', { type: 'button', className: 'xhy-btn', disabled: busy, onClick: onClose }, '取消'),
-            confirmView
-              ? h(React.Fragment, null,
-                  h('button', { type: 'button', className: 'xhy-btn', disabled: busy, onClick: () => { setStep('input'); setDraft(null) } }, '改需求'),
-                  h('button', { type: 'button', className: 'xhy-btn primary', disabled: busy, onClick: create }, step === 'saving' ? '建立中…' : '建立课题'))
-              : h('button', { type: 'button', className: 'xhy-btn primary', disabled: busy, onClick: understand }, step === 'loading' ? '理解中…' : '理解需求'))))
+        h('div', { className: 'xhy-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': '新课题', style: { width: 'min(760px,94vw)' } },
+          h('div', { className: 'xhy-mhead' },
+            h('h3', null, '新课题'),
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: busy, 'aria-label': '关闭', onClick: onClose }, '×')),
+          body,
+          foot))
     }
 
-    /** 「立题」阶段：查看与修改意图、搜索词；删除课题 */
+    /* ---------------- 1 立题 ---------------- */
+
     function IntakeStage({ topic, onSaved, onDeleted }) {
       const [intent, setIntent] = useState(topic.intent)
       const [keywords, setKeywords] = useState(topic.keywords)
+      const [editing, setEditing] = useState(false)
       const [saving, setSaving] = useState(false)
       const [confirming, setConfirming] = useState(false)
       const [error, setError] = useState('')
       useEffect(() => {
         setIntent(topic.intent)
-        setKeywords(topic.keywords)
+        setKeywords(topic.keywords || [])
         setError('')
         setConfirming(false)
-      }, [topic.id, topic.updatedAt])
+      }, [topic.id, topic.updatedAt, topic.intentHash])
 
-      /** 保存意图与搜索词；意图变了后端会让判定缓存自动失效 */
       async function save() {
+        const list = (keywords || []).filter((k) => String(k.word || '').trim())
+        if (!list.some((k) => k.enabled !== false)) {
+          setError('至少勾选一个有货的搜索词')
+          return
+        }
         setSaving(true)
         setError('')
         try {
-          const data = await rpc('topics.update', {
-            id: topic.id,
-            intent,
-            keywords: keywords.filter((k) => String(k.word || '').trim()),
-          })
+          const data = await rpc('topics.update', { id: topic.id, intent, keywords: list, probe: true })
           onSaved(data.topic)
+          setEditing(false)
         } catch (err) {
           setError(errText(err))
         } finally {
@@ -1822,7 +2136,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** 删除课题（快照文件保留） */
       async function remove() {
         try {
           await rpc('topics.delete', { id: topic.id })
@@ -1832,51 +2145,90 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const sourceHint = intent && intent.source === 'rule' ? '规则解析，建议检查' : intent && intent.source === 'manual' ? '手动修改过' : 'AI 整理'
-      return h('div', { className: 'xhy-stagebody' },
-        h('div', { className: 'xhy-sec' },
-          h('div', { className: 'hd' }, '需求原话', h('span', { className: 'hint' }, '原话不改写；改意图后判定会按新意图重做')),
-          h('div', { className: 'bd' }, topic.need)),
-        h('div', { className: 'xhy-sec' },
-          h('div', { className: 'hd' }, '意图', h('span', { className: 'hint' }, sourceHint)),
-          h('div', { className: 'bd' }, h(IntentEditor, { intent, onChange: setIntent }))),
-        h('div', { className: 'xhy-sec' },
-          h('div', { className: 'hd' }, '搜索词'),
-          h('div', { className: 'bd' }, h(KeywordEditor, { keywords, onChange: setKeywords }))),
+      const ruleNote = topic.intent && topic.intent.source === 'rule'
+        ? h('div', { className: 'xhy-pnote warn' },
+            `模型不可用：本课题意图由规则解析（按顿号拆段，末段的服务后缀「${(topic.intent && topic.intent.core) || topic.need}」补给前段）。同义说法、排除项为空，建议手动补充后重新判定。`)
+        : null
+      return h(React.Fragment, null,
+        h('div', { className: 'xhy-pcard' },
+          h('div', { className: 'ph' },
+            h('h3', null, '需求原话'),
+            h('span', { className: 'xhy-pq' }, '永不改写，作为整个课题的判断依据')),
+          h('div', { className: 'pb' }, h('b', { style: { fontSize: 15 } }, topic.need))),
+        ruleNote,
+        h('div', { className: 'xhy-pgrid g2' },
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' },
+              h('h3', null, '结构化意图'),
+              h('span', { className: 'xhy-pq' }, 'AI 理解 → 你可以改'),
+              h('span', { className: 'xhy-grow' }),
+              h('button', {
+                type: 'button',
+                className: 'xhy-btn sm',
+                disabled: saving,
+                onClick: editing ? save : () => setEditing(true),
+              }, saving ? '保存中…' : editing ? '保存（判定缓存将失效并重判）' : '编辑')),
+            h('div', { className: 'pb' }, h(IntentEditor, { intent, editable: editing, onChange: setIntent }))),
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' },
+              h('h3', null, '搜索词矩阵'),
+              h('span', { className: 'xhy-pq' }, '最多 5 个 · 相邻需求单独统计')),
+            h('div', { className: 'pb' },
+              h(KeywordTable, { keywords, editable: editing, onChange: setKeywords }),
+              h('div', { className: 'xhy-pnote', style: { marginTop: 10 } },
+                '改词或改意图后点「保存」，会对新词重新预检，并按新意图重判全部样本。')))),
         error ? h('div', { className: 'xhy-err-line' }, error) : null,
         h('div', { className: 'xhy-row' },
-          h('button', { type: 'button', className: 'xhy-btn primary', disabled: saving, onClick: save }, saving ? '保存中…' : '保存'),
           h('span', { style: { flex: 1 } }),
           confirming
             ? h(React.Fragment, null,
-                h('span', { className: 'xhy-muted', style: { fontSize: '12px' } }, '课题独占的搜索词会停止采集，快照保留'),
-                h('button', { type: 'button', className: 'xhy-btn', onClick: () => setConfirming(false) }, '取消'),
-                h('button', { type: 'button', className: 'xhy-btn danger', onClick: remove }, '确认删除'))
-            : h('button', { type: 'button', className: 'xhy-btn', onClick: () => setConfirming(true) }, '删除课题')))
+                h('span', { className: 'xhy-muted', style: { fontSize: 12 } }, '课题独占的搜索词会停止采集，快照保留'),
+                h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setConfirming(false) }, '取消'),
+                h('button', { type: 'button', className: 'xhy-btn sm danger', onClick: remove }, '确认删除'))
+            : h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setConfirming(true) }, '删除课题')))
     }
 
-    /** 「采集」阶段：各词最近采集情况、复采频率、立即采集 */
-    function CollectStage({ topic, onChanged }) {
+    /* ---------------- 2 采集 ---------------- */
+
+    function CollectStage({ topic, onChanged, autoStart, onAutoStartDone }) {
       const [busy, setBusy] = useState(false)
+      const [phase, setPhase] = useState('') // '' | search | judge
       const [result, setResult] = useState(null)
       const [error, setError] = useState('')
+      const autoRef = useRef(false)
 
-      /** 采集本课题全部启用的词 */
       async function run() {
+        if (busy) return
         setBusy(true)
         setError('')
         setResult(null)
+        setPhase('search')
         try {
-          setResult(await rpc('topics.collect', { id: topic.id }))
+          const res = await rpc('topics.collect', { id: topic.id })
+          setPhase('judge')
+          try {
+            await rpc('topics.items', { id: topic.id })
+          } catch {
+            /* 判定失败不吞掉采集结果，用户可去筛选页重试 */
+          }
+          setResult(res || {})
           onChanged()
         } catch (err) {
           setError(errText(err))
         } finally {
           setBusy(false)
+          setPhase('')
         }
       }
 
-      /** 改复采频率（第 1 期只有每天 / 关闭） */
+      useEffect(() => {
+        if (!autoStart || autoRef.current) return
+        autoRef.current = true
+        if (onAutoStartDone) onAutoStartDone()
+        run()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+      }, [autoStart])
+
       async function setCadence(cadence) {
         try {
           await rpc('topics.update', { id: topic.id, cadence })
@@ -1886,54 +2238,117 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const rows = (topic.keywords || []).filter((k) => k.enabled !== false)
-      return h('div', { className: 'xhy-stagebody' },
-        h('div', { className: 'xhy-sec' },
-          h('div', { className: 'hd' }, '搜索词与最近采集'),
-          h('div', { className: 'bd' },
-            h('table', { className: 'xhy-hist' },
-              h('thead', null, h('tr', null, h('th', null, '搜索词'), h('th', null, '角色'), h('th', null, '最近一天'), h('th', null, '样本'))),
-              h('tbody', null, rows.map((k) => h('tr', { key: k.word },
-                h('td', null, k.word),
-                h('td', null, ROLE_LABEL[k.role] || k.role),
-                h('td', null, k.latestDay ? dayText(k.latestDay) : '未采集'),
-                h('td', null, k.sampled == null ? '—' : int(k.sampled)))))))),
-        h('div', { className: 'xhy-row' },
-          h('label', { className: 'xhy-muted', style: { fontSize: '12px' } }, '自动复采 ',
-            h('select', { value: topic.cadence === 'off' ? 'off' : 'daily', onChange: (ev) => setCadence(ev.target.value) },
-              h('option', { value: 'daily' }, '每天'),
-              h('option', { value: 'off' }, '关闭'))),
-          h('button', { type: 'button', className: 'xhy-btn primary', disabled: busy, onClick: run },
-            busy ? '采集中…（每个词 10–30 秒）' : '立即采集这个课题')),
-        result
-          ? h('div', { className: 'xhy-note', style: { borderLeftColor: OK } },
-              `完成：成功 ${int(result.okCount)} 个词，失败 ${int(result.failCount)} 个。下一步去「筛选」看三分类。`)
-          : null,
-        error ? h('div', { className: 'xhy-err-line' }, error) : null)
+      const kws = (topic.keywords || []).filter((k) => k.enabled !== false)
+      const counts = topic.counts || {}
+      const stats = topic.stats || {}
+      const total = (Number(counts.direct) || 0) + (Number(counts.alternative) || 0) + (Number(counts.irrelevant) || 0) + (Number(counts.unjudged) || 0)
+      const judgedTotal = (Number(counts.direct) || 0) + (Number(counts.alternative) || 0) + (Number(counts.irrelevant) || 0)
+      const allJudged = total > 0 && (Number(counts.unjudged) || 0) === 0
+      const detailCount = Number(topic.detailCount) || 0
+      const hasElapsed = kws.some((k) => Number.isFinite(Number(k.elapsedS)))
+      const elapsedSum = kws.reduce((a, k) => a + (Number.isFinite(Number(k.elapsedS)) ? Number(k.elapsedS) : 0), 0)
+      const detailPct = total > 0 ? Math.min(100, Math.round((detailCount / total) * 100)) : 0
+
+      const searchDone = Boolean(topic.latestDay)
+      const searchClass = busy && phase === 'search' ? 'run' : searchDone ? 'done' : ''
+      const judgeClass = busy && phase === 'judge' ? 'run' : allJudged ? 'done' : ''
+      const detailClass = busy && phase === 'search' ? 'run' : detailCount > 0 ? 'done' : ''
+
+      return h(React.Fragment, null,
+        h('div', { className: 'xhy-pcard' },
+          h('div', { className: 'ph' },
+            h('h3', null, '本轮采集'),
+            h('span', { className: 'xhy-pq' }, '搜索 → 判定 → 详情，三步分开跑'),
+            h('span', { className: 'xhy-grow' }),
+            h('button', { type: 'button', className: 'xhy-btn sm', disabled: busy, onClick: run },
+              busy ? '采集中…' : '立即复采')),
+          h('div', { className: 'pb', style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+            h('div', { className: 'xhy-psteps' },
+              h('div', { className: `xhy-pstep ${searchClass}` },
+                h('span', { className: 'ic' }, searchDone && searchClass !== 'run' ? '✓' : '1'),
+                h('div', null,
+                  h('b', null, '搜索'), ` · ${int(kws.length)} 个词 × 30 条，多账号轮换${total ? `，跨词去重后 ${int(total)} 条` : ''}`,
+                  h('div', { className: 'sm' }, '同账号两次请求随机间隔 8–15 秒')),
+                h('span', { className: 'rt' }, hasElapsed ? elapsedText(elapsedSum) : (topic.latestDay ? dayText(topic.latestDay) : '—'))),
+              h('div', { className: `xhy-pstep ${judgeClass}` },
+                h('span', { className: 'ic' }, allJudged && judgeClass !== 'run' ? '✓' : '2'),
+                h('div', null,
+                  h('b', null, '判定'), ` · 按课题意图三分类：直接竞品 ${int(counts.direct || 0)} / 替代形态 ${int(counts.alternative || 0)} / 无关 ${int(counts.irrelevant || 0)}`,
+                  h('div', { className: 'sm' },
+                    `AI 判 ${int(stats.byAi || 0)} 条，规则兜底 ${int(stats.byRule || 0)} 条${stats.manual ? `，手动 ${int(stats.manual)} 条` : ''}${counts.unjudged ? `，待判定 ${int(counts.unjudged)} 条` : ''}`)),
+                h('span', { className: 'rt' }, allJudged ? `${int(judgedTotal)} 条` : '')),
+              h('div', { className: `xhy-pstep ${detailClass}` },
+                h('span', { className: 'ic' }, detailClass === 'done' ? '✓' : '3'),
+                h('div', null,
+                  h('b', null, '详情'), ` · 首轮抓相关高想要商品详情（正文、分类）：已抓 ${int(detailCount)} / ${int(total)} 条`,
+                  h('div', { className: 'xhy-pbar', style: { marginTop: 6 } }, h('i', { style: { width: `${detailPct}%` } })),
+                  h('div', { className: 'sm', style: { marginTop: 4 } },
+                    '已拿到：商品正文、分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入')),
+                h('span', { className: 'rt' }, detailCount > 0 ? `${int(detailCount)} 条` : '第 2 期'))),
+            result
+              ? h('div', { className: 'xhy-pnote', style: { background: `color-mix(in srgb,${OK} 10%,transparent)`, color: OK } },
+                  `完成：成功 ${int(result.okCount)} 个词，失败 ${int(result.failCount)} 个。下一步去「筛选」看三分类。`)
+              : null,
+            error ? h('div', { className: 'xhy-err-line' }, error) : null)),
+        h('div', { className: 'xhy-pgrid g2' },
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' }, h('h3', null, '各搜索词')),
+            h('div', { className: 'pb', style: { overflowX: 'auto' } },
+              h('table', { className: 'xhy-ptable' },
+                h('thead', null, h('tr', null,
+                  h('th', null, '搜索词'), h('th', null, '使用账号'),
+                  h('th', { className: 'rnum' }, '搜到'), h('th', { className: 'rnum' }, '直接竞品'), h('th', null, '状态'))),
+                h('tbody', null, kws.length
+                  ? kws.map((k) => {
+                      const kc = k.counts || {}
+                      const done = Boolean(k.latestDay)
+                      const elapsed = elapsedText(k.elapsedS)
+                      return h('tr', { key: k.word },
+                        h('td', null, k.word),
+                        h('td', { className: 'sm muted' }, k.account ? `账号 ${k.account}` : '—'),
+                        h('td', { className: 'rnum' }, done ? int(k.sampled == null ? 0 : k.sampled) : '—'),
+                        h('td', { className: 'rnum' }, done ? int(kc.direct == null ? 0 : kc.direct) : '—'),
+                        h('td', null, done
+                          ? PTag({ tone: 'ok', children: `完成${elapsed ? ` · ${elapsed}` : ''}` })
+                          : PTag({ tone: 'warn', children: '待采集' }))
+                      )
+                    })
+                  : h('tr', null, h('td', { colSpan: 5, className: 'muted sm', style: { textAlign: 'center', padding: '14px 8px' } }, '没有启用的搜索词')))))),
+          h('div', { className: 'xhy-pcard' },
+            h('div', { className: 'ph' }, h('h3', null, '详情抓取策略')),
+            h('div', { className: 'pb', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+              h('div', { className: 'xhy-pnote' },
+                h('b', null, '首轮'), '：抓取相关高想要商品详情（正文、分类）。',
+                h('br'),
+                h('b', null, '之后每次复采'), '：按采集器默认策略刷新快照；完整的新增 + Top5 复抓与单品想要增量第 2 期接入。'),
+              h('div', { className: 'xhy-row' },
+                PTag({ children: `详情覆盖率 ${int(detailCount)} / ${int(total)}` }),
+                PTag({ children: '依赖详情的指标会标注覆盖率' })),
+              h('div', { className: 'xhy-pnote' },
+                '命中风控（滑块、验证）的账号自动冷却 30 分钟，换下一个账号重试；全部账号冷却时本轮暂停，已拿到的数据照常入库。')))))
     }
 
-    /** 「筛选」阶段：三分类页签、判定理由与来源、一键改判、点标题看详情 */
+    /* ---------------- 3 筛选 ---------------- */
+
     function FilterStage({ topic, version, onOpenItem }) {
       const [cls, setCls] = useState('direct')
       const [state, setState] = useState({ loading: true, error: '', data: null })
 
-      /** 拉三分类结果；refresh=true 忽略缓存重判 */
-      const load = useCallback(async (refresh) => {
+      const load = useCallback(async () => {
         setState((s) => Object.assign({}, s, { loading: true, error: '' }))
         try {
-          const data = await rpc('topics.items', refresh ? { id: topic.id, refresh: true } : { id: topic.id })
+          const data = await rpc('topics.items', { id: topic.id })
           setState({ loading: false, error: '', data })
         } catch (err) {
           setState({ loading: false, error: errText(err), data: null })
         }
       }, [topic.id])
-      useEffect(() => { load(false) }, [load, topic.intentHash, version])
+      useEffect(() => { load() }, [load, topic.intentHash, version])
 
-      /** 手动改判后刷新列表 */
       async function rejudge(itemId, next) {
         try {
           await rpc('topics.judge', { id: topic.id, itemId, class: next })
-          load(false)
+          load()
         } catch (err) {
           setState((s) => Object.assign({}, s, { error: errText(err) }))
         }
@@ -1941,55 +2356,81 @@ window.__ModuleLoader__.load({
 
       const data = state.data
       const counts = (data && data.counts) || {}
-      const stats = (data && data.stats) || {}
-      const items = data ? data.items.filter((it) => it.class === cls) : []
-      return h('div', { className: 'xhy-stagebody' },
-        h('div', { className: 'xhy-row', style: { justifyContent: 'space-between' } },
-          h('div', { className: 'xhy-ctabs', role: 'tablist' },
-            Object.keys(CLASS_META).map((k) => h('button', {
-              key: k,
-              type: 'button',
-              role: 'tab',
-              'aria-selected': cls === k,
-              className: `xhy-ctab${cls === k ? ' on' : ''}`,
-              onClick: () => setCls(k),
-            }, `${CLASS_META[k].label} ${int(counts[k] || 0)}`))),
-          h('div', { className: 'xhy-row' },
-            data ? h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
-              `AI ${int(stats.byAi || 0)} · 规则 ${int(stats.byRule || 0)} · 手动 ${int(stats.manual || 0)}`) : null,
-            h('button', { type: 'button', className: 'xhy-btn sm', disabled: state.loading, onClick: () => load(true) },
-              state.loading ? '判定中…' : '重新判定'))),
+      const items = data ? (data.items || []).filter((it) => it.class === cls) : []
+      const intent = topic.intent || {}
+      const bits = []
+      if (intent.core) bits.push(`核心服务「${intent.core}」`)
+      if (Array.isArray(intent.objects) && intent.objects.length) bits.push(`${intent.objects.length} 个服务对象`)
+      bits.push('直接竞品标准', '排除项')
+      const openRow = (ev, it) => {
+        const target = ev && ev.target
+        if (target && typeof target.closest === 'function' && target.closest('select,input,textarea')) return
+        onOpenItem(it)
+      }
+      return h(React.Fragment, null,
+        h('div', { className: 'xhy-pnote' },
+          `判定依据是整个课题的意图（${bits.join(' + ')}），不是单个搜索词。替代形态单独统计，不混进核心指标。`),
         data && data.mode === 'rule'
-          ? h('div', { className: 'xhy-note', style: { borderLeftColor: WARN } }, '模型不可用，本次用规则判定；拿不准的放在「替代品」里并写了「存疑」。')
+          ? h('div', { className: 'xhy-pnote warn' }, '模型不可用，本次用规则判定；拿不准的放在「替代形态」里并写了「存疑」，配置模型后重新进入会升级为 AI 判定。')
           : null,
         state.error ? h('div', { className: 'xhy-err-line' }, state.error) : null,
-        !state.loading && data && !data.items.length ? h('div', { className: 'xhy-empty' }, '还没有样本，先去「采集」跑一轮') : null,
-        items.length
-          ? h('div', { className: 'xhy-jlist' },
-              items.map((it) => h('div', { key: it.itemId, className: 'xhy-jrow' },
-                h('div', { style: { minWidth: 0 } },
-                  h('div', {
-                    className: 'tt',
-                    role: 'button',
-                    tabIndex: 0,
-                    title: it.title,
-                    onClick: () => onOpenItem(it),
-                    onKeyDown: (ev) => { if (ev.key === 'Enter') onOpenItem(it) },
-                  }, it.title),
-                  h('div', { className: 'why', title: it.reason }, `${JUDGE_MODE_LABEL[it.judgeMode] || '规则'}：${it.reason || '—'}`)),
-                h('span', null, money(it.price)),
-                h('span', null, it.want == null ? '—' : `${int(it.want)} 想要`),
-                h('span', { className: 'kw', title: (it.keywords || []).join(' / ') }, (it.keywords || []).join(' / ')),
-                h('select', { value: it.class, 'aria-label': '改判', onChange: (ev) => rejudge(it.itemId, ev.target.value) },
-                  Object.keys(CLASS_META).map((k) => h('option', { key: k, value: k }, CLASS_META[k].label))))))
-          : null)
+        h('div', { className: 'xhy-pcard' },
+          h('div', { className: 'ph' },
+            h('div', { className: 'xhy-pseg', role: 'tablist', 'aria-label': '三分类' },
+              Object.keys(T_CLASS_META).map((k) => h('button', {
+                key: k,
+                type: 'button',
+                role: 'tab',
+                'aria-selected': cls === k,
+                className: cls === k ? 'on' : '',
+                onClick: () => setCls(k),
+              }, `${T_CLASS_META[k].label} ${int(counts[k] || 0)}`))),
+            h('span', { className: 'xhy-grow' }),
+            h('span', { className: 'xhy-pq' },
+              `显示 ${int(items.length)} 条 · 点「改判」写入手工修正，重新采集不会冲掉`)),
+          h('div', { className: 'pb tight' },
+            state.loading && !data
+              ? h('div', { className: 'xhy-empty' }, '判定中…')
+              : data && !(data.items || []).length
+                ? h('div', { className: 'xhy-empty' }, '还没有样本，先去「采集」跑一轮')
+                : data && !items.length
+                  ? h('div', { className: 'xhy-empty' }, '这个分类下暂无商品')
+                  : data
+                    ? h('div', { style: { overflowX: 'auto' } },
+                        h('table', { className: 'xhy-ptable' },
+                          h('thead', null, h('tr', null,
+                            h('th', null, '标题'), h('th', { className: 'rnum' }, '价格'), h('th', { className: 'rnum' }, '想要'),
+                            h('th', null, '卖家'), h('th', null, '命中词'), h('th', null, '判定理由'), h('th', null, ''))),
+                          h('tbody', null, items.map((it) => {
+                            const modeLabel = T_JUDGE_LABEL[it.judgeMode] || '规则'
+                            return h('tr', {
+                              key: it.itemId,
+                              className: 'click',
+                              onClick: (ev) => openRow(ev, it),
+                            },
+                              h('td', { style: { maxWidth: 360 } }, it.title || '—'),
+                              h('td', { className: 'rnum' }, money(it.price)),
+                              h('td', { className: 'rnum' }, it.want == null ? '—' : int(it.want)),
+                              h('td', { className: 'sm' }, it.seller || '—'),
+                              h('td', { className: 'sm muted' }, (it.keywords || []).join(' / ') || '—'),
+                              h('td', { className: 'sm' },
+                                `${it.reason || '—'} `,
+                                PTag({ tone: it.judgeMode === 'ai' ? 'brand' : it.judgeMode === 'manual' ? 'alt' : '', children: modeLabel })),
+                              h('td', null, h('select', {
+                                value: it.class || 'direct',
+                                'aria-label': '改判',
+                                onClick: (ev) => ev.stopPropagation(),
+                                onChange: (ev) => rejudge(it.itemId, ev.target.value),
+                              }, Object.keys(T_CLASS_META).map((k) => h('option', { key: k, value: k }, T_CLASS_META[k].label)))))
+                          }))))
+                    : null)))
     }
 
-    /** 商品详情抽屉：基础字段、判定与改判、想要数历史（详情字段第 2 期接入） */
+    /* ---------------- 商品详情抽屉 ---------------- */
+
     function ItemDrawer({ topicId, itemId, onClose, onChanged }) {
       const [state, setState] = useState({ loading: true, error: '', data: null })
 
-      /** 读单条商品详情 */
       const load = useCallback(async () => {
         setState((s) => Object.assign({}, s, { loading: true, error: '' }))
         try {
@@ -2000,7 +2441,6 @@ window.__ModuleLoader__.load({
       }, [topicId, itemId])
       useEffect(() => { load() }, [load])
 
-      /** 改判（空串 = 恢复自动判定） */
       async function rejudge(next) {
         try {
           await rpc('topics.judge', { id: topicId, itemId, class: next })
@@ -2014,8 +2454,13 @@ window.__ModuleLoader__.load({
       const d = state.data
       const it = (d && d.item) || {}
       const judge = (d && d.judge) || {}
-      const meta = CLASS_META[judge.class] || null
-      const autoMeta = judge.auto ? CLASS_META[judge.auto.class] : null
+      const cls = judge.class || it.class
+      const meta = T_CLASS_META[cls] || null
+      const mode = judge.mode || it.judgeMode || 'rule'
+      const autoMeta = judge.auto ? T_CLASS_META[judge.auto.class] : null
+      const okMode = mode === 'ai' ? ['brand', 'AI 判定'] : mode === 'manual' ? ['alt', '手动判定'] : ['', '规则判定']
+      const seller = it.seller || '—'
+      const cell = (label, value) => h('div', null, h('span', null, label), h('b', null, value == null || value === '' ? '—' : value))
       return h(React.Fragment, null,
         h('div', { className: 'xhy-scrim', onClick: onClose }),
         h('div', { className: 'xhy-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': '商品详情' },
@@ -2026,49 +2471,84 @@ window.__ModuleLoader__.load({
             state.loading && !d ? h('div', { className: 'xhy-muted' }, '读取中…') : null,
             state.error ? h('div', { className: 'xhy-err-line' }, state.error) : null,
             d ? h(React.Fragment, null,
-              h('div', { className: 'xhy-price-row' },
-                h('span', { className: 'xhy-pricebig' }, money(it.price)),
-                h('span', { className: 'xhy-pill' }, h('i', null), it.want == null ? '想要 —' : `${int(it.want)} 人想要`),
-                meta ? h('span', { className: `xhy-jbadge ${meta.tone}` }, meta.label) : null),
-              h('div', { className: 'xhy-kv' },
-                h('b', null, '商品 ID'), h('span', null, it.itemId || '—'),
-                h('b', null, '卖家'), h('span', null, it.seller || '—'),
-                h('b', null, '地区'), h('span', null, it.region || '—'),
-                h('b', null, '命中搜索词'), h('span', null, (it.keywords || []).join(' / ') || '—'),
-                h('b', null, '首次观测'), h('span', null, it.firstSeen ? dayText(it.firstSeen) : '—'),
-                h('b', null, '链接'), h('span', { style: { wordBreak: 'break-all' } },
-                  it.url ? h('a', { href: it.url, target: '_blank', rel: 'noreferrer noopener' }, '在闲鱼打开') : '—')),
-              h('div', { className: 'xhy-sec' },
-                h('div', { className: 'hd' }, '判定', h('span', { className: 'hint' }, `${JUDGE_MODE_LABEL[judge.mode] || '规则'}判定`)),
-                h('div', { className: 'bd' },
-                  h('div', null, judge.reason || '—'),
-                  judge.mode === 'manual' && autoMeta
-                    ? h('div', { className: 'xhy-muted', style: { fontSize: '11.5px', marginTop: '4px' } },
-                        `自动判定原为：${autoMeta.label}（${judge.auto.reason || ''}）`)
-                    : null,
-                  h('div', { className: 'xhy-row', style: { marginTop: '8px' } },
-                    Object.keys(CLASS_META).map((k) => h('button', {
-                      key: k,
-                      type: 'button',
-                      className: `xhy-btn sm${judge.class === k ? ' primary' : ''}`,
-                      onClick: () => rejudge(k),
-                    }, CLASS_META[k].label)),
-                    judge.mode === 'manual'
-                      ? h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => rejudge('') }, '恢复自动判定')
-                      : null))),
-              h('div', { className: 'xhy-sec' },
-                h('div', { className: 'hd' }, '想要数历史', h('span', { className: 'hint' }, '每次采集记一笔；浏览、收藏、上架时间等详情字段第 2 期接入')),
-                h('div', { className: 'bd' },
-                  d.history && d.history.length > 1
-                    ? h('table', { className: 'xhy-hist' },
-                        h('thead', null, h('tr', null, h('th', null, '日期'), h('th', null, '搜索词'), h('th', null, '想要'), h('th', null, '价格'), h('th', null, '排名'))),
-                        h('tbody', null, d.history.map((r) => h('tr', { key: r.day },
-                          h('td', null, dayText(r.day)),
-                          h('td', null, r.keyword),
-                          h('td', null, r.want == null ? '—' : int(r.want)),
-                          h('td', null, money(r.price)),
-                          h('td', null, r.rank == null ? '—' : String(r.rank))))))
-                    : h('div', { className: 'xhy-muted' }, '只有一次采集记录，多采几天才能看出变化')))) : null)))
+              h('div', { className: 'xhy-tagrow' },
+                meta ? PTag({ tone: meta.tone, children: meta.label }) : PTag({ children: '未判定' }),
+                PTag({ tone: okMode[0], children: okMode[1] }),
+                it.detailFetched
+                  ? PTag({ tone: 'ok', children: `已抓详情${it.capturedAt ? ` · ${whenText(it.capturedAt)}` : ''}` })
+                  : PTag({ tone: 'warn', children: '未抓详情' }),
+                h('span', { style: { flex: 1 } }),
+                it.url
+                  ? h('a', { className: 'xhy-btn sm', href: it.url, target: '_blank', rel: 'noreferrer noopener', style: { textDecoration: 'none' } }, '在闲鱼打开 ↗')
+                  : h('button', { type: 'button', className: 'xhy-btn sm', disabled: true }, '在闲鱼打开 ↗')),
+              h('div', null,
+                h('h4', { className: 'xhy-h4' }, '核心数据'),
+                h('div', { className: 'xhy-kv4' },
+                  cell('价格', money(it.price)),
+                  cell('想要', it.want == null ? '—' : int(it.want)),
+                  cell('浏览量', '—'),
+                  cell('收藏', '—'),
+                  cell('转化率', '—'),
+                  cell('上架天数', '—'),
+                  cell('日均想要', '—'),
+                  cell('服务已售', '—')),
+                h('div', { className: 'xhy-pnote', style: { marginTop: 8 } },
+                  it.detailFetched
+                    ? '当前详情接口只拿到商品正文与分类；浏览量、发布时间、收藏、服务已售、卖家档案第 2 期接入。'
+                    : '未抓详情：只有搜索页的价格、想要数与标题。浏览量、发布时间、收藏、服务已售需要详情接口。')),
+              h('div', null,
+                h('h4', { className: 'xhy-h4' }, '想要数变化'),
+                d.history && d.history.length > 1
+                  ? h('table', { className: 'xhy-ptable' },
+                      h('thead', null, h('tr', null,
+                        h('th', null, '日期'), h('th', null, '搜索词'), h('th', { className: 'rnum' }, '想要'),
+                        h('th', { className: 'rnum' }, '价格'), h('th', { className: 'rnum' }, '排名'))),
+                      h('tbody', null, d.history.map((r) => h('tr', { key: r.day },
+                        h('td', null, dayText(r.day)),
+                        h('td', null, r.keyword || '—'),
+                        h('td', { className: 'rnum' }, r.want == null ? '—' : int(r.want)),
+                        h('td', { className: 'rnum' }, money(r.price)),
+                        h('td', { className: 'rnum' }, r.rank == null ? '—' : String(r.rank))))))
+                  : h('div', { className: 'xhy-pnote' },
+                      `首轮采集：${it.want == null ? '—' : int(it.want)}。第 2 次采集后这里显示每次的想要数和增量。`)),
+              h('div', null,
+                h('h4', { className: 'xhy-h4' }, '为什么这样判'),
+                h('div', { className: 'xhy-why-note' },
+                  h('div', null, judge.reason || it.reason || '—'),
+                  h('div', { className: 'xhy-muted' }, `命中搜索词：${(it.keywords || []).join(' / ') || '—'}`),
+                  mode === 'manual' && autoMeta
+                    ? h('div', { className: 'xhy-muted' }, `自动判定原为：${autoMeta.label}（${judge.auto.reason || ''}）`)
+                    : null),
+                h('div', { className: 'xhy-row', style: { marginTop: 6 } },
+                  h('span', { className: 'xhy-muted', style: { fontSize: '11.5px' } }, '改判为'),
+                  Object.keys(T_CLASS_META).map((k) => h('button', {
+                    key: k,
+                    type: 'button',
+                    className: `xhy-btn sm${cls === k ? ' on' : ''}`,
+                    onClick: () => rejudge(k),
+                  }, T_CLASS_META[k].label)),
+                  mode === 'manual'
+                    ? h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => rejudge('') }, '恢复自动判定')
+                    : null)),
+              h('div', null,
+                h('h4', { className: 'xhy-h4' }, '卖家'),
+                h('div', { className: 'xhy-seller' },
+                  h('div', { className: 'h' },
+                    h('span', { className: 'xhy-face', style: { background: faceColorOf(seller) } }, seller.slice(0, 1) || '?'),
+                    h('div', { style: { minWidth: 0 } },
+                      h('b', null, seller),
+                      h('div', { className: 'xhy-muted', style: { fontSize: '11.5px' } },
+                        `卖家档案第 2 期接入 · 当前只有昵称${it.region ? `与地区（${it.region}）` : ''}`))))),
+              h('div', null,
+                h('h4', { className: 'xhy-h4' }, '商品正文'),
+                it.description
+                  ? h('pre', { className: 'xhy-pre' }, it.description)
+                  : it.summary
+                    ? h(React.Fragment, null,
+                        h('div', { className: 'xhy-pnote' }, '未抓详情：以下是搜索页的简介摘要，不含标题。'),
+                        h('pre', { className: 'xhy-pre' }, it.summary))
+                    : h('div', { className: 'xhy-pnote' }, it.detailFetched ? '详情页正文为空。' : '未抓详情，只有搜索页的标题与摘要。'),
+                it.category ? h('div', { className: 'xhy-muted', style: { fontSize: '11.5px', marginTop: 4 } }, `分类：${it.category}`) : null)) : null)))
     }
     function Panel(props) {
       const p = props || {}
@@ -2148,6 +2628,7 @@ window.__ModuleLoader__.load({
       const [intakeOpen, setIntakeOpen] = useState(false)
       const [itemOpen, setItemOpen] = useState('')
       const [filterVersion, setFilterVersion] = useState(0)
+      const [autoCollect, setAutoCollect] = useState('')
 // 账号池（多账号轮换采集）+ 扫码登录弹窗
 const [acct, setAcct] = useState({ loading: false, error: '', worker: false, dailyLimit: 50, accounts: [] })
 const [login, setLogin] = useState({ open: false, qr: '', status: 'starting', error: '', nick: '' })
@@ -3077,27 +3558,25 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
 
       function renderTop() {
         const errs = (health && Array.isArray(health.subjectsWithErrors)) ? health.subjectsWithErrors : []
-        const healthPill = errs.length
-          ? h('span', { className: 'xhy-pill warn', key: 'hp', title: errs.map((e) => `${e.name || e.id}：${e.lastError || ''}`).join('\n') },
-              h('i', null), `${errs.length} 个对象采集失败`)
-          : h('span', { className: 'xhy-pill ok', key: 'hp' }, h('i', null), '运转正常')
-        const lastCollect = health && health.lastCollectAt ? `上次采集 ${whenText(health.lastCollectAt)}` : '还没有采集记录'
-        // 冷却中显示剩余分钟，和原型一致
-        const cdLeft = Number(health && health.cooldownLeftMs) || 0
-        const cooldownPill = cdLeft > 0
-          ? h('span', { className: 'xhy-pill warn', key: 'cd', title: '采集冷却中，避免触发风控' },
-              h('i', null), `采集冷却 ${Math.ceil(cdLeft / 60000)} 分钟`)
-          : h('span', { className: 'xhy-pill ok', key: 'cd' }, h('i', null), '可采集')
+        const accounts = Array.isArray(acct.accounts) ? acct.accounts : []
+        const avail = accounts.filter((a) => a && a.available !== false && !a.cooling).length
+        const used = accounts.reduce((sum, a) => sum + (Number(a && a.used) || 0), 0)
+        const limit = accounts.reduce((sum, a) => sum + (Number(a && a.limit) || Number(acct.dailyLimit) || 50), 0)
+        const dotCls = errs.length ? 'warn' : (accounts.length && !avail) ? 'warn' : 'ok'
+        const statusTitle = [
+          errs.length ? `${errs.length} 个对象采集失败` : '',
+          acct.error ? `账号读取失败：${acct.error}` : '',
+          health && health.lastCollectAt ? `上次采集 ${whenText(health.lastCollectAt)}` : '还没有采集记录',
+        ].filter(Boolean).join(' · ')
         return h(
           'header',
           { className: 'xhy-topbar', key: 'top' },
           h('div', { className: 'xhy-brand', key: 'b' }, h(HunterMark, { size: 20 }), '闲鱼猎手'),
-          h('div', { className: 'xhy-crumb', key: 'c' },
-            '情报工作台 · ', h('b', null, '只读'), ' · 出方案不发布'),
+          h('span', { className: 'xhy-top-tag', key: 'tag' }, '商机研究'),
           h('div', { className: 'xhy-spacer', key: 's' }),
-          healthPill,
-          cooldownPill,
-          h('span', { className: 'xhy-pill', key: 'lc', title: '采集记录' }, h('i', null), lastCollect),
+          h('span', { className: 'xhy-st', key: 'st', title: statusTitle },
+            h('span', { className: `xhy-dot${dotCls === 'ok' ? '' : ` ${dotCls}`}` }),
+            `${avail} 个采集账号可用 · 今日已用 ${used}/${limit}`),
           h('button', {
             key: 'accounts',
             type: 'button',
@@ -3105,27 +3584,15 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             'data-account-entry': '1',
             onClick: () => setTab('accounts'),
             title: '扫码添加账号、多账号轮换与防风控冷却',
-          }, '账号管理', acct.accounts.length ? ` · ${acct.accounts.length}` : ''),
+          }, '账号管理'),
           h('button', {
-            key: 'ask',
+            key: 'new-topic',
             type: 'button',
-            className: 'xhy-btn sm',
-            onClick: () => setAskOpen((v) => !v),
-            title: '在当前对象的上下文里追问',
-          }, h(IcoSpark, null), askOpen ? '收起问答' : '问 AI'),
-          h('button', {
-            key: 'bell',
-            type: 'button',
-            className: 'xhy-iconbtn',
-            'data-bell': '1',
-            title: unread.length ? `${unread.length} 条未读告警` : '告警',
-            onClick: (ev) => {
-              ev.stopPropagation()
-              setAlertOpen((v) => !v)
-            },
-          },
-            h(IcoBell, null),
-            unread.length ? h('span', { className: 'n' }, unread.length > 99 ? '99+' : String(unread.length)) : null),
+            className: 'xhy-btn primary sm',
+            'data-new-topic': '1',
+            onClick: () => setIntakeOpen(true),
+            title: '写一句需求，生成意图与搜索词',
+          }, '+ 新课题'),
           alertOpen ? renderAlertsPop() : null,
         )
       }
@@ -3213,18 +3680,49 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           }))
       }
 
-      /** 主区：账号管理优先；否则阶段导航 + 当前阶段内容 */
+      /** 课题头：需求原话 + 形态 / 决策标签 + 机会分摘要 + 编号阶段导航 */
+      function renderTopicHead() {
+        const counts = topic.counts || {}
+        const enabled = (topic.keywords || []).filter((k) => k.enabled !== false).length
+        const days = Number(topic.days) || 0
+        const verdictKey = topic.decision && topic.decision.verdict
+        const verdict = verdictKey && T_VERDICT_META[verdictKey]
+        const formLabel = T_FORM_LABEL[(topic.intent && topic.intent.form) || 'other'] || T_FORM_LABEL.other
+        const cadenceLabel = T_CADENCE_LABEL[topic.cadence] || T_CADENCE_LABEL.daily
+        return h('div', { className: 'xhy-head', key: 'head' },
+          h('div', { className: 'need' },
+            topic.need,
+            PTag({ tone: 'brand', children: formLabel }),
+            verdict
+              ? PTag({ tone: verdict.tone, children: `决策：${verdict.label}` })
+              : PTag({ children: '未决策' })),
+          h('div', { className: 'sub' },
+            h('span', null,
+              '机会分 ',
+              h('b', null, topic.score == null ? '—' : int(topic.score)),
+              days < 2 ? '（首轮，趋势待积累）' : ''),
+            h('span', null, `已采 ${days} 天`),
+            h('span', null, cadenceLabel),
+            h('span', null, `搜索词 ${enabled} 个 · 直接竞品 ${int(counts.direct || 0)} 条`)),
+          h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }))
+      }
+
+      /** 主区：账号管理优先；否则课题头 + 阶段内容（滚动区统一 1180 宽） */
       function renderMain() {
         if (tab === 'accounts') {
           return h('main', { className: 'xhy-main', key: 'main' },
-            h('div', { className: 'xhy-row', style: { padding: '12px 16px 0' } },
-              h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setTab('research') }, '← 返回课题')),
-            renderAccounts())
+            h('div', { className: 'xhy-scroll' },
+              h('div', { className: 'xhy-wrap' },
+                h('div', { className: 'xhy-row' },
+                  h('button', { type: 'button', className: 'xhy-btn sm', onClick: () => setTab('research') }, '← 返回课题')),
+                renderAccounts())))
         }
         if (!topic) {
           return h('main', { className: 'xhy-main', key: 'main' },
-            h('div', { className: 'xhy-empty', style: { margin: '40px auto' } },
-              topicBoot.loading ? '读取课题…' : '还没有课题，点左上「新课题」写一句需求'))
+            h('div', { className: 'xhy-scroll' },
+              h('div', { className: 'xhy-wrap' },
+                h('div', { className: 'xhy-empty', style: { margin: '40px auto' } },
+                  topicBoot.loading ? '读取课题…' : '还没有课题，点右上「+ 新课题」写一句需求'))))
         }
         let body = null
         if (stage === 'intake') {
@@ -3235,7 +3733,13 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             onDeleted: () => { setSelTopic(''); afterTopicChanged(null) },
           })
         } else if (stage === 'collect') {
-          body = h(CollectStage, { key: `collect-${topic.id}`, topic, onChanged: () => afterTopicChanged(topic) })
+          body = h(CollectStage, {
+            key: `collect-${topic.id}`,
+            topic,
+            onChanged: () => afterTopicChanged(topic),
+            autoStart: autoCollect === topic.id,
+            onAutoStartDone: () => setAutoCollect(''),
+          })
         } else if (stage === 'filter') {
           body = h(FilterStage, { key: `filter-${topic.id}`, topic, version: filterVersion, onOpenItem: (it) => setItemOpen(it.itemId) })
         } else if (stage === 'analyze') {
@@ -3243,7 +3747,7 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             tab === 'compare' ? renderCompare() : tab === 'insight' ? renderInsight() : renderResearch())
         } else if (stage === 'decide') {
           body = h(React.Fragment, null, renderKeywordSwitch(),
-            h('div', { className: 'xhy-note', key: 'decide-note', style: { margin: '12px 16px 0', borderLeftColor: BRAND } },
+            h('div', { className: 'xhy-note', key: 'decide-note', style: { borderLeftColor: BRAND } },
               '决策留档（做 / 观望 / 放弃 + 理由）在第 3 期上线；现在先看下面的洞察与机会分。'),
             renderInsight())
         } else if (stage === 'plan') {
@@ -3252,8 +3756,9 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
           body = h(React.Fragment, null, renderKeywordSwitch(), renderWatchBlock())
         }
         return h('main', { className: 'xhy-main', key: 'main' },
-          h(StageNav, { key: 'stages', topic, stage, onStage: changeStage }),
-          body)
+          renderTopicHead(),
+          h('div', { className: 'xhy-scroll' },
+            h('div', { className: 'xhy-wrap' }, body)))
       }
 
       /* ---- 调研 ---- */
@@ -4895,6 +5400,10 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
       function renderAsk() {
         if (!askOpen) return null
         const hostBusy = assistantSending || assistantStarting
+        const ctxTopic = topic
+        const ctxStageLabel = (T_STAGES.find((s) => s.key === stage) || T_STAGES[0]).label
+        const ctxTitle = ctxTopic ? ctxTopic.need : (current ? current.name : '')
+        const ctxChips = ctxTopic ? TOPIC_ASK_CHIPS : ASK_CHIPS
         return h(
           'div',
           {
@@ -4912,8 +5421,8 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               h('div', { className: 'va-head-title' },
                 '闲鱼猎手 · AI 助手',
                 hostBusy ? h('span', { className: 'va-dot is-live', title: '正在处理' }) : null),
-              h('div', { className: 'va-head-sub', title: current ? current.name : '' },
-                current ? `当前：${current.name}` : '未选研究对象')),
+              h('div', { className: 'va-head-sub', title: ctxTitle },
+                ctxTopic ? `当前：${ctxTopic.need}` : (current ? `当前：${current.name}` : '未选研究对象'))),
             h('span', { className: 'va-head-fill' }),
             h('button', {
               type: 'button', className: 'va-head-btn',
@@ -4967,14 +5476,21 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
                 : (assistHistory.error ? null : h('div', { className: 'va-history-empty' }, '还没有历史会话')),
           ) : null,
           h('div', { className: 'va-body' },
+            ctxTopic
+              ? h('div', { className: 'va-ctxrow' },
+                  h('span', { className: 'va-ctx is-brand' }, `课题：${ctxTopic.need}`),
+                  h('span', { className: 'va-ctx' }, `阶段：${ctxStageLabel}`))
+              : null,
             h('div', { className: 'va-welcome' },
               h('div', { className: 'va-welcome-title' }, '闲鱼猎手 · AI 助手'),
               h('div', { className: 'va-welcome-text' },
-                current
-                  ? `当前看的是「${current.name}」。可以问它值不值得上、定多少钱、和相邻赛道比怎么样；回答只引用真实数据。`
-                  : '先选一个研究对象，它可以结合真实快照回答值不值得上、定多少钱、和相邻赛道比怎么样。'),
+                ctxTopic
+                  ? `我能看到这个课题的意图、搜索词和「${ctxStageLabel}」阶段的数据。可以点下面的问题，或直接输入。`
+                  : current
+                    ? `当前看的是「${current.name}」。可以问它值不值得上、定多少钱、和相邻赛道比怎么样；回答只引用真实数据。`
+                    : '先选一个研究对象，它可以结合真实快照回答值不值得上、定多少钱、和相邻赛道比怎么样。'),
               h('div', { className: 'va-chips' },
-                ASK_CHIPS.map((c) => h('button', {
+                ctxChips.map((c) => h('button', {
                   key: c, type: 'button', className: 'va-chip',
                   disabled: assistantHostUi && (hostBusy || !assistantReady || !assistantSessionId),
                   onClick: () => pickAssistChip(c),
@@ -5202,14 +5718,18 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               onPick: setSelTopic,
               onNew: () => setIntakeOpen(true),
             }),
-            renderMain(),
-            renderAside()),
+            renderMain()),
           renderDrawer(),
           intakeOpen
             ? h(IntakeModal, {
                 key: 'intake',
                 onClose: () => setIntakeOpen(false),
-                onCreated: (t) => { setIntakeOpen(false); afterTopicChanged(t) },
+                onCreated: (t) => {
+                  setIntakeOpen(false)
+                  setStage('collect')
+                  if (t && t.id) setAutoCollect(t.id)
+                  afterTopicChanged(t)
+                },
               })
             : null,
           itemOpen && topic
