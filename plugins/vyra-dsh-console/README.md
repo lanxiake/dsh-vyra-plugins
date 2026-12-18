@@ -1,12 +1,35 @@
-# DSH Console
+# DSH Console（DSH 控制台）
 
-让 Agent 操作 DeepSeek Harness 自身：读取整机清单、**打开设置页并切到某个插件的设置节**、
-切换主面板与右栏、调用命令，也查看与切换模型、读写设置、管理插件、调整主题与布局。
-也可以直接在侧栏打开**管理面板**，用点击完成同一批操作。
+> **一句话看懂**：让 **DSH 里的 AI 像人一样操作 DSH 自己**（主打「自己操作自己」）。
+
+装上这个插件后，你可以直接在对话里让 DSH 的 AI 帮你操作客户端界面和配置，例如：
+
+- 「帮我打开某某插件的设置页面」
+- 「帮我切换到深色主题 / 调大字体 / 打开右栏」
+- 「帮我看看装了哪些插件和 MCP，把某某插件启用」
+- 「帮我点一下当前页面里的某个按钮、填一下表单，甚至录一段操作演示视频」
+
+同时，侧栏也会多出一个**管理面板**，你也可以自己手动点选完成同一批操作。
+
+### 和 `DSH Pilot` 有什么区别？
+
+| 插件 | 主打场景 | 谁在操作 DSH | 典型用法 |
+|---|---|---|---|
+| **DSH Console（本插件）** | **自己操作自己** | DSH 内部的 AI | 在 DSH 对话框里直接说「帮我打开设置 / 切换模型 / 点这个按钮」 |
+| **DSH Pilot** | **别人操作自己** | 外部终端、脚本或其他 AI 客户端（如 Claude Code、Cursor） | 在外部命令行运行 `vyra-pilot` 远程操控正在运行的 DSH（如果要操作 DSH 界面，需同时安装本插件） |
+
+### 快速安装
 
 ```sh
 dsh plugin --profile web add dsh-vyra-dsh-console
 ```
+
+### 怎么使用
+
+1. **直接跟 DSH 里的 AI 说话**：安装并重载界面后，直接用自然语言提出需求即可，AI 会自动调用 `dsh_console` 工具完成界面点击、切换面板、改模型或查插件等操作。
+2. **手动点击管理面板**：在 DSH 左侧栏打开「DSH 控制台」面板，可视化管理外观、模型、插件和 MCP。
+
+---
 
 > **0.1.2 是坏的，请不要使用。** 它的 `files` 漏了 `tool.js` 与 `domains/`，
 > Host 半边在每次安装上都会 `ERR_MODULE_NOT_FOUND`：`dsh_console` 工具、RPC 端点、
@@ -43,7 +66,12 @@ dsh_console({ "action": "console.actions" }) // 全部动作，以及被永久�
 | `ui.open` | `{target:'settings', section}` / `{target:'main', id}` / `{target:'rightbar', kind\|address}` |
 | `ui.close` | 关闭设置弹窗 |
 | `ui.invoke` | 触发一条命令（Web/Linux 可用；桌面端原生键盘接管，会返回键位让用户按） |
+| `ui.snapshot` | 列出当前可操作元素；弹窗打开时默认只看弹窗内，`{query:'保存'}` 只看含关键词的，`{compact:true}` 省掉坐标 |
+| `ui.act` | 像人一样操作一个元素：`click`/`type`/`select`/`scroll`/`hover`/`dblclick`/`rightclick`/`clear`。可用 `ref`（先快照）或直接用 `name` 按名字找（如 `{name:'保存', action:'click'}`） |
+| `ui.batch` | 一次调用连做多步（打开→按名点击→输入…），失败默认停下并报告第几步错了 |
 | `console.map` | 整机清单一次看全，读不到的服务写进 `caveats` 而不是让整张图失败 |
+
+> **操作确认**：卸载插件等不可逆操作**默认先确认**——未带 `confirm: true` 时返回 `confirm-required`，附带人话版影响说明与可直接重试的调用；用户同意后再重试。完全信任本 profile 时可在插件设置里设 `confirmDestructive: false`。打开/点击成功后结果自带页面摘要（当前弹窗/设置节），不必再多调一次 `ui.state` 复查。
 
 成功结果里**`verified: true` 才代表真的发生了**：每次打开都会回读界面确认
 （弹窗存在、目标节的 `aria-current` 为真），拿不到就报 `error`，绝不默认成功。

@@ -34,6 +34,41 @@ while ($true) {
   try {
     $request = $line | ConvertFrom-Json
 
+    # 原生框选：等人拖完再返回 "OK rect=x,y,w,h"（取消时 rect 为空）。
+    # record 模式下工具条里选的参数接在后面：rect=x,y,w,h|mp4|1|1
+    # 走常驻服务是为了省掉一次性脚本的冷启动 + C# 编译。
+    if ($request.action -eq 'select') {
+      Load-CSharpType -SourcePath (Join-Path $here 'Overlay.cs') -TypeName ScreenOverlay -References @('System.Drawing', 'System.Windows.Forms')
+      $preset = ''
+      if ($request.preset) { $preset = [string]$request.preset }
+      $mode = 'shot'
+      if ($request.mode) { $mode = [string]$request.mode }
+      $virtual = [ScreenCapture]::VirtualScreen()
+      $rect = [ScreenOverlay]::Pick($preset, $virtual.x, $virtual.y, $virtual.w, $virtual.h, $mode)
+      [Console]::Out.WriteLine('OK rect=' + $rect)
+      [Console]::Out.Flush()
+      continue
+    }
+
+    # 录制前倒计时：在选区中央显示 N 秒，结束后返回 OK。
+    if ($request.action -eq 'countdown') {
+      Load-CSharpType -SourcePath (Join-Path $here 'Overlay.cs') -TypeName ScreenOverlay -References @('System.Drawing', 'System.Windows.Forms')
+      $seconds = 3
+      if ($request.seconds) { $seconds = [int]$request.seconds }
+      $virtual = [ScreenCapture]::VirtualScreen()
+      $tx = 0; $ty = 0; $tw = 0; $th = 0
+      if ($request.rect) {
+        $parts = ([string]$request.rect) -split ','
+        if ($parts.Length -eq 4) {
+          $tx = [int]$parts[0]; $ty = [int]$parts[1]; $tw = [int]$parts[2]; $th = [int]$parts[3]
+        }
+      }
+      [ScreenOverlay]::Countdown($virtual.x, $virtual.y, $virtual.w, $virtual.h, $tx, $ty, $tw, $th, $seconds)
+      [Console]::Out.WriteLine('OK')
+      [Console]::Out.Flush()
+      continue
+    }
+
     if ($request.hideDsh) {
       $targetPid = 0
       if ($request.dshPid) { $targetPid = [int]$request.dshPid }

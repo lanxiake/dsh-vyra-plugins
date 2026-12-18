@@ -1,31 +1,51 @@
-# DSH Pilot
+# DSH Pilot（DSH 遥控领航员）
 
-从外部驱动真实的 DeepSeek Harness：`vyra-pilot` 命令行 + `dsh_pilot` 工具。
+> **一句话看懂**：让 **外部命令行或其他 AI 客户端远程操作正在运行的 DSH**（主打「别人操作自己」）。
 
-- 建会话、发消息、等回合结果、读状态与事件
-- 操作整机控制台（`console.*` 直接转发给 `vyra-dsh-console` 自己的 dispatcher，不复制动作表）
-- 调用 Agent 团队（走 `dsh-vyra-agent-team` 自己的 HTTP 面）
-- 查看/终止后台任务
-- 在独立 `dsh web` 实例上安全重启（桌面端托管时拒绝并给出官方操作指引）
-- 可回放的分步脚本 `run`，逐步断言、导出报告
+装上这个插件后，无论是你自己写脚本，还是在 **Claude Code、Cursor、Codex** 等其他 AI 客户端里，都可以通过 `vyra-pilot` 命令行直接操控本机正在运行的 DSH：
+
+- **远程发消息对话**：新建会话、向 DSH 发送提示词、等待 AI 回复、读取会话状态与事件
+- **远程操作 DSH 界面与配置**：通过 `console.*` 代理调用 `DSH Console` 的全部能力（打开设置页、点击界面按钮、切换模型/主题、管理插件等，**需同时安装 `dsh-vyra-dsh-console`**）
+- **调用 DSH 特色能力**：调用 Agent 团队（`dsh-vyra-agent-team`）、查看或终止后台任务、在独立 `dsh web` 模式下安全重启
+- **自动化回放**：用 `vyra-pilot run` 把一连串操作写成 JSON 脚本，逐步执行并做断言、导出报告
+
+### 和 `DSH Console` 有什么区别？
+
+| 插件 | 主打场景 | 谁在操作 DSH | 典型用法 |
+|---|---|---|---|
+| **DSH Console** | **自己操作自己** | DSH 内部的 AI | 在 DSH 对话框里让 AI 自己点界面、改设置、切模型 |
+| **DSH Pilot（本插件）** | **别人操作自己** | 外部终端、脚本或其他 AI 客户端 | 在外部通过 `vyra-pilot` CLI 远程驱动 DSH 干活、发对话、控界面 |
+
+### 快速开始
+
+1. **安装插件**（在插件面板安装，或让 Agent 执行）：
 
 ```sh
-vyra-pilot status
-vyra-pilot actions
-vyra-pilot call session.create --json
-vyra-pilot call session.prompt '{"sessionId":"s_abc","content":"hi"}'
-vyra-pilot run ./walkthrough.json --report=./out
-```
-
-安装：
-
-```sh
-# 在插件面板里安装本目录，或：
 plugin_manager install_bundle plugins/vyra-dsh-pilot
 ```
 
-改变权限的四类动作（沙箱模式、权限预设、审批应答、凭据写入）永远拒绝；
-`plugin.remove` 与 `jobs.kill` 受 `confirmDestructive` 约束。
+> 如果需要从外部操作 DSH 的 UI 界面、模型或插件设置，请同时安装 `dsh-vyra-dsh-console`。
+
+2. **在外部终端或其他 AI 客户端中用 CLI 操控 DSH**：
+
+```sh
+vyra-pilot status                                                      # 查看 DSH 运行状态与可用能力
+vyra-pilot actions                                                     # 列出所有支持的操作（带中文说明/示例/风险等级）
+vyra-pilot call session.create --json                                  # 新建一个 DSH 会话
+vyra-pilot call session.prompt --arg sessionId=s_abc --arg content=你好 # 向该会话发消息
+vyra-pilot call console.ui.open --arg target=settings                  # 远程打开 DSH 设置页（需装 DSH Console）
+vyra-pilot call console.ui.act --arg name=模型 --arg action=click      # 按名字直接点，不必先快照
+vyra-pilot run ./walkthrough.json --report=./out                       # 回放自动化脚本并导出报告
+```
+
+> **Windows PowerShell 用户**：直接写 `'{"target":"settings"}'` 会被 PowerShell 吞掉双引号导致 JSON 解析失败。用 `--arg key=value`（可重复，数字/布尔自动按类型传入）或把参数放进 JSON 文件用 `--args-file=./args.json`，都不需要和引号搏斗。
+
+---
+
+## 安全边界
+
+改变权限的四类动作（沙箱模式、权限预设、审批应答、凭据写入）永远拒绝，经 `console.` 代理调用同样拒绝（`status: forbidden`，并给出替代做法）；
+`plugin.remove` 与 `jobs.kill` 等不可逆操作**默认需要先确认**：未带 `confirm: true` 时先返回 `confirm-required`，附带人话版影响说明与可直接重试的完整调用；用户同意后再带 `--confirm`（或 `confirm: true`）重试。仅当完全信任本 profile 的全部调用方时，才在插件设置里把 `confirmDestructive` 设为 `false`。
 
 ## 为什么它能写
 

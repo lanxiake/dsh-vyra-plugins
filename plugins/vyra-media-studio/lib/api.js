@@ -785,6 +785,10 @@ export function routesFor(service, reach, chat, login) {
     }],
     ['POST', '/chat/stop', async ({ body }) => chatStop(chat, accountOf(undefined, body))],
     ['POST', '/chat/reset', async ({ body }) => chatReset(chat, accountOf(undefined, body))],
+    ['GET', '/chat/sessions', async ({ query }) => chatCall(chat, (c) => c.list(accountOf(query)))],
+    ['POST', '/chat/use', async ({ body }) => chatCall(
+      chat, (c) => c.use(accountOf(undefined, body), body?.sessionId),
+    )],
   ]
 }
 

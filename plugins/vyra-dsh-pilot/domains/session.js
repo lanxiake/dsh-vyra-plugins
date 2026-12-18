@@ -219,10 +219,12 @@ export async function sessionDomain(ctx, { action, args }) {
     }
 
     case 'session.search': {
-      if (typeof args?.query !== 'string' || args.query === '') {
+      // CLI 的 `--arg query=579` 会把纯数字解析成 number；搜索词统一按字符串处理。
+      const rawQuery = typeof args?.query === 'number' ? String(args.query) : args?.query
+      if (typeof rawQuery !== 'string' || rawQuery === '') {
         return { status: 'error', action, reason: 'session.search needs a query string' }
       }
-      const outcome = await call(action, () => controller.search({ query: args.query }, noneAborted()))
+      const outcome = await call(action, () => controller.search({ query: rawQuery }, noneAborted()))
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session search was not representable' }

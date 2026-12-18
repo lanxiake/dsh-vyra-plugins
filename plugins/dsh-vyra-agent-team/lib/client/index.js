@@ -2821,12 +2821,32 @@ export function apply(ctx, options) {
       })
     }, [])
 
+    /**
+     * ⚠️ `useSessions` 必须在**组件顶层**调用，不能塞进下面的 `useMemo` 工厂里。
+     *
+     * `useMemo(fn, deps)` **依赖没变时不会执行 `fn`**。把宿主的 hook 放进 `fn`，就等于
+     * "第一次渲染多调一个 hook、之后每次少调一个"—— React 抛
+     * `Rendered fewer hooks than expected`（生产包就是 #300），整个 `shell.overlay`
+     * 条目被错误边界摘掉，控制台只剩 `slot entry crashed in 'shell.overlay'`。
+     *
+     * 宿主给一个 entry 的 props 在挂载期内是稳定的，所以 `useSessions` 在不在也不变；
+     * 这里用三元只是"宿主没给就别调"（老宿主 / 测试装配），不是条件 hook。
+     *
+     * ⚠️ 宿主的 `useSessions` 是 SnapshotSelectorHook —— **必须传 selector**（它在
+     * useSyncExternalStoreWithSelector 里直接调 selector）。无参调用在宿主自带组件里
+     * 从不出现，生产包里直接抛 `selector is not a function`（#300 的另一种死法：
+     * shell.overlay 整条被错误边界摘掉，侧栏跟着塌）。所以要传恒等 selector。
+     */
+    const sessionsState =
+      typeof props?.useSessions === 'function'
+        ? props.useSessions((state) => state)
+        : null
     const overlayT = options.useMemo(() => translator(normalizeLocale(language), LOCALES), [language])
     const overlay = options.useMemo(
       () => overlayModel({
         snapshot: snapshot.snap,
         // ★ 门控的输入：此刻打开的会话。
-        currentSessionId: currentSessionOf(props),
+        currentSessionId: currentSessionOf(sessionsState),
         archived: false,
         collapsed,
         moved,
@@ -2834,7 +2854,7 @@ export function apply(ctx, options) {
         position: readOverlayPosition(),
         t: overlayT,
       }),
-      [snapshot.snap, collapsed, moved, prefForm, language, props?.useSessions],
+      [snapshot.snap, collapsed, moved, prefForm, language, sessionsState],
     )
 
     if (overlay.visible !== true) return null
@@ -3305,21 +3325,13 @@ export const CLIENT_LOG_PREFIX = '[dsh-vyra-agent-team]'
  *
  * **读不出来回 `null`**，调用方据此不显示浮层 —— 猜一个会话 id 会让浮层出现在不相干的地方。
  *
- * ⚠️ `useSessions` 是**宿主的 hook**，只能在组件体内调用；这里是普通函数，所以由调用方
- * 把 `props.useSessions` 传进来（测试里可以直接给一个假的）。
+ * ⚠️ `useSessions` 是**宿主的 hook**，只能在组件体内调用；所以这里收的是**它的返回值**
+ * （`SessionListState`），不是 props —— 调用方负责在组件顶层调那一次 hook。
  *
- * @param {object} props - slot 的标准 props（可能缺）。
+ * @param {object | null} state - `useSessions()` 的返回值（可能缺）。
  * @returns {string | null}
  */
-export function currentSessionOf(props) {
-  const useSessions = props?.useSessions
-  if (typeof useSessions !== 'function') return null
-  let state
-  try {
-    state = useSessions()
-  } catch {
-    return null
-  }
+export function currentSessionOf(state) {
   if (state === null || typeof state !== 'object') return null
   if (typeof state.current === 'string' && state.current !== '') return state.current
   const byId = state.byId

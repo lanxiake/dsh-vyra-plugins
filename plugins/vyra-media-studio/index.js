@@ -12,7 +12,7 @@
  */
 
 import { appendFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 
 import { createSqliteBackend } from './lib/backend/sqlite.js'
 import { descriptor, openStore } from './lib/store.js'
@@ -50,7 +50,7 @@ function dshHome() {
  * The plugin degrades rather than breaks when the hub refuses a third-party
  * backend: see `registerBackend`.
  */
-export const inject = ['webServer', 'storage', 'sessionController']
+export const inject = ['webServer', 'storage', 'sessionController', 'tools', 'agents']
 
 /**
  * The plugin name the loader uses for this entry.
@@ -169,7 +169,9 @@ async function start(ctx, config = {}) {
   // rather than to a broken button.
   const chat = createPanelChat({
     controller: ctx.sessionController,
+    agents: ctx.agents,
     cwd: () => process.cwd(),
+    stateFile: join(dirname(file), 'media-studio-panel-sessions.json'),
     log: (message, error) => ctx.logger?.warn?.(message, error),
   })
   const handler = createHandler({
@@ -217,6 +219,9 @@ async function start(ctx, config = {}) {
 
   // The agent tools go through the same service the pages use, so a rule the
   // form enforces is a rule the agent cannot step around.
+  //
+  // `tools` is declared in `inject` above: on this host an undeclared service
+  // throws on read, which aborted this whole `start()` before anything knew.
   const disposers = []
   if (typeof ctx.tools?.register === 'function') {
     for (const definition of buildToolDefs(service, agentReach, ctx)) {

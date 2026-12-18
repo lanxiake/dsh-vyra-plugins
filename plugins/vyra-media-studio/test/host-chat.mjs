@@ -60,6 +60,10 @@ const sessionController = {
     calls.push(['cancel', request])
     return { accepted: true }
   },
+  async rename(request) {
+    calls.push(['rename', request])
+    return { title: request.title, seq: 1 }
+  },
   async events(request) {
     calls.push(['events', request])
     // The real service addresses a session through `address`, not `sessionId`.
@@ -122,6 +126,8 @@ const created = await call('POST', '/api/media-studio/accounts', {
 // 2. Read the panel before saying anything: it must open its own session.
 const first = await call('GET', `/api/media-studio/chat/state?talker=${created.account.id}`)
 check('state opens a session', first.ok === true && first.sessionId === 'session-panel-1', JSON.stringify(first.errors ?? []))
+check('the created session is renamed', calls.some(([name, request]) =>
+  name === 'rename' && request.sessionId === 'session-panel-1' && request.title === '「浮层验收」的助手对话'))
 check('the setup message was delivered', calls.some(([name, request]) =>
   name === 'prompt' && request.content?.[0]?.text?.startsWith('[[media-studio-panel]]')))
 check('the setup message is not drawn', !(first.messages ?? []).some((m) => m.text.startsWith('[[media-studio-panel]]')))

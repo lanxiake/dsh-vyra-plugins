@@ -873,64 +873,6 @@ export const manifest: MarketManifest = {
       },
     },
     {
-      name: 'dsh-vyra-free-theme',
-      title: {
-        en: 'Free Theme',
-        zh: '自由主题',
-      },
-      description: {
-        en: 'Replaces the client appearance with a whole theme: colours, shape, sidebar treatment and a wallpaper that can be an image, a looping video or code. Ships several finished themes, and a CLI plus skill so an agent can build, check and switch them. The wallpaper can cover the left menu or stay in the conversation area.',
-        zh: '把客户端外观整体换掉：配色、圆角、左侧菜单样式，以及一张可以是图片、无缝循环视频或代码的壁纸。自带几套成品主题，并提供 CLI 与技能，让 Agent 能自己建主题、检配色、切换。壁纸可以选择覆盖左侧菜单，或只留在对话区。',
-      },
-      author: 'lanxiake',
-      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
-      repository: {
-        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
-        directory: 'plugins/vyra-free-theme',
-      },
-      icon: FREE_THEME_ICON,
-      versions: {
-        '0.2.0': {
-          publishTimestamp: 1796688000,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: 'b12c79108baab393fb307116974a3d48d94453f2',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        // 0.1.2 adds tests for the art recipe branches, the CLI surface and the
-        // colour presets that shipped without coverage.
-        '0.1.2': {
-          publishTimestamp: 1796454000,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '40be138d3184e83a1e1fc62f932a32f90e5b7b0b',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        '0.1.1': {
-          publishTimestamp: 1795679994,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '4f4d01ffe5612461d706874dabe66996ad306cda',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-        '0.1.0': {
-          publishTimestamp: 1795449013,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '0b99710f38803c1700e036f5fb6093eb6da7491b',
-            path: 'plugins/vyra-free-theme',
-          },
-        },
-      },
-    },
-    {
       name: 'dsh-vyra-wechat-local',
       title: {
         en: 'PC WeChat',
@@ -1253,8 +1195,8 @@ export const manifest: MarketManifest = {
         zh: '闲鱼自动客服',
       },
       description: {
-        en: 'An automatic customer-service desk for virtual goods on Xianyu (Goofish): watch buyer messages in real time, ship the card stock the moment an order is placed, and answer questions through the DSH agent with per-item skills. Ships with a panel for cards, orders, delivery logs and skill binding.',
-        zh: '闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH 的 agent 与技能回答买家问题。附带卡券、订单、发货记录与技能绑定面板。',
+        en: 'An automatic customer-service desk for virtual goods on Xianyu (Goofish): watch buyer messages in real time, deliver card stock on order, and answer questions with DSH agents and per-item skills. Multi-account login management, product/draft management, netdisk delivery, and the floating Xianyu Butler AI assistant backed by a real DSH session with history resume. Ships a panel for cards, orders, delivery logs and skill binding.',
+        zh: '闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH Agent 与技能回答买家问题；支持多账号与登录态管理、商品/草稿管理、网盘自动发货，并内置「闲鱼管家」AI 助手浮窗（真实 DSH 会话、历史会话恢复）。附带卡券、订单、发货记录与技能绑定面板。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -1264,6 +1206,37 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：多账号、闲鱼管家浮窗与最新面板功能。
+        '0.11.14': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
+        '0.11.13': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— 管家浮窗改用真实 DSH 会话与闲鱼管家预设；
+        // 三个助手统一右下角浮窗（可拖拽缩放、历史会话与重启恢复）。
+        '0.11.12': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         '0.11.11': {
           publishTimestamp: 1796688000,
           source: {
@@ -2027,8 +2000,8 @@ export const manifest: MarketManifest = {
         zh: '插件市场',
       },
       description: {
-        en: 'A card-style market tab beside Installed: switch between index sources, search, and install, update, uninstall, enable or disable many plugins in one batch. It reads and changes plugins through the client\'s own Remote interfaces, so the source list is the same one Settings edits.',
-        zh: '在「已安装」旁边多一个卡片式市场标签页：切换市场源、搜索，并批量安装、更新、卸载、启用或停用。读取与改动都走客户端自己的 Remote 接口，所以源列表就是「设置 → 插件 → 索引源」那一份。',
+        en: 'Plugin market in the sidebar and Plugins tab: aggregate Veyra, dsh.so, dshmarket.com, DSH Open Market and DSH Go Market with cross-source search, card metrics (stars and npm downloads), batch install / update / uninstall / enable / disable, and the vyra-market CLI for agents. The source list is the same one Settings edits.',
+        zh: '左侧栏与插件页里的插件市场：Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，卡片展示 star 与 npm 下载量；支持批量安装、更新、卸载、启用或停用，并附带 Agent 可用的 vyra-market CLI。源列表与「设置 → 插件 → 索引源」是同一份。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -2038,6 +2011,26 @@ export const manifest: MarketManifest = {
       },
       icon: PLUGIN_MARKET_ICON,
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：多源聚合、跨源搜索与 vyra-market CLI。
+        '0.7.10': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— 包内容与 0.7.8 之后的 CLI 修复对齐，发布到 npm。
+        '0.7.9': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-plugin-market',
+          },
+        },
         // 0.7.8 points the two jsDelivr fallbacks at a fixed commit instead of
         // @master. Measured on 2026-12-05: @master still served the previous
         // index (30 plugins, xianyu 0.11.1, no dsh-vyra-agent-team) while the
@@ -2721,8 +2714,8 @@ export const manifest: MarketManifest = {
         zh: 'Vyra 录屏截图',
       },
       description: {
-        en: 'Screen recording and annotated screenshots in the DSH composer: choose the desktop, a display, a window or a region; record system audio and microphone; save MP4 (H.264/AAC) or WebM; configure separate video and screenshot folders, format and shortcuts in the settings page; screenshots stay fast with no loading overlay and can hide DSH to capture other apps. Toolbar buttons show their shortcut on hover, and the screenshot overlay reads text out of the selection (Windows built-in OCR, or any dsh-tool-ocr engine) and copies the text, the image or the file in one click. Also installs a vsr CLI and an agent skill. No Python or ffmpeg required.',
-        zh: 'DSH 输入框工具条里的录屏与截图：选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音和麦克风，默认保存 MP4（H.264/AAC）或 WebM；设置页可分别配置视频与截图的存储目录、格式和快捷键；截图走常驻服务、不显示加载提示，单张几十毫秒，也可以隐藏 DSH 截取其他应用。鼠标悬停在按钮上会显示快捷键；截图拖框即识别文字（Windows 自带 OCR，或读取 dsh-tool-ocr 配置的引擎），一键复制文字 / 图片 / 文件，和 QQ、微信截图一样顺手。同时安装 vsr CLI 和 Agent 技能。不需要 Python 或 ffmpeg。',
+        en: 'Screen recording and annotated screenshots in the DSH composer: choose the desktop, a display, a window or a region; record system audio and microphone; save MP4 (H.264/AAC) or WebM; a desktop-top stop bar keeps recording stoppable from any app. Cursor is composited on export with auto zoom (0.5×–2.0× strength), click ripples with custom color, press bounce and cursor size; turning the cursor off still keeps zoom, ripples and click sound. Screenshots stay fast with no loading overlay: selection, annotations, real pixelated mosaic, one-click OCR text (Windows built-in OCR, or any dsh-tool-ocr engine), Chinese↔English translation that outputs only the translation (Chinese to English, other text to Simplified Chinese), and copy text / image / file; text and translation panels can be dragged and resized. Configure video and screenshot folders, format, frame rates, effects and shortcuts in the settings page; toolbar buttons show their shortcut on hover; also installs a vsr CLI and an agent skill. No Python or ffmpeg required.',
+        zh: 'DSH 输入框工具条里的录屏与截图：选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音和麦克风，默认保存 MP4（H.264/AAC）或 WebM；录制中桌面顶部有置顶停止条，切到别的应用也能点停。光标单独采集、导出时合成：自动缩放（缩放强度 0.5×–2.0×）、点击涟漪与自定义颜色、按压回弹、光标大小 0.5×–2.0×；关闭光标显示仍保留自动缩放、点击涟漪和点击音。截图走常驻服务、不显示加载提示，单张几十毫秒：选区、标注、真实像素化的马赛克、拖框即识别文字（Windows 自带 OCR，或读取 dsh-tool-ocr 配置的引擎）、中英互译（中文翻英文、其它翻简体中文，只输出译文，面板可拖动缩放），一键复制文字 / 图片 / 文件，和 QQ、微信截图一样顺手。设置页可分别配置视频与截图存储目录、格式、帧率与导出帧率、画面效果和快捷键；鼠标悬停在按钮上会显示快捷键。同时安装 vsr CLI 和 Agent 技能。不需要 Python 或 ffmpeg。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -2732,6 +2725,162 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.10.0 adds the desktop-top stop bar, configurable click-ripple color,
+        // 0.5×–2.0× cursor size and zoom strength, fixes hidden-cursor effects and
+        // screenshot translation direction (zh↔en), makes panels draggable and
+        // resizable, pixelates mosaic in preview/export, and drops the old
+        // in-video masking rectangle over the stop bar.
+        '0.10.0': {
+          publishTimestamp: 1797552000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '8cb0a2345aee51c5322a1e81d164bba08f672b5f',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.9.1 fixes the annotation toolbar position and in-image drawing, and
+        // raises the video quality defaults with a one-time settings migration.
+        '0.9.1': {
+          publishTimestamp: 1797724800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'f81b270414fa7a970e6d0539342f2eec7c513b8f',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.9.0 draws the recording toolbar at the selection edge (QQ-style)
+        // and drops the confirm key: mouse-up completes the box.
+        '0.9.0': {
+          publishTimestamp: 1797638400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'ee424aac77c8f7436bacce6adf6e46ecca627d5d',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.8.4 fixes parseSelectLine (escaped regexes were lost, so the box
+        // result was never parsed) and accepts both wire formats.
+        '0.8.4': {
+          publishTimestamp: 1797552000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '1a7171d2e1e55113ad7b836685f7c3f4bd23a323',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.8.3 moves the build stamp into the picker header so a stale client
+        // bundle is obvious at a glance.
+        '0.8.3': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '6242414275f9b5d545ee0e3fb51d0a8175a2fae1',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        '0.8.2': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '66715d0c369e7f6ec685d05a075ce50ece7b8014',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.8.1 stamps the client bundle with its version so a stale bundle can
+        // be told apart from a missing feature.
+        '0.8.1': {
+          publishTimestamp: 1797292800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'ea5648403a16b17be039c3971a4da568ed0af3cf',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.8.0 adds a recording-options panel after boxing (format, system
+        // audio, microphone, start, cancel) and the missing screenshot tools:
+        // ellipse, mosaic and translate.
+        '0.8.0': {
+          publishTimestamp: 1797206400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4af1b1c8cf690ed3b3803357bc036171537678b3',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.7.2 fixes 框选 opening with a full-screen preset, makes the native
+        // picker adjustable (resize/move, Enter or double-click to confirm),
+        // and repairs "open folder" / file rows in settings (explorer quoting
+        // plus errors that were swallowed).
+        '0.7.2': {
+          publishTimestamp: 1797120000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '2e0a2b4008bec5aff93760742fdd57b001969f05',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.7.1 fixes the native overlay (the layered surface was fully
+        // transparent because GetHbitmap drops alpha), adds the 3-second
+        // countdown before capture, and raises the cap to 60 minutes.
+        '0.7.1': {
+          publishTimestamp: 1797033600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '82c8691ac76bc97189faebf0b3fdaa76a00aa05c',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.7.0 moves box-select out of the DSH window and onto the real screen
+        // (native layered overlay, so it can reach any application), draws a red
+        // dashed frame around the recorded area while recording, and scales the
+        // cursor-follow zoom up by 10%.
+        '0.7.0': {
+          publishTimestamp: 1796947200,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '524bd4c7da7ed4881eb66e6dabaf16d8b3dcf895',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.6.1 makes the overlay behave like a screenshot tool: the screen dims
+        // on entry (masking everything until a selection exists), and both the
+        // recorder and the screenshot now go through the same flow — every
+        // source opens the overlay first, and nothing is captured or recorded
+        // until the user confirms.
+        '0.6.1': {
+          publishTimestamp: 1796860800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '9437bebff794c4af896809fa769142fb37c6bf30',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
+        // 0.6.0 fixes the three things real use surfaced: the box-select overlay
+        // opened with an invisible full-screen selection so the first drag moved
+        // nothing; the stop pill sat inside the Windows titlebar drag region so
+        // most of the button was unclickable; and picking a window recorded the
+        // screen area where it sat instead of the window's own surface.
+        '0.6.0': {
+          publishTimestamp: 1796774400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '700dcdb9aea69c7fb904a35b16702771db39455c',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         '0.5.1': {
           publishTimestamp: 1796688000,
           source: {
@@ -3237,6 +3386,15 @@ export const manifest: MarketManifest = {
       },
       icon: FILE_MANAGER_ICON,
       versions: {
+        '0.6.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '66715d0c369e7f6ec685d05a075ce50ece7b8014',
+            path: 'plugins/vyra-file-manager',
+          },
+        },
         '0.5.2': {
           publishTimestamp: 1796688000,
           source: {
@@ -3514,8 +3672,8 @@ export const manifest: MarketManifest = {
         zh: '内容工作室',
       },
       description: {
-        en: 'A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution, all sourced from one account profile. Audience, angle, hook and series accumulate as four kinds of reusable assets instead of being re-invented per post, so the next topic starts from what already worked.',
-        zh: '面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产，而不是每篇重想一遍——下一个选题从"已经验证过的"开始。',
+        en: 'A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution from one account profile. Audience, angle, hook and series accumulate as reusable assets. The floating AI assistant is backed by a real DSH session with history browsing and restart resume.',
+        zh: '面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产；右下角 AI 助手浮窗走真实 DSH 会话，支持历史会话与重启恢复。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -3524,6 +3682,37 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：AI 助手浮窗与历史/重启恢复。
+        '0.4.1': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— npm 发布整理：补上根 client.js；内容同 0.3.0。
+        '0.4.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— 助手浮窗接入真实 DSH 会话：历史会话浏览、
+        // 继续上次会话、跨重启恢复，统一右下角可拖拽缩放的浮窗形态。
+        '0.3.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         '0.2.2': {
           // 2026-12-10 00:00 UTC —— Agent Reach 桥接重做 + 起草助手面板。
           publishTimestamp: 1796860800,
@@ -3579,8 +3768,8 @@ export const manifest: MarketManifest = {
         zh: 'DSH 控制台',
       },
       description: {
-        en: 'A console for the harness itself: read and switch models, read and write settings, enable or disable plugins and MCP servers, and change the theme and layout — from an agent tool or from a sidebar panel, both dispatching through one action registry. Its point is its boundary as much as its reach: sandbox mode, permission presets, approval answers and credential writes are refused for every caller, with the reason and who should do it instead shown rather than hidden.',
-        zh: '面向 harness 自身的控制台：查看与切换模型、读写设置、启停插件与 MCP、调整主题与布局，Agent 工具与侧栏面板共用同一张动作注册表。这个插件同样在意「不能做什么」：沙箱模式、权限预设、审批应答与凭据写入对任何调用方都永久拒绝，并把拒绝原因与该由谁来做摊开显示。',
+        en: 'Let the AI inside DSH operate DSH itself like a human: open settings and plugin panels, click UI elements, switch models/themes/layouts, and manage plugins & MCP (focused on self-operation). Also includes a sidebar management panel sharing the same actions. Sensitive permission and credential changes are permanently refused.',
+        zh: '让 DSH 里的 AI 像人一样操作 DSH 自己：打开设置页与插件界面、点击按钮、切换模型/主题/布局、管理插件与 MCP（主打「自己操作自己」）。同时提供侧栏管理面板，与 AI 工具共用同一套能力；涉及沙箱权限、审批与凭据的敏感操作会永久拒绝。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -3816,8 +4005,8 @@ export const manifest: MarketManifest = {
         zh: '自媒体工作台',
       },
       description: {
-        en: 'Capture an idea in one sentence, then generate the spoken script, title, cover, illustrations and line-art storyboards: idea wall, drafts, schedule, insights and reusable style cards. Based on Media Desk by 蜗牛的科技笔记 (MIT), developed further here.',
-        zh: '一句话记灵感，一键做出脚本、封面、配图和黑白线稿分镜：灵感墙、成稿、排期、复盘和专属风格卡。基于蜗牛的科技笔记的 Media Desk（MIT），在本仓库二次开发。',
+        en: 'Capture an idea in one sentence, then generate the spoken script, title, cover, illustrations and line-art storyboards: idea wall, drafts, schedule, insights and reusable style cards. Built-in media_desk tool and media-desk skill let the agent drive the whole workbench. Based on Media Desk by 蜗牛的科技笔记 (MIT), developed further here.',
+        zh: '一句话记灵感，一键做出脚本、封面、配图和黑白线稿分镜：灵感墙、成稿、排期、复盘和专属风格卡。内置 media_desk 工具与 media-desk 技能，Agent 也能完成界面上的全部操作。基于蜗牛的科技笔记的 Media Desk（MIT），在本仓库二次开发。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/vyra-media-desk#readme',
@@ -3827,6 +4016,15 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
       versions: {
+        '2.8.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '59be23618110c5ef22823aa74460daf06c623da2',
+            path: 'plugins/vyra-media-desk',
+          },
+        },
         '2.7.3': {
           publishTimestamp: 1796004039,
           source: {
@@ -4087,8 +4285,8 @@ export const manifest: MarketManifest = {
         zh: 'DSH 遥控领航员',
       },
       description: {
-        en: 'Drive a real, running DeepSeek Harness from outside the window: a vyra-pilot CLI plus a dsh_pilot tool that create and prompt sessions, operate the console surface, call agent teams, inspect jobs, and replay asserted walkthroughs. Ships an agent skill so the model discovers the capability on its own, and applies the host auth fence rather than trusting loopback alone.',
-        zh: '从外部驱动真实运行的 DeepSeek Harness：vyra-pilot 命令行加 dsh_pilot 工具，可建会话并对话、操作整机控制台、调用 Agent 团队、查看后台任务，并把一串操作写成可回放的断言脚本。自带 Agent 技能，模型能自己发现这套能力；端点走宿主鉴权栅栏，而不是只凭「本机就是可信」。',
+        en: 'Let external tools or other AI clients (e.g. Claude Code, Cursor) remotely control a running DSH via the vyra-pilot CLI: create and prompt sessions, drive the UI (with DSH Console), call agent teams, manage background jobs, and replay walkthrough scripts (focused on external control).',
+        zh: '让外部工具或其他 AI 客户端（如 Claude Code、Cursor 等）通过命令行（vyra-pilot）远程操作正在运行的 DSH：发起对话、操作界面（需配合 DSH Console）、调用 Agent 团队、管理后台任务及回放自动化脚本（主打「别人操作自己」）。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -4119,8 +4317,8 @@ export const manifest: MarketManifest = {
         zh: '闲鱼猎手',
       },
       description: {
-        en: 'A seller-side intelligence panel for Xianyu: split a requirement into usable search terms, filter results by real relevance, then draft your listing by imitating what the high-demand listings in that niche actually write. Read-only research — it never publishes, reprices or delists for you.',
-        zh: '卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，用相关性把不相干的剔掉，再照着同类高想要商品的真实写法仿写标题和介绍。全程只读研究，不替你发布、改价或下架。',
+        en: 'A seller-side intelligence panel for Xianyu: split a requirement into search terms, filter by real relevance, then draft listings by imitating high-demand competitors. Includes a real-DSH-session AI assistant (floating window with history resume) and multi-account QR login with rotation and risk-control cooldowns. Read-only research — it never publishes, reprices or delists for you.',
+        zh: '卖家视角的闲鱼选品情报面板：把一句话需求拆成能用的搜索词，按相关性筛选，再参照同类高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗（历史会话恢复）与多账号扫码登录、轮换采集防风控。全程只读研究，不替你发布、改价或下架。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -4129,6 +4327,37 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // 2026-12-17 00:00 UTC —— 插件说明同步：AI 助手浮窗与多账号轮换采集。
+        '0.5.2': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '77b3e43bc3383fcefb53fbf941371d212841a4b0',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— npm 发布整理：files 排除运行期文件（__pycache__、collector/data）。
+        '0.5.1': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'd793eaff4f3c634a078d8cb6a48976b3efa422f0',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
+        // 2026-12-17 00:00 UTC —— AI 助手改用真实 DSH 会话并支持历史恢复；
+        // 移除深度研究；新增多账号扫码登录、账号管理与轮换防风控。
+        '0.5.0': {
+          publishTimestamp: 1797465600,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e04ef0206e762d14cfab16f702e23ca0e06a5913',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         '0.4.0': {
           // 2026-12-11 02:45 UTC —— 方案改为从真实高想要商品仿写；
           // 采集器补抓详情页完整描述；AI 拆词加预览勾选。
@@ -4164,41 +4393,6 @@ export const manifest: MarketManifest = {
       metadata: {
         category: 'business',
         keywords: ['xianyu', 'goofish', 'market-research', 'intel', '闲鱼', '选品'],
-      },
-    },
-    {
-      name: 'dsh-whale-room',
-      title: {
-        en: 'Whale Room',
-        zh: '鲸屋',
-      },
-      description: {
-        en: 'An immersive room theme that turns the DSH home page into a walkable sci-fi room: every sidebar item becomes a physical object in the room and the main agent lives there.',
-        zh: '鲸屋：把 DSH 主界面变成可以走进去的虚拟房间，侧栏功能变成房间里的实物，主 Agent 大肥鱼住在里面。',
-      },
-      author: 'lanxiake',
-      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-whale-room#readme',
-      repository: {
-        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
-        directory: 'plugins/dsh-whale-room',
-      },
-      versions: {
-        '0.1.0': {
-          // 2026-12-10：补录 11-30 已入库的插件；publishTimestamp 取本次收录时间。
-          publishTimestamp: 1796879015,
-          source: {
-            type: 'git',
-            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
-            commit: '0ccebb581d791e515f51995250c2915dd666dfb3',
-            path: 'plugins/dsh-whale-room',
-          },
-        },
-      },
-      metadata: {
-        category: 'business',
-        keywords: ['xianyu', 'goofish', 'market-research', 'intel', '闲鱼', '选品'],
-        category: 'appearance',
-        keywords: ['theme', 'immersive', 'room', 'threejs', 'virtual-space', 'agent-character', '主题', '房间', '虚拟空间', '鲸屋'],
       },
     },
     {

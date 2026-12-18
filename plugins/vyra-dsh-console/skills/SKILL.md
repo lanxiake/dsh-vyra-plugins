@@ -130,8 +130,15 @@ guessing.
   entry id; `name` is an npm package name.
 - **Inventing a settings namespace.** `settings.set` refuses an `ns` that
   `settings.list` does not return.
-- **Answering a `confirm-required` result by asking the user to approve.** Re-run
-  with `confirm: true` when the action is genuinely what they asked for.
+- **Answering a `confirm-required` result by asking the user to approve.** The
+  answer carries a plain-language `impact` line and a ready `retry` call.
+  Relay the impact, and re-run with `confirm: true` (the `retry` args) only
+  when the user agreed — confirmation is on by default now.
+- **Snapshot-then-ref as the only way to click.** `ui.act` also takes `name`
+  (optionally `role`/`scope`) and finds the element itself; several known
+  steps belong in one `ui.batch` call instead of one tool round-trip each.
+  Successful `ui.open`/`ui.act` answers already carry a `page` summary, so a
+  follow-up `ui.state` is usually a wasted round-trip.
 - **Retrying `unavailable`.** The interface is not there; tell the user to open
   it, or the platform cannot do it and the hint says what to press instead.
 - **Fighting for window focus.** `visible: false` is not a reason to retry or to

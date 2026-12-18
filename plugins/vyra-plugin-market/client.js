@@ -953,38 +953,70 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * 调用免费公共翻译接口把一段英文译成中文。先试 Google 的 gtx 端点，失败
-     * 再退回 MyMemory；两者都失败就返回空串（调用方保留英文）。无需 key，
-     * 直接浏览器请求。
+     * 调翻译。优先用宿主路由 `/api/skill-mcp-manager/translate`（那里跑 DSH 自带的
+     * translator 服务，走宿主网络，不受浏览器跨域限制，也不吃 MyMemory 每日额度）；
+     * 宿主不可用再退回浏览器直连 MyMemory。
+     *
+     * 顺序必须是 MyMemory 先、Google 后（2026-12-17 实测）：translate.googleapis.com
+     * 在部分网络下完全不通，请求会一直挂到超时；原先 Google 在前 + 12s 超时 + 逐条
+     * 串行，用户点了要等几分钟才见第一条译文。
+     *
+     * 返回空串表示“没有译文”，绝不能把原文当译文返回 —— 调用方会把非空结果写进
+     * 缓存，原文进了缓存就会把译文位占掉。
      */
+    let googleBlocked = false
+    const TRANSLATE_TIMEOUT_MS = 6000
+
+    async function translateViaHost(texts) {
+      const response = await fetch('/api/skill-mcp-manager/translate', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ texts }),
+        credentials: 'same-origin',
+        signal: AbortSignal.timeout(30000),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const data = await response.json()
+      if (!data || !data.ok || !Array.isArray(data.translations)) throw new Error((data && data.error) || '宿主翻译不可用')
+      return data.translations.map((row) => ({ from: row.from, text: row.text || '' }))
+    }
+
     async function translateText(text) {
       const trimmed = String(text ?? '').trim()
-      if (trimmed === '' || hasCjk(trimmed)) return trimmed
+      if (trimmed === '' || hasCjk(trimmed)) return ''
       try {
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(trimmed)}`
-        const response = await fetch(url, { signal: AbortSignal.timeout(12000) })
-        if (response.ok) {
-          const data = await response.json()
-          const out = Array.isArray(data?.[0])
-            ? data[0].map((segment) => (Array.isArray(segment) ? segment[0] ?? '' : '')).join('')
-            : ''
-          if (out.trim() !== '') return out
-        }
+        const rows = await translateViaHost([trimmed])
+        const hit = rows[0]
+        if (hit && hit.text !== '' && hasCjk(hit.text)) return hit.text
+        return ''
       } catch {
-        // 落到下一个镜像
+        // 宿主路由不可用，走浏览器直连
       }
       try {
         const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=en|zh-CN`
-        const response = await fetch(url, { signal: AbortSignal.timeout(12000) })
+        const response = await fetch(url, { signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) })
         if (response.ok) {
           const data = await response.json()
           const out = data?.responseData?.translatedText
-          if (typeof out === 'string' && out.trim() !== '' && !/MYMEMORY WARNING/i.test(out)) return out
+          if (typeof out === 'string' && out.trim() !== '' && !/MYMEMORY WARNING/i.test(out) && hasCjk(out)) return out
         }
       } catch {
-        // 两个镜像都不可用，保留英文
+        // 下一级兜底
       }
-      return ''
+      if (googleBlocked) return ''
+      try {
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(trimmed)}`
+        const response = await fetch(url, { signal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS) })
+        if (!response.ok) return ''
+        const data = await response.json()
+        const out = Array.isArray(data?.[0])
+          ? data[0].map((segment) => (Array.isArray(segment) ? segment[0] ?? '' : '')).join('')
+          : ''
+        return out.trim()
+      } catch {
+        googleBlocked = true
+        return ''
+      }
     }
 
     /**
@@ -1290,6 +1322,44 @@ window.__ModuleLoader__.load({
       if (target.repo !== origin.repo) return spec
       if (target.host === origin.host) return spec
       return `${origin.base}#${target.fragment}`
+    }
+
+    /**
+     * Whether the Host's `updateBundle` would refuse the installed copy before
+     * doing anything.
+     *
+     * `updateRefusal` accepts exactly two shapes: a registry dependency named
+     * by the package itself, or a Git dependency pinned to a full commit with at
+     * most one `path:` directory (`pinnedGitOrigin`). A local `file:` / `link:`
+     * directory (this repo's own plugin-market is one), a bare name, or a Git
+     * ref that is not a 40-char commit cannot go through `updateBundle` at all,
+     * so the caller must fall back to remove + install instead of asking and
+     * letting it fail with "installed neither from a registry under its own name
+     * nor from a Git commit".
+     *
+     * @param {string} [source] - the bundle's recorded dependency value.
+     * @returns {boolean} true when the Host is expected to refuse `updateBundle`.
+     */
+    function hostUpdateRefused(source) {
+      const text = String(source ?? '').trim()
+      if (text === '') return true
+      if (/^(?:file|link|workspace|catalog):/i.test(text)) return true
+      if (/^[a-z][a-z0-9+.-]*:/i.test(text) && !/^(?:git\+|github:|gitlab:|bitbucket:|gist:)/i.test(text)) return true
+      if (/^(?:git\+)?[a-z]+:\/\//i.test(text) || /^git@[^:]+:/i.test(text) || /^(?:github|gitlab|bitbucket|gist):/i.test(text)) {
+        const hash = text.indexOf('#')
+        if (hash === -1) return true
+        const parts = text.slice(hash + 1).split('&')
+        const paths = parts.filter((part) => part.startsWith('path:'))
+        const others = parts.filter((part) => !part.startsWith('path:'))
+        return paths.length > 1 || others.length !== 1 || !/^[0-9a-f]{40}$/i.test(others[0])
+      }
+      // A registry dependency or alias: a plain `name` or `name@range`.
+      // A bare name is only "registry-shaped": `parsedForRegistry`'s refusal
+      // path would hand it back as a registry name the wrong way, so an
+      // installed copy saved without a version range is the Host's
+      // "installed neither from a registry under its own name ..." refusal.
+      if (!/^@?[a-z0-9][a-z0-9._/-]*(?:@.+)?$/i.test(text)) return true
+      return !text.includes('@')
     }
 
     /**
@@ -2070,23 +2140,57 @@ window.__ModuleLoader__.load({
           // 改名陷阱：本地 bundle 的包名与市场条目的包名不同（旧名 vs 新名），
           // 或安装源是旧目录。宿主 updateBundle 按包名在同一目录找替换目标，
           // 找不到就会失败，所以这种情况改为"卸载旧包 + 安装新 spec"。
-          if (order.bundle !== undefined && order.bundle.name !== order.entry.name) {
-            const removed = await remote.pluginManager.removeBundle(order.bundle.name)
+          // 宿主在真正开始替换前就拒绝了（目录/远端认不上、或对 npm 包不会原地升级）
+          // 时也退到同一条"卸载旧包 + 安装新 spec"，而不是让更新直接失败。
+          const replaceUnsupported = (outcome) => {
+            // 宿主若已在应用阶段真的失败了（application === 'failed'），不要盲目卸载重装——
+            // 那可能是包本身的问题；只对「宿主在动手前就拒绝 / 或返回结构无法识别」走退路。
+            if (!outcome.ok) return true
+            const value = outcome.value ?? {}
+            const result = value.result
+            if (result === undefined) return value.application !== 'applied' && value.application !== 'restart-required'
+            if (result.application === 'cancelled') return false
+            if (result.step === 'remove') return false
+            if (result.step === 'check') return true
+            if (result.application === 'applied' || result.application === 'restart-required') return false
+            const diagnostic = String(result.error?.diagnostic ?? '')
+            return /not in the repository directory|is not a version newer|installed from Git and updates only|neither from a registry|invalid-spec/.test(diagnostic)
+          }
+          const installFresh = async () => {
+            // 退路：先卸载再装新 spec。若新 spec 没装上（例如目标地址取不到），
+            // 宿主 updateBundle 会自己回滚；这里手动回滚，把旧 spec 装回去，
+            // 避免更新失败还把插件留在"已卸载"的状态。
+            const previous = order.bundle?.source
+              ?? (order.bundle?.version === undefined ? undefined : `${order.bundle?.name ?? order.entry.name}@${order.bundle.version}`)
+            const removed = await remote.pluginManager.removeBundle(order.bundle?.name ?? order.entry.name)
             if (!removed.ok) return { pass: false, reason: removed.error.message }
-            answer = await remote.pluginManager.installBundle(order.version.install.spec, {
+            const installed = await remote.pluginManager.installBundle(order.version.install.spec, {
               enabled: true, saveExact: true, requestId,
               ...order.version.install.registry === undefined ? {} : { registry: order.version.install.registry },
             })
             // installBundle 的回答没有 update 那层 { result } 包装，走 install 的收尾。
-            if (!answer.ok) return { pass: false, canceled: /cancel/i.test(answer.error.message), reason: answer.error.message }
-            const installed = answer.value
-            if (installed === undefined || installed.application === 'cancelled') {
-              return { pass: false, canceled: true, reason: installed?.error?.diagnostic ?? '', result: installed }
+            const failedReason = (value) => [value?.error?.diagnostic, value?.packageResult?.output].filter(Boolean).join('\n')
+            if (!installed.ok || installed.value === undefined || installed.value.application === 'failed') {
+              if (typeof previous === 'string' && previous !== '') {
+                try { await remote.pluginManager.installBundle(previous, { enabled: true, saveExact: true }) } catch { /* best effort */ }
+              }
+              if (!installed.ok) return { pass: false, canceled: /cancel/i.test(installed.error.message), reason: installed.error.message }
+              const value = installed.value
+              if (value === undefined || value.application === 'cancelled') {
+                return { pass: false, canceled: true, reason: value?.error?.diagnostic ?? '', result: value }
+              }
+              return { pass: false, reason: failedReason(value), result: value }
             }
-            if (installed.application === 'failed') {
-              return { pass: false, reason: [installed?.error?.diagnostic, installed?.packageResult?.output].filter(Boolean).join('\n'), result: installed }
-            }
-            return { pass: true, result: installed }
+            return { pass: true, result: installed.value }
+          }
+          if (order.bundle !== undefined && order.bundle.name !== order.entry.name) {
+            return installFresh()
+          }
+          // The Host refuses a `file:`/`link:` install, a bare name, or a Git
+          // ref without a full commit before touching anything, so skip the
+          // doomed `updateBundle` call and go straight to remove + install.
+          if (hostUpdateRefused(order.bundle?.source)) {
+            return installFresh()
           }
           answer = await remote.pluginManager.updateBundle(order.entry.name, order.version.version, {
             // The Host compares the update target's whole repository identity
@@ -2097,6 +2201,7 @@ window.__ModuleLoader__.load({
             spec: alignUpdateSpec(order.version.install.spec, order.bundle?.source),
             requestId,
           })
+          if (replaceUnsupported(answer)) return installFresh()
         } else if (order.action === 'uninstall') {
           answer = await remote.pluginManager.removeBundle(installed)
         } else {
@@ -2339,6 +2444,7 @@ window.__ModuleLoader__.load({
       translate: '一键翻译',
       translating: '翻译中',
       translateHint: '把当前页的英文描述翻译成中文（结果会缓存）',
+      translateFailed: '翻译失败（引擎不可用）',
       switchDirection: '改为{dir}',
       ascending: '降序',
       descending: '升序',
@@ -2412,7 +2518,7 @@ window.__ModuleLoader__.load({
       settingsVisibility: '显示位置',
       showSidebar: '左侧菜单栏',
       showPluginsTab: '插件页面',
-      settingsNote: '设置菜单中始终保留插件市场入口。',
+      settingsNote: '设置页不再放插件市场；入口在插件页的「插件市场」标签页与左侧菜单栏，这里的开关只控制这两处显示。',
       networkRegion: '网络线路',
       regionAuto: '自动',
       regionDomestic: '国内',
@@ -2613,6 +2719,7 @@ window.__ModuleLoader__.load({
       translate: 'Translate',
       translating: 'Translating',
       translateHint: 'Translate the English descriptions on this page to Chinese (results are cached)',
+      translateFailed: 'Translation failed (engine unavailable)',
       switchDirection: 'Switch to {dir}',
       ascending: 'descending',
       descending: 'ascending',
@@ -2686,7 +2793,7 @@ window.__ModuleLoader__.load({
       settingsVisibility: 'Show in',
       showSidebar: 'Sidebar',
       showPluginsTab: 'Plugins page',
-      settingsNote: 'Settings always keeps a market entry.',
+      settingsNote: 'Settings no longer hosts the market; the entry lives in the Plugins page tab and the sidebar, and these switches only control those two places.',
       networkRegion: 'Network line',
       regionAuto: 'Auto',
       regionDomestic: 'Domestic',
@@ -3482,7 +3589,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Read and write the configured market sources. */
-    function SourcesDialog({ sources, lang, t, text, saving, failure, onAdd, onRemove, onReorder, onClose }) {
+    function SourcesDialog({ sources, lang, t, text, saving, failure, regionMode, regionActive, regionProbing, onRegionMode, onRedetect, visibility, onVisibility, onAdd, onRemove, onReorder, onClose }) {
       const [draft, setDraft] = useState('')
       const [dragUrl, setDragUrl] = useState(null)
       const [copiedUrl, setCopiedUrl] = useState(null)
@@ -3541,6 +3648,35 @@ window.__ModuleLoader__.load({
               onClick: () => { onAdd(item.url) },
             }, t('addRecommended'))))),
         h('p', { style: { ...S.meta, margin: 0 } }, t('builtinTrust'))),
+      // 网络线路：原来在设置页里，设置页入口移除后放到这里。
+      regionMode === undefined ? null : h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+        h('span', { style: { ...S.meta, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase' } }, t('networkRegion')),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+          h('div', { style: S.pills, role: 'group', 'aria-label': t('networkRegion') },
+            [
+              { value: 'auto', label: t('regionAuto') },
+              { value: 'domestic', label: t('regionDomestic') },
+              { value: 'overseas', label: t('regionOverseas') },
+            ].map((option) => h('button', {
+              key: option.value, className: `vpm-segment-item${regionMode === option.value ? ' on' : ''}`,
+              'aria-pressed': regionMode === option.value,
+              onClick: () => { onRegionMode(option.value) },
+            }, option.label))),
+          h('button', {
+            className: 'vpm-btn small', disabled: regionProbing,
+            onClick: () => { onRedetect() },
+          }, regionProbing ? t('regionProbing') : t('redetect')),
+          h('span', { style: S.meta }, t('regionCurrent', { region: regionActive === 'domestic' ? t('regionDomestic') : t('regionOverseas') }))),
+        h('span', { style: S.meta }, t('regionHint'))),
+      visibility === undefined ? null : h('div', { style: { display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' } },
+        h('span', { style: { ...S.meta, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase' } }, t('settingsVisibility')),
+        h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px' } },
+          h('input', { type: 'checkbox', checked: visibility.sidebar === true, onChange: (event) => { onVisibility('sidebar', event.target.checked) } }),
+          h('span', null, t('showSidebar'))),
+        h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px' } },
+          h('input', { type: 'checkbox', checked: visibility.pluginsTab === true, onChange: (event) => { onVisibility('pluginsTab', event.target.checked) } }),
+          h('span', null, t('showPluginsTab'))),
+        h('span', { style: S.meta }, t('settingsNote'))),
       sources.length === 0 ? null : h('ul', { style: S.list },
         sources.map((source) => h('li', {
           key: source.url,
@@ -4481,8 +4617,18 @@ window.__ModuleLoader__.load({
     function MarketTab(props) {
       const { t, remote, useLocale } = props
       const surface = props.surface ?? 'plugins'
-      const showVisibility = surface === 'settings'
       const lang = useLocale((snapshot) => snapshot.active)
+      // 「管理市场源」里的显示位置开关：设置页不再兜底，两侧都关掉会把市场关死，
+      // 所以这里保证至少留一个入口可见（再打开另一个时即恢复）。
+      const toggleVisibility = useCallback((key, value) => {
+        visibility.set(key, value)
+        if (key === 'pluginsTab' && value === false && visibility.get().sidebar === false) {
+          visibility.set('sidebar', true)
+        }
+        if (key === 'sidebar' && value === false && visibility.get().pluginsTab === false) {
+          visibility.set('pluginsTab', true)
+        }
+      }, [])
       const text = useCallback((value) => marketText(value, lang), [lang])
       const visibilityState = useVisibility()
       const regionState = useRegion()
@@ -4506,6 +4652,8 @@ window.__ModuleLoader__.load({
       // 需求4：一键翻译当前页英文描述，结果进 localStorage 缓存（英文原文作 key）。
       const [translations, setTranslations] = useState(() => readTranslationCache())
       const [translating, setTranslating] = useState(false)
+      const [translateProgress, setTranslateProgress] = useState('')
+      const [translateFailed, setTranslateFailed] = useState(false)
       const [view, setView] = useState('market')
       const [showLog, setShowLog] = useState(false)
       // Collapsing the queue is what keeps a long bulk run from eating the
@@ -5144,7 +5292,8 @@ window.__ModuleLoader__.load({
       }, [liveEntries, quickFilter])
 
       // 需求4：一键翻译当前页的英文描述。跳过已是中文的；命中缓存的直接用；
-      // 只对未缓存的英文原文发请求，译完一次性写回缓存与状态。
+      // 只对未缓存的英文原文发请求。先整批交给宿主（一次请求），失败再逐条浏览器兜底；
+      // 译文按 from 回填，不依赖返回顺序。
       const translatePage = useCallback(async () => {
         if (translating) return
         const cache = readTranslationCache()
@@ -5153,13 +5302,48 @@ window.__ModuleLoader__.load({
           .filter((original) => original !== '' && !hasCjk(original) && cache[original] === undefined))]
         if (pending.length === 0) { setTranslations(cache); return }
         setTranslating(true)
+        setTranslateProgress(`0/${pending.length}`)
         const next = { ...cache }
-        for (const original of pending) {
-          const translated = await translateText(original)
-          if (translated !== '') next[original] = translated
+        try {
+          let hostOk = false
+          try {
+            const rows = await translateViaHost(pending)
+            for (const row of rows) {
+              if (row.text && hasCjk(row.text)) next[row.from] = row.text
+            }
+            hostOk = true
+          } catch {
+            hostOk = false
+          }
+          const left = pending.filter((original) => next[original] === undefined)
+          if (!hostOk || left.length > 0) {
+            // shortcut: 宿主整批失败时退回逐条 3 路并发；只用于降级路径
+            let done = pending.length - left.length
+            const queue = [...left]
+            const worker = async () => {
+              for (;;) {
+                const original = queue.shift()
+                if (original === undefined) return
+                const translated = await translateText(original)
+                done += 1
+                if (translated !== '') next[original] = translated
+                if (alive.current) {
+                  setTranslations({ ...next })
+                  setTranslateProgress(`${done}/${pending.length}`)
+                }
+              }
+            }
+            await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
+          }
+          // 一条都没译出来 = 引擎全不可用（常见是免费额度用尽），必须让用户看见，
+          // 否则只看到"翻过了但列表没变"。
+          if (pending.every((original) => next[original] === undefined) && alive.current) {
+            setTranslateFailed(true)
+          }
+        } finally {
+          writeTranslationCache(next)
+          if (alive.current) { setTranslations(next); setTranslating(false); setTranslateProgress('') }
         }
-        writeTranslationCache(next)
-        if (alive.current) { setTranslations(next); setTranslating(false) }
       }, [translating, filteredEntries])
 
       const declarations = listing === null || listing.value === null ? undefined : listing.value.metadata
@@ -5556,8 +5740,8 @@ window.__ModuleLoader__.load({
             view === 'market' ? h('button', {
               className: 'vpm-btn', disabled: translating || filteredEntries.length === 0,
               title: t('translateHint'),
-              onClick: () => { void translatePage() },
-            }, translating ? `${t('translating')}…` : t('translate')) : null,
+              onClick: () => { setTranslateFailed(false); void translatePage() },
+            }, translating ? `${t('translating')} ${translateProgress}`.trim() : (translateFailed ? t('translateFailed') : t('translate'))) : null,
             h('div', { className: 'vpm-search' },
               h('span', { className: 'vpm-search-icon' }, h(SearchIcon, {})),
               h('input', {
@@ -5592,41 +5776,6 @@ window.__ModuleLoader__.load({
                 },
               }, h(RefreshIcon, {})),
               refreshed ? h('span', { className: 'vpm-meta' }, lang === 'zh' ? '已刷新' : 'Refreshed') : null))),
-        showVisibility ? h('div', { className: 'vpm-settings' },
-          h('span', { className: 'vpm-meta' }, t('settingsVisibility')),
-          h('label', { className: 'vpm-switch' },
-            h('input', {
-              type: 'checkbox', checked: visibilityState.sidebar,
-              onChange: (event) => { visibility.set('sidebar', event.target.checked) },
-            }),
-            h('span', null, t('showSidebar'))),
-          h('label', { className: 'vpm-switch' },
-            h('input', {
-              type: 'checkbox', checked: visibilityState.pluginsTab,
-              onChange: (event) => { visibility.set('pluginsTab', event.target.checked) },
-            }),
-            h('span', null, t('showPluginsTab'))),
-          h('span', { className: 'vpm-meta' }, t('settingsNote'))) : null,
-        showVisibility ? h('div', { className: 'vpm-settings' },
-          h('span', { className: 'vpm-meta' }, t('networkRegion')),
-          h('div', { className: 'vpm-segment sm', role: 'group', 'aria-label': t('networkRegion') },
-            [
-              { value: 'auto', label: t('regionAuto') },
-              { value: 'domestic', label: t('regionDomestic') },
-              { value: 'overseas', label: t('regionOverseas') },
-            ].map((option) => h('button', {
-              key: option.value,
-              className: `vpm-segment-item${regionState.mode === option.value ? ' on' : ''}`,
-              'aria-pressed': regionState.mode === option.value,
-              onClick: () => { region.setMode(option.value) },
-            }, option.label))),
-          h('button', {
-            className: 'vpm-btn small', disabled: regionState.probing,
-            onClick: () => { void region.detect(true) },
-          }, regionState.probing ? t('regionProbing') : t('redetect')),
-          h('span', { className: 'vpm-meta' },
-            t('regionCurrent', { region: regionState.active === 'domestic' ? t('regionDomestic') : t('regionOverseas') })),
-          h('span', { className: 'vpm-meta' }, t('regionHint'))) : null,
         h('div', { className: 'vpm-toolbar' },
           view === 'market' ? h(React.Fragment, null,
           h('div', { style: { position: 'relative', display: 'flex' }, ref: sourceMenu },
@@ -5918,6 +6067,13 @@ window.__ModuleLoader__.load({
         }),
         sourcesOpen ? h(SourcesDialog, {
           sources, lang, t, text, saving: savingSources, failure: sourceFailure,
+          regionMode: regionState.mode,
+          regionActive: regionState.active,
+          regionProbing: regionState.probing,
+          onRegionMode: (mode) => { region.setMode(mode) },
+          onRedetect: () => { void region.detect(true) },
+          visibility: visibilityState,
+          onVisibility: toggleVisibility,
           onAdd: async (url) => {
             setSavingSources(true)
             setSourceFailure(null)
@@ -6856,7 +7012,7 @@ window.__ModuleLoader__.load({
         compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
         localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
         pageCacheKey, cachedPage, rememberPage, pageCache,
-        parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
+        parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, gitSpecParts, hostUpdateRefused, AGENT_HINTS, QUEUE_AUTO_OPEN, ZH, EN,
         searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions, parseVersion,
         planInstall, planSwitch, deriveFromMembers, isWorkbenchId, recordBundleName,
         // The same three functions `workbench/api.mjs` exports: the page reads
@@ -7006,28 +7162,9 @@ window.__ModuleLoader__.load({
           // A host before the sidebar panel slot keeps the other doors.
         }
 
-        // Settings is the third door and is always available, so both
-        // switches can be off without stranding the market.
-        try {
-          ctx.slots.inject('settings.section', () => ctx.slots.register({
-            name: 'settings.section',
-            id: 'vyra-market',
-            order: 20,
-            locale: NS,
-            label: () => t('title'),
-            inject: () => ({ remote: ctx.remote, t, useLocale, surface: 'settings' }),
-          }, MarketPanel))
-        } catch {
-          // A host without a settings section keeps the other doors.
-        }
-        try {
-          ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
-            name: 'settings.section.icon',
-            id: 'vyra-market',
-          }, MarketIcon))
-        } catch {
-          // Older hosts render the section label without a custom icon.
-        }
+        // 设置页里的市场入口已移除（设置页菜单太窄，功能放不下）。市场保留在
+        // 「插件页 → 插件市场」标签页与左侧菜单栏两处入口；网络线路、显示位置
+        // 这两个开关放在插件页的「管理市场源」对话框里。
 
         ctx.effect(() => {
           syncTab()

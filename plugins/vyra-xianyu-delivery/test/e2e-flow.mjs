@@ -62,7 +62,8 @@ try {
   const del = await cli.itemDelete(itemId)
   log('   接口:', JSON.stringify(del).slice(0, 120))
   const d5 = await readBack(itemId, '下架后')
-  log('   itemStatus =', d5.itemStatus, d5.itemStatus === '1' ? '（已下架 ✓）' : '（仍在售 ← 问题！）')
+  // 下架后平台实测给 -2；1 是老观察值。两者都算已下架，-1 才是被删了。
+  log('   itemStatus =', d5.itemStatus, ['1', '-2'].includes(String(d5.itemStatus)) ? '（已下架 ✓）' : '（仍在售 ← 问题！）')
 
   log('')
   log('=== 结论 ===')

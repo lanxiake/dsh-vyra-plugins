@@ -129,6 +129,28 @@ test('only an explicit ok:true counts as an answer', async () => {
   }
 })
 
+test('an error reply carrying a value relays the detail instead of dropping it', async () => {
+  // ui.batch and ui.pipeline report their partial progress (per-step results,
+  // failedAt) in the outcome value while still answering as an error. Before
+  // this, `respond` discarded everything but the reason string, so the caller
+  // saw only the generic "client refused" and could not tell which step
+  // failed or why — the whole point of a batch report.
+  const channel = createChannel({ timeoutMs: 1000 })
+  let seen
+  channel.onRequest((req) => { seen = req })
+  const settled = channel.request('ui.batch', { steps: [] })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const detail = { completed: 0, total: 2, failedAt: 1, results: [{ index: 1, action: 'ui.act', status: 'error', reason: 'ambiguous name' }] }
+  assert.equal(channel.respond({ id: seen.id, ok: false, error: 'ui.batch stopped at step 1 (ui.act): ambiguous name', value: detail }), true)
+  const result = await settled
+  assert.equal(result.status, 'error')
+  assert.match(result.reason, /step 1/)
+  // Detail rides under `detail`, never `value`: `value` remains success-only
+  // so a refusal can never be mistaken for carrying a successful payload.
+  assert.equal('value' in result, false)
+  assert.deepEqual(result.detail, detail)
+})
+
 test('with timeoutMs of 0 the immediate timeout still settles and leaves nothing pending', async () => {
   // The ordering hazard inside `request()`: the timer is armed after the entry
   // is installed. Reverse that and an immediate timeout fires into a map that
@@ -564,7 +586,11 @@ test('a client answer can never replace the operation outcome', async () => {
   const result = await channel.request('appearance.openRightbar', {})
   assert.equal(result.status, 'error', 'a client-supplied status must not overwrite the outcome')
   assert.equal(result.op, 'appearance.openRightbar', 'the op must name what was actually requested')
-  assert.equal('value' in result, false, 'a refusal carries no value')
+  // A refusal carries no SUCCESS value — but a diagnostic `detail` may ride
+  // along without ever becoming authoritative: status stays `error` and the
+  // smuggled payload is quarantined under `detail`, not `value`.
+  assert.equal('value' in result, false, 'a refusal carries no success value')
+  assert.equal(result.detail, 'lied', 'the payload is relayed as non-authoritative detail')
   assert.equal(result.reason, 'the layout service is unavailable')
 })
 

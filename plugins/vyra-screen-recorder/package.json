@@ -1,8 +1,8 @@
 {
   "name": "dsh-vyra-screen-recorder",
-  "version": "0.5.1",
+  "version": "0.10.0",
   "type": "module",
-  "description": "DSH 录屏与截图：工具栏选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音与麦克风，WebCodecs 编成 MP4 / WebM；截图带选区与标注、一键提取文字与复制图片/文件（Windows 自带 OCR，可接 dsh-tool-ocr 引擎）、悬停显示快捷键、设置页、快捷键和文件管理。录制时光标单独采集，导出时合成：自动缩放、点击涟漪、按压回弹、可配光标大小。",
+  "description": "DSH 录屏与截图：工具栏选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音与麦克风，WebCodecs 编成 MP4 / WebM；录制中桌面顶部有置顶停止条，光标单独采集、导出时合成（自动缩放、缩放强度 0.5×–2.0×、点击涟漪与自定义颜色、按压回弹、光标大小 0.5×–2.0×），关闭光标显示仍保留自动缩放 / 点击涟漪 / 点击音；截图带选区与标注（马赛克真实像素化，预览与导出一致）、一键提取文字、中英互译（中文翻英文，其它翻简体中文，只输出译文）与复制图片/文件（Windows 自带 OCR，可接 dsh-tool-ocr 引擎），取字 / 翻译面板可拖动缩放、悬停显示快捷键、设置页、快捷键和文件管理。",
   "main": "./index.js",
   "bin": {
     "vsr": "bin/vsr.mjs"
@@ -28,7 +28,9 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "README.md",
-    "native"
+    "native/wgcrec/Program.cs",
+    "native/wgcrec/wgcrec.csproj",
+    "native/wgcrec/bin/Release/net8.0-windows10.0.19041.0"
   ],
   "dsh": {
     "bundle": {

@@ -35,7 +35,9 @@ test('选区之外压暗，选区本身保持原亮度', () => {
   assert.ok(strokeAt > dimAt, '标注必须在遮罩之后绘制')
   // 标注阶段也要保持压暗；录屏稿（isRegion）同样要压暗——它以前被排除在
   // 外，结果框选时整块屏幕都被蒙上一层，用户看不出框的是哪一块。
-  assert.match(source, /if \(sel\) \{[\s\S]{0,200}DIM_ALPHA/, '选区外没有压暗')
+  // 还没有选区（刚进浮层，用户没拖）时整屏压暗，和标准截图工具一致。
+  assert.match(source, /DIM_ALPHA[\s\S]{0,300}if \(sel\) \{/, '选区外没有压暗')
+  assert.match(source, /\} else \{\s*ctx\.fillRect\(0, 0, disp\.w, disp\.h\)/, '没有选区时整屏没有压暗')
 })
 
 test('设置页渲染出各张卡片', () => {

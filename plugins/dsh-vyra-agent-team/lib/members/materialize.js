@@ -634,6 +634,21 @@ function writeFailure(error) {
   return MATERIALIZE_FAILURE.WRITE_FAILED
 }
 
+/**
+ * `agents.resume` 报的"这条会话不存在"（历史被删/从未落盘）。
+ *
+ * 只有这一种失败才允许回落到新建：写成别的错误（写权被占、日志损坏）说明会话
+ * 可能还在，新建会把用户的历史顶掉。
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isMissingSessionError(error) {
+  const code = error?.code
+  if (code === 'session/not-found' || code === 'SESSION_QUERY_SESSION_NOT_FOUND' || code === 'ENOENT') return true
+  const message = String(error?.message ?? error ?? '')
+  return /not found|does not exist|no such session|ENOENT/i.test(message)
+}
+
 // ---------------------------------------------------------------------------
 // 入口
 // ---------------------------------------------------------------------------
@@ -1004,26 +1019,64 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
   }
 
   let handle
-  try {
-    handle = await rt.agents.create({
-      // ★ 调用方指定 id 时用它（探针 S1：宿主原样接受）；不传则宿主自己 mint
-      ...(preferredSessionId === null ? {} : { sessionId: preferredSessionId }),
-      meta: workspacePath === undefined ? {} : { cwd: workspacePath },
-      ...(Object.keys(prepared.agentOptions).length === 0 ? {} : { agentOptions: { ...prepared.agentOptions } }),
-      setup: compose,
-    })
-  } catch (error) {
-    // create 与它 await 的 setup 是同一条链路：哪一步抛都是"这次没建成"。
-    //
-    // 宿主在 `createAgent` 里**先** `sessions.prepare`/`enter`（所以 Session 确实建过），
-    // setup 抛错时它自己 `dispose()` 回滚整个 Agent 然后 reject —— **调用方拿不到 handle**。
-    // 本模块因此没有可交还的东西；把这一点写进 detail，而不是含糊地说"宿主自行回滚"。
-    if (probe.error !== null) return failed(writeFailure(probe.error), messageOf(probe.error), { cause: probe.error })
-    const partial = outcome.composed === true
-      ? '（会话已在 setup 之前建出；宿主在 setup 失败时自行回滚它，但本模块拿不到 handle，无法代为交还）'
-      : ''
-    logAt(rt, 'error', 'materialize.create-failed', { team: teamId, agent: agentId, detail: messageOf(error) })
-    return failed(MATERIALIZE_FAILURE.CREATE_FAILED, `${messageOf(error)}${partial}`, { cause: error })
+  // ★ 恢复优先于新建（2026-12-17 真机：重启后每拍心跳都换新会话）。
+  //
+  //   `agents.resume({ resumeSessionId, ... })` 会加载**名册里那条已有会话**的持久化日志，
+  //   在其上重建 Agent —— 同一条会话、同一段历史，只是从"盘上的日志"变回"活体"。
+  //   以前这里只会 `agents.create`（新 id、新会话），于是宿主每次重启、心跳第一次
+  //   `no-live-agent` 就换来一条新会话：侧栏里"闲鱼管家"越攒越多，全是空的。
+  //
+  //   只有两种情况下才走新建：
+  //   - 没有可恢复的 sessionId（新成员、或名册里是空）；
+  //   - resume 明确说"这条会话不存在"（历史被删/从未落盘）。
+  //   resume 因为别的错误失败（写权被占、日志损坏）时**不**新建 —— 新建只会把
+  //   活得好好的历史顶掉，让用户更难查。
+  //   resume 只在「复用分支没命中」时才有意义：会话不在了（典型是宿主重启），但
+  //   名册里的 sessionId 指向的持久化日志还在 —— 恢复它，而不是换一条新会话。
+  //   定义变了（needsRematerialize 为真）是另一回事：那要求按新定义重建，不能 resume。
+  const resumable = !forceNew && !needsRematerialize(agent)
+    && typeof agent.sessionId === 'string' && agent.sessionId !== ''
+    && typeof rt.agents.resume === 'function'
+  let resumed = null
+  if (resumable) {
+    try {
+      handle = await rt.agents.resume({
+        resumeSessionId: agent.sessionId,
+        ...(Object.keys(prepared.agentOptions).length === 0 ? {} : { agentOptions: { ...prepared.agentOptions } }),
+        setup: compose,
+      })
+      resumed = true
+    } catch (error) {
+      if (isMissingSessionError(error)) {
+        resumed = false
+      } else {
+        logAt(rt, 'error', 'materialize.resume-failed', { team: teamId, agent: agentId, session: agent.sessionId, detail: messageOf(error) })
+        return failed(MATERIALIZE_FAILURE.CREATE_FAILED, `无法恢复已有会话 ${String(agent.sessionId)}：${messageOf(error)}`, { cause: error })
+      }
+    }
+  }
+  if (handle === undefined) {
+    try {
+      handle = await rt.agents.create({
+        // ★ 调用方指定 id 时用它（探针 S1：宿主原样接受）；不传则宿主自己 mint
+        ...(preferredSessionId === null ? {} : { sessionId: preferredSessionId }),
+        meta: workspacePath === undefined ? {} : { cwd: workspacePath },
+        ...(Object.keys(prepared.agentOptions).length === 0 ? {} : { agentOptions: { ...prepared.agentOptions } }),
+        setup: compose,
+      })
+    } catch (error) {
+      // create 与它 await 的 setup 是同一条链路：哪一步抛都是"这次没建成"。
+      //
+      // 宿主在 `createAgent` 里**先** `sessions.prepare`/`enter`（所以 Session 确实建过），
+      // setup 抛错时它自己 `dispose()` 回滚整个 Agent 然后 reject —— **调用方拿不到 handle**。
+      // 本模块因此没有可交还的东西；把这一点写进 detail，而不是含糊地说"宿主自行回滚"。
+      if (probe.error !== null) return failed(writeFailure(probe.error), messageOf(probe.error), { cause: probe.error })
+      const partial = outcome.composed === true
+        ? '（会话已在 setup 之前建出；宿主在 setup 失败时自行回滚它，但本模块拿不到 handle，无法代为交还）'
+        : ''
+      logAt(rt, 'error', 'materialize.create-failed', { team: teamId, agent: agentId, detail: messageOf(error) })
+      return failed(MATERIALIZE_FAILURE.CREATE_FAILED, `${messageOf(error)}${partial}`, { cause: error })
+    }
   }
   const sessionId = sessionIdOf(handle)
   if (!filled(sessionId)) {
@@ -1050,7 +1103,7 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
     team: teamId,
     agent: agentId,
     session: sessionId,
-    reused: false,
+    reused: resumed === true,
     error: written.error === null ? null : messageOf(written.error),
     registeredTools: outcome.registeredTools?.length ?? 0,
     failedTools: outcome.failedTools?.length ?? 0,
@@ -1131,7 +1184,8 @@ async function materializeNow(rt, teamId, agentId, options = {}) {
   return {
     ok: true,
     sessionId,
-    reused: false,
+    // resume 成功 = 沿用了名册里那条已有会话（同一 id、同一段历史），语义上就是"复用"。
+    reused: resumed === true,
     verified: true,
     handle,
     // N-5：`raced` 是"这条会话是按**旧**定义建的"这一事实，必须有一条真的出口；

@@ -76,6 +76,10 @@ export function createState({ dataDir }) {
     collect: join(dataDir, 'collect-state.json'),
     relevance: join(dataDir, 'relevance-cache.json'),
     itemOverrides: join(dataDir, 'item-overrides.json'),
+    assistant: join(dataDir, 'assistant.json'),
+    topics: join(dataDir, 'topics.json'),
+    judgeCache: join(dataDir, 'judge-cache.json'),
+    judgeOverrides: join(dataDir, 'judge-overrides.json'),
   }
 
   const read = (key, fallback) => readJson(files[key], fallback)
@@ -112,6 +116,26 @@ export function createState({ dataDir }) {
       added: value.added || {},
       updatedAt: new Date().toISOString(),
     }),
+    /** 问 AI 浮窗绑定的 DSH 会话，以及面板当前选中的研究对象。 */
+    assistant: () => read('assistant', { sessionId: '', context: null }),
+    saveAssistant: (value) => {
+      const prev = readJson(files.assistant, { sessionId: '', context: null })
+      writeJson(files.assistant, {
+        ...prev,
+        ...(value && typeof value === 'object' ? value : {}),
+        updatedAt: new Date().toISOString(),
+      })
+    },
+    /** 商机课题；文件不存在时由 index.js 触发一次性迁移 */
+    hasTopics: () => existsSync(files.topics),
+    topics: () => read('topics', { items: [] }).items || [],
+    saveTopics: (items) => writeJson(files.topics, { items, updatedAt: new Date().toISOString() }),
+    /** 课题三分类缓存：键 `topicId::intentHash::itemId` → { class, reason, judgeMode } */
+    judgeCache: () => read('judgeCache', { items: {} }).items || {},
+    saveJudgeCache: (items) => writeJson(files.judgeCache, { items, updatedAt: new Date().toISOString() }),
+    /** 手动改判：{ topicId: { itemId: { class, reason, at } } }，跨意图修改保留 */
+    judgeOverrides: () => read('judgeOverrides', { items: {} }).items || {},
+    saveJudgeOverrides: (items) => writeJson(files.judgeOverrides, { items, updatedAt: new Date().toISOString() }),
   }
 }
 

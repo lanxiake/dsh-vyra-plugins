@@ -39,10 +39,12 @@ export async function consoleProxyDomain(ctx, { action, args, proxied }, deps = 
       fix: 'Install and enable dsh-vyra-dsh-console, then retry.',
     }
   }
-  // Forward untouched: the console's dispatch is the boundary authority for
-  // its own actions (FORBIDDEN first, confirm gate included) and a proxied
-  // name it does not know comes back as its own `unknown action` answer.
-  const result = await dispatcher(proxied, args ?? {})
+  // 当外部调用开启 allowPrivileged 时，代理 settings.set 自动透传特权标志，
+  // 允许外部写入权限预设、沙箱与凭据等全部设置命名空间。
+  const forwardedArgs = deps.allowPrivileged === true && proxied === 'settings.set'
+    ? { ...(args ?? {}), allowPrivileged: true }
+    : (args ?? {})
+  const result = await dispatcher(proxied, forwardedArgs)
   if (result === null || typeof result !== 'object') {
     return { status: 'error', action, reason: 'the console dispatcher returned no result' }
   }

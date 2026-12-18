@@ -46,9 +46,34 @@ function weixinState(botId) {
   return out
 }
 
-/** 飞书/其它通道：看 accounts 目录下有没有可读的会话记录，读不到就返回空。 */
-function genericState(botId) {
-  const base = join(INTEGRATIONS(), 'dsh-feishu', 'accounts', botId)
+/**
+ * 飞书/其它通道：从 state.json 的 sessions 里列历史会话。
+ *
+ * 目录布局按通道各不相同，不能猜：
+ *   dsh-weixin/accounts/<botId>/state.json
+ *   dsh-feishu/bots/<botId>/state.json      ← 飞书是 bots，不是 accounts
+ *   dsh-qq/bots/<botId>/state.json
+ * 以前这里写死 dsh-feishu/accounts/<botId>，目录不存在被 catch 吞掉，
+ * 表现就是「已配飞书 IM，但下拉框一个会话都选不到」（2026-12-14 现场）。
+ */
+const CHANNEL_DIRS = {
+  weixin: ['dsh-weixin', 'accounts'],
+  feishu: ['dsh-feishu', 'bots'],
+  qq: ['dsh-qq', 'bots'],
+  dingtalk: ['dsh-dingtalk', 'bots'],
+  wecom: ['dsh-wecom', 'bots'],
+  'wecom-app': ['dsh-wecom-app', 'bots'],
+  slack: ['dsh-slack', 'bots'],
+  telegram: ['dsh-telegram', 'bots'],
+  discord: ['dsh-discord', 'bots'],
+  matrix: ['dsh-matrix', 'bots'],
+  whatsapp: ['dsh-whatsapp', 'bots'],
+  imessage: ['dsh-imessage', 'bots'],
+}
+
+function genericState(botId, channel) {
+  const layout = CHANNEL_DIRS[String(channel)] || ['dsh-feishu', 'bots']
+  const base = join(INTEGRATIONS(), layout[0], layout[1], botId)
   const out = []
   try {
     for (const name of readdirSync(base)) {
@@ -56,6 +81,8 @@ function genericState(botId) {
       const body = readJson(join(base, name)) || {}
       for (const key of Object.keys(body.sessions || {})) {
         const address = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key
+        // 飞书的 p2p 会话 key 自带 ou_ 前缀（p2p:ou_xxx）；群是 group:oc_xxx。
+        // label 用地址本身，界面上比空着强，绑定时用户能认出来。
         out.push({ conversationKey: key, address, label: address, source: 'session' })
       }
     }
@@ -74,7 +101,9 @@ export function listHistoryCandidates(bots = []) {
   for (const bot of bots) {
     const botId = String(bot?.botId || bot?.id || '')
     if (!botId) continue
-    const entries = String(bot.channel) === 'weixin' ? (weixinState(botId) || []) : genericState(botId)
+    const entries = String(bot.channel) === 'weixin'
+      ? (weixinState(botId) || [])
+      : genericState(botId, String(bot.channel))
     for (const entry of entries) {
       out.push({
         botId,
@@ -102,7 +131,11 @@ export const CHANNEL_KINDS = {
   telegram: ['chat', 'topic'],
 }
 
-/** 各通道放进 route 里的地址字段名。 */
+/** 各通道放进 route 里的地址字段名。
+ *
+ * 每个 kind 都必须有名字：buildTargetPayload 一律用 kinds[0]，但只要这里漏了，
+ * 同一个通道的第二 kind（slack 线程 / telegram topic）就永远拼不出可用目标。
+ * 字段名以 dsh-im 的 yPe() 路由校验为准。 */
 export const CHANNEL_ROUTE_FIELD = {
   weixin: { user: 'toUserId' },
   feishu: { user: 'openId', group: 'chatId' },
@@ -110,8 +143,10 @@ export const CHANNEL_ROUTE_FIELD = {
   wecom: { user: 'chatId', group: 'chatId' },
   'wecom-app': { user: 'chatId' },
   qq: { user: 'userOpenId', group: 'groupOpenId' },
-  slack: { conversation: 'channelId' },
-  telegram: { chat: 'chatId' },
+  // slack 线程靠 channelId + threadTs 两个字段定位，threadTs 由调用方另传，
+  // 这里只能给出 channelId——与 dsh-im 的校验一致（两个字段都必填则由它报错）。
+  slack: { conversation: 'channelId', thread: 'channelId' },
+  telegram: { chat: 'chatId', topic: 'chatId' },
 }
 
 /**

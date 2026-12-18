@@ -63,7 +63,7 @@ describe('client bundle · the loader contract', () => {
     const [entry] = loadInFakePage()
     const exports = entry.factory(pageRequire)
     assert.equal(typeof exports.apply, 'function')
-    assert.deepEqual(exports.inject, ['slots'])
+    assert.deepEqual(exports.inject, ['slots', 'sessions'])
   })
 
   it('registers the panel, the assistant overlay, and the side-bar entry when applied', () => {

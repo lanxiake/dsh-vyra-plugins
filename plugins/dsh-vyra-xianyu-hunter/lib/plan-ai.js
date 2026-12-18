@@ -16,6 +16,7 @@
  */
 
 import { renderCorpus } from './corpus.js'
+import { titleTokens } from './intent.js'
 
 /** 从标题里取想要数 */
 function wantOf(item) {
@@ -27,29 +28,6 @@ function wantOf(item) {
 function num(v) {
   const n = Number(String(v ?? '').replace(/[¥,\s]/g, ''))
   return Number.isFinite(n) ? n : null
-}
-
-const PLATFORM_WORDS = ['闲鱼', '淘宝', '拼多多', '抖音', '快手', '小红书']
-
-/** 关键词拆词：≥3 字的作强判据，2 字词要出现在标题前段 */
-function keywordTokens(keyword) {
-  const kw = String(keyword || '').trim()
-  if (!kw) return { strict: [], loose: [] }
-  const parts = kw.split(/[、，,/\s|]+/).filter((t) => t.length >= 2)
-  const strict = new Set()
-  const loose = new Set()
-  for (const p of parts.length ? parts : [kw]) {
-    let core = p
-    for (const w of PLATFORM_WORDS) core = core.split(w).join('')
-    if (core.length >= 3) {
-      strict.add(core)
-      for (let i = 0; i + 3 <= core.length; i += 1) strict.add(core.slice(i, i + 3))
-    } else if (core.length === 2) {
-      loose.add(core)
-    }
-    if (p.length >= 3) strict.add(p)
-  }
-  return { strict: [...strict], loose: [...loose] }
 }
 
 /**
@@ -64,7 +42,7 @@ function keywordTokens(keyword) {
  * 模型照着写，正文自然也短。样例里有 33 条 400 字以上的长文案没被选中，很浪费。
  */
 export function pickSamples(items, keyword, topN = 6) {
-  const { strict, loose } = keywordTokens(keyword)
+  const { strict, loose } = titleTokens(keyword)
   const list = Array.isArray(items) ? items : []
   const scored = list.map((it) => {
     const title = String(it.title || '')

@@ -217,7 +217,7 @@ export function TeardownPage({ state, reload, toast, focus, go }) {
       h('span', { className: 'ms-spacer' }),
       h(Button, { small: true, variant: 'danger', onClick: removeTeardown }, '删除'),
     ),
-    current && draft ? h('div', { style: { display: 'flex', gap: 12, alignItems: 'flex-start' } },
+    current ? (draft ? h('div', { style: { display: 'flex', gap: 12, alignItems: 'flex-start' } },
       h('div', { style: { width: 190, flex: '0 0 auto' } },
         h('div', { className: 'ms-stack' }, LAYERS.map((entry) => {
           const status = current.layerStatus?.[entry.id]
@@ -256,7 +256,7 @@ export function TeardownPage({ state, reload, toast, focus, go }) {
             `缺口类型：${current.structureModel.gapType} · 给出去的物：${current.structureModel.offer}`),
         ) : null,
       ),
-    ) : null,
+    ) : h(Card, null, h(Empty, null, '正在读这条拆解的草稿…'))) : null,
     splitOpen && current ? h(SplitDialog, {
       accountId,
       teardownId: current.id,

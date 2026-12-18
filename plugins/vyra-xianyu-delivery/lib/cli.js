@@ -6,7 +6,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { rmSync, statSync, readFileSync } from 'node:fs'
+import { rmSync, statSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -46,17 +46,32 @@ function hasCookies() {
  * 以前冷却只存在于本进程内存里：插件一重启就归零，于是重启后第一轮轮询
  * 立刻又拉一次浏览器；而 worker 那边的 15 分钟文件冷却还在，两边判断不一致，
  * 表现为「面板说能刷、实际一直报冷却中」。
- * 现在两边读同一份 refresh-state.json。
+ *
+ * 而且必须看**全部**冷却文件：worker 已按账号拆成 refresh-state.<unb>.json，
+ * 只读全局那份会让两边再次各说各话（扫码登录后第一次续期必踩）。
  */
-function refreshCooldownLeft() {
+function refreshStateFiles() {
   try {
-    const state = JSON.parse(readFileSync(REFRESH_STATE_PATH, 'utf8'))
-    const failedAt = Number(state?.failedAt || 0) * 1000
-    if (!failedAt) return 0
-    return Math.max(0, failedAt + REFRESH_COOLDOWN_MS - Date.now())
+    return readdirSync(CLI_HOME)
+      .filter((name) => /^refresh-state(\..+)?\.json$/.test(name))
+      .map((name) => join(CLI_HOME, name))
   } catch {
-    return 0
+    return [REFRESH_STATE_PATH]
   }
+}
+
+function refreshCooldownLeft() {
+  let left = 0
+  for (const file of refreshStateFiles()) {
+    try {
+      const state = JSON.parse(readFileSync(file, 'utf8'))
+      const failedAt = Number(state?.failedAt || 0) * 1000
+      if (failedAt) left = Math.max(left, failedAt + REFRESH_COOLDOWN_MS - Date.now())
+    } catch {
+      // 读不到 / 格式坏：当作没有冷却
+    }
+  }
+  return Math.max(0, left)
 }
 
 export function createCli({
@@ -128,6 +143,11 @@ export function createCli({
           // 退出登录会删掉 cookies.json；若不禁用，Session.load() 会从本机浏览器
           // 自动导入登录态，退出等于没退出。扫码登录走独立的 login-qr，不受影响。
           GOOFISH_NO_CHROME_BOOTSTRAP: '1',
+          // goofish-cli 把 channel="chrome" 写死在 browser.py 里，没有环境变量开关。
+          // 本机没装 Chrome → 扫码和续期都起不来 → _m_h5_tk 一到期登录态就永久失效。
+          // worker.py 启动时会把这个值套进 launch_persistent_context。
+          // 要换浏览器就改这里（msedge / chrome）。
+          GOOFISH_BROWSER_CHANNEL: process.env.GOOFISH_BROWSER_CHANNEL || 'msedge',
         },
       })
       const text = String(stdout).trim()
@@ -188,18 +208,19 @@ export function createCli({
     // 登录态续期：有 headful 选项，失败时由调用方决定是否回退。
     refresh: (headful = false) => run('refresh', { headful }),
     /**
-     * 静默续期：成功返回 true，失败**不抛错**。
+     * 静默保活：只打一次 loginuser.get，让 `_m_h5_tk` 轮换落盘。
      *
-     * 给「保活 tick」用——没人盯着的时候失败不该变成一条错误日志炸弹，
-     * 也不该把面板推进「登录已过期」。真正打不动了留给 status() 去报。
+     * 这才是「保活」该做的事。以前保活 tick 调的是 renewSession()，那条路会
+     * 启动 Playwright（每次一个临时 profile、一次首页 + /bought 访问），
+     * 一天约 180 次；而 worker 里真正轻量的 keepalive 命令从来没被包出来。
+     *
+     * 令牌层过期时这里重试一次：第一次失败顺手把轮换后的 _m_h5_tk 落了盘，
+     * 第二次就能成。session 层失效（cookie2 被作废）这里救不了，如实返回。
      */
-    async renewSession(reason = 'keepalive') {
-      try {
-        await renew(reason)
-        return true
-      } catch {
-        return false
-      }
+    async keepalive() {
+      const first = await run('keepalive', {})
+      if (first?.ok || first?.skipped !== 'token') return first
+      return run('keepalive', {})
     },
     /** 上一次续期的结论：{ at, ok, reason }。面板排障要看。 */
     lastRefreshState: () => ({ ...lastRefresh, cooldownMs: cooldownLeft() }),
@@ -222,6 +243,8 @@ export function createCli({
     itemSkuUpdate: (itemId, updates) => run('item-sku-update', { itemId: String(itemId || ''), updates }),
     // 这个商品能不能在网页端改（线索宝贝/服务类目会被平台拒绝）
     itemStatus: (itemId) => run('item-status', { itemId: String(itemId || '') }),
+    // 下架 = 平台 batch.offline，商品还在、能重新上架；delete 才是真的删掉。
+    itemOffline: (itemId) => run('item-offline', { itemId: String(itemId || '') }),
     itemDelete: (itemId) => run('item-delete', { itemId: String(itemId || '') }),
     itemPolish: (itemId) => run('item-polish', { itemId: String(itemId || '') }),
     mediaUpload: (path) => run('media-upload', { path: String(path || '') }),
@@ -236,10 +259,14 @@ export function createCli({
       refreshSuspended = Boolean(active)
       if (!active) return
       // 刷新失败留下的冷却文件也顺带清掉，否则登录后第一次续期会被判成冷却中。
-      try {
-        rmSync(REFRESH_STATE_PATH, { force: true })
-      } catch {
-        // 清不掉不影响登录
+      // 必须连**按账号**的那些一起清：worker 侧读的是 refresh-state.<unb>.json，
+      // 只删全局那份的话，刚扫码完照样回「冷却中」（2026-12-03 的老现场）。
+      for (const file of refreshStateFiles()) {
+        try {
+          rmSync(file, { force: true })
+        } catch {
+          // 清不掉不影响登录
+        }
       }
       refreshBlockedUntil = 0
     },

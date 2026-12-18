@@ -93,10 +93,11 @@ switch ($Kind) {
   }
   'reveal' {
     if (-not (Test-Path -LiteralPath $Path)) { throw "路径不存在：$Path" }
+    $full = (Convert-Path -LiteralPath $Path)
     if (Test-Path -LiteralPath $Path -PathType Container) {
-      Start-Process -FilePath 'explorer.exe' -ArgumentList @((Convert-Path -LiteralPath $Path))
+      Start-Process -FilePath 'explorer.exe' -ArgumentList @(('"' + $full + '"'))
     } else {
-      Start-Process -FilePath 'explorer.exe' -ArgumentList @(('/select,' + (Convert-Path -LiteralPath $Path)))
+      Start-Process -FilePath 'explorer.exe' -ArgumentList @(('/select,"' + $full + '"'))
     }
   }
   'open' {

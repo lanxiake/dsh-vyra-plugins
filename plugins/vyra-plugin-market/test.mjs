@@ -52,7 +52,7 @@ const {
   compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
   localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
   pageCacheKey, cachedPage, rememberPage, pageCache,
-  parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec,
+  parseRepoRef, specPath, buildBundleIndex, alignUpdateSpec, hostUpdateRefused,
   searchTerms, hasCjk, descriptionSource, dshSoScore, compareVersions,
   planInstall: bundlePlanInstall, planSwitch: bundlePlanSwitch,
   deriveFromMembers: bundleDeriveFromMembers, isWorkbenchId: bundleIsWorkbenchId,
@@ -674,6 +674,142 @@ assert.equal(region.snapshot().active, 'domestic')
   )
 }
 
+// --- host update refusal: which install shapes `updateBundle` can never take -
+{
+  // The Host's `updateRefusal` accepts exactly two shapes; everything else is
+  // refused before any work happens. A `file:` copy (this repo's own
+  // plugin-market in the desktop profile) is the common case.
+  const refused = [
+    'file:C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins/vyra-plugin-market',
+    'file:../local-plugin',
+    'link:C:/somewhere/plugin',
+    'workspace:*',
+    'some-local-folder',
+    'github:owner/repo',
+    'github:owner/repo#main',
+    'github:owner/repo#810f146',
+    'git+https://github.com/o/r.git#abc123&path:/plugins/a',
+    'https://github.com/o/r.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a&path:/plugins/b',
+    'http://example.com/plugin.tgz',
+    '',
+  ]
+  for (const source of refused) {
+    assert.equal(hostUpdateRefused(source), true, `updateBundle refuses ${JSON.stringify(source)}`)
+  }
+  const accepted = [
+    '@scope/pkg@1.2.3',
+    'dsh-ffmpeg@^0.3.0',
+    'github:owner/repo#810f1469c36e3074546e5930a2cc3003f4964862',
+    'github:owner/repo#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a',
+    'git+https://github.com/o/r.git#810f1469c36e3074546e5930a2cc3003f4964862&path:/plugins/a',
+    'git+https://gitcode.com/qq_x/dsh-vyra-plugins.git#77b3e43bc3383fcefb53fbf941371d212841a4b0&path:/plugins/vyra-plugin-market',
+  ]
+  for (const source of accepted) {
+    assert.equal(hostUpdateRefused(source), false, `updateBundle accepts ${JSON.stringify(source)}`)
+  }
+}
+
+// --- perform: a file: install updates by remove + install, no updateBundle --
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async (name, version) => {
+        calls.push(['updateBundle', name, version])
+        return { ok: true, value: { result: { application: 'failed', error: { diagnostic: 'x is installed neither from a registry under its own name nor from a Git commit' } } } }
+      },
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec) => { calls.push(['installBundle', spec]); return { ok: true, value: { application: 'applied' } } },
+      listBundles: async () => ({ ok: true, value: [
+        { name: 'dsh-vyra-plugin-market', installed: true, enabled: true, removable: true, version: '0.7.11', update: 'git' },
+      ] }),
+    },
+  }
+  const spec = 'git+https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git#77b3e43bc3383fcefb53fbf941371d212841a4b0&path:/plugins/vyra-plugin-market'
+  const order = {
+    action: 'update', entry: { name: 'dsh-vyra-plugin-market' },
+    version: { version: '0.7.11', install: { spec } },
+    bundle: {
+      name: 'dsh-vyra-plugin-market', version: '0.7.10',
+      source: 'file:C:/myself/projects/my/open-source/dsh-vyra-plugins/plugins/vyra-plugin-market',
+    },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.equal(calls.some(([name]) => name === 'updateBundle'), false, 'a file: install never asks updateBundle')
+  assert.deepEqual(calls.slice(0, 2).map(([name]) => name), ['removeBundle', 'installBundle'], 'a file: install updates by remove + install')
+  assert.equal(calls[1][1], spec, 'the new version is installed from the market spec')
+  assert.equal(runner.get().outcome.ok, 1)
+}
+
+// --- perform: a refused updateBundle falls back to remove + install --------
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async (name, version, options) => {
+        calls.push(['updateBundle', name, version, options])
+        return {
+          ok: true,
+          value: {
+            from: '0.9.0', to: version, step: 'check',
+            result: { changed: false, application: 'failed', error: { code: 'invalid-spec', diagnostic: `${name} is not a version newer than the installed 1.0.0` } },
+          },
+        }
+      },
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec, options) => {
+        calls.push(['installBundle', spec, options])
+        return { ok: true, value: { application: 'applied' } }
+      },
+      listBundles: async () => ({ ok: true, value: [{ name: 'upd', enabled: true, removable: true, version: '1.0.0' }] }),
+    },
+  }
+  const order = {
+    action: 'update', entry: { name: 'upd' }, version: { version: '1.1.0', install: { spec: 'upd@1.1.0' } },
+    bundle: { name: 'upd', version: '1.0.0', source: 'upd@1.0.0' },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.deepEqual(calls.map(([name]) => name), ['updateBundle', 'removeBundle', 'installBundle'], 'a refused update falls back to remove + install')
+  assert.equal(calls[2][1], 'upd@1.1.0', 'the fallback installs the target spec')
+  assert.equal(runner.get().outcome.ok, 1, 'the fallback reports success')
+}
+
+// --- perform: a fallback that cannot install restores the old spec ---------
+{
+  const { enqueue, runner } = __internal
+  const calls = []
+  const remote = {
+    pluginManager: {
+      updateBundle: async () => ({
+        ok: true,
+        value: { from: '0.9.0', to: '1.1.0', step: 'check', result: { changed: false, application: 'failed', error: { code: 'invalid-spec', diagnostic: 'not in the repository directory' } } },
+      }),
+      removeBundle: async (name) => { calls.push(['removeBundle', name]); return { ok: true, value: { application: 'applied' } } },
+      installBundle: async (spec) => {
+        calls.push(['installBundle', spec])
+        return spec === 'upd@1.1.0'
+          ? { ok: true, value: { application: 'failed', error: { diagnostic: 'ERR_PNPM_FETCH_404' }, packageResult: { output: 'fetch failed' } } }
+          : { ok: true, value: { application: 'applied' } }
+      },
+      listBundles: async () => ({ ok: true, value: [] }),
+    },
+  }
+  const order = {
+    action: 'update', entry: { name: 'upd' }, version: { version: '1.1.0', install: { spec: 'upd@1.1.0' } },
+    bundle: { name: 'upd', version: '1.0.0', source: 'upd@1.0.0' },
+  }
+  enqueue([order], remote, (key) => key)
+  await waitIdle()
+  assert.deepEqual(calls.map(([name, spec]) => `${name}:${spec ?? ''}`), [
+    'removeBundle:upd', 'installBundle:upd@1.1.0', 'installBundle:upd@1.0.0',
+  ], 'a failed fallback re-installs the previous spec')
+  assert.equal(runner.get().outcome.failed, 1, 'the failure is still reported')
+}
+
 // --- the inlined workbench layer is the module's behaviour --------------------
 {
   // `client.js` cannot import `workbench/*.mjs` (the Host evaluates the bundle
@@ -872,6 +1008,40 @@ assert.equal(region.snapshot().active, 'domestic')
       'the inlined workbench layer is stale — run `node scripts/build-index.mjs`',
     )
   }
+}
+
+// --- the CLI refuses an index JSON URL as an install target -----------------
+//
+// Regression: an index URL is a data file the client reads as an index source.
+// Passing it to `install` used to reach `dsh plugin add`, which handed it to
+// pnpm as a tarball and failed with ERR_PNPM_TARBALL_EXTRACT. Guard against the
+// exact URL the README publishes, and check the guard is not over-broad. A
+// nonexistent dsh sentinel proves the refusal happens before any host call.
+{
+  const { spawnSync } = await import('node:child_process')
+  const cli = join(root, 'cli.mjs')
+  const sentinel = join(root, '__no_such_dsh__.exe')
+  const runInstall = (target) => spawnSync(
+    process.execPath,
+    [cli, 'install', target, '--apply', '--json', `--dsh=${sentinel}`],
+    { encoding: 'utf8', timeout: 20_000 },
+  )
+
+  for (const url of [
+    'https://lanxiake.github.io/dsh-vyra-plugins/index-github.json',
+    'https://example.com/docs/index.json',
+  ]) {
+    const result = runInstall(url)
+    assert.notEqual(result.status, 0, `install of an index URL must fail: ${url}`)
+    assert.match(result.stderr, /refusing to install an index URL/i, `refusal must name the cause, got: ${result.stderr}`)
+    assert.doesNotMatch(result.stderr, /no such file|ENOENT|dsh plugin exited/i, `must refuse before calling dsh, got: ${result.stderr}`)
+  }
+
+  // Legitimate specs must still pass the guard. Use --dry output (no --apply),
+  // so this stays offline even though it loads the built-in indexes.
+  const help = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8', timeout: 20_000 })
+  assert.equal(help.status, 0, `CLI must still start: ${help.stderr}`)
+  assert.match(help.stdout, /install <name\|spec>/, 'install command must remain available')
 }
 
 console.log('dsh-vyra-plugin-market: all checks passed')

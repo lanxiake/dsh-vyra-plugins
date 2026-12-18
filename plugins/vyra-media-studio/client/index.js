@@ -44,9 +44,9 @@ export function apply(ctx) {
   // service; `ctx[name]` is the fallback for a context that exposes it directly.
   //
   // It is read here rather than inside the component because the service exists
-  // at activation, while the component may mount later. A missing service is not
-  // an error: the panel then inherits the page's session, which is what it did
-  // before this existed.
+  // at activation, while the component may mount later. If the service is
+  // missing the panel shows an explicit error instead of borrowing the page's
+  // conversation.
   const sessions = (() => {
     try {
       if (typeof ctx.get === 'function') {
@@ -104,4 +104,4 @@ export function apply(ctx) {
 }
 
 /** The services this client half requires from the host. */
-export const inject = ['slots']
+export const inject = ['slots', 'sessions']

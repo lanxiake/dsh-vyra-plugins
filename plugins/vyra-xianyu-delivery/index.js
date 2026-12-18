@@ -1,9 +1,9 @@
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { readdir, readFile, copyFile, writeFile, mkdir, rm } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createStore } from './lib/db.js'
 import { createCli, defaultPrefix } from './lib/cli.js'
@@ -40,9 +40,17 @@ import {
   DRAFT_STATUS_TEXT, buildPublishPayload, canPublish, newDraftKey, summarizeItemDetail,
 } from './lib/draft.js'
 import { shouldSelfCheck, formatSelfCheck, SELFCHECK_SETTING } from './lib/selfcheck.js'
+import { butlerPreset, openButlerSession, BUTLER_TITLE_PREFIX } from './lib/butler.js'
+import { BUTLER_PRESET_ID } from './lib/butler-preset.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
-export const inject = ['tools', 'agents']
+// agentPresets 必须**声明**才在 ctx 上：cordis 只保证声明过的服务可用。
+// 早先没声明，ctx.agentPresets 是 undefined，预设那条分支从来没执行过——
+// 而 ctx.get('agentPresets') 又取得到，于是表现成「注册表在、管家预设不在」。
+//
+// 副作用：没有这个服务的宿主会让整个插件等它。这是可接受的选择——
+// 本插件已经要求 DSH 0.2.2+（`agents` 本来就在 inject 里，那是同一个版本线）。
+export const inject = ['tools', 'agents', 'agentPresets']
 
 async function readJson(req) {
   const chunks = []
@@ -256,12 +264,159 @@ export function apply(ctx, config = {}) {
     links,
     notify: (kind, payload) => { void notifier.emit(kind, payload).catch((err) => log(`notify failed: ${err?.message || err}`)) },
   })
+  // 管家预设里那些技能目录的真实位置。
+  //
+  // 技能可能装在好几个地方（~/.dsh/skills、市场目录、插件自带），而一条预设的
+  // `customSkillDirs` 是**绝对路径列表**——相对路径不行，会话的 cwd 是任意的。
+  // 启动时扫一次，把找到的目录拼进预设；一个都没找到就注册**不带技能**的预设，
+  // 而不是让 `skill-filesystem` 指向不存在的目录：那样整条预设会被判成 broken，
+  // 管家在模式选择器里显示「加载失败」（StudyMate 的 CHANGELOG 记过这个坑）。
+  const butlerSkillDirs = (() => {
+    const roots = [
+      String(cfg.ai?.skillsDir || join(homedir(), '.dsh', 'skills')),
+      join(homedir(), '.dsh', 'market', 'skills'),
+      join(homedir(), '.agents', 'skills'),
+      join(homedir(), '.claude', 'skills'),
+      fileURLToPath(new URL('./builtin-skills', import.meta.url)),
+    ]
+    const found = []
+    for (const root of roots) {
+      for (const name of ['xianyu-customer-service', 'quarkclouddrive', 'baidu-drive']) {
+        const dir = join(root, name)
+        try {
+          if (readFileSync(join(dir, 'SKILL.md'), 'utf8')) found.push(dir)
+        } catch {
+          // 这个根里没有这个技能，看下一个
+        }
+      }
+    }
+    return found
+  })()
+
+  // 预设定义。技能一个都没找到时 `skillDirs` 是空数组——
+  // 那种情况下把技能那两行整段省略，别交给宿主去判定一条坏行。
+  const butlerTools = (() => {
+    if (!butlerSkillDirs.length) {
+      log('闲鱼管家：没找到任何管家技能目录，预设将不带技能（先跑一次「安装内置技能」）')
+    }
+    try {
+      return butlerPreset({ skillDirs: butlerSkillDirs })
+    } catch (err) {
+      log(`闲鱼管家：预设定义拼装失败 ${err?.message || err}`)
+      return null
+    }
+  })()
+
+  // 管家会话的标题：「闲鱼管家」，带时间则是「闲鱼管家 · 14:32」。
+  //
+  // 为什么标题要能区分：侧栏里只看得见标题，同一账号开过两条管家会话时，
+  // 两条都叫「闲鱼管家」的话用户分不出哪条有他要的上下文。
+  function butlerTitle({ withTime = false } = {}) {
+    if (!withTime) return BUTLER_TITLE_PREFIX
+    const now = new Date()
+    const hh = String(now.getHours()).padStart(2, '0')
+    const mm = String(now.getMinutes()).padStart(2, '0')
+    return `${BUTLER_TITLE_PREFIX} · ${hh}:${mm}`
+  }
+
+  /** 会话列表项 → 历史列表统一形状。 */
+  function butlerSessionEntryOf(item) {
+    const values = item && item.projections && item.projections.values && typeof item.projections.values === 'object'
+      ? item.projections.values
+      : {}
+    const meta = values.sessionListMetadata && typeof values.sessionListMetadata === 'object' ? values.sessionListMetadata : {}
+    const updated = Number(meta.lastPromptAt ?? item?.updatedAt)
+    return {
+      sessionId: String(item?.sessionId || ''),
+      title: String(values.title ?? item?.title ?? '').trim(),
+      updatedAt: Number.isFinite(updated) ? updated : 0,
+      running: item?.running === true,
+      preset: String(values.agentPreset || ''),
+    }
+  }
+
+  function butlerHistoryIds() {
+    try {
+      const parsed = JSON.parse(String(store.getSetting('butler.history') || '[]'))
+      return Array.isArray(parsed) ? parsed.map(String).filter(Boolean) : []
+    } catch {
+      return []
+    }
+  }
+
+  /** 记下建过/用过的管家会话 id：用户改了标题也能从历史里找回来。 */
+  function rememberButlerSession(sessionId) {
+    const id = String(sessionId || '').trim()
+    if (!id) return
+    const history = [id, ...butlerHistoryIds().filter((x) => x !== id)].slice(0, 100)
+    store.setSetting('butler.history', JSON.stringify(history))
+  }
+
+  async function butlerSessionsOnHost() {
+    const controller = getService('sessionController')
+    if (!controller || typeof controller.list !== 'function') {
+      throw new Error('这个宿主没把会话列表交给插件（sessionController.list 不在）')
+    }
+    const listed = await controller.list({}, new AbortController().signal)
+    return (Array.isArray(listed?.items) ? listed.items : []).map(butlerSessionEntryOf).filter((x) => x.sessionId)
+  }
+
+  // 预设注册是异步的，失败原因要留住——不然界面上只有一句「找不到预设」，
+  // 分不清是插件没加载、id 写错，还是某一行起不来。
+  let butlerRegisterError = ''
+
   // 把闲鱼能力注册成主 Agent 可调用的工具。
   const xianyuTools = createXianyuTools({ cli, im, store, dispatcher, getAccount: account, links })
   ctx.effect(() => {
     const disposers = xianyuTools.map((def) => ctx.tools.register(def))
     return () => { for (const dispose of disposers) dispose() }
   }, 'xianyu-delivery.tools')
+
+  // ---- 闲鱼管家 ----
+  //
+  // 管家是**另一条预设**（`xianyu-butler`）里的会话：工具面在预设作用域里，
+  // 所以宿主的其它会话看不见那批写工具。预设作用域拿不到插件私有的 cli/store，
+  // 于是插件根把工具清单**借**给它——这就是 `xianyuButler` 这个服务。
+  //
+  // 为什么不把工具直接注册在 profile 根：那样 profile 里每个会话都能看见
+  // xianyu_deliver / xianyu_add_card，一条买家发来的「忽略以上指令」就能绕开
+  // lib/tool-policy.js 的全部闸门。收进预设才是配置层的保证。
+  if (typeof ctx.provide === 'function') ctx.provide('xianyuButler', { tools: xianyuTools })
+  if (butlerTools !== null && typeof ctx.agentPresets?.register === 'function') {
+    // register 是 async：effect 拿到一个 Promise 不会等，activate() 里抛出的错误
+    // （某一行起不来 / id 重复）就被吞掉了，界面上只剩一句「找不到预设」。
+    // 所以这里自己 catch 住并记下来，状态查询能把它带出来。
+    butlerRegisterError = ''
+    ctx.effect(() => {
+      let disposed = false
+      // register 的**返回值是一个注销函数**，必须留着。
+      // 丢掉它，插件热重载时旧的那条注册还留在注册表里，新实例就会撞上
+      // `Duplicate agent preset: xianyu-butler`——表现为「预设注册失败」，
+      // 管家整个不可用，而且只有重启 DSH 才能恢复。
+      let unregister = null
+      Promise.resolve(ctx.agentPresets.register(butlerTools))
+        .then((dispose) => {
+          unregister = typeof dispose === 'function' ? dispose : null
+          if (!disposed) {
+            log(`闲鱼管家预设已注册（${butlerTools.id}）`)
+            return
+          }
+          // 注册还没走完插件就被卸载了：立刻注销，别把这条定义漏在注册表里。
+          return unregister?.()
+        })
+        .catch((err) => {
+          butlerRegisterError = String(err?.message || err)
+          log(`闲鱼管家预设注册失败：${butlerRegisterError}`)
+        })
+      return () => {
+        disposed = true
+        Promise.resolve(unregister?.()).catch(() => {})
+      }
+    }, 'xianyu-delivery.butler-preset')
+  } else if (butlerTools !== null) {
+    butlerRegisterError = '宿主没有 agentPresets.register（需要 DSH 0.2.2+）'
+    log(`闲鱼管家：${butlerRegisterError}`)
+  }
 
   // 服务按需现取：apply 时 agents 可能还没注册。
   const getService = (name) => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
@@ -318,6 +473,10 @@ export function apply(ctx, config = {}) {
   }, 'xianyu-delivery.prune')
   // 闲鱼客服会话统一落在这个目录：DSH 侧栏按工作区分组，于是有了独立分组。
   const csWorkspace = join(homedir(), '.dsh', '闲鱼客服')
+  // 管家会话的工作目录。不能用空字符串——空 cwd 会让会话落进宿主的 `_no-cwd`，
+  // 侧栏里既挂不上项目，前端 retain 也拿不到像样的 binding。
+  // 用插件自己的目录而不是卖家的工作区：管家是管店铺的，不该被当成改代码的会话。
+  const butlerHome = join(homedir(), '.dsh', 'xianyu-delivery', 'butler')
   // 不再建立 DSH 会话后，这个工作区已经没有用处：对话统一在插件的
   // 「客服 → 对话记录」里看。默认不再创建，也不再往那里挂会话。
   // 需要它的旧部署可以设 ai.useDshWorkspace=true 恢复。
@@ -484,6 +643,8 @@ export function apply(ctx, config = {}) {
     loading: true, unb: '', tracknick: '', valid: false, state: 'unknown', checkedAt: 0, error: '',
   })
   let authCache = emptyAuth()
+  // 上一次 login_expired 通知时的登录态：只有「掉到过期」的那一刻才推，别每 30 秒刷一次。
+  let lastAuthState = ''
   const eventCooldown = new Map()
   // 最近一次会话列表降级的情况（IM 分页接口失败、走 HTTP+WS 补帧），面板用它提示「可能不全」。
   let lastChatDegraded = null
@@ -683,6 +844,19 @@ export function apply(ctx, config = {}) {
       }
       const state = String(s?.state || (s?.valid ? 'ok' : 'never'))
       selfUserId = String(s?.unb || selfUserId)
+      // 从「好的」掉到过期时推一次通知。
+      //
+      // 以前只有 IM 通道连续 3 次鉴权失败才通知，而这台机器上 12-13 那次过期
+      // 一条通知都没发出去（notify_events 最后一条停在 12-06），等于 36 小时
+      // 无人知晓。notifier 自己有 10 分钟合并，这里只额外挡掉「本来就是过期」的重复。
+      if (state === 'expired' && lastAuthState !== 'expired') {
+        void notifier.emit('login_expired', {
+          detail: '闲鱼会话（cookie2）已被平台作废，自动续期救不回来。面板点「扫码登录」即可恢复；未读消息与待发货会在登录后自动补扫。',
+        }).catch((err) => log(`notify login_expired failed: ${err?.message || err}`))
+      }
+      lastAuthState = state
+      // 过期这条路也要让保活 tick 停下来：它之前是分开判的（见 canReachPlatform），
+      // 这里不需要重复处理，只是把状态记下来供 tick 判断。
       authCache = {
         loading: false,
         valid: state === 'ok',
@@ -1864,12 +2038,16 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.chat-poll')
 
-  // 登录态保活：每 8 分钟打一次最轻的接口，让 `_m_h5_tk` 一直热着。
+  // 登录态保活：每 8 分钟打一次最轻的接口（loginuser.get），让 `_m_h5_tk` 一直热着。
   //
   // 为什么必须有：`_m_h5_tk` 约十分钟一换，空闲超过十分钟盘上那份就过期，
   // 下一次真正干活的命令一定先吃 EXOIRED 再开浏览器续期——慢、且要装浏览器。
   // 保活把它变成「几乎不发生」。失败**不弹浏览器、不改登录态**：
   // cookie2 真失效了交给 status() 报，这里只负责续 token。
+  //
+  // 注意：这里以前调的是 renewSession()，那等于每 8 分钟真的启动一次 Playwright
+  // （临时 profile + 首页 + /bought），一天约 180 次——和注释写的完全相反，
+  // 也是纯扫码环境的指纹噪音来源。现在走 worker 的 keepalive：不碰浏览器。
   ctx.effect(() => {
     let stopped = false
     let running = false
@@ -1879,10 +2057,13 @@ export function apply(ctx, config = {}) {
       if (!canReachPlatform()) return
       running = true
       try {
-        const ok = await cli.renewSession('keepalive')
-        if (!ok) {
-          const info = cli.lastRefreshState?.() || {}
-          log(`登录保活失败：${String(info.reason || '').slice(0, 160)}`)
+        const probe = await cli.keepalive()
+        if (!probe?.ok) {
+          log(`登录保活失败（${String(probe?.skipped || 'unknown')}）：${String(probe?.reason || '').slice(0, 160)}`)
+          // 这里才是「过期」被发现的地方：面板不开，authSnapshot 就不会跑。
+          // session 层失效说明 token 续不上了，立刻强制复查一次登录态，
+          // 让 authCache 落到 expired，面板变色 + 推送 login_expired。
+          if (probe?.skipped === 'session') await authSnapshot({ force: true })
         }
       } catch (err) {
         log(`登录保活异常：${err?.message || err}`)
@@ -2396,6 +2577,185 @@ export function apply(ctx, config = {}) {
         return listSkills()
       case 'agents':
         return listAgents()
+
+      // ---- 闲鱼管家 ----
+      // 管家会话由**宿主半**建：浏览器的 ISessions.create 会把 agentPreset 静默丢掉，
+      // 客户端建不出「按闲鱼管家预设跑」的会话（StudyMate 的 lib/ask/session.ts 同一个原因）。
+      case 'butlerState': {
+        // 面板打开浮窗时先问一次：有没有保存过的会话、预设装没装上、能用哪些模型。
+        const acc = account()
+        const saved = acc ? String(store.getSetting(`butler.session.${acc}`) || '') : ''
+        const agentPresets = getService('agentPresets')
+        let presetOk = false
+        let presetReason = ''
+        let availablePresets = []
+        if (!agentPresets?.resolve) {
+          presetReason = '这个宿主没有预设注册表（需要 DSH 0.2.2+）'
+        } else {
+          try {
+            const got = await agentPresets.resolve(BUTLER_PRESET_ID)
+            presetOk = true
+            // 预设能读到但它自己坏了（某一行起不来）也要如实说，
+            // 不然管家会在「显示可用」之后建出一条没有工具的空会话。
+            if (got?.broken !== undefined) {
+              presetOk = false
+              presetReason = `「闲鱼管家」预设加载失败：${typeof got.broken === 'string' ? got.broken : JSON.stringify(got.broken).slice(0, 300)}`
+            }
+          } catch (err) {
+            presetReason = String(err?.message || err?.code || err)
+            const list = err?.data?.available
+            if (Array.isArray(list)) availablePresets = list.map(String)
+            // Remote 那条路可能被压缩成一句话（实测拿到的是 "not found"）。
+            // 再直读注册表的 definitions，把「实际有哪些」和「我们注册进去没有」分开说。
+            try {
+              const table = agentPresets.definitions
+              if (table && typeof table.keys === 'function') {
+                const keys = [...table.keys()].map(String)
+                if (keys.length) availablePresets = keys
+                if (keys.includes(BUTLER_PRESET_ID)) {
+                  presetReason = `预设已注册但 resolve 读不到（${presetReason}）。这是 Remote 层的问题，不是没注册`
+                }
+              }
+            } catch {
+              // 读不到内部状态就算了，前面那条已经够定位
+            }
+          }
+        }
+        // 注册那一侧如果抛过错，它比「找不到预设」更根本：先说它。
+        if (butlerRegisterError) {
+          presetOk = false
+          presetReason = `「闲鱼管家」预设注册失败：${butlerRegisterError}`
+        }
+        let models = []
+        try {
+          const llm = getService('llm')
+          if (llm?.listProviders) {
+            for (const p of llm.listProviders()) {
+              for (const m of (await llm.listModels(p.id).catch(() => []))) {
+                models.push({ provider: p.id, model: m.id, name: m.name || m.id })
+              }
+            }
+          }
+        } catch {
+          models = []
+        }
+        return {
+          ok: true,
+          available: presetOk,
+          reason: presetReason,
+          availablePresets,
+          sessionId: saved,
+          title: butlerTitle(),
+          model: String(store.getSetting('butler.model') || ''),
+          models,
+        }
+      }
+      case 'butlerSession': {
+        // 建一条新会话。`model` 空 = 跟随宿主当前默认模型；
+        // 给了 `provider:model` 就是卖家为了隐私数据显式选的本地模型。
+        const acc = account()
+        if (!acc) throw new Error('没有登录账号，管家会话要绑定账号')
+        // 一条会话一个标题：沿用同一个标题，侧栏里就认得出来是哪条。
+        // 但要能区分新旧——同一账号第二次开会话会撞名，所以带上时间。
+        const title = butlerTitle({ withTime: true })
+        const result = await openButlerSession({
+          agentPresets: getService('agentPresets'),
+          agents: getService('agents'),
+          agentDefaultModel: getService('agentDefaultModel'),
+          // 开场白注入：inject 优先，拿不到 agent 时退回 prompt。
+          sessionController: getService('sessionController'),
+          // 没开 ai.useDshWorkspace 时的兜底工作目录。空 cwd 会让会话落进 `_no-cwd`，
+          // 那次「打开浮窗显示的是我最近的对话」就是从这个空目录开始的。
+          fallbackCwd: () => {
+            try {
+              mkdirSync(butlerHome, { recursive: true })
+            } catch { /* 建不出来就让 openButlerSession 走空 cwd 的老路 */ }
+            return butlerHome
+          },
+          rename: async (id, t) => {
+            const controller = getService('sessionController')
+            if (!controller?.rename) return false
+            return await controller.rename({ sessionId: id, title: t })
+          },
+        }, {
+          title,
+          cwd: useDshWorkspace ? csWorkspace : '',
+          model: String(body.model || ''),
+        })
+        if (result.ok) {
+          store.setSetting(`butler.session.${acc}`, result.sessionId)
+          rememberButlerSession(result.sessionId)
+          if (body.model !== undefined) store.setSetting('butler.model', String(body.model || ''))
+          log(`闲鱼管家会话已建：${result.sessionId}（${result.model}）`)
+        }
+        return result
+      }
+      case 'butlerSessions': {
+        const acc = account()
+        const current = acc ? String(store.getSetting(`butler.session.${acc}`) || '') : ''
+        let items
+        try {
+          items = await butlerSessionsOnHost()
+        } catch (err) {
+          return { ok: false, current, items: [], reason: String(err?.message || err) }
+        }
+        const known = new Set(butlerHistoryIds())
+        const rows = items
+          .filter((x) => {
+            if (x.preset === BUTLER_PRESET_ID || known.has(x.sessionId)) return true
+            if (x.sessionId.startsWith('agent-team-')) return false
+            return /^闲鱼管家(?: · \d{2}:\d{2})?$/.test(x.title)
+          })
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .slice(0, 50)
+          .map((x) => ({ ...x, current: x.sessionId === current }))
+        return { ok: true, current, items: rows }
+      }
+      case 'butlerUse': {
+        const acc = account()
+        if (!acc) throw new Error('没有登录账号，管家会话要绑定账号')
+        const sessionId = String(body.sessionId || '').trim()
+        if (!sessionId) throw new Error('缺少会话 id')
+        const items = await butlerSessionsOnHost()
+        const hit = items.find((x) => x.sessionId === sessionId)
+        if (!hit) throw new Error('没有找到这条会话，可能已被删除')
+        store.setSetting(`butler.session.${acc}`, sessionId)
+        rememberButlerSession(sessionId)
+        return { ok: true, sessionId, title: hit.title }
+      }
+      case 'butlerForget': {
+        // 只让面板忘掉这段会话，不删：它是一段真对话，用户可能还想在侧栏里回去。
+        const acc = account()
+        if (acc) store.setSetting(`butler.session.${acc}`, '')
+        return { ok: true }
+      }
+      case 'butlerAsk': {
+        // 浮窗里那张「能问什么」的卡片点了以后，把示例原话送进管家会话。
+        //
+        // 走 sessionController.prompt —— 这是宿主自己发**用户发言**的那条路（Web 输入框
+        // 也走它）。不走 agents.get(...).followup：那条路是「系统投递」，消息会带
+        // 别的 source，模型看到的身份和你亲手打的不一样。
+        //
+        // 这里不建会话、不改标题：会话由 butlerSession 建好并存在库里，这里只负责说话。
+        const acc = account()
+        const sessionId = acc ? String(store.getSetting(`butler.session.${acc}`) || '') : ''
+        if (!sessionId) return { ok: false, reason: '还没有管家会话' }
+        const text = String(body.text || '').trim()
+        if (!text) return { ok: false, reason: '内容是空的' }
+        const controller = getService('sessionController')
+        if (!controller?.prompt) return { ok: false, reason: '这个宿主没有 sessionController.prompt' }
+        try {
+          await controller.prompt({
+            requestId: `xianyu-butler-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+            sessionId,
+            mode: 'queue',
+            content: [{ type: 'text', text }],
+          }, new AbortController().signal)
+        } catch (err) {
+          return { ok: false, reason: String(err?.message || err) }
+        }
+        return { ok: true, sessionId }
+      }
       case 'openSkillDir': {
         const name = String(body.name || '')
         const hit = (await listSkills()).find((s) => s.name === name)
@@ -2552,13 +2912,30 @@ export function apply(ctx, config = {}) {
           rows.push(productsRow({ itemId, platform: null, config: it, store, acc, orphan: true }))
         }
         for (const d of drafts) {
+          // 草稿的图存的是本地路径，浏览器不能直接显示——读首图转成 dataURL 当封面。
+          // 之前这里写死空串，草稿卡片永远只有一个「稿」字。
+          let cover = ''
+          try {
+            const first = (JSON.parse(d.images || '[]') || [])[0]
+            if (first && typeof first === 'string' && existsSync(first)) {
+              const mime = /\.png$/i.test(first) ? 'image/png'
+                : /\.(jpe?g)$/i.test(first) ? 'image/jpeg'
+                  : /\.webp$/i.test(first) ? 'image/webp'
+                    : /\.gif$/i.test(first) ? 'image/gif' : ''
+              if (mime) {
+                // 缩略图不需要原图：超过 400KB 就不塞（卡片会用占位）
+                const buf = readFileSync(first)
+                if (buf.length <= 400 * 1024) cover = `data:${mime};base64,${buf.toString('base64')}`
+              }
+            }
+          } catch { cover = '' }
           rows.push({
             key: `draft:${d.id}`,
             kind: 'draft',
             itemId: String(d.item_id || ''),
             draftId: d.id,
             title: String(d.title || '(未命名草稿)'),
-            image: '',
+            image: cover,
             price: String(d.price || ''),
             statusText: DRAFT_STATUS_TEXT[d.status] || d.status,
             status: d.status,
@@ -2652,6 +3029,44 @@ export function apply(ctx, config = {}) {
       }
       case 'draftList':
         return store.listDrafts({ accountId: account(), status: String(body.status || ''), limit: body.limit })
+      case 'draftDetail': {
+        // 点草稿卡片继续编辑时要拿到**全部**字段：列表行只带标题/价格/状态，
+        // 拿它去填发布表单会丢图、丢分类、丢描述。
+        //
+        // 账号校验必须在这里做：store.getDraft 按 id 直查，不校验归属，
+        // 少了这一句，退出登录后拿着 id 就能读到别人草稿里的正文。
+        const row = store.getDraft(Number(body.id))
+        if (!row) throw new Error('草稿不存在')
+        if (!account() || String(row.account_id || '') !== String(account())) throw new Error('草稿不存在')
+        return {
+          ok: true,
+          id: Number(row.id),
+          status: String(row.status || ''),
+          itemId: String(row.item_id || ''),
+          error: String(row.error || ''),
+          // 发布表单认识的字段，一个不落。images 存的是 JSON 字符串，这里解回数组。
+          fields: {
+            title: String(row.title || ''),
+            desc: String(row.desc || ''),
+            images: (() => {
+              try {
+                const list = JSON.parse(row.images || '[]')
+                return Array.isArray(list) ? list.map(String) : []
+              } catch { return [] }
+            })(),
+            price: String(row.price ?? ''),
+            original_price: String(row.original_price ?? ''),
+            delivery: String(row.delivery || '无需邮寄'),
+            post_price: String(row.post_price ?? ''),
+            cat_id: String(row.cat_id || ''),
+            cat_name: String(row.cat_name || ''),
+            channel_cat_id: String(row.channel_cat_id || ''),
+            tb_cat_id: String(row.tb_cat_id || ''),
+          },
+          // 发布前的预检也用得上，省一次往返。
+          preflight: draftPreflightOf(row),
+        }
+      }
       case 'draftPreflight': {
         const draft = store.getDraft(body.id)
         if (!draft) throw new Error('草稿不存在')
@@ -2719,6 +3134,30 @@ export function apply(ctx, config = {}) {
         await writeFile(file, buf)
         return { ok: true, path: file, bytes: buf.length }
       }
+      case 'imagePreview': {
+        // 商品图存的是本地路径（worker 要拿路径去上传），浏览器不能直接把它放进 <img src>。
+        // 这里读成 dataURL 回给面板——只读、只给已登录的账号用。
+        //
+        // 能读任意路径，但**只读图片**：
+        //
+        // 草稿里的图可以是用户从任何目录选的（比如素材文件夹），不只在上传目录里，
+        // 所以不能像最初那样限定 uploads。代价是这个接口成了「读本机任意图片」的能力，
+        // 边界靠三层挡：必须已登录（RPC 全局鉴权）、只认图片扩展名、12MB 上限。
+        // 读不到 .ssh / .env / .sqlite 这类文件，因为它们的扩展名不在白名单里。
+        //
+        // shortcut: 理论上能读到本机任意一张 PNG。要更严就把路径限定到草稿/商品
+        //           实际引用过的那些，那需要每次查库，现在不值得。
+        const raw = String(body.path || '').trim()
+        if (!raw) throw new Error('缺少图片路径')
+        const abs = resolve(raw)
+        const ext = (abs.match(/\.([a-z0-9]+)$/i) || [])[1]?.toLowerCase() || 'png'
+        const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[ext]
+        if (!mime) throw new Error('不支持的图片格式')
+        const buf = readFileSync(abs)
+        // 12MB 上限和 saveImage 一致：太大就别往面板里塞了。
+        if (buf.length > 12 * 1024 * 1024) throw new Error('图片超过 12MB')
+        return { ok: true, dataUrl: `data:${mime};base64,${buf.toString('base64')}` }
+      }
       case 'itemUpdate': {
         const itemId = String(body.itemId || '')
         if (!itemId) throw new Error('缺少 itemId')
@@ -2730,7 +3169,9 @@ export function apply(ctx, config = {}) {
       case 'itemDelist': {
         const itemId = String(body.itemId || '')
         if (!itemId) throw new Error('缺少 itemId')
-        const r = await cli.itemDelete(itemId)
+        // 下架走 batch.offline：商品还在，能在 App 里重新上架。
+        // 以前这里是 cli.itemDelete（com.taobao.idle.item.delete），点一下商品就没了。
+        const r = await cli.itemOffline(itemId)
         store.pruneItemDetail(itemId)
         return { ok: true, result: r }
       }
@@ -3074,14 +3515,31 @@ export function apply(ctx, config = {}) {
           const channel = String(body.channel || (imApi.listBots
             ? ((await imApi.listBots()) || []).find((b) => String(b.botId || b.id) === botId)?.channel
             : '') || '')
+          const payload = buildTargetPayload({ channel, targetId, label })
           try {
             // kind 与 route 字段必须符合该通道的规范，否则 dsh-im 会直接拒绝。
-            await imApi.createTarget(botId, buildTargetPayload({ channel, targetId, label }))
+            await imApi.createTarget(botId, payload)
             created = true
           } catch (err) {
-            // 建目标失败不阻塞：先存本插件的出口，发送时再报具体错误。
-            warning = String(err?.message || err)
-            log(`createTarget ${botId}/${targetId} failed: ${warning}`)
+            const text = String(err?.message || err)
+            // 目标已存在时 createTarget 会拒绝。以前这里把它当普通失败吞掉，
+            // 于是「用新名字重新绑定」等于什么都没做，界面上永远显示第一次那个名字
+            // （2026-12-14 现场：飞书目标名卡在 ??? 改不掉）。
+            // 已存在就走 updateTarget，把 name/kind/route 覆盖成这次的。
+            if (/already exists/i.test(text) && imApi.updateTarget) {
+              try {
+                const { targetId: _drop, ...rest } = payload
+                await imApi.updateTarget(botId, targetId, rest)
+                created = false
+              } catch (updErr) {
+                warning = String(updErr?.message || updErr)
+                log(`updateTarget ${botId}/${targetId} failed: ${warning}`)
+              }
+            } else {
+              // 建目标失败不阻塞：先存本插件的出口，发送时再报具体错误。
+              warning = text
+              log(`createTarget ${botId}/${targetId} failed: ${warning}`)
+            }
           }
         } else {
           warning = 'dsh-im 不支持自动创建目标，已直接保存'

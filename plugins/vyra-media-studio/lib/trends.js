@@ -78,15 +78,20 @@ function normalizeItem(raw, index) {
 export function createFeed(store, accountId) {
   /** Newest 期 first. */
   function rounds() {
-    return store
+    const all = store
       .rows('feeds')
       .filter((row) => row.accountId === accountId)
-      // `at` is ISO-8601, so string order is time order; the id breaks a tie
-      // between two rounds written in the same millisecond.
+    // `at` is ISO-8601, so string order is time order. Rounds written in the
+    // same millisecond have neither a reliable time order nor a meaningful id
+    // order (UUIDs are random), so their insertion order decides: the newest
+    // write is the one that arrived last.
+    return all
+      .map((row, index) => ({ row, index }))
       .sort((left, right) => {
-        const byTime = String(right.at).localeCompare(String(left.at))
-        return byTime !== 0 ? byTime : String(right.id).localeCompare(String(left.id))
+        const byTime = String(right.row.at).localeCompare(String(left.row.at))
+        return byTime !== 0 ? byTime : right.index - left.index
       })
+      .map(({ row }) => row)
   }
 
   /** Drop the 期 past {@link MAX_ROUNDS}, and any item past {@link MAX_FEED_ITEMS}. */
@@ -163,10 +168,28 @@ export function createFeed(store, accountId) {
 
     // Rule 2: a story already on the feed keeps the time it was first written
     // at, so a re-surfaced old article cannot jump the queue or read as new.
+    // Its visible words follow the newest write, so a better summary found
+    // later is the one the card shows — in every round that carries the item,
+    // not only the newest one.
     const seen = firstSeen()
     const at = store.now()
     for (const item of normalized) {
       item.timestamp = seen.get(item.stableKey) ?? Date.parse(at)
+    }
+    const updates = new Map(normalized.map((item) => [item.stableKey, item]))
+    for (const row of rounds()) {
+      if (!(row.items ?? []).some((item) => item.stableKey && seen.has(item.stableKey))) continue
+      const items = row.items.map((item) => {
+        const next = item.stableKey ? updates.get(item.stableKey) : undefined
+        if (!next) return item
+        return {
+          ...item,
+          title: next.title,
+          ...(next.summary !== undefined ? { summary: next.summary } : {}),
+          ...(next.source !== undefined ? { source: next.source } : {}),
+        }
+      })
+      await store.put('feeds', { ...row, items })
     }
 
     const round = {

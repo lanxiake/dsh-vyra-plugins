@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>闲鱼猎手 · 商机课题生命周期 · 原型</title>
+<!--
+  可点的假页面，没有后端，数据写死在 DATA 里。
+  对应设计：docs/superpowers/specs/2026-12-18-xianyu-hunter-lifecycle-design.md
+
+  要钉死的事：一个「商机课题」从立题到复盘的 7 个阶段，各自长什么样、回答什么问题、现有功能放在哪。
+  深链：?stage=intake|collect|filter|analyze|decide|plan|track&theme=light|dark&ai=on|off&modal=new
+        &drawer=item:0|kpi:dailyWant|seller:码上上架|list:age:0-7
+-->
+<style>
+:root{
+  --brand:#4d6bfe;--brand-soft:rgba(77,107,254,.10);
+  --bg:#f5f6f8;--l1:#fff;--l2:#f2f4f7;--b:#e6e8ec;--b2:#d3d7de;
+  --t1:#17181c;--t2:#5c6270;--t3:#8b91a0;
+  --ok:#12a150;--warn:#d97706;--err:#dc2626;--alt:#7c5cff;
+  --ok-soft:rgba(18,161,80,.10);--warn-soft:rgba(217,119,6,.12);--err-soft:rgba(220,38,38,.10);--alt-soft:rgba(124,92,255,.11);
+  --shadow:0 1px 2px rgba(16,20,32,.06);--shadow2:0 14px 40px rgba(16,20,32,.18);
+  --mono:ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+html[data-theme="dark"]{
+  --bg:#17181c;--l1:#1e2026;--l2:#262930;--b:#2f333c;--b2:#3d424e;
+  --t1:#eceef3;--t2:#a7adbb;--t3:#767d8c;
+  --ok:#3ecf7f;--warn:#f0a02e;--err:#f8625a;--alt:#a28bff;--brand:#7b93ff;--brand-soft:rgba(123,147,255,.14);
+  --shadow:0 1px 2px rgba(0,0,0,.5);--shadow2:0 14px 40px rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--t1);overflow:hidden;
+  font:13px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea,select{font:inherit;color:var(--t1);background:var(--l1);border:1px solid var(--b);border-radius:7px;padding:5px 8px}
+textarea{width:100%;resize:vertical}
+
+/* 布局 */
+.app{display:grid;grid-template-rows:48px minmax(0,1fr);height:100vh}
+.top{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--b);background:var(--l1)}
+.top .logo{font-weight:700;font-size:14px}
+.top .grow{flex:1}
+.top .st{font-size:12px;color:var(--t2);display:flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);display:inline-block}
+.body{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0}
+.side{border-right:1px solid var(--b);background:var(--l2);display:flex;flex-direction:column;min-height:0}
+.side .flt{display:flex;gap:4px;padding:10px 10px 6px}
+.side .flt button{border:1px solid var(--b);background:var(--l1);border-radius:999px;padding:2px 9px;font-size:11.5px;color:var(--t2)}
+.side .flt button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.tlist{flex:1;overflow:auto;padding:4px 8px 12px;display:flex;flex-direction:column;gap:3px}
+.titem{border:0;background:transparent;text-align:left;border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:3px}
+.titem:hover{background:var(--l1)}
+.titem.on{background:var(--l1);box-shadow:inset 0 0 0 1px var(--b)}
+.titem .nm{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titem .meta{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--t3)}
+.side .foot{padding:10px 14px;border-top:1px solid var(--b);font-size:11px;color:var(--t3)}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.thead{padding:14px 20px 0;background:var(--l1);border-bottom:1px solid var(--b)}
+.thead .need{font-size:16px;font-weight:650;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.thead .sub{margin-top:4px;font-size:12px;color:var(--t2);display:flex;gap:12px;flex-wrap:wrap}
+.stages{display:flex;gap:2px;margin-top:2px;padding-top:12px;overflow-x:auto;overflow-y:hidden}
+.stg{position:relative;border:0;background:transparent;padding:9px 12px 11px;font-size:13px;color:var(--t2);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.stg .n{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;border:1px solid var(--b2);color:var(--t3)}
+.stg.done .n{background:var(--ok);border-color:var(--ok);color:#fff}
+.stg.next .n{border-color:var(--brand);color:var(--brand)}
+.stg.next:before{content:"建议下一步";position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:9.5px;color:var(--brand);white-space:nowrap}
+.stg.on{color:var(--t1);font-weight:600}
+.stg.on:after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--brand)}
+.scroll{flex:1;overflow:auto;padding:16px 20px 100px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+
+/* 通用件 */
+.card{background:var(--l1);border:1px solid var(--b);border-radius:12px;box-shadow:var(--shadow)}
+.card-h{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--b)}
+.card-h h3{margin:0;font-size:13px;font-weight:650}
+.card-h .grow{flex:1}
+.card-b{padding:12px 14px}
+.q{font-size:11.5px;color:var(--t3);font-weight:400}
+.btn{display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:8px;border:1px solid var(--b);background:var(--l1);font-size:12.5px}
+.btn:hover{background:var(--l2)}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+.btn.sm{padding:2px 9px;font-size:11.5px}
+.btn.on{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
+.tag{display:inline-flex;align-items:center;gap:3px;padding:0 7px;border-radius:999px;font-size:11px;line-height:18px;background:var(--l2);color:var(--t2);white-space:nowrap}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}
+.tag.err{background:var(--err-soft);color:var(--err)}.tag.alt{background:var(--alt-soft);color:var(--alt)}
+.tag.brand{background:var(--brand-soft);color:var(--brand)}
+.grid{display:grid;gap:10px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}.g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kpi{border:1px solid var(--b);border-radius:10px;padding:10px 12px;background:var(--l1)}
+.kpi .k{font-size:11px;color:var(--t2)}
+.kpi .v{font-size:19px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:10.5px;color:var(--t3);margin-top:1px}
+.kpi .d.up{color:var(--ok)}.kpi .d.down{color:var(--err)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-weight:600;color:var(--t2);font-size:11.5px;padding:7px 8px;border-bottom:1px solid var(--b);white-space:nowrap}
+td{padding:7px 8px;border-bottom:1px solid var(--b);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--t3)}.small{font-size:11.5px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.note{font-size:12px;color:var(--t2);background:var(--l2);border-radius:8px;padding:8px 10px;line-height:1.7}
+.note.warn{background:var(--warn-soft);color:var(--warn)}
+.field{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;align-items:start;padding:6px 0}
+.field>label{font-size:12px;color:var(--t2);padding-top:5px}
+.chips{display:flex;gap:5px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--b);border-radius:999px;padding:1px 4px 1px 9px;font-size:12px;background:var(--l1)}
+.chip b{font-weight:400;color:var(--t3);cursor:pointer;padding:0 4px}
+.chip.add{border-style:dashed;color:var(--t3);padding:1px 9px}
+.bar{height:6px;border-radius:3px;background:var(--l2);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--brand);border-radius:3px}
+.hist{display:flex;align-items:flex-end;gap:6px;height:110px;padding-top:6px}
+.hist .col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+.hist .col i{display:block;width:100%;background:var(--brand);border-radius:4px 4px 0 0;opacity:.85}
+.hist .col span{font-size:10.5px;color:var(--t3);white-space:nowrap}
+.hist .col em{font-style:normal;font-size:10.5px;color:var(--t2)}
+.steps{display:flex;flex-direction:column;gap:10px}
+.step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:start}
+.step .ic{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;color:#fff;background:var(--b2)}
+.step.done .ic{background:var(--ok)}.step.run .ic{background:var(--brand)}
+.seg{display:inline-flex;border:1px solid var(--b);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--l1);padding:4px 12px;font-size:12px;color:var(--t2);border-right:1px solid var(--b)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.verdict{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.verdict button{border:1.5px solid var(--b);background:var(--l1);border-radius:12px;padding:12px;text-align:left}
+.verdict button b{display:block;font-size:15px;margin-bottom:3px}
+.verdict button.on.go{border-color:var(--ok);background:var(--ok-soft)}
+.verdict button.on.watch{border-color:var(--warn);background:var(--warn-soft)}
+.verdict button.on.drop{border-color:var(--err);background:var(--err-soft)}
+.plan{border:1px solid var(--b);border-radius:10px;padding:10px 12px;background:var(--l1);display:flex;flex-direction:column;gap:6px}
+.plan.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+.plan pre{margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:var(--t2);max-height:210px;overflow:auto}
+.seller{border:1px solid var(--b);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px}
+.seller .h{display:flex;align-items:center;gap:8px}
+.face{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:12px;flex:none}
+.diff.up{color:var(--ok)}.diff.down{color:var(--err)}
+
+/* 弹窗 / 浮窗 / 工具条 */
+.mask{position:fixed;inset:0;background:rgba(10,12,20,.42);display:grid;place-items:center;z-index:20}
+.modal{width:min(760px,94vw);max-height:90vh;overflow:auto;background:var(--l1);border-radius:14px;box-shadow:var(--shadow2)}
+.modal .mh{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--b)}
+.modal .mh h3{margin:0;font-size:14px;flex:1}
+.modal .mb{padding:14px 16px;display:flex;flex-direction:column;gap:12px}
+.modal .mf{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid var(--b)}
+.assist-btn{position:fixed;right:22px;bottom:22px;z-index:15;border:0;border-radius:999px;background:var(--brand);color:#fff;padding:10px 16px;font-weight:600;box-shadow:var(--shadow2)}
+.assist{position:fixed;right:22px;bottom:72px;width:360px;z-index:15;background:var(--l1);border:1px solid var(--b);border-radius:14px;box-shadow:var(--shadow2);display:flex;flex-direction:column}
+.assist .ah{padding:10px 12px;border-bottom:1px solid var(--b);display:flex;align-items:center;gap:6px;font-weight:600}
+.assist .ab{padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12.5px}
+.bubble{background:var(--l2);border-radius:10px;padding:8px 10px;line-height:1.65}
+.proto{position:fixed;left:12px;bottom:12px;z-index:30;display:flex;gap:6px;align-items:center;background:#111827;color:#e5e7eb;border-radius:10px;padding:6px 8px;font-size:11.5px;box-shadow:var(--shadow2)}
+.proto button{border:1px solid #374151;background:#1f2937;color:#e5e7eb;border-radius:6px;padding:2px 8px;font-size:11.5px}
+.proto button.on{background:#4d6bfe;border-color:#4d6bfe}
+.click{cursor:pointer}
+tr.click:hover td,.kpi.click:hover,.seller.click:hover{background:var(--brand-soft)}
+.kpi.click .k:after,.seller.click .h b:after{content:" ›";color:var(--t3)}
+.drawer-mask{position:fixed;inset:0;z-index:25;background:rgba(10,12,20,.25)}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,96vw);z-index:26;background:var(--l1);border-left:1px solid var(--b);box-shadow:var(--shadow2);display:flex;flex-direction:column}
+.drawer .dh{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--b)}
+.drawer .dh h3{margin:0;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer .db{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+.drawer h4{margin:0 0 6px;font-size:12px;color:var(--t2);font-weight:600}
+.kv{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.kv div{background:var(--l2);border-radius:8px;padding:6px 8px}
+.kv span{display:block;font-size:10.5px;color:var(--t3)}
+.kv b{font-size:14px;font-variant-numeric:tabular-nums}
+.sim{font-size:10.5px;color:var(--warn);border:1px dashed var(--warn);border-radius:4px;padding:0 4px;margin-left:4px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+/** 原型数据：一个完整走到「分析」阶段的课题 + 几个其他阶段的课题，数字前后自洽即可，不是真实采集结果 */
+const DATA = {
+  topics: [
+    { id: 't1', need: '微信小程序、APP、网站代发布', form: 'service', stage: 'analyze', done: ['intake','collect','filter'], score: 68, verdict: null, cadence: 'daily', days: 1 },
+    { id: 't2', need: '闲鱼自动发货', form: 'tool', stage: 'track', done: ['intake','collect','filter','analyze','decide','plan'], score: 74, verdict: 'go', cadence: 'daily', days: 21, migrated: true },
+    { id: 't3', need: '小红书下载', form: 'tool', stage: 'decide', done: ['intake','collect','filter','analyze'], score: 41, verdict: 'watch', cadence: 'every3d', days: 9, migrated: true },
+    { id: 't4', need: 'AI 短视频课程', form: 'resource', stage: 'track', done: ['intake','collect','filter','analyze','decide'], score: 23, verdict: 'drop', cadence: 'off', days: 14, migrated: true },
+  ],
+  intent: {
+    core: '代发布', coreSynonyms: ['代上架', '代上线', '代提交审核'],
+    objects: ['微信小程序', 'APP', '网站'], form: 'service',
+    mustHave: '标题体现「替别人发布 / 上架 / 上线」的服务',
+    alternatives: ['上架教程', '开发 + 上架一条龙', '上架资料模板'],
+    exclude: ['小程序源码', 'APP会员', '网站模板'],
+    buyer: '有成品但不会、或没资质上架的个人开发者与小商家',
+  },
+  ruleIntent: {
+    core: '代发布', coreSynonyms: [], objects: ['微信小程序', 'APP', '网站'], form: 'other',
+    mustHave: '标题同时出现「代发布」与任一服务对象', alternatives: [], exclude: [], buyer: '',
+  },
+  keywords: [
+    { word: '小程序代上架', role: 'core', on: true, reason: '卖家最常用的说法，覆盖微信小程序上架服务', ok: true, count: 30, supply: 2140 },
+    { word: '小程序代发布', role: 'core', on: true, reason: '用户原话里的说法，保留以免漏样本', ok: true, count: 30, supply: 860 },
+    { word: 'APP代上架', role: 'core', on: true, reason: '应用商店上架服务的通用叫法', ok: true, count: 30, supply: 1530 },
+    { word: '网站代部署', role: 'core', on: true, reason: '网站「发布」在闲鱼上多写作部署 / 上线', ok: true, count: 27, supply: 412 },
+    { word: 'APP软著代办', role: 'adjacent', on: true, reason: '上架前置资质，相邻需求，单独统计', ok: true, count: 30, supply: 3980 },
+  ],
+  ruleKeywords: [
+    { word: '微信小程序代发布', role: 'core', on: true, reason: '规则：共享后缀「代发布」补给前段', ok: true, count: 21, supply: 190 },
+    { word: 'APP代发布', role: 'core', on: true, reason: '规则：共享后缀「代发布」补给前段', ok: true, count: 30, supply: 640 },
+    { word: '网站代发布', role: 'core', on: true, reason: '规则：原始末段', ok: false, count: 0, supply: null, note: '没查到商品' },
+  ],
+  items: [
+    { t: '微信小程序代上架 个人/企业主体都可 审核不过不收费 类目咨询', p: 99, w: 312, s: '码上上架', kw: ['小程序代上架','小程序代发布'], c: 'direct', r: '小程序 + 代上架，替别人提审', pub: '2026-10-02', br: 5400, sold: '200+', mode: 'ai' },
+    { t: 'APP应用商店代上架 华为小米OPPO vivo 全渠道 资料齐当天提交', p: 299, w: 186, s: '安卓上架工作室', kw: ['APP代上架'], c: 'direct', r: 'APP + 代上架，多商店提交服务', pub: '2026-08-17', br: 3900, sold: '100+', mode: 'ai' },
+    { t: '安卓APP上架 软著加急 一条龙 包提交', p: 599, w: 133, s: '软著小管家', kw: ['APP代上架','APP软著代办'], c: 'direct', r: '上架服务，附带软著', pub: '2026-06-03', br: 4100, sold: '50+', mode: 'ai' },
+    { t: '小程序代发布 代提交审核 被拒免费改到过', p: 49, w: 97, s: '小周开发', kw: ['小程序代发布'], c: 'direct', r: '代提交审核，直接竞品', pub: '2026-12-01', br: 980, sold: '10+', mode: 'ai' },
+    { t: '网站上线部署 域名解析 服务器配置 代上线', p: 80, w: 64, s: '运维老王', kw: ['网站代部署'], c: 'direct', r: '网站 + 代上线', pub: '2026-11-12', br: 1500, sold: '20+', mode: 'ai' },
+    { t: '苹果 App Store 代上架 TestFlight 测试分发', p: 899, w: 58, s: 'iOS上架', kw: ['APP代上架'], c: 'direct', r: 'iOS 代上架', pub: '2025-12-20', br: 2600, sold: '30+', mode: 'ai' },
+    { t: '小程序审核被拒 代修改代提审 当天出结果', p: 39, w: 41, s: '码上上架', kw: ['小程序代上架'], c: 'direct', r: '代提审', pub: '2026-12-13', br: 420, sold: '—', mode: 'rule' },
+    { t: '网站代部署 宝塔面板 一键上线 远程协助', p: 30, w: 22, s: '小周开发', kw: ['网站代部署'], c: 'direct', r: '网站 + 代部署', pub: '2026-09-28', br: 610, sold: '5+', mode: 'ai' },
+    { t: '小程序上架全流程视频教程 从注册到过审', p: 9.9, w: 420, s: '程序员阿杰', kw: ['小程序代上架'], c: 'alternative', r: '教程，自己动手上架，替代形态', pub: '2025-11-08', br: 9800, sold: '—', mode: 'ai' },
+    { t: '小程序开发 + 上架一条龙 商城/预约/点餐', p: 1999, w: 76, s: '星河软件', kw: ['小程序代发布'], c: 'alternative', r: '开发为主、上架附带', pub: '2026-07-21', br: 3200, sold: '10+', mode: 'ai' },
+    { t: 'APP上架资料模板包 隐私政策 用户协议 截图规范', p: 5, w: 88, s: '文档铺子', kw: ['APP代上架'], c: 'alternative', r: '资料模板，替代形态', pub: '2026-03-14', br: 2100, sold: '—', mode: 'ai' },
+    { t: '微信小程序源码 商城 带后台 可二开', p: 19, w: 230, s: '源码超市', kw: ['小程序代发布'], c: 'irrelevant', r: '命中排除项：小程序源码', pub: '—', br: null, sold: '—', mode: 'rule' },
+    { t: 'XX APP 会员 VIP 年卡 直充', p: 15, w: 960, s: '会员小铺', kw: ['APP代上架'], c: 'irrelevant', r: '命中排除项：APP会员', pub: '—', br: null, sold: '—', mode: 'rule' },
+    { t: '企业官网 HTML 网站模板 响应式', p: 3, w: 51, s: '模板之家', kw: ['网站代部署'], c: 'irrelevant', r: '命中排除项：网站模板', pub: '—', br: null, sold: '—', mode: 'ai' },
+  ],
+  counts: { direct: 46, alternative: 31, irrelevant: 70, searched: 147 },
+  /** 卖家档案（详情接口里的卖家字段） */
+  sellers: {
+    码上上架: { stock: 38, soldTotal: 1260, good: 412, bad: 3, reg: '2021-04', type: '专营' },
+    安卓上架工作室: { stock: 64, soldTotal: 890, good: 301, bad: 5, reg: '2022-09', type: '专营' },
+    软著小管家: { stock: 412, soldTotal: 5320, good: 1880, bad: 21, reg: '2019-11', type: '铺货' },
+  },
+  /** 关键指标的口径与样本（分析页卡片可点开） */
+  kpis: {
+    wantTotal: { k: '想要合计（直接竞品）', v: '2,318', formula: '直接竞品 46 条的「N人想要」求和；解析不出想要数的不计入', cover: '46 / 46 条有想要数', filter: (x) => x.c === 'direct' },
+    dailyWant: { k: '日均想要中位数', v: '0.9', formula: '每条：想要 ÷ max(1, 今天 − 发布日期)，再取中位数；只算抓过详情的商品', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.pub !== '—' },
+    conv: { k: '想要转化率中位数', v: '4.6%', formula: '每条：想要 ÷ 浏览量（浏览量为 0 不参与），再取中位数', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.br },
+    sellers: { k: '去重卖家数', v: '29', formula: '直接竞品按卖家昵称去重', cover: '46 条商品 → 29 个卖家', filter: (x) => x.c === 'direct' },
+    top3: { k: '头部 3 家集中度', v: '48%', formula: '想要最多的 3 个卖家的想要之和 ÷ 想要合计', cover: '码上上架 22% · 安卓上架工作室 15% · 软著小管家 11%', filter: (x) => x.c === 'direct' && ['码上上架', '安卓上架工作室', '软著小管家'].includes(x.s) },
+    price: { k: '价格中位', v: '¥99', formula: '直接竞品价格的 P50（线性插值），同时给 P25 / P75', cover: '46 / 46 条有价格', filter: (x) => x.c === 'direct' },
+    newSellers: { k: '近 30 天新进场卖家', v: '6', formula: '卖家在本课题里最早的商品发布于 30 天内', cover: '依赖详情的发布时间', filter: (x) => x.c === 'direct' && x.pub >= '2026-11-18' },
+    newItems: { k: '近 30 天上架商品', v: '11 条', formula: '发布时间在 30 天内的直接竞品', cover: '详情覆盖 18 / 46 条', filter: (x) => x.c === 'direct' && x.pub >= '2026-11-18' },
+    wantDelta: { k: '单品想要增量', v: '—', formula: '同一商品相邻两次采集的想要数之差，取中位数', cover: '需要第 2 次采集', filter: () => false },
+    alt: { k: '替代形态', v: '31 条', formula: '判为替代形态的商品（教程、开发一条龙、模板等），不计入核心指标', cover: '31 条', filter: (x) => x.c === 'alternative' },
+  },
+};
+/** 给样本补上详情字段（原型里统一推算，真实数据来自详情接口） */
+DATA.items.forEach((x, i) => {
+  x.i = i
+  x.collect = x.br ? Math.round(x.w * 0.55) : null
+  x.desc = x.c === 'irrelevant' ? '' : `${x.t}\n\n■ 服务内容\n· 按你的资料代为提交，过程截图同步\n· 被拒按审核意见修改再提交\n【交付周期】资料齐当天处理\n【注意】特殊类目需要先私聊确认资质`
+})
+
+const FORM = { resource: '虚拟资料', tool: '工具软件', service: '代办服务', other: '其他' };
+const STAGES = [
+  ['intake', '立题'], ['collect', '采集'], ['filter', '筛选'], ['analyze', '分析'],
+  ['decide', '决策'], ['plan', '方案'], ['track', '跟踪'],
+];
+const VERDICT = { go: ['做', 'ok'], watch: ['观望', 'warn'], drop: ['放弃', 'err'] };
+const CADENCE = { daily: '每天复采', every3d: '每 3 天复采', off: '已停采' };
+const CLS = { direct: ['直接竞品', 'ok'], alternative: ['替代形态', 'alt'], irrelevant: ['无关', 'err'] };
+
+const qs = new URLSearchParams(location.search);
+/** 原型运行状态 */
+const S = {
+  topic: 't1',
+  stage: qs.get('stage') || 'analyze',
+  theme: qs.get('theme') || 'light',
+  ai: qs.get('ai') !== 'off',
+  modal: qs.get('modal') || null,
+  modalStep: 'input',
+  filter: 'all',
+  cls: 'direct',
+  verdict: null,
+  plan: 'A',
+  assist: false,
+  intentEditing: false,
+  /** 详情抽屉栈：[{type:'item'|'kpi'|'seller'|'list', v, title?}]，支持逐层下钻与返回 */
+  drawer: [],
+};
+
+/** HTML 转义 */
+const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+/** 当前课题 */
+const cur = () => DATA.topics.find((t) => t.id === S.topic)
+/** 卖家头像色 */
+const faceOf = (name) => `hsl(${[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 60% 50%)`
+
+/** 左栏：课题列表，带阶段、机会分、决策状态 */
+function renderSide() {
+  const list = DATA.topics.filter((t) => S.filter === 'all' || t.verdict === S.filter || (S.filter === 'none' && !t.verdict))
+  const flt = [['all', '全部'], ['none', '未决策'], ['go', '做'], ['watch', '观望'], ['drop', '放弃']]
+  return `<aside class="side">
+    <div class="flt">${flt.map(([k, l]) => `<button data-act="filter" data-v="${k}" class="${S.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="tlist">${list.map((t) => {
+      const stg = STAGES.find((s) => s[0] === t.stage)[1]
+      const v = t.verdict ? `<span class="tag ${VERDICT[t.verdict][1]}">${VERDICT[t.verdict][0]}</span>` : '<span class="tag">未决策</span>'
+      return `<button class="titem ${t.id === S.topic ? 'on' : ''}" data-act="topic" data-v="${t.id}">
+        <span class="nm">${esc(t.need)}</span>
+        <span class="meta">${v}<span>阶段：${stg}</span><span>机会分 ${t.score ?? '—'}</span></span>
+        <span class="meta"><span>${FORM[t.form]}</span><span>· ${CADENCE[t.cadence]}</span>${t.migrated ? '<span>· 由旧关键词迁移</span>' : ''}</span>
+      </button>`
+    }).join('')}</div>
+    <div class="foot">旧的关键词对象已自动迁移为单词课题，历史快照保留。</div>
+  </aside>`
+}
+
+/** 课题头 + 阶段导航（软引导：已完成打勾、建议下一步高亮、全部可点） */
+function renderHead() {
+  const t = cur()
+  const nextIdx = STAGES.findIndex((s) => !t.done.includes(s[0]))
+  const v = t.verdict ? `<span class="tag ${VERDICT[t.verdict][1]}">决策：${VERDICT[t.verdict][0]}</span>` : '<span class="tag">未决策</span>'
+  return `<div class="thead">
+    <div class="need">${esc(t.need)} <span class="tag brand">${FORM[t.form]}</span> ${v}</div>
+    <div class="sub"><span>机会分 <b>${t.score}</b>${t.days < 2 ? '（首轮，趋势待积累）' : ''}</span><span>已采 ${t.days} 天</span><span>${CADENCE[t.cadence]}</span><span>搜索词 5 个 · 直接竞品 ${DATA.counts.direct} 条</span></div>
+    <div class="stages">${STAGES.map(([k, l], i) => {
+      const cls = [t.done.includes(k) ? 'done' : '', i === nextIdx ? 'next' : '', S.stage === k ? 'on' : ''].join(' ')
+      return `<button class="stg ${cls}" data-act="stage" data-v="${k}"><span class="n">${t.done.includes(k) ? '✓' : i + 1}</span>${l}</button>`
+    }).join('')}</div>
+  </div>`
+}
+
+/** 意图卡：立题阶段与新建弹窗共用 */
+function intentCard(intent, editable) {
+  const chips = (arr, add) => `<div class="chips">${arr.map((x) => `<span class="chip">${esc(x)}${editable ? '<b>×</b>' : ''}</span>`).join('')}${editable ? `<span class="chip add">+ ${add}</span>` : ''}</div>`
+  const val = (v) => editable ? `<input value="${esc(v)}" style="width:100%">` : esc(v || '—')
+  return `<div>
+    <div class="field"><label>核心服务</label><div>${val(intent.core)}</div></div>
+    <div class="field"><label>同义说法</label>${chips(intent.coreSynonyms, '同义词')}</div>
+    <div class="field"><label>服务对象</label><div>${chips(intent.objects, '对象')}<div class="small muted" style="margin-top:4px">识别到三个对象共用后缀「${esc(intent.core)}」，已分配给每个对象</div></div></div>
+    <div class="field"><label>商品形态</label><div>${editable ? `<select>${Object.entries(FORM).map(([k, l]) => `<option ${k === intent.form ? 'selected' : ''}>${l}</option>`).join('')}</select>` : FORM[intent.form]} <span class="small muted">决定方案模板与合规检查</span></div></div>
+    <div class="field"><label>直接竞品标准</label><div>${val(intent.mustHave)}</div></div>
+    <div class="field"><label>替代形态</label>${chips(intent.alternatives, '替代形态')}</div>
+    <div class="field"><label>排除项</label>${chips(intent.exclude, '排除词')}</div>
+    <div class="field"><label>目标买家</label><div>${val(intent.buyer)}</div></div>
+  </div>`
+}
+
+/** 搜索词矩阵表：可改词、勾选、看预检 */
+function keywordTable(list, editable) {
+  return `<table><thead><tr><th style="width:28px"></th><th>搜索词</th><th>角色</th><th>理由</th><th>预检</th><th class="num">供给量</th></tr></thead><tbody>
+  ${list.map((k) => `<tr>
+    <td><input type="checkbox" ${k.on && k.ok ? 'checked' : ''} ${editable ? '' : 'disabled'}></td>
+    <td>${editable ? `<input value="${esc(k.word)}" style="width:150px">` : `<b>${esc(k.word)}</b>`}</td>
+    <td>${k.role === 'core' ? '<span class="tag brand">核心</span>' : '<span class="tag alt">相邻</span>'}</td>
+    <td class="small muted">${esc(k.reason)}</td>
+    <td>${k.ok ? `<span class="tag ok">有货 · ${k.count} 条</span>` : `<span class="tag err">${esc(k.note || '无货')}</span>`}</td>
+    <td class="num">${k.supply ?? '—'}</td></tr>`).join('')}
+  </tbody></table>`
+}
+
+/** 1 立题 */
+function stageIntake() {
+  const intent = S.ai ? DATA.intent : DATA.ruleIntent
+  return `
+  <div class="card"><div class="card-h"><h3>需求原话</h3><span class="q">永不改写，作为整个课题的判断依据</span></div>
+    <div class="card-b"><b style="font-size:15px">${esc(cur().need)}</b></div></div>
+  ${S.ai ? '' : '<div class="note warn">模型不可用：本课题意图由规则解析（按顿号拆段，末段的服务后缀「代发布」补给前段）。同义说法、排除项为空，建议手动补充后重新判定。</div>'}
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>结构化意图</h3><span class="q">AI 理解 → 你可以改</span><span class="grow"></span>
+      <button class="btn sm" data-act="editIntent">${S.intentEditing ? '保存（判定缓存将失效并重判）' : '编辑'}</button></div>
+      <div class="card-b">${intentCard(intent, S.intentEditing)}</div></div>
+    <div class="card"><div class="card-h"><h3>搜索词矩阵</h3><span class="q">最多 5 个 · 相邻需求单独统计</span></div>
+      <div class="card-b">${keywordTable(S.ai ? DATA.keywords : DATA.ruleKeywords, S.intentEditing)}
+      <div class="note" style="margin-top:10px">改词或改意图后点「保存」，会对新词重新预检，并按新意图重判全部样本。</div></div></div>
+  </div>`
+}
+
+/** 2 采集 */
+function stageCollect() {
+  const kwRows = DATA.keywords.map((k, i) => `<tr><td>${esc(k.word)}</td><td class="small muted">账号 ${['鱼A', '鱼B', '鱼C'][i % 3]}</td><td class="num">${k.count}</td><td class="num">${[11, 9, 14, 6, 0][i]}</td><td><span class="tag ok">完成 · ${[12, 9, 15, 11, 13][i]} 秒</span></td></tr>`).join('')
+  return `
+  <div class="card"><div class="card-h"><h3>本轮采集</h3><span class="q">搜索 → 判定 → 详情，三步分开跑</span><span class="grow"></span>
+    <button class="btn sm">立即复采<span class="sim">模拟</span></button></div>
+    <div class="card-b"><div class="steps">
+      <div class="step done"><span class="ic">✓</span><div><b>搜索</b> · 5 个词 × 30 条，3 个账号轮换，跨词去重后 147 条<div class="small muted">同账号两次请求随机间隔 8–15 秒</div></div><span class="small muted">1 分 08 秒</span></div>
+      <div class="step done"><span class="ic">✓</span><div><b>判定</b> · 按课题意图三分类：直接竞品 46 / 替代形态 31 / 无关 70<div class="small muted">AI 判 141 条，规则兜底 6 条（模型漏答）</div></div><span class="small muted">24 秒</span></div>
+      <div class="step run"><span class="ic">3</span><div><b>详情</b> · 首轮抓直接竞品想要数 Top 20：已抓 18 / 20，失败 2 条（超时）
+        <div class="bar" style="margin-top:6px"><i style="width:90%"></i></div>
+        <div class="small muted" style="margin-top:4px">拿到：发布时间、浏览量、想要、收藏、服务已售、卖家在售数、卖家累计卖出、好评差评</div></div><span class="small muted">2 分 41 秒</span></div>
+    </div></div></div>
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>各搜索词</h3></div><div class="card-b">
+      <table><thead><tr><th>搜索词</th><th>使用账号</th><th class="num">搜到</th><th class="num">直接竞品</th><th>状态</th></tr></thead><tbody>${kwRows}</tbody></table></div></div>
+    <div class="card"><div class="card-h"><h3>详情抓取策略</h3></div><div class="card-b" style="display:flex;flex-direction:column;gap:8px">
+      <div class="note"><b>首轮</b>：直接竞品按想要数取前 20 条（不足用替代形态补）。<br><b>之后每次复采</b>：只抓<b>新出现</b>的直接竞品，并复查想要数前 5 的商品，用来算单品想要增量。</div>
+      <div class="row"><span class="tag">详情覆盖率 18 / 46</span><span class="tag">依赖详情的指标会标注覆盖率</span></div>
+      <div class="note">命中风控（滑块、验证）的账号自动冷却 30 分钟，换下一个账号重试；全部账号冷却时本轮暂停，已拿到的数据照常入库。</div>
+    </div></div>
+  </div>`
+}
+
+/** 3 筛选 */
+function stageFilter() {
+  const list = DATA.items.filter((x) => x.c === S.cls)
+  const tabs = Object.entries(CLS).map(([k, [l]]) => `<button data-act="cls" data-v="${k}" class="${S.cls === k ? 'on' : ''}">${l} ${DATA.counts[k]}</button>`).join('')
+  return `
+  <div class="note">判定依据是整个课题的意图（核心服务「代发布」+ 三个服务对象 + 直接竞品标准 + 排除项），不是单个搜索词。替代形态单独统计，不混进核心指标。</div>
+  <div class="card"><div class="card-h"><div class="seg">${tabs}</div><span class="grow"></span><span class="q">显示 ${list.length} 条示例 · 点「改判」写入手动修正，重新采集不会冲掉</span></div>
+    <div class="card-b" style="padding:0"><table><thead><tr><th>标题</th><th class="num">价格</th><th class="num">想要</th><th>卖家</th><th>命中词</th><th>判定理由</th><th></th></tr></thead><tbody>
+    ${list.map((x) => `<tr class="click" data-act="open" data-type="item" data-v="${x.i}"><td style="max-width:360px">${esc(x.t)}</td><td class="num">¥${x.p}</td><td class="num">${x.w}</td><td class="small">${esc(x.s)}</td>
+      <td class="small muted">${x.kw.map(esc).join(' / ')}</td>
+      <td class="small">${esc(x.r)} <span class="tag ${x.mode === 'ai' ? 'brand' : ''}">${x.mode === 'ai' ? 'AI' : '规则'}</span></td>
+      <td><select class="small">${Object.entries(CLS).map(([k, [l]]) => `<option ${k === x.c ? 'selected' : ''}>${l}</option>`).join('')}</select></td></tr>`).join('')}
+    </tbody></table></div></div>`
+}
+
+/** 4 分析 */
+function stageAnalyze() {
+  const direct = DATA.items.filter((x) => x.c === 'direct')
+  const kpi = (key, d, cls = '') => {
+    const m = DATA.kpis[key]
+    return `<div class="kpi click" data-act="open" data-type="kpi" data-v="${key}" title="点开看口径和样本"><div class="k">${m.k}</div><div class="v">${m.v}</div><div class="d ${cls}">${d}</div></div>`
+  }
+  const listRow = (v, cells) => `<tr class="click" data-act="open" data-type="list" data-v="${esc(v)}">${cells}</tr>`
+  const hist = [['2025 Q4', 4], ['26 Q1', 3], ['26 Q2', 5], ['26 Q3', 9], ['26-10', 6], ['26-11', 8], ['26-12', 11]]
+  const maxH = Math.max(...hist.map((h) => h[1]))
+  const price = [['<30', 6], ['30–80', 11], ['80–150', 13], ['150–300', 9], ['300–600', 5], ['>600', 2]]
+  const maxP = Math.max(...price.map((h) => h[1]))
+  const sellers = [
+    { n: '码上上架', items: 2, share: 22, sold: '200+', good: '99%', stock: 38, type: '专营', how: '远程代操作', pitch: '「审核不过不收费」「类目咨询免费」', title: '对象 + 代上架 + 主体类型 + 承诺' },
+    { n: '安卓上架工作室', items: 3, share: 15, sold: '100+', good: '98%', stock: 64, type: '专营', how: '买家提供资料，卖家代提交', pitch: '「华为小米OPPO vivo 全渠道」「资料齐当天提交」', title: '对象 + 代上架 + 渠道列举 + 时效' },
+    { n: '软著小管家', items: 4, share: 11, sold: '50+', good: '100%', stock: 412, type: '铺货', how: '软著 + 上架打包', pitch: '「加急」「一条龙」', title: '前置资质 + 上架 + 一条龙' },
+  ]
+  return `
+  <div class="grid g5">
+    ${kpi('wantTotal', '46 条样本')}
+    ${kpi('dailyWant', '按发布时间折算 · 详情 18/46')}
+    ${kpi('conv', '想要 ÷ 浏览量')}
+    ${kpi('sellers', '46 条商品来自 29 个卖家')}
+    ${kpi('top3', '头部 3 家占全部想要的比例')}
+  </div>
+  <div class="grid g5">
+    ${kpi('price', 'P25 ¥39 · P75 ¥299')}
+    ${kpi('newSellers', '占卖家数 21%', 'up')}
+    ${kpi('newItems', '其中 7 条已有想要', 'up')}
+    ${kpi('wantDelta', '需要第 2 次采集')}
+    ${kpi('alt', '教程想要 420，显著高于代办')}
+  </div>
+  <div class="small muted" style="margin-top:-6px">所有数字卡片、表格行、柱子、卖家卡片都可以点开，看口径、覆盖率和背后的商品；商品再点开看完整详情。</div>
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>多少人想要 · 按上架时间分组</h3><span class="q">同样 45 个想要，一周内和一年内含义完全不同</span></div>
+      <div class="card-b"><table><thead><tr><th>上架时长</th><th class="num">商品</th><th class="num">想要中位</th><th class="num">日均想要中位</th></tr></thead><tbody>
+        ${listRow('age:0-7', '<td>7 天内</td><td class="num">3</td><td class="num">18</td><td class="num">3.1</td>')}
+        ${listRow('age:8-30', '<td>8–30 天</td><td class="num">8</td><td class="num">41</td><td class="num">2.2</td>')}
+        ${listRow('age:31-90', '<td>31–90 天</td><td class="num">4</td><td class="num">64</td><td class="num">1.0</td>')}
+        ${listRow('age:91-9999', '<td>90 天以上</td><td class="num">3</td><td class="num">133</td><td class="num">0.6</td>')}
+      </tbody></table><div class="note" style="margin-top:8px">近期上架的商品日均想要更高，说明需求还在，新卖家也能拿到想要。仅基于 18 条抓过详情的商品。</div></div></div>
+    <div class="card"><div class="card-h"><h3>涨还是跌 · 上架时间分布</h3><span class="q">近期上新越多 = 越多人进场</span></div>
+      <div class="card-b"><div class="hist">${hist.map(([l, n]) => `<div class="col"><em>${n}</em><i style="height:${(n / maxH) * 80}%"></i><span>${l}</span></div>`).join('')}</div>
+      <div class="note" style="margin-top:8px">课题级快照环比（卖家数、价格中位、想要合计）和单品想要增量，从第 2 次采集开始显示。</div></div></div>
+  </div>
+  <div class="card"><div class="card-h"><h3>他们怎么做 · 头部卖家</h3><span class="q">按想要占比排序 · 交付方式由 AI 从详情正文归类</span></div>
+    <div class="card-b grid g3">${sellers.map((s) => `<div class="seller click" data-act="open" data-type="seller" data-v="${esc(s.n)}">
+      <div class="h"><span class="face" style="background:${faceOf(s.n)}">${s.n[0]}</span><div><b>${s.n}</b><div class="small muted">${s.type}型 · 在售 ${s.stock} 件 · 本课题 ${s.items} 条</div></div><span class="grow" style="flex:1"></span><span class="tag brand">想要占 ${s.share}%</span></div>
+      <div class="small"><span class="muted">交付方式：</span>${s.how}</div>
+      <div class="small"><span class="muted">标题结构：</span>${s.title}</div>
+      <div class="small"><span class="muted">卖点原句：</span>${s.pitch}</div>
+      <div class="row"><span class="tag ok">已售 ${s.sold}</span><span class="tag">好评 ${s.good}</span></div></div>`).join('')}</div></div>
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>价格带</h3><span class="q">直接竞品 46 条</span></div>
+      <div class="card-b"><div class="hist">${price.map(([l, n]) => `<div class="col click" data-act="open" data-type="list" data-v="price:${l}"><em>${n}</em><i style="height:${(n / maxP) * 80}%"></i><span>¥${l}</span></div>`).join('')}</div>
+      <div class="note" style="margin-top:8px">小程序上架集中在 ¥39–99，APP 全渠道 ¥299–599，iOS ¥899 起，三个对象的价格层次很清楚。</div></div></div>
+    <div class="card"><div class="card-h"><h3>用什么词 · 各搜索词贡献</h3></div>
+      <div class="card-b"><table><thead><tr><th>搜索词</th><th class="num">直接竞品</th><th class="num">独有商品</th><th class="num">想要合计</th></tr></thead><tbody>
+        ${listRow('kw:小程序代上架', '<td>小程序代上架</td><td class="num">15</td><td class="num">8</td><td class="num">1,020</td>')}
+        ${listRow('kw:APP代上架', '<td>APP代上架</td><td class="num">14</td><td class="num">10</td><td class="num">812</td>')}
+        ${listRow('kw:小程序代发布', '<td>小程序代发布</td><td class="num">9</td><td class="num">2</td><td class="num">211</td>')}
+        ${listRow('kw:网站代部署', '<td>网站代部署</td><td class="num">6</td><td class="num">5</td><td class="num">146</td>')}
+        <tr><td>APP软著代办 <span class="tag alt">相邻</span></td><td class="num">—</td><td class="num">—</td><td class="num">单独统计</td></tr>
+      </tbody></table><div class="small muted" style="margin-top:6px">标题高频词：代上架 31 · 审核 18 · 被拒 9 · 当天 8 · 全渠道 6</div></div></div>
+  </div>`
+}
+
+/** 5 决策 */
+function stageDecide() {
+  const dims = [
+    ['需求强度', 30, 62, '日均想要中位 0.9 · 转化率 4.6%'],
+    ['需求走势', 20, 75, '近 30 天上架 11 条，7 条已有想要（暂无单品增量）'],
+    ['竞争格局', 25, 58, '29 个卖家 · 头部 3 家占 48%'],
+    ['价格空间', 15, 100, '价格中位 ¥99'],
+    ['进入门槛', 10, 70, '头部已售 50+–200+，门槛中等'],
+  ]
+  const vbtn = (k, desc) => `<button class="${k} ${S.verdict === k ? 'on' : ''}" data-act="verdict" data-v="${k}"><b>${VERDICT[k][0]}</b><span class="small muted">${desc}</span></button>`
+  return `
+  <div class="grid g2">
+    <div class="card"><div class="card-h"><h3>机会分 68</h3><span class="tag warn">部分维度数据不足</span><span class="grow"></span><span class="q">归一化公式待用真实课题校准</span></div>
+      <div class="card-b" style="display:flex;flex-direction:column;gap:10px">${dims.map(([n, w, s, e]) => `<div>
+        <div class="row" style="justify-content:space-between"><span><b>${n}</b> <span class="muted small">权重 ${w}</span></span><b>${s}</b></div>
+        <div class="bar" style="margin:4px 0"><i style="width:${s}%"></i></div><div class="small muted">${e}</div></div>`).join('')}</div></div>
+    <div class="card"><div class="card-h"><h3>AI 结论草稿</h3><span class="q">只引用上面的数字，数据不足就直说</span></div>
+      <div class="card-b"><div class="bubble">
+        <b>值得做，主攻小程序代上架。</b><br>
+        · 需求在：近 30 天新上架的 11 条里有 7 条拿到想要，7 天内上架的商品日均想要 3.1。<br>
+        · 竞争不算太卷：29 个卖家，头部 3 家占 48% 想要，新进场卖家 6 个。<br>
+        · 小程序价格集中在 ¥39–99，APP 全渠道 ¥299 以上，可以先从低价小程序切入。<br>
+        · 替代形态里「上架教程」想要 420，说明很多人想自己动手——标题可以突出「被拒免费改」，和教程拉开差异。<br>
+        · <span class="muted">数据不足：只采了 1 天，没有趋势；详情覆盖 18/46。建议观察 3 天后复核。</span>
+      </div></div></div>
+  </div>
+  <div class="card"><div class="card-h"><h3>你的决定</h3><span class="q">留档时一并保存当前全部指标，跟踪阶段可以拿来对比</span></div>
+    <div class="card-b" style="display:flex;flex-direction:column;gap:10px">
+      <div class="verdict">${vbtn('go', '每天复采，进入方案')}${vbtn('watch', '每 3 天复采，等趋势')}${vbtn('drop', '停采，保留档案')}</div>
+      <textarea rows="2" placeholder="一句话理由，例如：需求集中在小程序，新卖家还能拿到想要，先做低价小程序代上架"></textarea>
+      <div class="row"><button class="btn pri" data-act="saveDecision">保存决策<span class="sim" style="color:#fff;border-color:#fff">模拟</span></button><span class="small muted">历史决策：暂无</span></div>
+    </div></div>`
+}
+
+/** 6 方案（代办服务形态） */
+function stagePlan() {
+  const plans = {
+    A: ['功能流', '小程序代上架 个人企业都能做 被拒免费改到过 当天提交', '【拍下后按这个流程走】\n■ 你需要准备\n· 小程序 AppID 与代码包（或开发者权限）\n· 主体资料：个人身份证 / 企业营业执照\n■ 我来做\n· 检查类目与资质是否匹配，不匹配先告诉你\n· 填写服务类目、隐私协议、提交审核\n· 被拒按审核意见修改后重新提交，不另收费\n【交付周期】资料齐当天提交，审核一般 1–7 天，以平台为准\n【不成功怎么办】因资质不符无法上架的，提交前就会告诉你，不收费\n【注意】需要特殊资质的类目（医疗、金融等）请先私聊'],
+    B: ['痛点流', '小程序审核总被拒？代修改代提审 讲清原因 改到过为止', '做好了小程序，卡在审核上？\n■ 常见卡点\n· 类目选错、缺资质\n· 隐私协议不完整\n· 页面内容被判诱导分享\n■ 我能做的\n· 看审核意见，告诉你卡在哪\n· 代改配置与协议，重新提审\n【交付周期】当天看意见，当天给方案\n【需要你提供】审核拒绝截图、开发者权限\n【注意】代码层面的大改需要另行沟通'],
+    C: ['价格流', '¥49 小程序代提交审核 资料齐当天交 APP全渠道另询', '¥49 = 一次小程序提交审核（含被拒后重新提交）\n■ 价格说明\n· 微信小程序：¥49 起\n· 安卓全渠道：¥299 起\n· iOS：单独询价\n【流程】拍下 → 发资料 → 当天提交 → 回传审核结果\n【注意】审核时长以平台为准；资质不符的提前告知，不收费'],
+  }
+  return `
+  <div class="note">商品形态：<b>代办服务</b>。必答项换成「服务流程 / 交付周期 / 买家需提供什么 / 不成功怎么办」；不会出现「拍下发网盘」「许可证」这类资料类话术。样本来自本课题直接竞品中想要最高的 6 条。</div>
+  <div class="grid g3">${Object.entries(plans).map(([k, [th, title, desc]]) => `<div class="plan ${S.plan === k ? 'on' : ''}" data-act="plan" data-v="${k}">
+    <div class="row"><b>方案 ${k}</b><span class="tag">${th}</span></div><div><b>${esc(title)}</b></div><pre>${esc(desc)}</pre></div>`).join('')}</div>
+  <div class="grid g3">
+    <div class="card"><div class="card-h"><h3>必答项检查</h3></div><div class="card-b" style="display:flex;flex-direction:column;gap:5px">
+      <span class="tag ok">✓ 服务流程</span><span class="tag ok">✓ 交付周期</span><span class="tag ok">✓ 需要买家提供什么</span><span class="tag ok">✓ 不成功怎么办</span></div></div>
+    <div class="card"><div class="card-h"><h3>合规检查</h3></div><div class="card-b" style="display:flex;flex-direction:column;gap:6px">
+      <span class="tag ok">无平台红线词</span><span class="tag ok">无竞品名</span>
+      <span class="tag warn">⚠ 方案 A「改到过」接近资质承诺，发布前核对</span>
+      <div class="small muted">代办服务额外检查「包过」「100% 过审」这类承诺</div></div></div>
+    <div class="card"><div class="card-h"><h3>定价与素材</h3></div><div class="card-b small" style="display:flex;flex-direction:column;gap:5px">
+      <div>引流价 <b>¥39</b> · 主推价 <b>¥79</b> <span class="muted">（按 P25 ¥39 / 中位 ¥99）</span></div>
+      <div class="muted">素材槽位（服务类）：服务流程图 · 过审案例截图 · 价格表</div>
+      <button class="btn sm" style="align-self:flex-start">交接给发布插件<span class="sim">模拟</span></button></div></div>
+  </div>`
+}
+
+/** 7 跟踪 */
+function stageTrack() {
+  const rows = [
+    ['去重卖家数', '29', '33', '+4', 'down', '进场变多，竞争加剧', 'sellers'],
+    ['日均想要中位数', '0.9', '1.2', '+0.3', 'up', '需求仍在增长', 'dailyWant'],
+    ['头部 3 家集中度', '48%', '44%', '−4pt', 'up', '头部在被分流', 'top3'],
+    ['价格中位', '¥99', '¥89', '−10%', 'down', '有降价迹象', 'price'],
+    ['单品想要增量中位', '—', '+2.4 / 天', '', 'up', '头部商品持续涨', 'wantDelta'],
+  ]
+  return `
+  <div class="grid g3">
+    <div class="card"><div class="card-h"><h3>复采频率</h3></div><div class="card-b" style="display:flex;flex-direction:column;gap:8px">
+      <div class="seg"><button class="on">每天</button><button>每 3 天</button><button>停采</button></div>
+      <div class="small muted">由决策自动设置：做 = 每天，观望 = 每 3 天，放弃 = 停采；可以手动改。下次复采：明天 09:10</div></div></div>
+    <div class="card"><div class="card-h"><h3>课题告警</h3><span class="grow"></span><button class="btn sm">+ 规则</button></div><div class="card-b small" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><span class="tag warn">黄</span>去重卖家数 &gt; 35 <span class="muted">当前 33</span></div>
+      <div class="row"><span class="tag ok">绿</span>日均想要中位 &lt; 0.5 <span class="muted">当前 1.2</span></div>
+      <div class="row"><span class="tag err">红</span>价格中位环比 &lt; −15% <span class="muted">当前 −10%</span></div>
+      <div class="muted">推送：面板红点 + IM</div></div></div>
+    <div class="card"><div class="card-h"><h3>盯梢对象</h3></div><div class="card-b small" style="display:flex;flex-direction:column;gap:6px">
+      <div class="row"><span class="tag">卖家</span>码上上架 · 在售 38 → 41</div>
+      <div class="row"><span class="tag">商品</span>APP应用商店代上架 · 想要 186 → 203</div>
+      <div class="muted">从旧版「商品 / 卖家」对象迁移而来</div></div></div>
+  </div>
+  <div class="card"><div class="card-h"><h3>复盘：决策当时 vs 现在</h3><span class="q">决策于 2026-12-18（做）· 现在 2026-12-25 · 原型数据</span></div>
+    <div class="card-b" style="padding:0"><table><thead><tr><th>指标</th><th class="num">决策时</th><th class="num">现在</th><th class="num">变化</th><th>解读</th></tr></thead><tbody>
+    ${rows.map(([n, a, b, d, c, why, key]) => `<tr class="click" data-act="open" data-type="kpi" data-v="${key}"><td>${n}</td><td class="num">${a}</td><td class="num">${b}</td><td class="num diff ${c}">${d}</td><td class="small">${why}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="card-b"><div class="note"><b>当时的理由：</b>「需求集中在小程序，新卖家还能拿到想要，先做低价小程序代上架」——需求那一半仍然成立；但卖家在增加、价格开始下探，建议关注价格告警。</div></div></div>`
+}
+
+/** 新课题弹窗：输入 → AI 理解中 → 确认意图与搜索词 */
+function renderModal() {
+  if (!S.modal) return ''
+  let body = ''
+  if (S.modalStep === 'input') {
+    body = `<div class="mb"><div class="small muted">输入一句需求或一个短词。长句会先由 AI 理解成结构化意图，再生成最多 5 个搜索词。</div>
+      <textarea rows="3">微信小程序、APP、网站代发布</textarea>
+      <div class="small muted">示例：能自动回复买家的闲鱼工具 / 小红书下载 / 简历代写</div></div>
+      <div class="mf"><button class="btn" data-act="closeModal">取消</button><button class="btn pri" data-act="modalNext">理解需求</button></div>`
+  } else if (S.modalStep === 'loading') {
+    body = `<div class="mb"><div class="steps">
+      <div class="step done"><span class="ic">✓</span><div>${S.ai ? 'AI 理解需求：识别共享后缀、同义说法、形态' : '规则解析（模型不可用）'}</div><span></span></div>
+      <div class="step run"><span class="ic">2</span><div>预检搜索词（每个词搜一次，约 10–30 秒）<div class="bar" style="margin-top:6px"><i style="width:60%"></i></div></div><span></span></div></div></div>
+      <div class="mf"><button class="btn pri" data-act="modalNext">看结果<span class="sim" style="color:#fff;border-color:#fff">跳过等待</span></button></div>`
+  } else {
+    const intent = S.ai ? DATA.intent : DATA.ruleIntent
+    body = `<div class="mb">
+      ${S.ai ? '' : '<div class="note warn">模型不可用，以下由规则解析。「网站代发布」在闲鱼没有商品，建议改成「网站代部署」再预检。</div>'}
+      <div class="card"><div class="card-h"><h3>意图</h3><span class="q">都可以改</span></div><div class="card-b">${intentCard(intent, true)}</div></div>
+      <div class="card"><div class="card-h"><h3>搜索词</h3><span class="q">最多 5 个 · 默认只勾有货的</span></div><div class="card-b" style="padding:4px 8px">${keywordTable(S.ai ? DATA.keywords : DATA.ruleKeywords, true)}</div></div></div>
+      <div class="mf"><span class="small muted" style="margin-right:auto">建立后立即开始首轮采集（搜索 → 判定 → 详情 Top 20，约 5 分钟）</span>
+      <button class="btn" data-act="closeModal">取消</button><button class="btn pri" data-act="createTopic">建立课题并开始采集</button></div>`
+  }
+  return `<div class="mask"><div class="modal"><div class="mh"><h3>新课题</h3><button class="btn sm" data-act="closeModal">×</button></div>${body}</div></div>`
+}
+
+/** AI 助手浮窗：上下文随课题与阶段变化 */
+function renderAssist() {
+  const stg = STAGES.find((s) => s[0] === S.stage)[1]
+  const panel = S.assist ? `<div class="assist"><div class="ah">闲鱼猎手 · AI 助手<span class="grow" style="flex:1"></span><button class="btn sm">历史</button><button class="btn sm">新会话</button></div>
+    <div class="ab"><div class="row"><span class="tag brand">课题：${esc(cur().need)}</span><span class="tag">阶段：${stg}</span></div>
+    <div class="bubble">我能看到这个课题的意图、搜索词和「${stg}」阶段的数据。可以问我：<br>· 为什么这条被判成替代形态？<br>· 头部卖家的标题有什么共同点？<br>· 只做小程序的话机会分会变吗？</div>
+    <input placeholder="问点什么…（真实产品里是宿主会话组件）"></div></div>` : ''
+  return `${panel}<button class="assist-btn" data-act="assist">${S.assist ? '收起助手' : '助手'}</button>`
+}
+
+/** 原型里「今天」 */
+const TODAY = '2026-12-18'
+/** 上架天数：发布日期到今天；没有详情返回 null */
+const ageOf = (x) => (x.pub && x.pub !== '—' ? Math.max(1, Math.round((Date.parse(TODAY) - Date.parse(x.pub)) / 86400000)) : null)
+
+/** 抽屉里的商品列表：每行可再点开商品详情 */
+function itemList(items) {
+  if (!items.length) return '<div class="note">没有符合条件的样本（原型只放了 14 条示例商品）。</div>'
+  return `<table><thead><tr><th>标题</th><th class="num">价格</th><th class="num">想要</th><th class="num">上架天数</th></tr></thead><tbody>
+    ${items.map((x) => `<tr class="click" data-act="open" data-type="item" data-v="${x.i}"><td>${esc(x.t)}<div class="small muted">${esc(x.s)} · <span class="tag ${CLS[x.c][1]}">${CLS[x.c][0]}</span></div></td>
+      <td class="num">¥${x.p}</td><td class="num">${x.w}</td><td class="num">${ageOf(x) ?? '—'}</td></tr>`).join('')}</tbody></table>`
+}
+
+/** 按 list 键筛样本：age:最小-最大天数 / price:区间标签 / kw:搜索词 */
+function listOf(v) {
+  const [kind, arg] = v.split(':')
+  const direct = DATA.items.filter((x) => x.c === 'direct')
+  if (kind === 'kw') return { title: `搜索词「${arg}」带来的直接竞品`, note: '一条商品可能被多个词同时搜到；「独有」指只被这个词搜到。', items: direct.filter((x) => x.kw.includes(arg)) }
+  if (kind === 'age') {
+    const [lo, hi] = arg.split('-').map(Number)
+    return { title: `上架 ${lo}–${hi > 999 ? '∞' : hi} 天的直接竞品`, note: '只含抓过详情（有发布时间）的商品。', items: direct.filter((x) => { const a = ageOf(x); return a !== null && a >= lo && a <= hi }) }
+  }
+  const ranges = { '<30': [0, 30], '30–80': [30, 80], '80–150': [80, 150], '150–300': [150, 300], '300–600': [300, 600], '>600': [600, 1e9] }
+  const [lo, hi] = ranges[arg]
+  return { title: `价格 ¥${arg} 的直接竞品`, note: '区间左闭右开。', items: direct.filter((x) => x.p >= lo && x.p < hi) }
+}
+
+/** 商品详情抽屉：核心数据 + 判定 + 卖家 + 正文 */
+function drawerItem(x) {
+  const age = ageOf(x)
+  const seller = DATA.sellers[x.s]
+  const cell = (k, v) => `<div><span>${k}</span><b>${v ?? '—'}</b></div>`
+  return {
+    title: x.t,
+    body: `
+    <div class="row"><span class="tag ${CLS[x.c][1]}">${CLS[x.c][0]}</span><span class="tag ${x.mode === 'ai' ? 'brand' : ''}">${x.mode === 'ai' ? 'AI 判定' : '规则判定'}</span>
+      ${x.br ? '<span class="tag ok">已抓详情 · 12-18 13:52</span>' : '<span class="tag warn">未抓详情</span>'}<span class="grow" style="flex:1"></span>
+      <button class="btn sm">在闲鱼打开 ↗</button></div>
+    <div><h4>核心数据</h4><div class="kv">
+      ${cell('价格', `¥${x.p}`)}${cell('想要', x.w)}${cell('浏览量', x.br)}${cell('收藏', x.collect)}
+      ${cell('转化率', x.br ? `${((x.w / x.br) * 100).toFixed(1)}%` : null)}${cell('上架天数', age)}${cell('日均想要', age ? (x.w / age).toFixed(1) : null)}${cell('服务已售', x.sold)}
+    </div>${x.br ? '' : '<div class="row" style="margin-top:8px"><span class="small muted">浏览量、发布时间、收藏、已售需要详情接口</span><button class="btn sm">抓取详情<span class="sim">模拟</span></button></div>'}</div>
+    <div><h4>想要数变化</h4><div class="note">首轮采集：${x.w}。第 2 次采集后这里显示每次的想要数和增量。</div></div>
+    <div><h4>为什么这样判</h4><div class="note">${esc(x.r)}<br><span class="muted">命中搜索词：${x.kw.map(esc).join(' / ')}</span></div>
+      <div class="row" style="margin-top:6px"><span class="small muted">改判为</span>${Object.entries(CLS).map(([k, [l]]) => `<button class="btn sm ${k === x.c ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div><h4>卖家</h4><div class="seller ${seller ? 'click' : ''}" ${seller ? `data-act="open" data-type="seller" data-v="${esc(x.s)}"` : ''}>
+      <div class="h"><span class="face" style="background:${faceOf(x.s)}">${esc(x.s[0])}</span><div><b>${esc(x.s)}</b><div class="small muted">${seller ? `${seller.type}型 · 在售 ${seller.stock} 件 · 累计卖出 ${seller.soldTotal} · 好评 ${seller.good} / 差评 ${seller.bad} · ${seller.reg} 注册` : '卖家档案来自详情接口（原型只给头部 3 家造了数据）'}</div></div></div></div></div>
+    <div><h4>商品正文</h4>${x.desc ? `<pre style="margin:0;white-space:pre-wrap;font:12px/1.7 inherit;color:var(--t2);background:var(--l2);border-radius:8px;padding:8px 10px">${esc(x.desc)}</pre>` : '<div class="note">未抓详情，只有搜索页的标题摘要。</div>'}</div>`,
+  }
+}
+
+/** 指标抽屉：口径 + 覆盖率 + 背后的样本 */
+function drawerKpi(key) {
+  const m = DATA.kpis[key]
+  return {
+    title: m.k,
+    body: `<div class="kv" style="grid-template-columns:1fr 2fr">${`<div><span>当前值</span><b style="font-size:20px">${m.v}</b></div><div><span>覆盖率</span><b style="font-size:13px">${m.cover}</b></div>`}</div>
+    <div><h4>口径</h4><div class="note">${esc(m.formula)}</div></div>
+    <div><h4>参与计算的商品</h4>${itemList(DATA.items.filter(m.filter))}</div>
+    <div class="row"><button class="btn sm">复制口径</button><button class="btn sm">复制样本（TSV）</button></div>`,
+  }
+}
+
+/** 卖家抽屉：档案 + 在本课题的商品 */
+function drawerSeller(name) {
+  const s = DATA.sellers[name] || {}
+  return {
+    title: `卖家 · ${name}`,
+    body: `<div class="kv">
+      <div><span>类型</span><b>${s.type ?? '—'}型</b></div><div><span>在售</span><b>${s.stock ?? '—'}</b></div>
+      <div><span>累计卖出</span><b>${s.soldTotal ?? '—'}</b></div><div><span>好评 / 差评</span><b>${s.good ?? '—'} / ${s.bad ?? '—'}</b></div></div>
+    <div class="small muted">${s.reg ?? '—'} 注册 · 铺货型 = 在售超过 200 件</div>
+    <div><h4>在本课题的商品</h4>${itemList(DATA.items.filter((x) => x.s === name))}</div>
+    <div class="row"><button class="btn sm">加入盯梢</button><button class="btn sm">在闲鱼打开主页 ↗</button></div>`,
+  }
+}
+
+/** 抽屉：取栈顶渲染，栈深 > 1 时显示返回 */
+function renderDrawer() {
+  const top = S.drawer[S.drawer.length - 1]
+  if (!top) return ''
+  const d = top.type === 'item' ? drawerItem(DATA.items[Number(top.v)])
+    : top.type === 'kpi' ? drawerKpi(top.v)
+    : top.type === 'seller' ? drawerSeller(top.v)
+    : (() => { const l = listOf(top.v); return { title: l.title, body: `<div class="note">${l.note}</div>${itemList(l.items)}` } })()
+  return `<div class="drawer-mask" data-act="closeDrawer"></div><aside class="drawer">
+    <div class="dh">${S.drawer.length > 1 ? '<button class="btn sm" data-act="backDrawer">‹ 返回</button>' : ''}<h3 title="${esc(d.title)}">${esc(d.title)}</h3><button class="btn sm" data-act="closeDrawer">×</button></div>
+    <div class="db">${d.body}</div></aside>`
+}
+
+/** 原型工具条（不进产品） */
+function renderProto() {
+  return `<div class="proto">原型：
+    <button data-act="theme" class="${S.theme === 'dark' ? 'on' : ''}">深色</button>
+    <button data-act="ai" class="${S.ai ? '' : 'on'}">模型不可用</button>
+    <button data-act="openModal">新课题流程</button></div>`
+}
+
+/** 总渲染 */
+function render() {
+  document.documentElement.dataset.theme = S.theme
+  const view = { intake: stageIntake, collect: stageCollect, filter: stageFilter, analyze: stageAnalyze, decide: stageDecide, plan: stagePlan, track: stageTrack }[S.stage]
+  document.getElementById('app').innerHTML = `<div class="app">
+    <header class="top"><span class="logo">闲鱼猎手</span><span class="tag">商机研究</span><span class="grow"></span>
+      <span class="st"><span class="dot"></span>3 个采集账号可用 · 今日已用 41/150</span>
+      <button class="btn sm">账号管理</button><button class="btn pri sm" data-act="openModal">+ 新课题</button></header>
+    <div class="body">${renderSide()}<main class="main">${renderHead()}<div class="scroll"><div class="wrap">${view()}</div></div></main></div>
+  </div>${renderModal()}${renderAssist()}${renderDrawer()}${renderProto()}`
+}
+
+/** 事件委托：所有交互都走 data-act */
+document.addEventListener('click', (e) => {
+  if (e.target.closest('select,input,textarea')) return
+  const el = e.target.closest('[data-act]')
+  if (!el) return
+  const v = el.dataset.v
+  switch (el.dataset.act) {
+    case 'open': S.drawer.push({ type: el.dataset.type, v }); break
+    case 'backDrawer': S.drawer.pop(); break
+    case 'closeDrawer': S.drawer = []; break
+    case 'stage': S.stage = v; S.drawer = []; break
+    case 'topic': S.topic = v; S.stage = cur().stage; S.verdict = cur().verdict; break
+    case 'filter': S.filter = v; break
+    case 'cls': S.cls = v; break
+    case 'verdict': S.verdict = v; break
+    case 'plan': S.plan = v; break
+    case 'assist': S.assist = !S.assist; break
+    case 'theme': S.theme = S.theme === 'dark' ? 'light' : 'dark'; break
+    case 'ai': S.ai = !S.ai; break
+    case 'editIntent': S.intentEditing = !S.intentEditing; break
+    case 'openModal': S.modal = 'new'; S.modalStep = 'input'; break
+    case 'closeModal': S.modal = null; break
+    case 'modalNext': S.modalStep = S.modalStep === 'input' ? 'loading' : 'confirm'; break
+    case 'createTopic': S.modal = null; S.topic = 't1'; S.stage = 'collect'; break
+    case 'saveDecision':
+      if (!S.verdict) { alert('先选「做 / 观望 / 放弃」'); return }
+      cur().verdict = S.verdict
+      cur().cadence = { go: 'daily', watch: 'every3d', drop: 'off' }[S.verdict]
+      if (!cur().done.includes('decide')) cur().done.push('decide')
+      break
+    default: return
+  }
+  render()
+})
+
+if (S.modal) S.modalStep = 'input'
+if (qs.get('drawer')) {
+  const [type, ...rest] = qs.get('drawer').split(':')
+  S.drawer = [{ type, v: rest.join(':') }]
+}
+render()
+</script>
+</body>
+</html>

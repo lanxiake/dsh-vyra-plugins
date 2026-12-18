@@ -101,6 +101,34 @@ function lastAttemptOf(state) {
   return toTimeMs(state?.lastAttemptAt) ?? toTimeMs(state?.lastOkAt) ?? toTimeMs(state?.lastScanAt)
 }
 
+/** 采集周期（毫秒）：manual 不自动采；daily = 24h；6h = 6h。 */
+export function cadenceMsOf(cadence) {
+  const c = String(cadence ?? '').trim()
+  if (c === 'daily') return 24 * 60 * 60 * 1000
+  if (c === '6h') return 6 * 60 * 60 * 1000
+  return null
+}
+
+/**
+ * 自动采集时才走的周期：只挑出 cadence 非 manual、且确实到点了的对象。
+ * 手动采集不看这个，走原有的「最久没采优先」。
+ */
+export function dueSubjects(subjects, now, healthById) {
+  const due = []
+  for (const subject of Array.isArray(subjects) ? subjects : []) {
+    if (!subject || typeof subject !== 'object') continue
+    if (subject.enabled === false) continue
+    const period = cadenceMsOf(subject.cadence)
+    if (period === null) continue
+    const health = healthOf(healthStateOf(subject, healthById))
+    if (health.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) continue
+    const last = lastAttemptOf(healthStateOf(subject, healthById))
+    if (last !== null && now - last < period) continue
+    due.push(subject)
+  }
+  return due
+}
+
 function healthStateOf(subject, healthById) {
   if (subject?.health && typeof subject.health === 'object') return subject.health
   if (subject?.state && typeof subject.state === 'object') return subject.state
@@ -160,6 +188,22 @@ function buildArgv(config, keywords, limit) {
   const dataDir = String(config.dataDir || config.snapshotDir || '').trim()
   if (dataDir) out.push('--data-dir', dataDir)
   out.push(...keywords, '--limit', String(limit))
+  // 账号池参数：不传就沿用 collect.py 的默认值（日限额 50 / 间隔 8-15s / 冷却 30min）
+  const dailyLimit = toFinite(config.accountDailyLimit)
+  if (dailyLimit !== null && dailyLimit >= 1) {
+    out.push('--daily-limit', String(Math.floor(dailyLimit)))
+  }
+  const gapMin = toFinite(config.accountGapMin)
+  const gapMax = toFinite(config.accountGapMax)
+  if (gapMin !== null || gapMax !== null) {
+    const lo = Math.max(0, Math.floor(gapMin ?? gapMax))
+    const hi = Math.max(lo, Math.floor(gapMax ?? gapMin))
+    out.push('--gap', `${lo}-${hi}`)
+  }
+  const cooldown = toFinite(config.accountCooldownMinutes)
+  if (cooldown !== null && cooldown >= 0) {
+    out.push('--cooldown', String(Math.floor(cooldown)))
+  }
   return out
 }
 

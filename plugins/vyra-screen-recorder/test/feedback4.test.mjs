@@ -22,17 +22,23 @@ function functionBody(name) {
   return source.slice(start, source.indexOf('\n    }', start) + 6)
 }
 
-test('全屏 / 显示器 / 窗口：选中就直接截，不再进截图浮层', () => {
+test('全屏 / 显示器 / 窗口：直接进标注编辑器（不确认）', () => {
   const capture = functionBody('captureSourceNow')
   assert.ok(capture, '缺少 captureSourceNow')
-  // 整块区域一次抓走，不再 openShotOverlay 让用户二次框选。
-  assert.match(capture, /fetchShot\(/, '选中源后应直接抓图')
-  assert.match(capture, /&region=/, '抓图应带上所选源的矩形')
-  assert.match(capture, /saveScreenshot\(/, '抓完应直接保存 + 复制')
+  // 第十轮：选「整个桌面 / 显示器 / 窗口」直接带着预置选区进标注编辑器，
+  // 工具菜单在图片正下方；只有点「框选」才进原生拖框。
+  assert.match(capture, /if \(preset\) \{/, '截图预置选区没有直接进编辑器')
+  assert.match(capture, /await openShotEditor\(preset\)/, '截图没有直接打开标注编辑器')
+  assert.match(capture, /pickRegionNative\(null\)/, '框选没有走原生框选')
+  assert.match(capture, /if \(!rect\) return/, '取消框选后仍继续截图')
+  assert.doesNotMatch(capture, /saveScreenshot\(/, '截图仍在选源后直接保存')
+  // 整屏 / 显示器 / 窗口各自把选区摆好。
+  assert.match(capture, /preset = \{ x: virtual\.x, y: virtual\.y/, '整个桌面没有预置整屏选区')
+  assert.match(capture, /preset = \{ x: thumbnailRect\.x, y: thumbnailRect\.y/, '显示器/窗口没有用它们自己的矩形')
   assert.doesNotMatch(source, /openShotOverlay/, '仍残留「先截图再框选」的 openShotOverlay')
 
   // 选源框里的点击统一走 captureSourceNow。
-  assert.match(source, /void captureSourceNow\(picker, choice, thumbnailRect, options\)/)
+  assert.match(source, /captureSourceNow\(picker, choice, thumbnailRect, options\)\.catch\(/)
 })
 
 test('源选择框不再预先抓整屏底图（截图模式）', () => {
@@ -43,23 +49,21 @@ test('源选择框不再预先抓整屏底图（截图模式）', () => {
   assert.match(open, /if \(mode !== 'shot'\) void attachPickerBackdrop\(picker\)/, '录制模式才补缩略图底图')
 })
 
-test('自定义区域：抓底图进浮层，在屏幕上直接框选', () => {
-  const region = functionBody('openRegionCapture')
-  assert.ok(region, '缺少 openRegionCapture')
-  assert.match(region, /fetchShot\(/, '自定义区域应先抓一张底图')
-  assert.match(region, /mode: mode === 'region' \? 'region' : 'shot'/, '录制和截图共用同一套框选浮层')
-
-  // 录屏一律先框选（第五轮起连整个桌面 / 显示器 / 窗口也一样），
-  // 选源框里的「自定义区域」行走 prepareRecording。
-  assert.match(source, /void prepareRecording\(picker, choice, thumbnailRect, options\)/, '录制没有接上框选流程')
+test('框选走原生覆盖层，不再弹网页截图浮层', () => {
+  // 第六轮：框选落在真实屏幕上（Host 的分层窗口），网页浮层只用来标注。
+  assert.match(source, /async function pickRegionNative\(preset, mode\)/, '缺少原生框选入口')
+  assert.match(source, /apiJson\('\/select' \+ \(params\.length/, '没有调用 Host 的 /select')
+  assert.doesNotMatch(source, /function openRegionCapture\(/, '仍残留网页框选浮层 openRegionCapture')
+  // 选源框里的「自定义区域」行走原生框选。
+  assert.match(source, /prepareRecording\(picker, choice, thumbnailRect, options\)\.catch\(/, '录制没有接上框选流程')
+  assert.match(source, /captureSourceNow\(picker, choice, thumbnailRect, options\)\.catch\(/, '框选按钮没有接到原生框选')
 })
 
-test('框选浮层铺满整个窗口', () => {
-  // 显示区取窗口大小，而不是把图片缩放进一个居中卡片。
-  assert.match(source, /w: Math\.max\(1, Math\.floor\(\(window\.innerWidth \|\| 1280\) \* ratio\) \/ ratio\)/, '底图没有铺满窗口宽度')
-  assert.match(source, /h: Math\.max\(1, Math\.floor\(\(window\.innerHeight \|\| 800\) \* ratio\) \/ ratio\)/, '底图没有铺满窗口高度')
-  assert.match(source, /\.vsr-overlay-capture \.vsr-shot-stage \{ position: absolute; inset: 0;/, '浮层没有铺满')
-  assert.doesNotMatch(source, /if \(!isRegion\) setPhase\('annotate'\)/, '旧的「松手必进标注」逻辑仍在')
+test('标注浮层按图片尺寸铺开，只缩不放', () => {
+  // 选区已经是原生的了；浮层只显示选中的那块，不放大。
+  assert.match(source, /const scale = Math\.min\(1, maxW \/ naturalW, maxH \/ naturalH\)/, '没有按图片尺寸铺开')
+  assert.match(source, /const naturalW = Math\.max\(1, imageW \/ ratio\)/, '没有按物理像素换算显示尺寸')
+  assert.match(source, /useState\('annotate'\)/, '截图浮层没有从标注阶段开始')
 })
 
 test('选区支持拖动把手放大缩小、拖动框内移动', () => {
@@ -80,16 +84,20 @@ test('选区支持拖动把手放大缩小、拖动框内移动', () => {
   assert.match(source, /ctx\.fillRect\(rect\.left, rect\.top, rect\.width, rect\.height\)/, '把手没有绘制')
 })
 
-test('框出来的区域能换算成录制源', () => {
-  const region = functionBody('regionFromSelection')
-  assert.ok(region, '缺少 regionFromSelection')
-  assert.match(region, /virtual\.x \+ sel\.x \* scaleX/, '没有换算到虚拟桌面坐标')
-  assert.match(region, /type: 'region'/, '没有生成 region 源')
-  const confirm = functionBody('confirmRegion')
-  assert.match(confirm, /void startRecording\(region, options\)/, '确认后没有开录')
+test('录屏框选带回工具条参数：直接倒计时开录', () => {
+  const prepare = functionBody('prepareRecording')
+  assert.ok(prepare, '缺少 prepareRecording')
+  assert.match(prepare, /pickRegionNative\(preset, 'record'\)/, '没有按录屏模式调原生框选')
+  // 第九轮：录屏选项搬到原生工具条（QQ 那样贴在选区边上），框完直接开录。
+  assert.match(prepare, /if \(rect\.options\) \{/, '没有处理工具条带回来的参数')
+  assert.match(prepare, /countdownNative\(rect, 3\)/, '开录前没有倒计时')
+  assert.match(prepare, /includeSystemAudio: rect\.options\.systemAudio/, '没有采用工具条里的声音开关')
+  // 没带参数时仍退回网页参数面板（旧宿主 / 回退脚本）。
+  assert.match(prepare, /setState\(\{\s*recordSetup:/, '缺少退回参数面板的分支')
+  // 没改过选区就用原始源（窗口走句柄），改过才按矩形录。
+  assert.match(prepare, /origin && sameRect\(rect, preset\) \? origin : \{ type: 'region', \.\.\.rect \}/, '没有按是否改动选择源')
 })
 
-test('框选阶段一进来就是整屏，单击回到整屏', () => {
-  assert.match(source, /const full = \{ x: 0, y: 0, w: disp\.w, h: disp\.h \}/, '进入浮层没有先框好整屏')
-  assert.match(source, /current\.w < MIN_SELECT \|\| current\.h < MIN_SELECT/, '单击（没拖出框）没有被识别')
+test('截图浮层没有选区时整屏压暗', () => {
+  assert.match(source, /\} else \{\s*ctx\.fillRect\(0, 0, disp\.w, disp\.h\)/, '没有选区时整屏没有压暗')
 })

@@ -62,4 +62,7 @@ return module.exports}})
 `
 
 writeFileSync(join(root, 'dist', 'client.js'), wrapped, 'utf8')
-console.log(`built dist/client.js (${(wrapped.length / 1024).toFixed(1)} kb) for ${PACKAGE_ID}`)
+// The package exports `./client` from the root; keep both copies identical so
+// the host loads the same bundle however it resolves the client entry.
+writeFileSync(join(root, 'client.js'), wrapped, 'utf8')
+console.log(`built dist/client.js + client.js (${(wrapped.length / 1024).toFixed(1)} kb) for ${PACKAGE_ID}`)

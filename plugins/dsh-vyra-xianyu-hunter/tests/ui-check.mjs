@@ -40,6 +40,7 @@ const { createRoot } = require('react-dom/client')
 const read = (f) => JSON.parse(readFileSync(`${FIX}/${f}`, 'utf8'))
 const fixtures = {
   'subjects.list': read('subjects.list.json'),
+  'topics.list': read('topics.list.json'),
   report: read('report.json'),
   plan: read('plan.json'),
   'watch.list': read('watch.json'),
@@ -102,12 +103,16 @@ const text = root.textContent.replace(/\s+/g, ' ').trim()
 
 /* 结构 */
 check('侧边栏图标已导出', Boolean(Icon))
-check('四个 Tab', q('.xhy-tab') === 4, String(q('.xhy-tab')))
+check('分析阶段三个子页签', q('.xhy-tab') === 3, String(q('.xhy-tab')))
+check('七个阶段', q('.xhy-stage') === 7, String(q('.xhy-stage')))
+check('当前阶段是分析', (root.querySelector('.xhy-stage.on') || {}).textContent === '分析')
+check('有新课题入口', [...root.querySelectorAll('button')].some((b) => b.textContent.includes('新课题')))
 check('七张指标卡（含想要增量）', q('.xhy-card') === 7, String(q('.xhy-card')))
 check('有想要增量卡', root.textContent.includes('想要增量'))
 check('三栏布局', getComputedStyle(root.querySelector('.xhy-body')).display === 'grid')
 check('右栏存在（口径与风险）', q('.xhy-aside') === 1 && text.includes('口径与风险'))
-check('左栏对象 4 个', q('.xhy-subject') === 4, String(q('.xhy-subject')))
+check('左栏课题 4 个', q('.xhy-topic') === 4, String(q('.xhy-topic')))
+check('左栏课题显示阶段与采集日', text.includes('采于 12-09'))
 check('样本商品表有数据', q('tbody tr') >= 10, String(q('tbody tr')))
 // 「+ 手动添加」入口：有数据和空态两种分支都必须有，否则样本为空时没法手工补
 check('样本区有「+ 手动添加」按钮',
@@ -124,6 +129,7 @@ check('Tab 上下内边距已生效', /\.xhy-tabs \.xhy-tab\{[^}]*padding:11px 1
 check('左栏列宽 264px', cssText.includes('264px'))
 check('指标卡间距 10px', cssText.includes('gap:10px'))
 check('图标尺寸兼容 number/props', /iconSize\s*=/.test(readFileSync(`${PLUGIN}/lib/client.js`, 'utf8')))
+check('课题 CSS 已注入', cssText.includes('.xhy-stages{') && cssText.includes('.xhy-jrow{'))
 
 /* 内容 */
 check('指标卡有数值', /5,818|5818/.test(text))

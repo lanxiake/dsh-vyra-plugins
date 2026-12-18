@@ -205,9 +205,10 @@ async function resolveScanRoot(ctx, sessionId, path, signal) {
  * GET /api/vyra-media/list
  * @param {Request} request - fetch request.
  * @param {object} ctx - Host context.
+ * @param {object} [config] - plugin Config; scan caps fall back to {@link SCAN_DEFAULTS}.
  * @returns {Promise<Response>} workspace media index.
  */
-async function handleList(request, ctx) {
+async function handleList(request, ctx, config = {}) {
   const url = new URL(request.url)
   const sessionId = url.searchParams.get('sessionId')
   if (sessionId === null || sessionId === '') return json({ ok: false, error: 'missing sessionId', code: 'bad-request' }, 400)
@@ -229,9 +230,11 @@ async function handleList(request, ctx) {
     const options = {
       root: resolved.scanRoot,
       workspaceRoot: resolved.workspaceRoot,
-      maxEntries: integer(url.searchParams.get('maxEntries'), SCAN_DEFAULTS.maxEntries, 1, 20_000),
-      maxDepth: integer(url.searchParams.get('maxDepth'), SCAN_DEFAULTS.maxDepth, 0, 32),
-      budgetMs: integer(url.searchParams.get('budgetMs'), SCAN_DEFAULTS.budgetMs, 500, 30_000),
+      // Plugin config supplies the per-machine defaults; an explicit query
+      // parameter still overrides it, clamped to the route's hard ceiling.
+      maxEntries: integer(url.searchParams.get('maxEntries'), config.maxEntries ?? SCAN_DEFAULTS.maxEntries, 1, 200_000),
+      maxDepth: integer(url.searchParams.get('maxDepth'), config.maxDepth ?? SCAN_DEFAULTS.maxDepth, 0, 32),
+      budgetMs: integer(url.searchParams.get('budgetMs'), config.budgetMs ?? SCAN_DEFAULTS.budgetMs, 500, 60_000),
       includeHidden,
       includeBuild,
     }
@@ -494,9 +497,10 @@ async function handleBatch(request, ctx) {
  * GET /api/vyra-media/session-changes
  * @param {Request} request - fetch request.
  * @param {object} ctx - Host context.
+ * @param {object} [config] - plugin Config; scan caps fall back to {@link SCAN_DEFAULTS}.
  * @returns {Promise<Response>} per-turn produced files.
  */
-async function handleSessionChanges(request, ctx) {
+async function handleSessionChanges(request, ctx, config = {}) {
   const url = new URL(request.url)
   const sessionId = url.searchParams.get('sessionId')
   if (sessionId === null || sessionId === '') {
@@ -526,7 +530,7 @@ async function handleSessionChanges(request, ctx) {
       return json({ ok: true, sessionId, turns: [], reason: 'no-workspace-root', probe: probe.sources })
     }
     const turns = await buildTimeline({
-      ctx, sessionId, workspaceRoot, fs: ctx.fs, events: probe.events, signal: request.signal,
+      ctx, sessionId, workspaceRoot, fs: ctx.fs, events: probe.events, signal: request.signal, config,
     })
     return json({ ok: true, sessionId, turns, events: probe.events.length, probe: probe.sources })
   } catch (error) {
@@ -703,16 +707,17 @@ async function handleHtmlAsset(request, ctx) {
  * Register every route on the Host connection Fetch registry.
  * @param {object} ctx - Host context.
  * @param {object} connection - `ctx.connection`.
+ * @param {object} [config] - plugin Config; scan caps fall back to {@link SCAN_DEFAULTS}.
  * @returns {boolean} true when the registry is present.
  */
-export function registerMediaRoutes(ctx, connection) {
+export function registerMediaRoutes(ctx, connection, config = {}) {
   if (connection?.fetch?.register === undefined) return false
   const disposers = [
     connection.fetch.register({
       path: LIST_PATH,
       methods: ['GET'],
       requestBody: 'buffered',
-      fetch: request => handleList(request, ctx),
+      fetch: request => handleList(request, ctx, config),
     }),
     connection.fetch.register({
       path: FILE_PATH,
@@ -730,7 +735,7 @@ export function registerMediaRoutes(ctx, connection) {
       path: SESSION_CHANGES_PATH,
       methods: ['GET'],
       requestBody: 'buffered',
-      fetch: request => handleSessionChanges(request, ctx),
+      fetch: request => handleSessionChanges(request, ctx, config),
     }),
     connection.fetch.register({
       path: TEXT_PATH,

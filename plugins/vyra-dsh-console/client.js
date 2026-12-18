@@ -302,14 +302,52 @@ window.__ModuleLoader__.load({
       return all(selector)[0] ?? null
     }
 
-    /** Poll `probe` until it answers something truthy, or the bound expires. */
-    async function waitFor(probe) {
+    /**
+     * 让出一个宏任务，不受 Chromium 后台标签页 `setTimeout` 1000ms 节流影响。
+     * 在没有 `MessageChannel` 的环境（如极简测试 DOM）回退到 `setTimeout(0)`。
+     *
+     * @returns {Promise<void>}
+     */
+    function yieldMacrotask() {
+      if (typeof MessageChannel === 'function') {
+        return new Promise((resolve) => {
+          const channel = new MessageChannel()
+          channel.port1.onmessage = () => {
+            channel.port1.close()
+            channel.port2.close()
+            resolve()
+          }
+          channel.port2.postMessage(null)
+        })
+      }
+      return new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    /**
+     * Poll `probe` until it answers something truthy, or the bound expires.
+     *
+     * 后台窗口下 Chromium 会将 `setTimeout(fn, 25)` 节流到 ~1000ms。先用几次
+     * `yieldMacrotask()` 快速让出主线程等 React 完成渲染，通常 10ms 内即可命中，
+     * 只有仍未就绪时才退回 `setTimeout` 轮询。
+     *
+     * @param probe - 返回真值即命中；`false`/`null`/`undefined` 表示还没好。
+     * @param budgetMs - 最长等待毫秒数，默认 VERIFY_TIMEOUT_MS。
+     */
+    async function waitFor(probe, budgetMs = VERIFY_TIMEOUT_MS) {
       const started = Date.now()
+      const budget = Number.isFinite(budgetMs) && budgetMs > 0 ? budgetMs : VERIFY_TIMEOUT_MS
+      const fastYields = visibleNow() === false ? 8 : 2
+      let step = 0
       for (;;) {
         const answer = probe()
         if (answer !== undefined && answer !== null && answer !== false) return answer
-        if (Date.now() - started >= VERIFY_TIMEOUT_MS) return undefined
-        await new Promise((resolve) => setTimeout(resolve, VERIFY_POLL_MS))
+        if (Date.now() - started >= budget) return undefined
+        if (step < fastYields) {
+          step += 1
+          await yieldMacrotask()
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, VERIFY_POLL_MS))
+        }
       }
     }
 
@@ -373,7 +411,8 @@ window.__ModuleLoader__.load({
           // A refused focus call is not an error; it is the common outcome.
         }
         // Give the platform a turn to act on it before reading the result back.
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        // 后台窗口里 setTimeout(60) 会被节流成 1000ms，改用宏任务让步避免白等。
+        await yieldMacrotask()
       }
       return { attempted, visible: visibleNow() }
     }
@@ -499,15 +538,18 @@ window.__ModuleLoader__.load({
       /**
        * Open a menu-shaped control and look for the settings row inside it.
        *
+       * @param budgetMs - 这一步最多等多久。命名菜单（大概率装着设置行）给得久
+       *   一点，其余触发器给得短：菜单弹出是同步渲染，300ms 还没出来就基本
+       *   是点错了触发器，没必要每个都烧满一个验证窗口。
        * @returns the row when this menu holds one, otherwise `undefined`.
        */
-      const menuRowOf = async (trigger, ariaHint) => {
+      const menuRowOf = async (trigger, ariaHint, budgetMs = VERIFY_TIMEOUT_MS) => {
         if (all(ANY_MENU).length > 0) await dismissMenus()
         press(trigger)
         return waitFor(() => {
           const items = all('[role="menuitem"]')
           return items.length === 0 ? undefined : settingsRowIn(items, ariaHint)
-        })
+        }, budgetMs)
       }
 
       // Ordering is the whole fix.
@@ -526,11 +568,25 @@ window.__ModuleLoader__.load({
 
       // 1. The element already carrying the settings shortcut, if the shell
       //    renders one on the page. This is the launcher in a plain composition.
+      //    菜单感知：有些组合下带快捷键标记的是账户菜单触发器而不是设置行本身，
+      //    按下后弹的是菜单。旧逻辑只等弹窗、烧满 900ms 再走下一条路；现在按下
+      //    后同时盯「弹窗出现」与「菜单里出现设置行」，任一命中都立刻推进。
       if (aria !== undefined) {
         for (const node of all(`[aria-keyshortcuts="${aria}"]`)) {
           tried.push('shortcut mark')
           press(node)
-          if (await waitFor(() => first(SETTINGS_MODAL)) !== undefined) return { ok: true, how: 'dom' }
+          const hit = await waitFor(() => {
+            const modal = first(SETTINGS_MODAL)
+            if (modal !== null) return modal
+            const items = all('[role="menuitem"]')
+            return items.length === 0 ? undefined : settingsRowIn(items, aria)
+          })
+          if (hit !== undefined && hit !== null) {
+            if (first(SETTINGS_MODAL) !== null) return { ok: true, how: 'dom' }
+            // 弹出来的是菜单且里面有设置行：直接点行，不必绕到第 2 条路重开菜单。
+            press(hit)
+            if (await waitFor(() => first(SETTINGS_MODAL)) !== undefined) return { ok: true, how: 'dom' }
+          }
         }
       }
 
@@ -543,7 +599,7 @@ window.__ModuleLoader__.load({
       })
       for (const trigger of named) {
         tried.push(`named menu:${String(trigger.getAttribute?.('aria-label') ?? '').slice(0, 12)}`)
-        const row = await menuRowOf(trigger, aria)
+        const row = await menuRowOf(trigger, aria, 600)
         if (row !== undefined && row !== null) {
           press(row)
           if (await waitFor(() => first(SETTINGS_MODAL)) !== undefined) return { ok: true, how: 'dom' }
@@ -551,12 +607,14 @@ window.__ModuleLoader__.load({
       }
 
       // 3. Every remaining menu trigger, ONE attempt each, but only while the
-      //    shared budget below still has room.
+      //    shared budget below still has room. 每个触发器只给 300ms——菜单是
+      //    同步渲染的，弹不出来就是点错了；旧逻辑每个烧 900ms，十来个触发器
+      //    就把整次打开拖过宿主的 5s 动作超时（真机实测 4.5s 的主因）。
       for (const trigger of all('button[aria-haspopup="menu"]')) {
         if (named.includes(trigger)) continue
         if (Date.now() > deadline) break
         tried.push('other menu')
-        const row = await menuRowOf(trigger, aria)
+        const row = await menuRowOf(trigger, aria, 300)
         if (row !== undefined && row !== null) {
           press(row)
           if (await waitFor(() => first(SETTINGS_MODAL)) !== undefined) return { ok: true, how: 'dom' }
@@ -569,7 +627,7 @@ window.__ModuleLoader__.load({
         if (Date.now() > deadline) break
         tried.push('dialog trigger')
         press(candidate)
-        if (await waitFor(() => first(SETTINGS_MODAL)) !== undefined) return { ok: true, how: 'dom' }
+        if (await waitFor(() => first(SETTINGS_MODAL), 600) !== undefined) return { ok: true, how: 'dom' }
       }
 
       return {
@@ -696,6 +754,31 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 操作结果里附带的页面摘要（给 Agent 省一轮 ui.state 往返）。
+     *
+     * 每次打开/点击/关闭成功后，回答里自带「现在开着什么」：当前弹窗、设置节
+     * id、主面板、窗口是否可见。旧流程下 Agent 每做完一步都要多调一次
+     * ui.state 复查——步骤多、轮次多、还慢。摘要只取 readUiState 的几个字段，
+     * 不做新的 DOM 遍历。
+     *
+     * @param services - 客户端服务（与 readUiState 同源）。
+     * @returns 精简摘要；读不到状态时返回 undefined（present 会丢字段）。
+     */
+    function pageSummary(services) {
+      try {
+        const state = readUiState(services)
+        return {
+          visible: state.visible,
+          modal: state.modal,
+          section: state.settings?.section?.id ?? null,
+          main: state.main?.active ?? null,
+        }
+      } catch {
+        return undefined
+      }
+    }
+
+    /**
      * Read the interactive elements the page currently shows, each with a stable
      * handle the caller can act on.
      *
@@ -719,7 +802,11 @@ window.__ModuleLoader__.load({
      *
      * @param options.limit - maximum elements, default 120.
      * @param options.roles - keep only these roles.
-     * @param options.scope - a CSS selector limiting the walk to one region.
+     * @param options.scope - CSS selector limiting the walk to one region, or a
+     *   semantic name: `modal`/`dialog`/`settings` for the open dialog layer.
+     * @param options.query - keep only elements whose accessible name contains
+     *   this text (case-insensitive). The cheap way to find one named control.
+     * @param options.compact - omit x/y/w/h coordinates from each entry.
      * @returns `{ snapshotId, elements, truncated }`.
      */
     function snapshotElements(options = {}) {
@@ -729,9 +816,20 @@ window.__ModuleLoader__.load({
       const wanted = Array.isArray(options.roles) && options.roles.length > 0
         ? new Set(options.roles.map((role) => String(role).toLowerCase()))
         : undefined
-      const scope = typeof options.scope === 'string' && options.scope !== ''
-        ? (root.querySelector?.(options.scope) ?? null)
+      // 语义区域名 → 选择器：调用方不用记 DOM 细节。`modal`/`dialog`/`settings`
+      // 都指当前弹窗层；其余字符串原样当 CSS 选择器（保持既有调用兼容）。
+      const SEMANTIC_SCOPES = { modal: ANY_DIALOG, dialog: ANY_DIALOG, settings: SETTINGS_MODAL }
+      const scopeSelector = typeof options.scope === 'string' && options.scope !== ''
+        ? (SEMANTIC_SCOPES[options.scope] ?? options.scope)
         : null
+      const scope = scopeSelector !== null
+        ? (root.querySelector?.(scopeSelector) ?? null)
+        : null
+      // 关键词过滤：只保留名称包含 query 的元素。真机上整页快照 24KB/120 元素，
+      // Agent 只想找「保存」时却要吞下全部——先按名过滤，体积立降一个量级。
+      const query = typeof options.query === 'string' ? options.query.trim().toLowerCase() : ''
+      // 精简模式：不要坐标（定位靠活节点而非像素，坐标只占体积）。
+      const compact = options.compact === true
 
       const SELECTOR = [
         'button', 'a[href]', 'input', 'textarea', 'select',
@@ -863,6 +961,10 @@ window.__ModuleLoader__.load({
         if (hidden(node)) continue
         const role = roleOf(node)
         if (wanted !== undefined && !wanted.has(role)) continue
+        // 关键词过滤先于计数：被过滤掉的元素不占名额、不计入 seen/total，
+        // 这样 query 命中的集合自成一个可分页的小列表。
+        const foundName = query !== '' ? nameOf(node) : undefined
+        if (query !== '' && !foundName.toLowerCase().includes(query)) continue
         const box = node.getBoundingClientRect?.()
         if (box === undefined || box === null) continue
         if (box.width <= 0 || box.height <= 0) continue
@@ -880,11 +982,14 @@ window.__ModuleLoader__.load({
         const entry = {
           ref: `e${skipped + elements.length + 1}`,
           role,
-          name: nameOf(node),
-          x: Math.round(box.left),
-          y: Math.round(box.top),
-          w: Math.round(box.width),
-          h: Math.round(box.height),
+          name: foundName ?? nameOf(node),
+          // compact 时省略坐标：定位靠 __node 活节点，坐标不参与点击决策。
+          ...(compact ? {} : {
+            x: Math.round(box.left),
+            y: Math.round(box.top),
+            w: Math.round(box.width),
+            h: Math.round(box.height),
+          }),
         }
         if (occluded(node, box)) entry.occluded = true
         if (node.closest?.('[data-shortcut-modal]') != null) entry.inDialog = true
@@ -927,7 +1032,8 @@ window.__ModuleLoader__.load({
         offset,
         // How many elements the page has in total, so a caller that got a window
         // knows how many more there are rather than guessing from `truncated`.
-        total: seen + 1 > candidates.length ? seen : candidates.length,
+        // query 过滤时 candidates 是未过滤的原始数，改报已计数的接受集大小。
+        total: query !== '' ? seen : (seen + 1 > candidates.length ? seen : candidates.length),
       }
     }
 
@@ -994,6 +1100,51 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 按可见名称直接定位元素（免去「先快照换 ref、再按 ref 操作」的一轮往返）。
+     *
+     * 匹配顺序：名称全等且唯一的优先；其次名称包含且唯一的。匹配到多个就
+     * 返回 ambiguous 并附候选（ref/role/name），让调用方加 role 或 scope 再
+     * 试——宁可停下问清楚，绝不替调用方随便点第一个同名元素。定位本身走
+     * snapshotElements 的 query 过滤，只取一小页，不把整页元素塞回来。
+     *
+     * @param name - 要找的元素名称（或名称包含的文本）。
+     * @param role - 可选角色过滤（如 button/tab/textbox）。
+     * @param scope - 可选区域（语义名 modal 或 CSS 选择器）。
+     * @returns `{ entry }` 或 `{ error, reason, available? }`，与 resolveRef 同形。
+     */
+    function findByName(name, role, scope) {
+      const wanted = String(name ?? '')
+      const snap = snapshotElements({ limit: 400, scope, query: wanted })
+      const usable = snap.elements.filter((element) =>
+        (role === undefined || role === '' || element.role === String(role).toLowerCase())
+        && element.disabled !== true)
+      const exact = usable.filter((element) => element.name === wanted)
+      const pick = exact.length > 0 ? exact : usable
+      if (pick.length === 1) return { entry: pick[0], resolvedBy: 'name' }
+      const brief = (element) => ({ ref: element.ref, role: element.role, name: element.name })
+      if (pick.length > 1) {
+        return {
+          error: 'ambiguous',
+          reason: `${pick.length} elements match "${wanted}"; add role or scope, or take a ui.snapshot and use a ref`,
+          available: pick.slice(0, 5).map(brief),
+        }
+      }
+      // 全部命中都不可用（多半被禁用）时如实说，而不是报「不存在」。
+      if (snap.elements.length > 0) {
+        return {
+          error: 'not_interactive',
+          reason: `"${wanted}" exists but is not actionable (disabled?)`,
+          available: snap.elements.slice(0, 5).map(brief),
+        }
+      }
+      return {
+        error: 'not_found',
+        reason: `no element named "${wanted}" is on the page; call ui.snapshot {"query":"${wanted}"} to check the exact name`,
+        available: [],
+      }
+    }
+
+    /**
      * Act on one element from the last snapshot.
      *
      * Clicking is a real click on the live node rather than a synthesized
@@ -1002,14 +1153,17 @@ window.__ModuleLoader__.load({
      * scroll-into-view and re-measure lumii does with coordinates is unnecessary
      * here for the same reason.
      *
-     * @param args.ref - the element handle from `ui.list`.
+     * @param args.ref - the element handle from `ui.list`（与 name 二选一）。
+     * @param args.name - 按名称直接定位（免快照往返），可配 role/scope 消歧。
      * @param args.snapshotId - the snapshot the ref came from, for staleness.
-     * @param args.action - `click`, `type`, `select` or `key`.
+     * @param args.action - `click`, `type`, `select`, `key`, `scroll`, `hover`,
+     *   `dblclick`, `rightclick` or `clear`.
      */
     async function actOn(services, args) {
       const action = String(args?.action ?? '')
-      if (!['click', 'type', 'select', 'key'].includes(action)) {
-        return { status: 'error', reason: 'ui.act needs action of "click", "type", "select" or "key"' }
+      const VERBS = ['click', 'type', 'select', 'key', 'scroll', 'hover', 'dblclick', 'rightclick', 'clear']
+      if (!VERBS.includes(action)) {
+        return { status: 'error', reason: `ui.act needs action of ${VERBS.map((v) => `"${v}"`).join(', ')}` }
       }
       if (action === 'key') {
         const key = String(args.key ?? '')
@@ -1020,10 +1174,14 @@ window.__ModuleLoader__.load({
         }
         const root = doc()
         root?.dispatchEvent?.(new root.defaultView.KeyboardEvent('keydown', { key, bubbles: true }))
-        return { status: 'ok', target: 'key', resolved: { key }, how: 'dom', verified: true }
+        return { status: 'ok', target: 'key', resolved: { key }, how: 'dom', verified: true, page: pageSummary(services) }
       }
 
-      const found = resolveRef(args.ref, args.snapshotId)
+      // 定位：ref 优先（精确、快照代次可验），其次 name（免一轮快照往返）。
+      const hasRef = typeof args.ref === 'string' && args.ref !== ''
+      const found = hasRef
+        ? resolveRef(args.ref, args.snapshotId)
+        : findByName(args.name, args.role, args.scope)
       if (found.error !== undefined) return { status: 'error', reason: found.reason, code: found.error, available: found.available }
       const element = found.entry
       const node = element.__node
@@ -1033,6 +1191,74 @@ window.__ModuleLoader__.load({
           code: 'stale_snapshot',
           reason: `"${element.name}" is no longer in the document; call ui.list again`,
         }
+      }
+      const resolvedElement = { ref: element.ref, role: element.role, name: element.name }
+      if (found.resolvedBy !== undefined) resolvedElement.by = found.resolvedBy
+
+      // --- 非点击动词：scroll / hover / dblclick / rightclick -------------------
+      // 与 click 同样发真实事件序列而不是只调 .click()：这些控件读的是 pointer
+      // 事件，只调 click() 会「报成功但界面没动」——正是这个插件反复强调的错误。
+      if (action === 'scroll' || action === 'hover' || action === 'dblclick' || action === 'rightclick') {
+        const root = doc()
+        const view = root?.defaultView
+        const box = node.getBoundingClientRect?.()
+        const x = box === undefined ? 0 : Math.round(box.left + box.width / 2)
+        const y = box === undefined ? 0 : Math.round(box.top + box.height / 2)
+        const fire = (target, type, Ctor, extra = {}) => {
+          if (typeof view?.[Ctor] !== 'function') return
+          try {
+            target.dispatchEvent?.(new view[Ctor](type, {
+              bubbles: true, cancelable: true, composed: true,
+              clientX: x, clientY: y, ...extra,
+            }))
+          } catch {
+            // 合成事件构造失败也不能让整个 act 抛错出去（applyOp 的契约是永不抛）。
+          }
+        }
+        if (action === 'scroll') {
+          if (typeof node.scrollIntoView !== 'function') {
+            return { status: 'error', code: 'not_scrollable', reason: `"${element.name}" cannot be scrolled into view` }
+          }
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+          return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement }, page: pageSummary(services) }
+        }
+        if (action === 'hover') {
+          for (const [type, ctor] of [['pointerover', 'PointerEvent'], ['pointerenter', 'PointerEvent'], ['pointermove', 'PointerEvent'], ['mouseover', 'MouseEvent'], ['mouseenter', 'MouseEvent'], ['mousemove', 'MouseEvent']]) {
+            fire(node, type, ctor, { pointerId: 1, pointerType: 'mouse', isPrimary: true })
+          }
+          return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement }, page: pageSummary(services) }
+        }
+        if (action === 'rightclick') {
+          const beforeRight = snapshotSignature()
+          fire(node, 'contextmenu', 'MouseEvent', { button: 2 })
+          fire(node, 'pointerdown', 'PointerEvent', { button: 2, buttons: 2, pointerId: 1, pointerType: 'mouse', isPrimary: true })
+          fire(node, 'pointerup', 'PointerEvent', { button: 2, pointerId: 1, pointerType: 'mouse', isPrimary: true })
+          const changedRight = await waitFor(() => all(ANY_MENU).length > 0 || snapshotSignature() !== beforeRight, 600)
+          if (changedRight !== true && changedRight === undefined) {
+            return {
+              status: 'error', target: 'element', verified: false,
+              reason: `right-clicking "${element.name}" changed nothing on the page`,
+              resolved: { element: resolvedElement },
+            }
+          }
+          return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement }, page: pageSummary(services) }
+        }
+        // dblclick：真实双击序列 + dblclick 事件；一部分控件只认 dblclick 事件。
+        const beforeDbl = snapshotSignature()
+        for (const [type, ctor] of [['pointerdown', 'PointerEvent'], ['mousedown', 'MouseEvent'], ['pointerup', 'PointerEvent'], ['mouseup', 'MouseEvent'], ['click', 'MouseEvent']]) {
+          fire(node, type, ctor, { pointerId: 1, pointerType: 'mouse', isPrimary: true })
+        }
+        node.click?.()
+        fire(node, 'dblclick', 'MouseEvent', {})
+        const changedDbl = await waitFor(() => all(ANY_MENU).length > 0 || snapshotSignature() !== beforeDbl, 600)
+        if (changedDbl === undefined) {
+          return {
+            status: 'error', target: 'element', verified: false,
+            reason: `double-clicking "${element.name}" changed nothing on the page`,
+            resolved: { element: resolvedElement },
+          }
+        }
+        return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement }, page: pageSummary(services) }
       }
 
       if (action === 'click') {
@@ -1108,17 +1334,19 @@ window.__ModuleLoader__.load({
         }
         return {
           status: 'ok', target: 'element', how: 'dom', verified: true,
-          resolved: { element: { ref: element.ref, role: element.role, name: element.name } },
+          resolved: { element: resolvedElement },
+          page: pageSummary(services),
         }
       }
 
-      // type / select both need a writable control.
+      // type / clear / select both need a writable control.
       const tag = String(node.tagName ?? '').toLowerCase()
-      if (action === 'type') {
+      if (action === 'type' || action === 'clear') {
         if (tag !== 'input' && tag !== 'textarea' && node.isContentEditable !== true) {
           return { status: 'error', code: 'not_editable', reason: `"${element.name}" (${element.role}) is not an editable field` }
         }
-        const text = String(args.text ?? '')
+        // clear 就是写入空串，走同一条 React 可见的赋值路径。
+        const text = action === 'clear' ? '' : String(args.text ?? '')
         if (node.isContentEditable === true && tag !== 'input' && tag !== 'textarea') {
           node.textContent = text
         } else {
@@ -1139,7 +1367,7 @@ window.__ModuleLoader__.load({
             node.dispatchEvent?.(new view.Event('change', { bubbles: true }))
           }
         }
-        return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: { ref: element.ref, name: element.name }, value: text } }
+        return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement, value: text }, page: pageSummary(services) }
       }
 
       if (tag !== 'select') {
@@ -1159,7 +1387,7 @@ window.__ModuleLoader__.load({
       node.value = option.value
       const view = doc()?.defaultView
       if (typeof view?.Event === 'function') node.dispatchEvent?.(new view.Event('change', { bubbles: true }))
-      return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: { ref: element.ref, name: element.name }, value: option.value } }
+      return { status: 'ok', target: 'element', how: 'dom', verified: true, resolved: { element: resolvedElement, value: option.value }, page: pageSummary(services) }
     }
 
     /**
@@ -1655,6 +1883,154 @@ window.__ModuleLoader__.load({
       }
     }
 
+    /**
+     * Run several ui steps in order inside this realm (`ui.batch`).
+     *
+     * 存在的理由是省往返：旧流程下「打开设置→找按钮→点击→复查状态」要四轮
+     * 工具调用，每轮都是一次大模型推理（几秒级）；批量执行把这四步压进一次
+     * 调用，页面内顺序执行，模型只看最终结果。每步仍按名称现找元素（不吃
+     * 前一步的旧快照），一步失败默认停下并报告第几步、什么原因，此时页面
+     * 停在失败前的状态，调用方可以据此决定重试还是收尾。`stopOnError:false`
+     * 时跑完全部步骤，适合「一排按钮挨个点」这类互不依赖的操作。
+     *
+     * 每步结果只回传状态与定位摘要（verified/resolved/reason），快照类步骤
+     * 的元素列表原样带回（那是调用方要的数据，别在这里替它砍）。
+     *
+     * @param services - the live Client services.
+     * @param args.steps - `[{ action, args }]`，action 必须是 ui.* 单步操作。
+     * @param args.stopOnError - 默认 true；false 时失败后继续执行后续步骤。
+     * @returns `{ status, completed, total, results, page }`。
+     */
+    /**
+     * 截取当前界面（或指定 scope 区域）为 PNG DataURL。
+     *
+     * 使用浏览器原生 `XMLSerializer` + SVG `<foreignObject>` + `<canvas>` 实现，
+     * 零外部依赖；宿主端收到 `dataUrl` 后会默认落盘为 PNG 文件，避免大体积
+     * base64 直接塞进模型上下文。
+     *
+     * @param {object} services - 宿主注入的客户端服务
+     * @param {object} [args] - `{ scope?: string }`
+     * @returns {Promise<object>} 截图结果信封
+     */
+    async function captureUiScreenshot(services, args = {}) {
+      const blocked = unserviceable()
+      if (blocked) return blocked
+      const root = doc()
+      const view = root.defaultView
+      if (typeof XMLSerializer !== 'function' || typeof root.createElement !== 'function') {
+        return { status: 'unavailable', reason: 'ui.screenshot needs a browser realm with XMLSerializer and canvas' }
+      }
+      const rawScope = typeof args?.scope === 'string' && args.scope !== '' ? args.scope.trim() : undefined
+      let target = root.documentElement
+      if (rawScope) {
+        const selector = rawScope === 'modal' || rawScope === 'dialog' || rawScope === 'settings'
+          ? '[role="dialog"], [aria-modal="true"], dialog[open]'
+          : rawScope
+        target = root.querySelector?.(selector) ?? null
+        if (!target) {
+          return { status: 'error', reason: `ui.screenshot could not find scope "${rawScope}"` }
+        }
+      }
+      const rect = typeof target.getBoundingClientRect === 'function'
+        ? target.getBoundingClientRect()
+        : { width: view?.innerWidth || 1280, height: view?.innerHeight || 800 }
+      const width = Math.max(1, Math.round(rect.width || view?.innerWidth || 1280))
+      const height = Math.max(1, Math.round(rect.height || view?.innerHeight || 800))
+      try {
+        const cloned = target.cloneNode(true)
+        const serialized = new XMLSerializer().serializeToString(cloned)
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+          + `<foreignObject width="100%" height="100%">${serialized}</foreignObject></svg>`
+        const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+        const canvas = root.createElement('canvas')
+        canvas.width = width
+        canvas.height = height
+        const ctx2d = canvas.getContext?.('2d')
+        if (!ctx2d || typeof Image !== 'function') {
+          return { status: 'unavailable', reason: 'ui.screenshot needs 2D canvas and Image support' }
+        }
+        await new Promise((resolve, reject) => {
+          const img = new Image()
+          img.onload = () => {
+            ctx2d.drawImage(img, 0, 0, width, height)
+            resolve()
+          }
+          img.onerror = () => reject(new Error('failed to rasterize DOM snapshot into SVG image'))
+          img.src = svgDataUrl
+        })
+        const dataUrl = canvas.toDataURL('image/png')
+        return {
+          status: 'ok',
+          dataUrl,
+          width,
+          height,
+          scope: rawScope ?? 'page',
+          page: pageSummary(services),
+        }
+      } catch (err) {
+        return { status: 'error', reason: `ui.screenshot failed: ${String(err?.message ?? err)}` }
+      }
+    }
+
+    async function batchUiOps(services, args) {
+      const steps = Array.isArray(args?.steps) ? args.steps : []
+      const stopOnError = args?.stopOnError !== false
+      const results = []
+      let failureAt = -1
+      for (let index = 0; index < steps.length; index += 1) {
+        const step = steps[index] ?? {}
+        const op = typeof step.action === 'string' ? step.action : ''
+        const handler = Object.hasOwn(uiOps, op) ? uiOps[op] : undefined
+        if (handler === undefined || op === 'ui.batch' || op === 'ui.pipeline') {
+          results.push({
+            index, action: op, status: 'error',
+            reason: `ui.batch step ${index} uses unknown or nested action "${op}"; allowed steps are single ui.* operations`,
+          })
+          failureAt = index
+          if (stopOnError) break
+          continue
+        }
+        let outcome
+        try {
+          outcome = await handler(services, step.args ?? {})
+        } catch (err) {
+          outcome = { status: 'error', reason: String(err?.message ?? err) }
+        }
+        const record = { index, action: op, status: outcome?.status ?? 'error' }
+        if (outcome?.verified !== undefined) record.verified = outcome.verified
+        if (outcome?.resolved !== undefined) record.resolved = outcome.resolved
+        if (outcome?.reason !== undefined) record.reason = outcome.reason
+        if (outcome?.code !== undefined) record.code = outcome.code
+        // 快照/列表类步骤的正文（elements 等）原样带回；其余步骤不回传整页状态，
+        // 免得每步都把状态载荷重复一遍（最终摘要在顶层 page 里给一次就够）。
+        if (op === 'ui.snapshot' || op === 'ui.list' || op === 'ui.state') {
+          record.value = withoutStatus(outcome)
+        }
+        results.push(record)
+        if (outcome?.status !== 'ok') {
+          failureAt = index
+          if (stopOnError) break
+        }
+      }
+      const completed = results.filter((record) => record.status === 'ok').length
+      // Error replies over the channel carry only a reason string (the value
+      // now rides along too, but older Hosts ignore it), so the failure must
+      // also be summarized in `reason`: which step, and why it failed.
+      const firstFailure = results.find((record) => record.status !== 'ok')
+      const failureReason = failureAt === -1 || !firstFailure
+        ? undefined
+        : `ui.batch stopped at step ${failureAt} (${firstFailure.action}): ${firstFailure.reason ?? firstFailure.code ?? 'the step failed'}`
+      return {
+        status: failureAt === -1 ? 'ok' : 'error',
+        ...(failureReason === undefined ? {} : { reason: failureReason }),
+        completed,
+        total: steps.length,
+        results,
+        ...(failureAt === -1 ? {} : { failedAt: failureAt }),
+        page: pageSummary(services),
+      }
+    }
+
     /** Every ui.* operation, in the same shape as `OPS`. */
     const uiOps = {
       'ui.list': (services, args) => readUiList(services, args),
@@ -1662,18 +2038,29 @@ window.__ModuleLoader__.load({
       // The element walk on its own, for a caller that already has the ledger
       // and only needs the current interactive set.
       'ui.snapshot': (_services, args) => {
+        // 弹窗打开且调用方没指明范围时，默认只看弹窗内：背景页元素在弹窗下
+        // 既看不见也点不到，占的名字额只会把体积撑大。显式给 limit/offset/scope
+        // 即按调用方要的范围走（保留全页排序与分页的既有语义）。
+        const modalDefault = args?.scope === undefined && args?.limit === undefined && args?.offset === undefined
+          && first(SETTINGS_MODAL) !== null
         const section = elementSection({
           limit: args?.limit,
           roles: args?.roles,
-          scope: args?.scope,
+          scope: modalDefault ? 'modal' : args?.scope,
           offset: args?.offset,
+          query: args?.query,
+          compact: args?.compact,
         })
         return { status: 'ok', ...section, visible: visibleNow() }
       },
       // Acting on one of those elements. The ref is the whole contract: no
       // coordinates are accepted, so a caller cannot aim at a pixel and a layout
-      // shift cannot move the target.
+      // shift cannot move the target. 按 name 直达是同一入口的快捷方式（内部
+      // 现取一小页快照定位），不引入第二套点击实现。
       'ui.act': async (services, args) => actOn(services, args),
+      // 批量执行：多步单步操作一次完成，见 batchUiOps。
+      'ui.batch': async (services, args) => batchUiOps(services, args),
+      'ui.screenshot': async (services, args) => captureUiScreenshot(services, args),
       'ui.open': async (services, args) => {
         const target = args.target
         // Bringing the window forward is an ATTEMPT, not a precondition. The
@@ -1686,10 +2073,16 @@ window.__ModuleLoader__.load({
         if (outcome.status === 'ok' && revealed.visible === false) {
           outcome.hint = 'the page changed while DSH was in the background; switch to it to see the result'
         }
+        // 成功自带页面摘要：省掉调用方紧随其后的一次 ui.state 复查往返。
+        if (outcome.status === 'ok') outcome.page = pageSummary(services)
         return outcome
       },
-      'ui.close': async (_services, args) => {
-        if (args.target === 'modal' || args.target === 'settings') return closeSettingsDialog()
+      'ui.close': async (services, args) => {
+        if (args.target === 'modal' || args.target === 'settings') {
+          const outcome = await closeSettingsDialog()
+          if (outcome.status === 'ok') outcome.page = pageSummary(services)
+          return outcome
+        }
         return { status: 'error', reason: `ui.close cannot close "${String(args.target)}"` }
       },
       'ui.invoke': async (services, args) => invokeCommand(services, args.id),
@@ -3073,7 +3466,7 @@ window.__ModuleLoader__.load({
             const outcome = await applyOp(services, request?.op, request?.args)
             const reply = outcome.status === 'ok'
               ? present({ id: request?.id, ok: true, value: replyValue(outcome, request?.op) })
-              : present({ id: request?.id, ok: false, error: outcome.reason })
+              : present({ id: request?.id, ok: false, error: outcome.reason, value: replyValue(outcome, request?.op) })
             await fetch(RPC, {
               method: 'POST',
               headers: { 'content-type': 'application/json' },

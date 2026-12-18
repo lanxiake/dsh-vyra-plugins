@@ -107,7 +107,7 @@ body {
 
     <div class="doc-banner">
       <b>设计稿说明</b> · 下面就是插件实际渲染的设置页（样式直接取自 <code>client.body.js</code> 的真 CSS）。
-      <br>虚线红框标出的是这轮针对你反馈做的改动点。
+      <br>与 0.10.0 的设置页对齐：新增「画面效果」卡片、导出帧率、0.5×–2.0× 滑杆和涟漪颜色。
     </div>
 
     <div class="vsr-settings">
@@ -120,7 +120,7 @@ body {
       </div>
 
       <div class="vsr-toc">
-        <a href="#storage" class="on">存储位置</a><a href="#record">录制</a><a href="#keys">快捷键</a><a href="#ocr">文字识别</a><a href="#files">文件</a>
+        <a href="#storage" class="on">存储位置</a><a href="#record">录制</a><a href="#effects">画面效果</a><a href="#keys">快捷键</a><a href="#ocr">文字识别</a><a href="#files">文件</a>
       </div>
 
       <section class="vsr-card" id="storage">
@@ -155,18 +155,57 @@ body {
             <select class="vsr-select"><option>MP4（H.264 / AAC）</option><option>WebM（VP9 / Opus）</option></select>
             <span class="vsr-field-note">停止后自动存成 MP4；环境不支持时回退 WebM。</span></label>
           <label class="vsr-field"><span class="vsr-field-label">帧率</span>
-            <select class="vsr-select"><option>8 fps</option><option>10 fps</option><option>12 fps</option></select></label>
+            <select class="vsr-select"><option>12 fps</option><option>15 fps</option><option>20 fps</option><option>24 fps</option><option>30 fps</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">导出帧率</span>
+            <select class="vsr-select"><option>30 fps</option><option>24 fps</option></select>
+            <span class="vsr-field-note">开效果时镜头按这个帧率出片；采集跟不上会自动沿用上一帧。</span></label>
           <label class="vsr-field"><span class="vsr-field-label">JPEG 质量</span>
-            <input class="vsr-input" type="number" value="65"></label>
+            <input class="vsr-input" type="number" min="40" max="92" value="88"></label>
           <label class="vsr-field"><span class="vsr-field-label">长边上限</span>
-            <select class="vsr-select"><option>1920</option><option>2560</option></select></label>
+            <select class="vsr-select"><option>2560</option><option>1920</option><option>1280</option><option>3840</option></select></label>
           <label class="vsr-field"><span class="vsr-field-label">最长时长</span>
-            <select class="vsr-select"><option>10 分钟</option><option>5 分钟</option></select></label>
+            <select class="vsr-select"><option>10 分钟</option><option>1 分钟</option><option>3 分钟</option><option>5 分钟</option><option>30 分钟</option><option>60 分钟</option></select></label>
         </div>
         <div class="vsr-checks">
           <label class="vsr-check"><input type="checkbox" checked> 默认录系统声音</label>
           <label class="vsr-check"><input type="checkbox" checked> 默认录麦克风</label>
         </div>
+      </section>
+
+      <section class="vsr-card" id="effects">
+        <h3>画面效果</h3>
+        <div class="vsr-grid">
+          <label class="vsr-field"><span class="vsr-field-label">光标</span>
+            <select class="vsr-select"><option>显示（导出时合成）</option><option>不显示</option></select>
+            <span class="vsr-field-note">录制的画面本身不带鼠标；关闭就没有光标，但自动缩放、点击涟漪和点击音照常工作。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">光标大小</span>
+            <div class="vsr-scale-row"><input class="vsr-range" type="range" min="0.5" max="2" step="0.1" value="1"><span class="vsr-scale-value">1.0×</span></div>
+            <span class="vsr-field-note">0.5× ~ 2.0×，步进 0.1×。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">自动缩放</span>
+            <select class="vsr-select"><option>跟随点击推近</option><option>关闭</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">缩放强度</span>
+            <div class="vsr-scale-row"><input class="vsr-range" type="range" min="0.5" max="2" step="0.1" value="1"><span class="vsr-scale-value">1.0×</span></div>
+            <span class="vsr-field-note">0.5× ~ 2.0×，步进 0.1×，乘算在自动选出的档位上。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">点击涟漪</span>
+            <select class="vsr-select"><option>单环</option><option>双环</option><option>实心</option><option>关闭</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">涟漪颜色</span>
+            <div class="vsr-color-row">
+              <button type="button" class="vsr-color-swatch vsr-color-swatch-active" style="background:#ff3b30" title="#ff3b30"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ff9500" title="#ff9500"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ffcc00" title="#ffcc00"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#34c759" title="#34c759"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#00c7be" title="#00c7be"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#007aff" title="#007aff"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#af52de" title="#af52de"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ffffff" title="#ffffff"></button>
+              <span class="vsr-color-custom"><input type="color" class="vsr-color-input" value="#ff3b30"><span class="vsr-color-hex">#FF3B30</span></span>
+            </div>
+            <span class="vsr-field-note">点色块快选，或用取色器自定义；默认红色，浅色和深色画面都显眼。</span></label>
+        </div>
+        <div class="vsr-checks">
+          <label class="vsr-check"><input type="checkbox" checked> 点击时加一声短提示音（合成，无素材）</label>
+        </div>
+        <div class="vsr-muted">效果在停止后编码时烘焙进视频，录制期间不增加负担。</div>
       </section>
 
       <section class="vsr-card" id="keys">

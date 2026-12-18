@@ -488,6 +488,9 @@ export function createStore(file) {
   // post_fee/addr/rights 三列不是可选优化：没有它们，编辑一次就会冲掉卖家
   // 在 App 里配的运费模板、精确坐标、服务承诺。
   ensureColumn(db, 'item_drafts', 'leaf_id', "TEXT NOT NULL DEFAULT ''")
+  // 发布前就登记好的网盘发货路径。itemId 要等平台返回才有，而路径是提前准备好的，
+  // 所以草稿先存着，发布成功后由调用方转写进 card_sources。
+  ensureColumn(db, 'item_drafts', 'card_source_path', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'item_drafts', 'attributes_json', "TEXT NOT NULL DEFAULT '[]'")
   ensureColumn(db, 'item_drafts', 'quantity', 'INTEGER NOT NULL DEFAULT 1')
   ensureColumn(db, 'item_drafts', 'post_fee_json', "TEXT NOT NULL DEFAULT '{}'")
@@ -1185,6 +1188,7 @@ export function createStore(file) {
           title: 'title', desc: 'desc', images: 'images', price: 'price', original_price: 'original_price',
           delivery: 'delivery', post_price: 'post_price', cat_id: 'cat_id', cat_name: 'cat_name',
           channel_cat_id: 'channel_cat_id', tb_cat_id: 'tb_cat_id', leaf_id: 'leaf_id',
+          card_source_path: 'card_source_path',
           location_json: 'location_json', image_receipts: 'image_receipts', attributes_json: 'attributes_json',
           post_fee_json: 'post_fee_json', addr_json: 'addr_json', rights_json: 'rights_json', spec_json: 'spec_json',
         }
@@ -1205,9 +1209,9 @@ export function createStore(file) {
       const key = String(fields.draftKey || '') || `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       const info = db.prepare(
         `INSERT INTO item_drafts (account_id, title, desc, images, price, original_price, delivery, post_price,
-           cat_id, cat_name, channel_cat_id, tb_cat_id, leaf_id, location_json, image_receipts, attributes_json,
+           cat_id, cat_name, channel_cat_id, tb_cat_id, leaf_id, card_source_path, location_json, image_receipts, attributes_json,
            post_fee_json, addr_json, rights_json, spec_json, quantity, cat_confidence, unique_code, draft_key, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
       ).run(
         acc,
         String(fields.title ?? ''), String(fields.desc ?? ''),
@@ -1215,6 +1219,7 @@ export function createStore(file) {
         String(fields.delivery ?? '无需邮寄'), String(fields.post_price ?? '0'),
         String(fields.cat_id ?? ''), String(fields.cat_name ?? ''), String(fields.channel_cat_id ?? ''),
         String(fields.tb_cat_id ?? ''), String(fields.leaf_id ?? ''),
+        String(fields.card_source_path ?? ''),
         jsonish(fields.location_json, '{}'), jsonish(fields.image_receipts, '[]'), jsonish(fields.attributes_json, '[]'),
         jsonish(fields.post_fee_json, '{}'), jsonish(fields.addr_json, '{}'), jsonish(fields.rights_json, '[]'),
         jsonish(fields.spec_json, '[]'),

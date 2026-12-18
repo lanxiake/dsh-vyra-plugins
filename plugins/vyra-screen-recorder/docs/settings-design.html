@@ -7,8 +7,8 @@
 <style>
 
 .vsr-toolbar { display: inline-flex; align-items: center; gap: 2px; }
-.vsr-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsh-color-text-secondary, #6b7280); cursor: pointer; font: inherit; }
-.vsr-btn:hover:not(:disabled) { background: var(--dsh-color-fill-quaternary, rgba(0,0,0,.06)); color: var(--dsh-color-text-primary, #111827); }
+.vsr-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; min-width: 28px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary, #6b7280); cursor: pointer; font: inherit; }
+.vsr-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111827); }
 .vsr-btn:disabled { opacity: .45; cursor: default; }
 .vsr-btn-rec { color: #e5484d; }
 /* 悬停提示：默认 display:none，只有悬停时才出现。
@@ -28,7 +28,24 @@
   .vsr-tip-body { background: rgba(32,32,36,.94); }
 }
 .vsr-rec-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; background: rgba(229,72,77,.12); color: #e5484d; font-size: 12px; font-variant-numeric: tabular-nums; }
-.vsr-rec-pill-floating { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 2147483001; height: 32px; padding: 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); }
+/* 录制中的悬浮条：浮在页面最上层，里面有一个点一下就停的「停止」按钮。
+   z-index 压在截图浮层之上，但低于工具条提示，免得提示被它盖住。
+
+   top 必须避开窗口标题栏：Windows 桌面端把最上面 40px 画成窗口拖拽区
+   （-webkit-app-region: drag，高度见 DSH 的 --dsh-windows-titlebar-height）。
+   Electron 的拖拽区按「几何位置」吃掉鼠标事件，和层叠顺序无关——浮条压在
+   它上面也没用，落在那一带里的点击会变成拖窗口。以前写死 top:18px，浮条
+   高 32px，于是上面 22px 全被拖拽区吞掉，只有最底下 10px 能点到「停止」，
+   看起来就是"要瞄得非常准"。往下让开标题栏，整条按钮才都收得到点击。 */
+.vsr-rec-pill-floating { position: fixed; top: calc(var(--dsh-windows-titlebar-height, 0px) + 12px); left: 50%; transform: translateX(-50%); z-index: 2147483050; height: 32px; padding: 0 6px 0 12px; gap: 8px; background: rgba(20,20,22,.88); color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.35); backdrop-filter: blur(8px); pointer-events: auto; -webkit-app-region: no-drag; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-rec-pill-time { font-variant-numeric: tabular-nums; }
+/* 停止按钮：整块 22px 高、可点击区域与可见圆角块完全重合（按钮本身就是这块，
+   没有内边距吃掉命中区）。 */
+.vsr-rec-stop { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 10px 0 8px; border: 0; border-radius: 11px; background: #e5484d; color: #fff; font: inherit; font-size: 12px; cursor: pointer; -webkit-app-region: no-drag; }
+.vsr-rec-stop:hover { background: #f25c61; }
+.vsr-rec-stop:active { transform: translateY(1px); }
+.vsr-rec-stop:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.vsr-rec-stop-icon { width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
 .vsr-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 0 rgba(229,72,77,.6); animation: vsr-pulse 1.4s infinite; }
 @keyframes vsr-pulse { 0% { box-shadow: 0 0 0 0 rgba(229,72,77,.6); } 70% { box-shadow: 0 0 0 7px rgba(229,72,77,0); } 100% { box-shadow: 0 0 0 0 rgba(229,72,77,0); } }
 /* 抓屏的那一帧，本插件的浮层/提示一律不可见，避免被拍进图里。
@@ -37,38 +54,60 @@ html.vsr-capturing .vsr-overlay,
 html.vsr-capturing .vsr-progress,
 html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-overlay { position: fixed; inset: 0; z-index: 2147483000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.55); backdrop-filter: blur(3px); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
-.vsr-modal { width: 420px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: var(--dsh-color-bg-elevated, #fff); color: var(--dsh-color-text-primary, #1f2329); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.38); overflow: hidden; }
+/* 截图 / 框选浮层：底图铺满整个窗口，所以浮层本身不能有遮罩和模糊，
+   否则用户框到的颜色和最后截出来的颜色对不上。 */
+.vsr-overlay-capture { top: 24px; right: 24px; bottom: 24px; left: 24px; border-radius: 14px; background: #000; backdrop-filter: none; overflow: hidden; }
+.vsr-overlay-capture .vsr-shot-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.vsr-modal { width: 420px; max-width: calc(100vw - 32px); max-height: 82vh; display: flex; flex-direction: column; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #1f2329); border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.38); overflow: hidden; }
 .vsr-modal-narrow { width: 360px; }
 .vsr-modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; font-size: 14px; }
+.vsr-version { margin-left: 8px; font-size: 11px; font-weight: 400; color: var(--dsw-alias-label-secondary, #9ca3af); }
 .vsr-x { border: 0; background: transparent; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; opacity: .55; padding: 0 3px; }
 .vsr-x:hover { opacity: 1; }
 .vsr-scroll { overflow: auto; padding: 0 10px 8px; }
-.vsr-section { display: block; width: 100%; padding: 10px 6px 6px; font-size: 11px; letter-spacing: .04em; color: var(--dsh-color-text-tertiary, #8a8f98); text-align: left; background: transparent; border: 0; }
+.vsr-section { display: block; width: 100%; padding: 10px 6px 6px; font-size: 11px; letter-spacing: .04em; color: var(--dsw-alias-label-secondary, #8a8f98); text-align: left; background: transparent; border: 0; }
 .vsr-section-toggle { cursor: pointer; }
 .vsr-chevron { display: inline-block; width: 12px; font-size: 10px; }
-.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
-.vsr-row:hover { background: var(--dsh-color-fill-quaternary, rgba(0,0,0,.05)); }
-.vsr-row-last { border-color: var(--dsh-color-accent, #1677ff); background: color-mix(in srgb, var(--dsh-color-accent, #1677ff) 8%, transparent); }
+.vsr-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; box-sizing: border-box; }
+.vsr-row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, #1677ff); outline-offset: -2px; }
+.vsr-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05)); }
+.vsr-row-last { border-color: var(--dsw-alias-brand-primary, #1677ff); background: color-mix(in srgb, var(--dsw-alias-brand-primary, #1677ff) 8%, transparent); }
 .vsr-row-custom { margin-top: 4px; }
+.vsr-row-pick { margin-left: auto; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.18)); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #6b7280); font: inherit; font-size: 12px; cursor: pointer; }
+.vsr-row-pick:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06)); color: var(--dsw-alias-label-primary, #111827); border-color: var(--dsw-alias-brand-primary, #1677ff); }
+.vsr-row-pick .vsr-custom-icon { width: auto; height: auto; border: 0; font-size: 13px; }
 .vsr-thumb { width: 72px; height: 44px; border-radius: 6px; background: #111; flex: none; }
-.vsr-custom-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; flex: none; border-radius: 6px; border: 1px dashed var(--dsh-color-border, rgba(0,0,0,.25)); font-size: 20px; color: var(--dsh-color-text-tertiary, #8a8f98); }
+.vsr-custom-icon { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; flex: none; border-radius: 6px; border: 1px dashed var(--dsw-alias-border-l1, rgba(0,0,0,.25)); font-size: 20px; color: var(--dsw-alias-label-secondary, #8a8f98); }
 .vsr-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .vsr-row-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
-.vsr-row-detail { font-size: 11px; color: var(--dsh-color-text-tertiary, #8a8f98); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
-.vsr-modal-foot { display: flex; align-items: center; gap: 14px; padding: 10px 16px 12px; border-top: 1px solid var(--dsh-color-border, rgba(0,0,0,.08)); font-size: 12px; flex-wrap: wrap; }
+.vsr-row-detail { font-size: 11px; color: var(--dsw-alias-label-secondary, #8a8f98); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
+.vsr-modal-foot { display: flex; align-items: center; gap: 14px; padding: 10px 16px 12px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); font-size: 12px; flex-wrap: wrap; }
 .vsr-picker-foot { gap: 12px; }
 .vsr-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.vsr-hint { margin-left: auto; color: var(--dsh-color-text-tertiary, #8a8f98); font-size: 11px; }
-.vsr-link { border: 0; background: transparent; color: var(--dsh-color-accent, #1677ff); cursor: pointer; font: inherit; padding: 0; }
+.vsr-hint { margin-left: auto; color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 11px; }
+.vsr-link { border: 0; background: transparent; color: var(--dsw-alias-brand-primary, #1677ff); cursor: pointer; font: inherit; padding: 0; }
 .vsr-link-light { color: #8fc2ff; }
 .vsr-error { padding: 10px 16px 16px; color: #e5484d; font-size: 13px; line-height: 1.5; }
-.vsr-muted { color: var(--dsh-color-text-tertiary, #8a8f98); font-size: 13px; }
-.vsr-overlay-shot { background: rgba(0,0,0,.62); }
+.vsr-muted { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 13px; }
+.vsr-overlay-shot { background: #000; }
+/* 框选后的录制参数面板：浮在页面中央，选项少、够大、一眼能点。 */
+.vsr-overlay-setup { background: rgba(0,0,0,.45); }
+.vsr-setup-card { min-width: 300px; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border-radius: 14px; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #111); box-shadow: 0 24px 64px rgba(0,0,0,.35); font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-setup-title { margin: 0; font-size: 15px; font-weight: 600; }
+.vsr-setup-size { color: var(--dsw-alias-label-secondary, #6b7280); font-size: 12px; font-variant-numeric: tabular-nums; }
+.vsr-setup-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.vsr-setup-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.vsr-setup-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .vsr-shot-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.vsr-shot-wrap { position: relative; cursor: crosshair; box-shadow: 0 20px 70px rgba(0,0,0,.45); border-radius: 2px; overflow: hidden; }
+/* 铺满窗口的底图画布：图片按窗口大小拉伸，选区、把手、标注都画在上面那层 canvas。
+   不再有圆角和阴影——它是整块屏幕的一部分，不是一张浮在中间的卡片。 */
+.vsr-shot-wrap { position: relative; cursor: crosshair; overflow: hidden; }
+/* 框选阶段框外已经压暗了，拖框时图片本身的亮度保持不变，所见即所得。 */
 .vsr-shot-image { display: block; user-select: none; pointer-events: none; }
 .vsr-shot-canvas { position: absolute; inset: 0; }
-.vsr-shot-topbar { display: flex; align-items: center; gap: 14px; color: #fff; font-size: 12px; opacity: .9; }
+/* 顶部提示条浮在画面最上方居中：不占画布空间，也不挡拖框（pointer-events:none）。 */
+.vsr-shot-topbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 40px); padding: 5px 12px; border-radius: 999px; background: rgba(20,20,22,.82); color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; backdrop-filter: blur(8px); }
+.vsr-shot-size { padding-left: 10px; border-left: 1px solid rgba(255,255,255,.22); color: #8fc2ff; font-variant-numeric: tabular-nums; }
 .vsr-text-input { position: absolute; z-index: 2; min-width: 80px; padding: 2px 4px; border: 1px dashed #fff; background: rgba(0,0,0,.35); color: #fff; font: 600 16px -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; outline: none; }
 .vsr-toolbar-floating { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; background: rgba(24,24,27,.94); color: #fff; box-shadow: 0 16px 48px rgba(0,0,0,.45); backdrop-filter: blur(10px); z-index: 2147483200; }
 /* 工具条永远压在文字面板之上：面板再怎么长，也不能盖住按钮的点击区。
@@ -103,9 +142,13 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
    max-height 用视口高度减去这段，保证再长也不会压住工具条。 */
 /* 取字面板贴着工具条上方，宽度收窄并限制高度，避免盖住画布：
    用户看完字还要继续画圈写字，面板一挡就没法下手了。 */
-.vsr-text-panel { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 2147483100; display: flex; flex-direction: column; width: min(520px, calc(100vw - 32px)); max-height: min(30vh, calc(100vh - 320px)); border-radius: 12px; background: rgba(24,24,27,.96); color: #f2f2f4; box-shadow: 0 18px 52px rgba(0,0,0,.5); backdrop-filter: blur(10px); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; pointer-events: auto; }
+.vsr-text-panel { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 2147483100; display: flex; flex-direction: column; width: min(680px, calc(100vw - 32px)); max-height: min(56vh, calc(100vh - 220px)); border-radius: 12px; background: rgba(24,24,27,.96); color: #f2f2f4; box-shadow: 0 18px 52px rgba(0,0,0,.5); backdrop-filter: blur(10px); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; overflow: hidden; pointer-events: auto; }
+/* 拖动 / 缩放后的面板不再用 transform 居中，阴影加深一点表示可移动。 */
+.vsr-text-panel-moved { box-shadow: 0 22px 60px rgba(0,0,0,.58); }
+.vsr-panel-resize { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 0 45%, rgba(255,255,255,.35) 45% 55%, transparent 55% 68%, rgba(255,255,255,.35) 68% 78%, transparent 78%); }
 /* 面板本身可点，但不应把它和工具条之间的空隙也变成点击面。 */
-.vsr-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 12px; }
+.vsr-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 12px; border-bottom: 1px solid rgba(255,255,255,.1); font-size: 12px; cursor: move; user-select: none; }
+.vsr-panel-head button { cursor: pointer; }
 .vsr-panel-meta { color: #9a9aa3; font-size: 11px; }
 .vsr-panel-copy { margin-left: auto; border: 0; border-radius: 6px; background: #1677ff; color: #fff; font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
 .vsr-panel-copy:disabled { background: rgba(255,255,255,.12); color: #8e8e97; cursor: default; }
@@ -113,6 +156,9 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-panel-x:hover { color: #fff; }
 .vsr-panel-text { flex: 1; min-height: 44px; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; user-select: text; cursor: text; outline: none; }
 .vsr-panel-text::selection { background: rgba(74,163,255,.45); }
+.vsr-panel-translation { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08)); padding-top: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.vsr-panel-translation .vsr-panel-text { flex: 1 1 auto; min-height: 44px; overflow: auto; }
+.vsr-panel-translation-title { font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-secondary, #6b7280); }
 .vsr-panel-status { display: flex; align-items: center; gap: 8px; padding: 14px 12px; font-size: 12px; color: #cfcfd4; }
 .vsr-panel-error { color: #ff9a9e; flex-wrap: wrap; }
 .vsr-panel-link { border: 0; background: transparent; color: #8fc2ff; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
@@ -129,39 +175,62 @@ html.vsr-capturing .vsr-toast { visibility: hidden !important; }
 .vsr-toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vsr-toast-x { border: 0; background: transparent; color: #fff; opacity: .55; cursor: pointer; font-size: 16px; line-height: 1; }
 .vsr-toast-x:hover { opacity: 1; }
-.vsr-settings { max-width: 900px; padding: 4px 2px 32px; display: flex; flex-direction: column; gap: 14px; color: var(--dsh-color-text-primary, #1f2329); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-settings { max-width: 900px; padding: 4px 2px 32px; display: flex; flex-direction: column; gap: 14px; color: var(--dsw-alias-label-primary, #1f2329); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif; }
 .vsr-settings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .vsr-settings-head h2 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
-.vsr-card { border: 1px solid var(--dsh-color-border, rgba(0,0,0,.09)); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; background: var(--dsh-color-bg-elevated, #fff); }
+.vsr-card { border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.09)); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; background: var(--dsw-alias-bg-layer-1, #fff); }
 .vsr-card h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .vsr-storage-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .vsr-grow { flex: 1; min-width: 220px; }
-.vsr-input, .vsr-select { height: 32px; padding: 0 10px; border: 1px solid var(--dsh-color-border, rgba(0,0,0,.16)); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
+.vsr-input, .vsr-select { height: 32px; padding: 0 10px; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
 .vsr-input[type="number"] { width: 90px; }
+/* 自绘下拉框：菜单和页面在同一个窗口里，录 DSH 窗口时展开的选项也能录进去。 */
+.vsr-select-wrap { position: relative; display: flex; width: 100%; }
+.vsr-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 140px; text-align: left; cursor: pointer; -webkit-appearance: none; appearance: none; }
+.vsr-select-trigger:disabled { opacity: .5; cursor: default; }
+.vsr-select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsr-select-caret { flex: none; font-size: 10px; opacity: .6; }
+.vsr-select-menu { position: fixed; z-index: 2147483600; display: flex; flex-direction: column; gap: 2px; padding: 4px; overflow: auto; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); border-radius: 8px; background: var(--dsw-alias-bg-layer-1, #fff); color: var(--dsw-alias-label-primary, #1f2329); box-shadow: 0 12px 32px rgba(0,0,0,.24); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+.vsr-select-option { flex: none; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; cursor: pointer; white-space: nowrap; }
+.vsr-select-option:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.06)); }
+.vsr-select-option-selected { color: var(--dsw-alias-brand-primary, #1677ff); font-weight: 600; }
+/* 光标大小 / 缩放强度：0.5× ~ 2.0×，步进 0.1×。 */
+.vsr-scale-row { display: flex; align-items: center; gap: 10px; height: 32px; }
+.vsr-range { flex: 1; min-width: 100px; accent-color: var(--dsw-alias-brand-primary, #1677ff); cursor: pointer; }
+.vsr-scale-value { flex: none; min-width: 42px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* 点击涟漪颜色：色块 + 取色器。 */
+.vsr-color-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 32px; }
+.vsr-color-swatch { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 1px solid rgba(0,0,0,.18); cursor: pointer; flex: none; }
+.vsr-color-swatch:hover { transform: scale(1.08); }
+.vsr-color-swatch-active { box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1, #fff), 0 0 0 4px var(--dsw-alias-brand-primary, #1677ff); }
+.vsr-color-custom { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; cursor: pointer; }
+.vsr-color-input { width: 28px; height: 24px; padding: 0; border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); border-radius: 6px; background: transparent; cursor: pointer; }
+.vsr-color-hex { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary, #6b7280); }
 .vsr-shortcut-input { width: 170px; cursor: pointer; }
-.vsr-btn-outline { border: 1px solid var(--dsh-color-border, rgba(0,0,0,.16)); background: transparent; color: inherit; border-radius: 8px; height: 32px; padding: 0 12px; cursor: pointer; font: inherit; font-size: 12px; }
-.vsr-btn-outline:hover { background: var(--dsh-color-fill-quaternary, rgba(0,0,0,.05)); }
+.vsr-btn-outline { border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); background: transparent; color: inherit; border-radius: 8px; height: 32px; padding: 0 12px; cursor: pointer; font: inherit; font-size: 12px; }
+.vsr-btn-outline:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.05)); }
 .vsr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 14px; }
 .vsr-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
-.vsr-field-label { color: var(--dsh-color-text-secondary, #6b7280); }
-.vsr-field-note { color: var(--dsh-color-text-tertiary, #8a8f98); font-size: 11px; }
+.vsr-field-label { color: var(--dsw-alias-label-secondary, #6b7280); }
+.vsr-field-note { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 11px; }
 .vsr-checks { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; }
 .vsr-path { word-break: break-all; }
 .vsr-settings-actions { display: flex; align-items: center; gap: 12px; }
-.vsr-settings-link { border: 0; background: transparent; color: var(--dsh-color-accent, #1677ff); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
+.vsr-settings-link { border: 0; background: transparent; color: var(--dsw-alias-brand-primary, #1677ff); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
 .vsr-settings-link:disabled { opacity: .45; cursor: default; }
 .vsr-danger { color: #e5484d; }
 .vsr-library-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .vsr-library-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.vsr-filter { border: 1px solid var(--dsh-color-border, rgba(0,0,0,.16)); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
-.vsr-filter-on { border-color: var(--dsh-color-accent, #1677ff); color: var(--dsh-color-accent, #1677ff); background: rgba(22,119,255,.1); }
+.vsr-filter { border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.16)); background: transparent; color: inherit; border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.vsr-filter-on { border-color: var(--dsw-alias-brand-primary, #1677ff); color: var(--dsw-alias-brand-primary, #1677ff); background: rgba(22,119,255,.1); }
 .vsr-file-list { display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow: auto; }
-.vsr-file-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--dsh-color-border, rgba(0,0,0,.07)); font-size: 12px; }
+.vsr-file-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.07)); font-size: 12px; cursor: pointer; }
+.vsr-file-row:hover { background: var(--dsw-alias-bg-layer-2, rgba(0,0,0,.04)); }
 .vsr-file-kind { flex: none; min-width: 36px; padding: 2px 6px; border-radius: 5px; background: rgba(22,119,255,.12); color: #1677ff; text-align: center; font-size: 11px; }
 .vsr-file-kind-image { background: rgba(46,164,79,.14); color: #2ea44f; }
 .vsr-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vsr-file-meta { flex: none; color: var(--dsh-color-text-tertiary, #8a8f98); font-size: 11px; }
-.vsr-empty { color: var(--dsh-color-text-tertiary, #8a8f98); font-size: 12px; padding: 12px 0; }
+.vsr-file-meta { flex: none; color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 11px; }
+.vsr-empty { color: var(--dsw-alias-label-secondary, #8a8f98); font-size: 12px; padding: 12px 0; }
 .vsr-convert { display: flex; flex-direction: column; gap: 6px; }
 @media (prefers-color-scheme: dark) {
   .vsr-modal { background: #1f2329; color: #e8e9eb; }
@@ -250,7 +319,7 @@ body {
 
     <div class="doc-banner">
       <b>设计稿说明</b> · 下面就是插件实际渲染的设置页（样式直接取自 <code>client.body.js</code> 的真 CSS）。
-      <br>虚线红框标出的是这轮针对你反馈做的改动点。
+      <br>与 0.10.0 的设置页对齐：新增「画面效果」卡片、导出帧率、0.5×–2.0× 滑杆和涟漪颜色。
     </div>
 
     <div class="vsr-settings">
@@ -263,7 +332,7 @@ body {
       </div>
 
       <div class="vsr-toc">
-        <a href="#storage" class="on">存储位置</a><a href="#record">录制</a><a href="#keys">快捷键</a><a href="#ocr">文字识别</a><a href="#files">文件</a>
+        <a href="#storage" class="on">存储位置</a><a href="#record">录制</a><a href="#effects">画面效果</a><a href="#keys">快捷键</a><a href="#ocr">文字识别</a><a href="#files">文件</a>
       </div>
 
       <section class="vsr-card" id="storage">
@@ -298,18 +367,57 @@ body {
             <select class="vsr-select"><option>MP4（H.264 / AAC）</option><option>WebM（VP9 / Opus）</option></select>
             <span class="vsr-field-note">停止后自动存成 MP4；环境不支持时回退 WebM。</span></label>
           <label class="vsr-field"><span class="vsr-field-label">帧率</span>
-            <select class="vsr-select"><option>8 fps</option><option>10 fps</option><option>12 fps</option></select></label>
+            <select class="vsr-select"><option>12 fps</option><option>15 fps</option><option>20 fps</option><option>24 fps</option><option>30 fps</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">导出帧率</span>
+            <select class="vsr-select"><option>30 fps</option><option>24 fps</option></select>
+            <span class="vsr-field-note">开效果时镜头按这个帧率出片；采集跟不上会自动沿用上一帧。</span></label>
           <label class="vsr-field"><span class="vsr-field-label">JPEG 质量</span>
-            <input class="vsr-input" type="number" value="65"></label>
+            <input class="vsr-input" type="number" min="40" max="92" value="88"></label>
           <label class="vsr-field"><span class="vsr-field-label">长边上限</span>
-            <select class="vsr-select"><option>1920</option><option>2560</option></select></label>
+            <select class="vsr-select"><option>2560</option><option>1920</option><option>1280</option><option>3840</option></select></label>
           <label class="vsr-field"><span class="vsr-field-label">最长时长</span>
-            <select class="vsr-select"><option>10 分钟</option><option>5 分钟</option></select></label>
+            <select class="vsr-select"><option>10 分钟</option><option>1 分钟</option><option>3 分钟</option><option>5 分钟</option><option>30 分钟</option><option>60 分钟</option></select></label>
         </div>
         <div class="vsr-checks">
           <label class="vsr-check"><input type="checkbox" checked> 默认录系统声音</label>
           <label class="vsr-check"><input type="checkbox" checked> 默认录麦克风</label>
         </div>
+      </section>
+
+      <section class="vsr-card" id="effects">
+        <h3>画面效果</h3>
+        <div class="vsr-grid">
+          <label class="vsr-field"><span class="vsr-field-label">光标</span>
+            <select class="vsr-select"><option>显示（导出时合成）</option><option>不显示</option></select>
+            <span class="vsr-field-note">录制的画面本身不带鼠标；关闭就没有光标，但自动缩放、点击涟漪和点击音照常工作。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">光标大小</span>
+            <div class="vsr-scale-row"><input class="vsr-range" type="range" min="0.5" max="2" step="0.1" value="1"><span class="vsr-scale-value">1.0×</span></div>
+            <span class="vsr-field-note">0.5× ~ 2.0×，步进 0.1×。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">自动缩放</span>
+            <select class="vsr-select"><option>跟随点击推近</option><option>关闭</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">缩放强度</span>
+            <div class="vsr-scale-row"><input class="vsr-range" type="range" min="0.5" max="2" step="0.1" value="1"><span class="vsr-scale-value">1.0×</span></div>
+            <span class="vsr-field-note">0.5× ~ 2.0×，步进 0.1×，乘算在自动选出的档位上。</span></label>
+          <label class="vsr-field"><span class="vsr-field-label">点击涟漪</span>
+            <select class="vsr-select"><option>单环</option><option>双环</option><option>实心</option><option>关闭</option></select></label>
+          <label class="vsr-field"><span class="vsr-field-label">涟漪颜色</span>
+            <div class="vsr-color-row">
+              <button type="button" class="vsr-color-swatch vsr-color-swatch-active" style="background:#ff3b30" title="#ff3b30"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ff9500" title="#ff9500"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ffcc00" title="#ffcc00"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#34c759" title="#34c759"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#00c7be" title="#00c7be"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#007aff" title="#007aff"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#af52de" title="#af52de"></button>
+              <button type="button" class="vsr-color-swatch" style="background:#ffffff" title="#ffffff"></button>
+              <span class="vsr-color-custom"><input type="color" class="vsr-color-input" value="#ff3b30"><span class="vsr-color-hex">#FF3B30</span></span>
+            </div>
+            <span class="vsr-field-note">点色块快选，或用取色器自定义；默认红色，浅色和深色画面都显眼。</span></label>
+        </div>
+        <div class="vsr-checks">
+          <label class="vsr-check"><input type="checkbox" checked> 点击时加一声短提示音（合成，无素材）</label>
+        </div>
+        <div class="vsr-muted">效果在停止后编码时烘焙进视频，录制期间不增加负担。</div>
       </section>
 
       <section class="vsr-card" id="keys">

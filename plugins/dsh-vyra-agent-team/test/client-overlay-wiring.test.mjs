@@ -161,6 +161,39 @@ test('★ 渲染：该显示时画得出来（不抛错、给出元素树）', (
   assert.doesNotThrow(() => Overlay({ useSessions: () => ({ current: 'agent-team-task-abc' }) }))
 })
 
+test('★ 渲染：hook 数量两次渲染必须一致（useMemo 不执行 ≠ 可以少调 hook）', () => {
+  // 上一版把 `props.useSessions()` 写在 `useMemo` 的工厂里：依赖没变时工厂不执行，
+  // 于是第二次渲染会少调一个 hook —— React 抛 `Rendered fewer hooks than expected`
+  // （生产包 #300），整个 `shell.overlay` 条目被摘掉。这条钉住"每次渲染 hook 数相同"。
+  let calls = 0
+  const memoCache = new Map()
+  const react = {
+    createElement: h,
+    useState: (initial) => { calls += 1; return [typeof initial === 'function' ? initial() : initial, () => {}] },
+    useMemo: (factory, deps) => {
+      calls += 1
+      const key = String(deps)
+      if (!memoCache.has(key)) memoCache.set(key, factory())
+      return memoCache.get(key)
+    },
+    useEffect: () => { calls += 1 },
+    useRef: (initial) => { calls += 1; return { current: initial } },
+  }
+  const index = loadApply()
+  const host = createHostCtx()
+  index.apply(host.ctx, react)
+  const Overlay = host.overlayEntry().component
+  // 宿主 hook 也算一个 hook：它被少调一次，React 看到的就是"少了一个 hook"。
+  const props = { useSessions: () => { calls += 1; return { current: 'agent-team-task-abc' } } }
+  calls = 0
+  Overlay(props)
+  const first = calls
+  assert.ok(first > 0, '渲染确实走了一遍')
+  calls = 0
+  Overlay(props)
+  assert.equal(calls, first, '★ 两次渲染的 hook 调用数必须相同，否则 React 直接抛 #300')
+})
+
 test('★ 源码：浮层根节点点击穿透，否则一块透明层会盖住整个应用', () => {
   // 宿主的 `shell.overlay` 整层是 click-through，但插件自己铺一层全屏 div 会把它盖死。
   // 这条钉的是**产品代码**里的那个样式（用例里的渲染不跑 CSS）。

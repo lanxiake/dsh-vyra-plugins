@@ -29,6 +29,44 @@ from typing import Any
 SELLER_HEADERS = {"origin": "https://seller.goofish.com", "referer": "https://seller.goofish.com/"}
 
 
+def _patch_browser_channel() -> None:
+    """让 goofish-cli 找得到浏览器。
+
+    `goofish_cli/core/browser.py` 把 `channel="chrome"` 写死了，没有环境变量开关。
+    本机没装 Chrome 时，扫码和续期都会抛
+    `BrowserType.launch_persistent_context: Chromium distribution 'chrome' is not found`，
+    于是 `_m_h5_tk`（仅 10 分钟）一到期，登录态就永久失效。
+
+    不能改 venv / uv 缓存里的包：`uv run` 重新解析依赖时会还原，改了个寂寞。
+    所以在 worker 启动时把 launch_persistent_context 包一层，把 channel 换成
+    配置的浏览器。扫码和续期走的是同一个 goofish_page()，换一次两处都生效。
+
+    GOOFISH_BROWSER_CHANNEL: msedge / chrome / 留空=不干预。
+    """
+    channel = (os.environ.get("GOOFISH_BROWSER_CHANNEL") or "").strip()
+    if not channel:
+        return
+    try:
+        from playwright.async_api import BrowserType
+
+        if getattr(BrowserType, "_vyra_patched", False):
+            return
+        original = BrowserType.launch_persistent_context
+
+        async def patched(self, *args, **kwargs):
+            kwargs["channel"] = channel
+            return await original(self, *args, **kwargs)
+
+        BrowserType.launch_persistent_context = patched
+        BrowserType._vyra_patched = True
+    except Exception:  # noqa: BLE001
+        # 补丁失败不影响主流程：没装 playwright 的命令根本不碰浏览器
+        pass
+
+
+_patch_browser_channel()
+
+
 def _cookie_path() -> Path:
     try:
         from goofish_cli.core.session import resolve_cookie_path
@@ -1695,6 +1733,7 @@ COMMANDS = {
     "item-sku-detail": lambda a: item_sku_detail(a["itemId"]),
     "item-sku-update": lambda a: item_sku_update(a["itemId"], a.get("updates") or []),
     "item-delete": lambda a: item_delete(a["itemId"]),
+    "item-offline": lambda a: item_offline(a["itemId"]),
     "item-polish": lambda a: item_polish(a["itemId"]),
     "media-upload": lambda a: media_upload(a["path"]),
     "category-recommend": lambda a: category_recommend(a["title"], a.get("imagesJson", "[]")),
@@ -1915,6 +1954,8 @@ def item_update(item_id: str, patch: dict[str, Any]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     if patch.get("price") is not None:
         kwargs["price"] = float(patch["price"])
+    if patch.get("originalPrice") is not None:
+        kwargs["originalPrice"] = float(patch["originalPrice"])
     if patch.get("title"):
         kwargs["title"] = str(patch["title"])
     if patch.get("desc"):
@@ -1926,8 +1967,10 @@ def item_update(item_id: str, patch: dict[str, Any]) -> dict[str, Any]:
 
     session = Session.load()
     # 鱼小铺走卖家后台的 edit 接口；个人卖家走 goofish-cli 的 PC 链路。
+    # 但 goofish-cli 的 update() 不接受原价，改原价只能走「快照 + 回写」这条更通用的路。
     account = detect_account_mode()
-    if account["mode"] == "fishshop":
+    need_snapshot_write = account["mode"] == "fishshop" or kwargs.get("originalPrice") is not None
+    if need_snapshot_write:
         from goofish_cli.commands.item.update import _build_edit_payload
         from goofish_cli.core.write_operation import write_operation
 
@@ -1952,10 +1995,24 @@ def item_update(item_id: str, patch: dict[str, Any]) -> dict[str, Any]:
             desc=kwargs.get("desc"),
             image_receipts=receipts,
         )
+        # _build_edit_payload 不管原价，单独补上（抓包字段名是 origPriceInCent）。
+        if kwargs.get("originalPrice") is not None:
+            price_dto = dict(payload.get("itemPriceDTO") or {})
+            orig = int(round(float(kwargs["originalPrice"]) * 100))
+            if orig > 0:
+                price_dto["origPriceInCent"] = str(orig)
+            else:
+                price_dto.pop("origPriceInCent", None)
+            payload["itemPriceDTO"] = price_dto
         with write_operation(session, "item.write"):
-            raw = _seller_edit(session, payload)
+            if account["mode"] == "fishshop":
+                raw = _seller_edit(session, payload)
+            else:
+                from goofish_cli.core.mtop import call as _call
+                raw = _call(session, api="mtop.idle.pc.idleitem.edit", data=payload,
+                            version="1.0", spm_cnt="a21ybx.publish.0.0")
         return {"item_id": str(item_id), "ok": True, "message": " | ".join(raw.get("ret") or []),
-                "mode": "fishshop"}
+                "mode": account["mode"]}
 
     return cli_update(str(item_id), **kwargs)
 
@@ -2064,8 +2121,55 @@ def item_sku_update(item_id: str, updates: list[dict[str, Any]]) -> dict[str, An
     return {"item_id": str(item_id), "changed": changed, "ok": True, "message": ret, "mode": "personal"}
 
 
+def item_offline(item_id: str) -> dict[str, Any]:
+    """下架（可重新上架）。
+
+    与 item_delete 是两件事：这个走卖家后台的 batch.offline，商品还在，能在 App 里重新上架；
+    delete 走 com.taobao.idle.item.delete，删了就没了（itemStatus = -1）。
+    以前「下架」按钮直接调 delete，用户点一下就再也上架不了——这是那条的修复。
+
+    请求头必须**整套换成卖家后台的**（origin/referer 指 seller.goofish.com、
+    idle_site_biz_code=COMMONPRO）。用 goofish-cli 默认那套（origin=www.goofish.com）
+    平台不认，返回 FAIL_BIZ_IDLE_USER_UNAUTHORIZED::无权限访问——实测踩过。
+    """
+    from goofish_cli.core import Session
+    from goofish_cli.core.mtop import call, default_headers
+    from goofish_cli.core.write_operation import write_operation
+
+    session = Session.load()
+    headers = {
+        **default_headers(),
+        "origin": _SELLER_ORIGIN,
+        "referer": _SELLER_REFERER,
+        "idle_site_biz_code": "COMMONPRO",
+        "idle_user_group_member_id": "",
+        "sec-ch-ua-platform": '"Windows"',
+        "sec-fetch-site": "same-site",
+    }
+    with write_operation(session, "item.write"):
+        raw = call(
+            session,
+            api="mtop.alibaba.idle.seller.pc.item.batch.offline",
+            # 平台要的是逗号拼接的字符串，不是数组——传数组会被当成缺参数。
+            data={"itemIds": str(item_id)},
+            version="1.0",
+            spm_cnt="a21107h.42826273.0.0",
+            headers=headers,
+        )
+    ret = " | ".join(raw.get("ret") or [])
+    ok = any("SUCCESS" in r for r in (raw.get("ret") or []))
+    # data.data.itemProcessResultList 里才是每个商品的真实结果：ret 为 SUCCESS
+    # 但那个列表里 success=false 的，等于没下架。
+    inner = ((raw.get("data") or {}).get("data") or {}) if isinstance(raw.get("data"), dict) else {}
+    per_item = inner.get("itemProcessResultList") or []
+    hit = next((r for r in per_item if str(r.get("itemId") or "") == str(item_id)), None)
+    if hit is not None:
+        ok = bool(hit.get("success"))
+    return {"item_id": str(item_id), "ok": ok, "message": ret}
+
+
 def item_delete(item_id: str) -> dict[str, Any]:
-    """下架（删除在售商品）。不可逆。"""
+    """删除商品。不可逆，删掉之后没有「重新上架」。"""
     from goofish_cli.commands.item.delete import delete as cli_delete
 
     return cli_delete(str(item_id))

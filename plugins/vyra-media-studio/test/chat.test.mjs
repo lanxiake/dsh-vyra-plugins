@@ -45,6 +45,11 @@ function fakeHost(options = {}) {
       calls.push(['cancel', request])
       return { ok: true }
     },
+    async rename(request) {
+      calls.push(['rename', request])
+      if (options.failOn === 'rename') throw new Error('宿主拒绝改名')
+      return { title: request.title, seq: 1 }
+    },
     async events(request) {
       calls.push(['events', request])
       return { cursor: records.length, records, hasMore: false }
@@ -158,22 +163,30 @@ describe('chat · one panel, one session', () => {
    * the first live run exposed — it was created untitled, and with no working
    * directory it ran in the profile folder instead of the user's workspace.
    */
-  it('creates the session with a title and the caller\'s directory', async () => {
+  it('creates the session with the caller\'s directory and then names it', async () => {
     const { controller, calls } = fakeHost()
     const chat = createPanelChat({ controller, cwd: () => 'C:/work/my-workspace' })
 
     await chat.state('account-a', '我的号')
 
     const created = calls.find(([name]) => name === 'create')?.[1]
-    assert.equal(created.title, '「我的号」的助手对话')
-    assert.equal(created.cwd, 'C:/work/my-workspace')
+    assert.deepEqual(created, { cwd: 'C:/work/my-workspace' })
+    const renamed = calls.find(([name]) => name === 'rename')?.[1]
+    assert.deepEqual(renamed, { sessionId: 'session-1', title: '「我的号」的助手对话' })
   })
 
   it('keeps a generic title when the account has no name', async () => {
     const { controller, calls } = fakeHost()
     const chat = createPanelChat({ controller })
     await chat.state('account-a', '')
-    assert.equal(calls.find(([name]) => name === 'create')?.[1].title, '内容决策里那个助手在跟你说什么')
+    assert.equal(calls.find(([name]) => name === 'rename')?.[1].title, '内容决策里那个助手在跟你说什么')
+  })
+
+  it('keeps the session usable when renaming fails', async () => {
+    const { controller } = fakeHost({ failOn: 'rename' })
+    const chat = createPanelChat({ controller })
+    await chat.state('account-a', '我的号')
+    assert.equal(chat.sessionIdOf('account-a'), 'session-1')
   })
 
   it('omits the directory entirely when the host gives none', async () => {

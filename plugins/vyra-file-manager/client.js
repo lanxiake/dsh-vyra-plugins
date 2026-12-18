@@ -45,29 +45,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 ));
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/lib/core.js
+// node_modules/highlight.js/lib/core.js
 var require_core = __commonJS({
-  "node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/lib/core.js"(exports, module2) {
-    function deepFreeze(obj) {
-      if (obj instanceof Map) {
-        obj.clear = obj.delete = obj.set = function() {
-          throw new Error("map is read-only");
-        };
-      } else if (obj instanceof Set) {
-        obj.add = obj.clear = obj.delete = function() {
-          throw new Error("set is read-only");
-        };
-      }
-      Object.freeze(obj);
-      Object.getOwnPropertyNames(obj).forEach((name) => {
-        const prop = obj[name];
-        const type = typeof prop;
-        if ((type === "object" || type === "function") && !Object.isFrozen(prop)) {
-          deepFreeze(prop);
-        }
-      });
-      return obj;
-    }
+  "node_modules/highlight.js/lib/core.js"(exports, module2) {
     var Response = class {
       /**
        * @param {CompiledMode} mode
@@ -98,6 +78,16 @@ var require_core = __commonJS({
         /** @type {T} */
         result
       );
+    }
+    function deepFreeze(obj) {
+      if (obj === null || typeof obj !== "object" || Object.isFrozen(obj)) {
+        return obj;
+      }
+      Object.freeze(obj);
+      for (const name of Object.getOwnPropertyNames(obj)) {
+        deepFreeze(obj[name]);
+      }
+      return obj;
     }
     var SPAN_CLOSE = "</span>";
     var emitsWrappingTags = (node) => {
@@ -946,7 +936,7 @@ var require_core = __commonJS({
       }
       return mode;
     }
-    var version2 = "11.12.0";
+    var version2 = "11.13.0";
     var HTMLInjectionError = class extends Error {
       constructor(reason, html) {
         super(reason);
@@ -1068,7 +1058,7 @@ var require_core = __commonJS({
               return;
             }
             result2 = _highlight(top.subLanguage, modeBuffer, true, continuations[top.subLanguage]);
-            continuations[top.subLanguage] = /** @type {CompiledMode} */
+            continuations[top.subLanguage] = /** @type {CompiledMode[]} */
             result2._top;
           } else {
             result2 = highlightAuto(modeBuffer, top.subLanguage.length ? top.subLanguage : null);
@@ -1125,10 +1115,12 @@ var require_core = __commonJS({
               modeBuffer = "";
             }
           }
-          top = Object.create(mode, { parent: { value: top } });
+          modeStack.push(mode);
+          top = mode;
           return top;
         }
-        function endOfMode(mode, match, matchPlusRemainder) {
+        function endOfMode(stackIndex, match, matchPlusRemainder) {
+          const mode = modeStack[stackIndex];
           let matched = startsWith(mode.endRe, matchPlusRemainder);
           if (matched) {
             if (mode["on:end"]) {
@@ -1137,15 +1129,16 @@ var require_core = __commonJS({
               if (resp.isMatchIgnored) matched = false;
             }
             if (matched) {
-              while (mode.endsParent && mode.parent) {
-                mode = mode.parent;
+              while (modeStack[stackIndex].endsParent && stackIndex > 0) {
+                stackIndex--;
               }
-              return mode;
+              return stackIndex;
             }
           }
-          if (mode.endsWithParent) {
-            return endOfMode(mode.parent, match, matchPlusRemainder);
+          if (mode.endsWithParent && stackIndex > 0) {
+            return endOfMode(stackIndex - 1, match, matchPlusRemainder);
           }
+          return null;
         }
         function doIgnore(lexeme) {
           if (top.matcher.regexIndex === 0) {
@@ -1183,10 +1176,11 @@ var require_core = __commonJS({
         function doEndMatch(match) {
           const lexeme = match[0];
           const matchPlusRemainder = codeToHighlight.substring(match.index);
-          const endMode = endOfMode(top, match, matchPlusRemainder);
-          if (!endMode) {
+          const endIndex = endOfMode(modeStack.length - 1, match, matchPlusRemainder);
+          if (endIndex === null) {
             return NO_MATCH;
           }
+          const endMode = modeStack[endIndex];
           const origin = top;
           if (top.endScope && top.endScope._wrap) {
             processBuffer();
@@ -1205,28 +1199,28 @@ var require_core = __commonJS({
               modeBuffer = lexeme;
             }
           }
-          do {
+          while (modeStack.length > endIndex) {
             if (top.scope) {
               emitter.closeNode();
             }
             if (!top.skip && !top.subLanguage) {
               relevance += top.relevance;
             }
-            top = top.parent;
-          } while (top !== endMode.parent);
+            modeStack.pop();
+            top = modeStack[modeStack.length - 1];
+          }
           if (endMode.starts) {
             startNewMode(endMode.starts, match);
           }
           return origin.returnEnd ? 0 : lexeme.length;
         }
         function processContinuations() {
-          const list2 = [];
-          for (let current = top; current !== language; current = current.parent) {
-            if (current.scope) {
-              list2.unshift(current.scope);
+          for (let i = 1; i < modeStack.length; i++) {
+            const scope = modeStack[i].scope;
+            if (scope) {
+              emitter.openNode(scope);
             }
           }
-          list2.forEach((item) => emitter.openNode(item));
         }
         let lastMatch = {};
         function processLexeme(textBeforeMatch, match) {
@@ -1280,7 +1274,8 @@ var require_core = __commonJS({
         }
         const md = compileLanguage(language);
         let result = "";
-        let top = continuation || md;
+        const modeStack = continuation ? continuation.slice() : [md];
+        let top = modeStack[modeStack.length - 1];
         const continuations = {};
         const emitter = new options.__emitter(options);
         processContinuations();
@@ -1318,7 +1313,7 @@ var require_core = __commonJS({
             relevance,
             illegal: false,
             _emitter: emitter,
-            _top: top
+            _top: modeStack
           };
         } catch (err) {
           if (err.message && err.message.includes("Illegal")) {
@@ -1344,7 +1339,7 @@ var require_core = __commonJS({
               relevance: 0,
               errorRaised: err,
               _emitter: emitter,
-              _top: top
+              _top: modeStack
             };
           } else {
             throw err;
@@ -1356,7 +1351,7 @@ var require_core = __commonJS({
           value: escape2(code2),
           illegal: false,
           relevance: 0,
-          _top: PLAINTEXT_LANGUAGE,
+          _top: [PLAINTEXT_LANGUAGE],
           _emitter: new options.__emitter(options)
         };
         result._emitter.addText(code2);
@@ -1449,18 +1444,19 @@ var require_core = __commonJS({
         deprecated("10.6.0", "initHighlightingOnLoad() deprecated.  Use highlightAll() now.");
       }
       let wantsHighlight = false;
-      function highlightAll() {
+      function highlightAll(userOptions) {
+        const root = userOptions && userOptions.root || document;
         function boot() {
-          highlightAll();
+          highlightAll(userOptions);
         }
-        if (document.readyState === "loading") {
+        if (root === document && document.readyState === "loading") {
           if (!wantsHighlight) {
             window.addEventListener("DOMContentLoaded", boot, false);
           }
           wantsHighlight = true;
           return;
         }
-        const blocks = document.querySelectorAll(options.cssSelector);
+        const blocks = root.querySelectorAll(options.cssSelector);
         blocks.forEach(highlightElement);
       }
       function registerLanguage(languageName, languageDefinition) {
@@ -1607,10 +1603,10 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 var import_react11 = __toESM(require("react"), 1);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/createLucideIcon.js
+// node_modules/lucide-react/dist/esm/createLucideIcon.js
 var import_react2 = require("react");
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/shared/src/utils/mergeClasses.js
+// node_modules/lucide-react/dist/esm/shared/src/utils/mergeClasses.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1621,7 +1617,7 @@ var mergeClasses = (...classes) => classes.filter((className, index, array) => {
   return Boolean(className) && className.trim() !== "" && array.indexOf(className) === index;
 }).join(" ").trim();
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/shared/src/utils/toKebabCase.js
+// node_modules/lucide-react/dist/esm/shared/src/utils/toKebabCase.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1630,7 +1626,7 @@ var mergeClasses = (...classes) => classes.filter((className, index, array) => {
  */
 var toKebabCase = (string) => string.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/shared/src/utils/toCamelCase.js
+// node_modules/lucide-react/dist/esm/shared/src/utils/toCamelCase.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1642,7 +1638,7 @@ var toCamelCase = (string) => string.replace(
   (match, p1, p2) => p2 ? p2.toUpperCase() : p1.toLowerCase()
 );
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/shared/src/utils/toPascalCase.js
+// node_modules/lucide-react/dist/esm/shared/src/utils/toPascalCase.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1654,10 +1650,10 @@ var toPascalCase = (string) => {
   return camelCase.charAt(0).toUpperCase() + camelCase.slice(1);
 };
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/Icon.js
+// node_modules/lucide-react/dist/esm/Icon.js
 var import_react = require("react");
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/defaultAttributes.js
+// node_modules/lucide-react/dist/esm/defaultAttributes.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1676,7 +1672,7 @@ var defaultAttributes = {
   strokeLinejoin: "round"
 };
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/shared/src/utils/hasA11yProp.js
+// node_modules/lucide-react/dist/esm/shared/src/utils/hasA11yProp.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1692,7 +1688,7 @@ var hasA11yProp = (props) => {
   return false;
 };
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/Icon.js
+// node_modules/lucide-react/dist/esm/Icon.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1729,7 +1725,7 @@ var Icon = (0, import_react.forwardRef)(
   )
 );
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/createLucideIcon.js
+// node_modules/lucide-react/dist/esm/createLucideIcon.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1753,7 +1749,7 @@ var createLucideIcon = (iconName, iconNode) => {
   return Component;
 };
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/app-window.js
+// node_modules/lucide-react/dist/esm/icons/app-window.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1768,7 +1764,7 @@ var __iconNode = [
 ];
 var AppWindow = createLucideIcon("app-window", __iconNode);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/arrow-left.js
+// node_modules/lucide-react/dist/esm/icons/arrow-left.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1781,7 +1777,7 @@ var __iconNode2 = [
 ];
 var ArrowLeft = createLucideIcon("arrow-left", __iconNode2);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/arrow-right.js
+// node_modules/lucide-react/dist/esm/icons/arrow-right.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1794,7 +1790,7 @@ var __iconNode3 = [
 ];
 var ArrowRight = createLucideIcon("arrow-right", __iconNode3);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/at-sign.js
+// node_modules/lucide-react/dist/esm/icons/at-sign.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1807,7 +1803,7 @@ var __iconNode4 = [
 ];
 var AtSign = createLucideIcon("at-sign", __iconNode4);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/check.js
+// node_modules/lucide-react/dist/esm/icons/check.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1817,7 +1813,7 @@ var AtSign = createLucideIcon("at-sign", __iconNode4);
 var __iconNode5 = [["path", { d: "M20 6 9 17l-5-5", key: "1gmf2c" }]];
 var Check = createLucideIcon("check", __iconNode5);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/chevron-down.js
+// node_modules/lucide-react/dist/esm/icons/chevron-down.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1827,7 +1823,7 @@ var Check = createLucideIcon("check", __iconNode5);
 var __iconNode6 = [["path", { d: "m6 9 6 6 6-6", key: "qrunsl" }]];
 var ChevronDown = createLucideIcon("chevron-down", __iconNode6);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/chevron-left.js
+// node_modules/lucide-react/dist/esm/icons/chevron-left.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1837,7 +1833,7 @@ var ChevronDown = createLucideIcon("chevron-down", __iconNode6);
 var __iconNode7 = [["path", { d: "m15 18-6-6 6-6", key: "1wnfg3" }]];
 var ChevronLeft = createLucideIcon("chevron-left", __iconNode7);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/chevron-right.js
+// node_modules/lucide-react/dist/esm/icons/chevron-right.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1847,7 +1843,7 @@ var ChevronLeft = createLucideIcon("chevron-left", __iconNode7);
 var __iconNode8 = [["path", { d: "m9 18 6-6-6-6", key: "mthhwq" }]];
 var ChevronRight = createLucideIcon("chevron-right", __iconNode8);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/clipboard-copy.js
+// node_modules/lucide-react/dist/esm/icons/clipboard-copy.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1863,7 +1859,7 @@ var __iconNode9 = [
 ];
 var ClipboardCopy = createLucideIcon("clipboard-copy", __iconNode9);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/clock.js
+// node_modules/lucide-react/dist/esm/icons/clock.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1876,7 +1872,7 @@ var __iconNode10 = [
 ];
 var Clock = createLucideIcon("clock", __iconNode10);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/copy.js
+// node_modules/lucide-react/dist/esm/icons/copy.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1889,7 +1885,7 @@ var __iconNode11 = [
 ];
 var Copy = createLucideIcon("copy", __iconNode11);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/download.js
+// node_modules/lucide-react/dist/esm/icons/download.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1903,7 +1899,7 @@ var __iconNode12 = [
 ];
 var Download = createLucideIcon("download", __iconNode12);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/ellipsis.js
+// node_modules/lucide-react/dist/esm/icons/ellipsis.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1917,7 +1913,7 @@ var __iconNode13 = [
 ];
 var Ellipsis = createLucideIcon("ellipsis", __iconNode13);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/external-link.js
+// node_modules/lucide-react/dist/esm/icons/external-link.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1931,7 +1927,7 @@ var __iconNode14 = [
 ];
 var ExternalLink = createLucideIcon("external-link", __iconNode14);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file-archive.js
+// node_modules/lucide-react/dist/esm/icons/file-archive.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1954,7 +1950,7 @@ var __iconNode15 = [
 ];
 var FileArchive = createLucideIcon("file-archive", __iconNode15);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file-code-corner.js
+// node_modules/lucide-react/dist/esm/icons/file-code-corner.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1975,7 +1971,7 @@ var __iconNode16 = [
 ];
 var FileCodeCorner = createLucideIcon("file-code-corner", __iconNode16);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file-code.js
+// node_modules/lucide-react/dist/esm/icons/file-code.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -1996,7 +1992,7 @@ var __iconNode17 = [
 ];
 var FileCode = createLucideIcon("file-code", __iconNode17);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file-spreadsheet.js
+// node_modules/lucide-react/dist/esm/icons/file-spreadsheet.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2019,7 +2015,7 @@ var __iconNode18 = [
 ];
 var FileSpreadsheet = createLucideIcon("file-spreadsheet", __iconNode18);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file-text.js
+// node_modules/lucide-react/dist/esm/icons/file-text.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2041,7 +2037,7 @@ var __iconNode19 = [
 ];
 var FileText = createLucideIcon("file-text", __iconNode19);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/file.js
+// node_modules/lucide-react/dist/esm/icons/file.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2060,7 +2056,7 @@ var __iconNode20 = [
 ];
 var File = createLucideIcon("file", __iconNode20);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/folder-open.js
+// node_modules/lucide-react/dist/esm/icons/folder-open.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2078,7 +2074,7 @@ var __iconNode21 = [
 ];
 var FolderOpen = createLucideIcon("folder-open", __iconNode21);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/folder.js
+// node_modules/lucide-react/dist/esm/icons/folder.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2096,7 +2092,7 @@ var __iconNode22 = [
 ];
 var Folder = createLucideIcon("folder", __iconNode22);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/image-off.js
+// node_modules/lucide-react/dist/esm/icons/image-off.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2119,7 +2115,7 @@ var __iconNode23 = [
 ];
 var ImageOff = createLucideIcon("image-off", __iconNode23);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/image.js
+// node_modules/lucide-react/dist/esm/icons/image.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2133,7 +2129,7 @@ var __iconNode24 = [
 ];
 var Image = createLucideIcon("image", __iconNode24);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/info.js
+// node_modules/lucide-react/dist/esm/icons/info.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2147,7 +2143,7 @@ var __iconNode25 = [
 ];
 var Info = createLucideIcon("info", __iconNode25);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/layout-grid.js
+// node_modules/lucide-react/dist/esm/icons/layout-grid.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2162,7 +2158,7 @@ var __iconNode26 = [
 ];
 var LayoutGrid = createLucideIcon("layout-grid", __iconNode26);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/list.js
+// node_modules/lucide-react/dist/esm/icons/list.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2179,7 +2175,7 @@ var __iconNode27 = [
 ];
 var List = createLucideIcon("list", __iconNode27);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/map-pin.js
+// node_modules/lucide-react/dist/esm/icons/map-pin.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2198,7 +2194,7 @@ var __iconNode28 = [
 ];
 var MapPin = createLucideIcon("map-pin", __iconNode28);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/maximize.js
+// node_modules/lucide-react/dist/esm/icons/maximize.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2213,7 +2209,7 @@ var __iconNode29 = [
 ];
 var Maximize = createLucideIcon("maximize", __iconNode29);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/move.js
+// node_modules/lucide-react/dist/esm/icons/move.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2230,7 +2226,7 @@ var __iconNode30 = [
 ];
 var Move = createLucideIcon("move", __iconNode30);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/music-2.js
+// node_modules/lucide-react/dist/esm/icons/music-2.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2243,7 +2239,7 @@ var __iconNode31 = [
 ];
 var Music2 = createLucideIcon("music-2", __iconNode31);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/pause.js
+// node_modules/lucide-react/dist/esm/icons/pause.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2256,7 +2252,7 @@ var __iconNode32 = [
 ];
 var Pause = createLucideIcon("pause", __iconNode32);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/pencil.js
+// node_modules/lucide-react/dist/esm/icons/pencil.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2275,7 +2271,7 @@ var __iconNode33 = [
 ];
 var Pencil = createLucideIcon("pencil", __iconNode33);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/picture-in-picture-2.js
+// node_modules/lucide-react/dist/esm/icons/picture-in-picture-2.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2288,7 +2284,7 @@ var __iconNode34 = [
 ];
 var PictureInPicture2 = createLucideIcon("picture-in-picture-2", __iconNode34);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/play.js
+// node_modules/lucide-react/dist/esm/icons/play.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2306,7 +2302,7 @@ var __iconNode35 = [
 ];
 var Play = createLucideIcon("play", __iconNode35);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/plus.js
+// node_modules/lucide-react/dist/esm/icons/plus.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2319,7 +2315,7 @@ var __iconNode36 = [
 ];
 var Plus = createLucideIcon("plus", __iconNode36);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/refresh-cw.js
+// node_modules/lucide-react/dist/esm/icons/refresh-cw.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2334,7 +2330,7 @@ var __iconNode37 = [
 ];
 var RefreshCw = createLucideIcon("refresh-cw", __iconNode37);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/scan.js
+// node_modules/lucide-react/dist/esm/icons/scan.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2349,7 +2345,7 @@ var __iconNode38 = [
 ];
 var Scan = createLucideIcon("scan", __iconNode38);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/search.js
+// node_modules/lucide-react/dist/esm/icons/search.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2362,7 +2358,7 @@ var __iconNode39 = [
 ];
 var Search = createLucideIcon("search", __iconNode39);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/sliders-horizontal.js
+// node_modules/lucide-react/dist/esm/icons/sliders-horizontal.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2382,7 +2378,7 @@ var __iconNode40 = [
 ];
 var SlidersHorizontal = createLucideIcon("sliders-horizontal", __iconNode40);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/trash-2.js
+// node_modules/lucide-react/dist/esm/icons/trash-2.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2398,7 +2394,7 @@ var __iconNode41 = [
 ];
 var Trash2 = createLucideIcon("trash-2", __iconNode41);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/triangle-alert.js
+// node_modules/lucide-react/dist/esm/icons/triangle-alert.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2418,7 +2414,7 @@ var __iconNode42 = [
 ];
 var TriangleAlert = createLucideIcon("triangle-alert", __iconNode42);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/video.js
+// node_modules/lucide-react/dist/esm/icons/video.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2437,7 +2433,7 @@ var __iconNode43 = [
 ];
 var Video = createLucideIcon("video", __iconNode43);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/volume-2.js
+// node_modules/lucide-react/dist/esm/icons/volume-2.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2457,7 +2453,7 @@ var __iconNode44 = [
 ];
 var Volume2 = createLucideIcon("volume-2", __iconNode44);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/volume-x.js
+// node_modules/lucide-react/dist/esm/icons/volume-x.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2477,7 +2473,7 @@ var __iconNode45 = [
 ];
 var VolumeX = createLucideIcon("volume-x", __iconNode45);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/x.js
+// node_modules/lucide-react/dist/esm/icons/x.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2490,7 +2486,7 @@ var __iconNode46 = [
 ];
 var X = createLucideIcon("x", __iconNode46);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/zoom-in.js
+// node_modules/lucide-react/dist/esm/icons/zoom-in.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2505,7 +2501,7 @@ var __iconNode47 = [
 ];
 var ZoomIn = createLucideIcon("zoom-in", __iconNode47);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/icons/zoom-out.js
+// node_modules/lucide-react/dist/esm/icons/zoom-out.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2519,7 +2515,7 @@ var __iconNode48 = [
 ];
 var ZoomOut = createLucideIcon("zoom-out", __iconNode48);
 
-// node_modules/.pnpm/lucide-react@0.577.0_react@18.3.1/node_modules/lucide-react/dist/esm/lucide-react.js
+// node_modules/lucide-react/dist/esm/lucide-react.js
 /**
  * @license lucide-react v0.577.0 - ISC
  *
@@ -2527,14 +2523,14 @@ var ZoomOut = createLucideIcon("zoom-out", __iconNode48);
  * See the LICENSE file in the root directory of this source tree.
  */
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/counter/counter.css
-var counter_default = ".yarl__counter{position:var(--yarl__counter_position,absolute);top:var(--yarl__counter_top,0);left:var(--yarl__counter_left,0);bottom:var(--yarl__counter_bottom,unset);right:var(--yarl__counter_right,unset);color:var(--yarl__counter_color,var(--yarl__color_button,hsla(0,0%,100%,.8)));filter:var(--yarl__counter_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));margin:var(--yarl__counter_margin,var(--yarl__toolbar_padding,8px));padding:var(--yarl__counter_padding,var(--yarl__button_padding,8px));line-height:var(--yarl__counter_line_height,var(--yarl__icon_size,32px));-webkit-user-select:var(--yarl__counter_user_select,none);-moz-user-select:var(--yarl__counter_user_select,none);user-select:var(--yarl__counter_user_select,none)}[dir=rtl] .yarl__counter{left:var(--yarl__counter_rtl_left,unset);right:var(--yarl__counter_rtl_right,0)}";
+// node_modules/yet-another-react-lightbox/dist/plugins/counter/counter.css
+var counter_default = ".yarl__counter{position:var(--yarl__counter_position,absolute);top:var(--yarl__counter_top,0);left:var(--yarl__counter_left,0);bottom:var(--yarl__counter_bottom,unset);right:var(--yarl__counter_right,unset);color:var(--yarl__counter_color,var(--yarl__color_button,#fffc));filter:var(--yarl__counter_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));margin:var(--yarl__counter_margin,var(--yarl__toolbar_padding,8px));padding:var(--yarl__counter_padding,var(--yarl__button_padding,8px));line-height:var(--yarl__counter_line_height,var(--yarl__icon_size,32px));-webkit-user-select:var(--yarl__counter_user_select,none);user-select:var(--yarl__counter_user_select,none)}[dir=rtl] .yarl__counter{left:var(--yarl__counter_rtl_left,unset);right:var(--yarl__counter_rtl_right,0)}";
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/thumbnails/thumbnails.css
-var thumbnails_default = ".yarl__thumbnails{display:flex;height:100%}.yarl__thumbnails_bottom,.yarl__thumbnails_end .yarl__thumbnails_track,.yarl__thumbnails_start .yarl__thumbnails_track,.yarl__thumbnails_top{flex-direction:column}.yarl__thumbnails_wrapper{flex:1;position:relative}.yarl__thumbnails_container{flex:0 0 auto;background-color:var(--yarl__thumbnails_container_background_color,var(--yarl__color_backdrop,#000));padding:var(--yarl__thumbnails_container_padding,16px);position:relative;overflow:hidden;-webkit-user-select:none;-moz-user-select:none;user-select:none;-webkit-touch-callout:none}.yarl__thumbnails_vignette{position:absolute;pointer-events:none;--yarl__thumbnails_vignette_size:12%}@media(min-width:1200px){.yarl__thumbnails_vignette{--yarl__thumbnails_vignette_size:8%}}@media(min-width:2000px){.yarl__thumbnails_vignette{--yarl__thumbnails_vignette_size:5%}}.yarl__thumbnails_bottom .yarl__thumbnails_vignette,.yarl__thumbnails_top .yarl__thumbnails_vignette{height:100%;left:0;right:0;background:linear-gradient(to right,var(--yarl__color_backdrop,#000) 0,transparent var(--yarl__thumbnails_vignette_size,12%) calc(100% - var(--yarl__thumbnails_vignette_size,12%)),var(--yarl__color_backdrop,#000) 100%)}.yarl__thumbnails_end .yarl__thumbnails_vignette,.yarl__thumbnails_start .yarl__thumbnails_vignette{width:100%;top:0;bottom:0;background:linear-gradient(to bottom,var(--yarl__color_backdrop,#000) 0,transparent var(--yarl__thumbnails_vignette_size,12%) calc(100% - var(--yarl__thumbnails_vignette_size,12%)),var(--yarl__color_backdrop,#000) 100%)}.yarl__thumbnails_track{outline:none;gap:var(--yarl__thumbnails_thumbnail_gap,16px)}.yarl__thumbnails_thumbnail{flex:0 0 auto;cursor:pointer;-webkit-appearance:none;-moz-appearance:none;appearance:none;background:var(--yarl__thumbnails_thumbnail_background,#000);border-width:var(--yarl__thumbnails_thumbnail_border,1px);border-style:var(--yarl__thumbnails_thumbnail_border_style,solid);border-color:var(--yarl__thumbnails_thumbnail_border_color,var(--yarl__color_button,hsla(0,0%,100%,.8)));border-radius:var(--yarl__thumbnails_thumbnail_border_radius,4px);-webkit-tap-highlight-color:transparent;position:relative;overflow:hidden;padding:var(--yarl__thumbnails_thumbnail_padding,4px);outline:none;width:var(--yarl__thumbnails_thumbnail_width,120px);height:var(--yarl__thumbnails_thumbnail_height,80px);box-sizing:content-box}.yarl__thumbnails_thumbnail_active{border-color:var(--yarl__thumbnails_thumbnail_active_border_color,var(--yarl__color_button_active,#fff))}.yarl__thumbnails_thumbnail_fadein{opacity:0;animation:yarl__thumbnails_thumbnail_fadein var(--yarl__thumbnails_thumbnail_fadein_duration,.5s) ease-in-out var(--yarl__thumbnails_thumbnail_fadein_delay,0s) forwards}.yarl__thumbnails_thumbnail_fadeout{animation:yarl__thumbnails_thumbnail_fadeout var(--yarl__thumbnails_thumbnail_fadeout_duration,.5s) ease-in-out var(--yarl__thumbnails_thumbnail_fadeout_delay,0s) forwards;cursor:unset}.yarl__thumbnails_thumbnail_placeholder{visibility:hidden;cursor:unset}.yarl__thumbnails_thumbnail:focus{box-shadow:var(--yarl__thumbnails_thumbnail_focus_box_shadow,#000 0 0 0 2px,var(--yarl__color_button,hsla(0,0%,100%,.8)) 0 0 0 4px)}.yarl__thumbnails_thumbnail:focus:not(:focus-visible){box-shadow:unset}.yarl__thumbnails_thumbnail:focus-visible{box-shadow:var(--yarl__thumbnails_thumbnail_focus_box_shadow,#000 0 0 0 2px,var(--yarl__color_button,hsla(0,0%,100%,.8)) 0 0 0 4px)}.yarl__thumbnails_thumbnail_icon{color:var(--yarl__thumbnails_thumbnail_icon_color,var(--yarl__color_button,hsla(0,0%,100%,.8)));filter:var(--yarl__thumbnails_thumbnail_icon_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));position:absolute;top:50%;left:50%;transform:translateX(-50%) translateY(-50%);width:var(--yarl__thumbnails_thumbnail_icon_size,32px);height:var(--yarl__thumbnails_thumbnail_icon_size,32px)}@keyframes yarl__thumbnails_thumbnail_fadein{0%{opacity:0}to{opacity:1}}@keyframes yarl__thumbnails_thumbnail_fadeout{0%{opacity:1}to{opacity:0}}";
+// node_modules/yet-another-react-lightbox/dist/plugins/thumbnails/thumbnails.css
+var thumbnails_default = ".yarl__thumbnails{display:flex;height:100%}.yarl__thumbnails_bottom,.yarl__thumbnails_end .yarl__thumbnails_track,.yarl__thumbnails_start .yarl__thumbnails_track,.yarl__thumbnails_top{flex-direction:column}.yarl__thumbnails_wrapper{flex:1;position:relative}.yarl__thumbnails_container{flex:0 0 auto;background-color:var(--yarl__thumbnails_container_background_color,var(--yarl__color_backdrop,#000));padding:var(--yarl__thumbnails_container_padding,16px);position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.yarl__thumbnails_vignette{position:absolute;pointer-events:none;--yarl__thumbnails_vignette_size:12%}@media(min-width:1200px){.yarl__thumbnails_vignette{--yarl__thumbnails_vignette_size:8%}}@media(min-width:2000px){.yarl__thumbnails_vignette{--yarl__thumbnails_vignette_size:5%}}.yarl__thumbnails_bottom .yarl__thumbnails_vignette,.yarl__thumbnails_top .yarl__thumbnails_vignette{height:100%;left:0;right:0;background:linear-gradient(to right,var(--yarl__color_backdrop,#000) 0,#0000 var(--yarl__thumbnails_vignette_size,12%) calc(100% - var(--yarl__thumbnails_vignette_size,12%)),var(--yarl__color_backdrop,#000) 100%)}.yarl__thumbnails_end .yarl__thumbnails_vignette,.yarl__thumbnails_start .yarl__thumbnails_vignette{width:100%;top:0;bottom:0;background:linear-gradient(to bottom,var(--yarl__color_backdrop,#000) 0,#0000 var(--yarl__thumbnails_vignette_size,12%) calc(100% - var(--yarl__thumbnails_vignette_size,12%)),var(--yarl__color_backdrop,#000) 100%)}.yarl__thumbnails_track{outline:none;gap:var(--yarl__thumbnails_thumbnail_gap,16px)}.yarl__thumbnails_thumbnail{flex:0 0 auto;cursor:pointer;-webkit-appearance:none;appearance:none;background:var(--yarl__thumbnails_thumbnail_background,#000);border-width:var(--yarl__thumbnails_thumbnail_border,1px);border-style:var(--yarl__thumbnails_thumbnail_border_style,solid);border-color:var(--yarl__thumbnails_thumbnail_border_color,var(--yarl__color_button,#fffc));border-radius:var(--yarl__thumbnails_thumbnail_border_radius,4px);-webkit-tap-highlight-color:transparent;position:relative;overflow:hidden;padding:var(--yarl__thumbnails_thumbnail_padding,4px);outline:none;width:var(--yarl__thumbnails_thumbnail_width,120px);height:var(--yarl__thumbnails_thumbnail_height,80px);box-sizing:initial}.yarl__thumbnails_thumbnail_active{border-color:var(--yarl__thumbnails_thumbnail_active_border_color,var(--yarl__color_button_active,#fff))}.yarl__thumbnails_thumbnail_fadein{opacity:0;animation:yarl__thumbnails_thumbnail_fadein var(--yarl__thumbnails_thumbnail_fadein_duration,.5s) ease-in-out var(--yarl__thumbnails_thumbnail_fadein_delay,0s) forwards}.yarl__thumbnails_thumbnail_fadeout{animation:yarl__thumbnails_thumbnail_fadeout var(--yarl__thumbnails_thumbnail_fadeout_duration,.5s) ease-in-out var(--yarl__thumbnails_thumbnail_fadeout_delay,0s) forwards;cursor:unset}.yarl__thumbnails_thumbnail_placeholder{visibility:hidden;cursor:unset}.yarl__thumbnails_thumbnail:focus{box-shadow:var(--yarl__thumbnails_thumbnail_focus_box_shadow,#000 0 0 0 2px,var(--yarl__color_button,#fffc) 0 0 0 4px)}.yarl__thumbnails_thumbnail:focus:not(:focus-visible){box-shadow:unset}.yarl__thumbnails_thumbnail:focus-visible{box-shadow:var(--yarl__thumbnails_thumbnail_focus_box_shadow,#000 0 0 0 2px,var(--yarl__color_button,#fffc) 0 0 0 4px)}.yarl__thumbnails_thumbnail_icon{color:var(--yarl__thumbnails_thumbnail_icon_color,var(--yarl__color_button,#fffc));filter:var(--yarl__thumbnails_thumbnail_icon_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));position:absolute;top:50%;left:50%;transform:translateX(-50%) translateY(-50%);width:var(--yarl__thumbnails_thumbnail_icon_size,32px);height:var(--yarl__thumbnails_thumbnail_icon_size,32px)}@keyframes yarl__thumbnails_thumbnail_fadein{0%{opacity:0}to{opacity:1}}@keyframes yarl__thumbnails_thumbnail_fadeout{0%{opacity:1}to{opacity:0}}";
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/styles.css
-var styles_default = ".yarl__fullsize{width:100%;height:100%}.yarl__relative{position:relative}.yarl__portal{position:fixed;top:0;right:0;bottom:0;left:0;opacity:0;overflow:hidden;z-index:var(--yarl__portal_zindex,9999);transition:opacity var(--yarl__fade_animation_duration,.25s) var(--yarl__fade_animation_timing_function,ease);pointer-events:auto}.yarl__portal_open{opacity:1}.yarl__container{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;background-color:var(--yarl__container_background_color,var(--yarl__color_backdrop,#000));outline:none;-webkit-user-select:none;-moz-user-select:none;user-select:none;touch-action:var(--yarl__controller_touch_action,none);overscroll-behavior:var(--yarl__controller_overscroll_behavior,contain)}.yarl__carousel{display:flex;flex:0 0 auto;height:100%;align-content:center;justify-content:center;align-items:stretch;width:calc(100% + (-1 + var(--yarl__carousel_slides_count)) * (100% + var(--yarl__carousel_spacing_px,0) * 1px + var(--yarl__carousel_spacing_percent,0) * 1%));transform:translate(var(--yarl__swipe_offset,0),var(--yarl__pull_offset,0));opacity:var(--yarl__pull_opacity,1)}.yarl__carousel_with_slides{-moz-column-gap:calc(var(--yarl__carousel_spacing_px,0) * 1px + 100 / (100 * var(--yarl__carousel_slides_count) + (-1 + var(--yarl__carousel_slides_count)) * var(--yarl__carousel_spacing_percent,0)) * var(--yarl__carousel_spacing_percent,0) * 1%);column-gap:calc(var(--yarl__carousel_spacing_px,0) * 1px + 100 / (100 * var(--yarl__carousel_slides_count) + (-1 + var(--yarl__carousel_slides_count)) * var(--yarl__carousel_spacing_percent,0)) * var(--yarl__carousel_spacing_percent,0) * 1%)}.yarl__flex_center{display:flex;justify-content:center;align-content:center;align-items:center}.yarl__slide{flex:1;position:relative;overflow:hidden;padding:calc(var(--yarl__carousel_padding_px,0) * 1px + 100 / (100 * var(--yarl__carousel_slides_count) + (-1 + var(--yarl__carousel_slides_count)) * var(--yarl__carousel_spacing_percent,0)) * var(--yarl__carousel_padding_percent,0) * 1%)}[dir=rtl] .yarl__slide{--yarl__direction:-1}.yarl__slide_image{max-width:100%;max-height:100%;-o-object-fit:contain;object-fit:contain;touch-action:var(--yarl__controller_touch_action,none);-webkit-user-select:none;-moz-user-select:none;user-select:none;-webkit-touch-callout:none}.yarl__slide_image_cover{width:100%;height:100%;-o-object-fit:cover;object-fit:cover}.yarl__slide_image_loading{opacity:0}@media screen and (min-width:800px){.yarl__slide_wrapper:not(.yarl__slide_wrapper_interactive) .yarl__slide_image{-webkit-transform:translateZ(0);-webkit-backface-visibility:hidden;-webkit-transform-style:preserve-3d}}.yarl__slide_placeholder{position:absolute;top:50%;left:50%;transform:translateX(-50%) translateY(-50%);line-height:0}.yarl__slide_loading{color:var(--yarl__slide_icon_loading_color,var(--yarl__color_button,hsla(0,0%,100%,.8)));animation:yarl__delayed_fadein 1s linear}.yarl__slide_loading line{animation:yarl__stroke_opacity 1s linear infinite}.yarl__slide_loading line:first-of-type{animation-delay:-1.875s}.yarl__slide_loading line:nth-of-type(2){animation-delay:-1.75s}.yarl__slide_loading line:nth-of-type(3){animation-delay:-1.625s}.yarl__slide_loading line:nth-of-type(4){animation-delay:-1.5s}.yarl__slide_loading line:nth-of-type(5){animation-delay:-1.375s}.yarl__slide_loading line:nth-of-type(6){animation-delay:-1.25s}.yarl__slide_loading line:nth-of-type(7){animation-delay:-1.125s}.yarl__slide_loading line:nth-of-type(8){animation-delay:-1s}.yarl__slide_error{width:var(--yarl__slide_icon_error_size,48px);height:var(--yarl__slide_icon_error_size,48px);color:var(--yarl__slide_icon_error_color,red)}@media(prefers-reduced-motion){.yarl__portal,.yarl__slide{transition:unset}.yarl__slide_loading,.yarl__slide_loading line{animation:unset}}.yarl__toolbar{position:absolute;top:0;right:0;bottom:auto;left:auto;display:flex;justify-content:flex-end;padding:var(--yarl__toolbar_padding,8px)}[dir=rtl] .yarl__toolbar{top:0;right:auto;bottom:auto;left:0}.yarl__icon{width:var(--yarl__icon_size,32px);height:var(--yarl__icon_size,32px)}.yarl__button{cursor:pointer;-webkit-appearance:none;-moz-appearance:none;appearance:none;background-color:var(--yarl__button_background_color,transparent);border:var(--yarl__button_border,0);margin:var(--yarl__button_margin,0);outline:none;line-height:0;padding:var(--yarl__button_padding,8px);color:var(--yarl__color_button,hsla(0,0%,100%,.8));filter:var(--yarl__button_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));-webkit-tap-highlight-color:transparent}.yarl__button:focus{color:var(--yarl__color_button_active,#fff)}.yarl__button:focus:not(:focus-visible){color:var(--yarl__color_button,hsla(0,0%,100%,.8))}.yarl__button:focus-visible{color:var(--yarl__color_button_active,#fff)}@media(hover:hover){.yarl__button:focus-visible:hover,.yarl__button:focus:hover,.yarl__button:hover{color:var(--yarl__color_button_active,#fff)}}.yarl__button:disabled{color:var(--yarl__color_button_disabled,hsla(0,0%,100%,.4));cursor:default}.yarl__navigation_next,.yarl__navigation_prev{position:absolute;top:50%;transform:translateY(-50%);padding:var(--yarl__navigation_button_padding,24px 16px)}.yarl__navigation_prev{left:0}[dir=rtl] .yarl__navigation_prev{left:unset;right:0;transform:translateY(-50%) rotate(180deg)}.yarl__navigation_next{right:0}[dir=rtl] .yarl__navigation_next{left:0;right:unset;transform:translateY(-50%) rotate(180deg)}.yarl__no_scroll{height:100%;overflow:hidden;overscroll-behavior:none}@keyframes yarl__delayed_fadein{0%{opacity:0}80%{opacity:0}to{opacity:1}}@keyframes yarl__stroke_opacity{0%{stroke-opacity:1}to{stroke-opacity:.125}}";
+// node_modules/yet-another-react-lightbox/dist/styles.css
+var styles_default = ".yarl__fullsize{width:100%;height:100%}.yarl__relative{position:relative}.yarl__portal{position:fixed;top:0;right:0;bottom:0;left:0;opacity:0;overflow:hidden;z-index:var(--yarl__portal_zindex,9999);transition:opacity var(--yarl__fade_animation_duration,.25s) var(--yarl__fade_animation_timing_function,ease);pointer-events:auto}.yarl__portal_open{opacity:1}.yarl__container{position:absolute;top:0;right:0;bottom:0;left:0;overflow:hidden;background-color:var(--yarl__container_background_color,var(--yarl__color_backdrop,#000));outline:none;-webkit-user-select:none;user-select:none;touch-action:var(--yarl__controller_touch_action,none);overscroll-behavior:var(--yarl__controller_overscroll_behavior,contain)}.yarl__carousel{display:flex;flex:0 0 auto;height:100%;align-content:center;justify-content:center;align-items:stretch;width:calc(100% + (-1 + var(--yarl__carousel_slides_count)) * (100% + var(--yarl__carousel_spacing_px,0) * 1px + var(--yarl__carousel_spacing_percent,0) * 1%));transform:translate(var(--yarl__swipe_offset,0),var(--yarl__pull_offset,0));opacity:var(--yarl__pull_opacity,1)}.yarl__carousel_with_slides{column-gap:calc(var(--yarl__carousel_spacing_px,0) * 1px + 100 / (100 * var(--yarl__carousel_slides_count) + (-1 + var(--yarl__carousel_slides_count)) * var(--yarl__carousel_spacing_percent,0)) * var(--yarl__carousel_spacing_percent,0) * 1%)}.yarl__flex_center{display:flex;justify-content:center;align-content:center;align-items:center}.yarl__slide{flex:1;position:relative;overflow:hidden;padding:calc(var(--yarl__carousel_padding_px,0) * 1px + 100 / (100 * var(--yarl__carousel_slides_count) + (-1 + var(--yarl__carousel_slides_count)) * var(--yarl__carousel_spacing_percent,0)) * var(--yarl__carousel_padding_percent,0) * 1%)}[dir=rtl] .yarl__slide{--yarl__direction:-1}.yarl__slide_image{max-width:100%;max-height:100%;object-fit:contain;touch-action:var(--yarl__controller_touch_action,none);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.yarl__slide_image_cover{width:100%;height:100%;object-fit:cover}.yarl__slide_image_loading{opacity:0}@media screen and (min-width:800px){.yarl__slide_wrapper:not(.yarl__slide_wrapper_interactive) .yarl__slide_image{-webkit-transform:translateZ(0);-webkit-backface-visibility:hidden;-webkit-transform-style:preserve-3d}}.yarl__slide_placeholder{position:absolute;top:50%;left:50%;transform:translateX(-50%) translateY(-50%);line-height:0}.yarl__slide_loading{color:var(--yarl__slide_icon_loading_color,var(--yarl__color_button,#fffc));animation:yarl__delayed_fadein 1s linear}.yarl__slide_loading line{animation:yarl__stroke_opacity 1s linear infinite}.yarl__slide_loading line:first-of-type{animation-delay:-1.875s}.yarl__slide_loading line:nth-of-type(2){animation-delay:-1.75s}.yarl__slide_loading line:nth-of-type(3){animation-delay:-1.625s}.yarl__slide_loading line:nth-of-type(4){animation-delay:-1.5s}.yarl__slide_loading line:nth-of-type(5){animation-delay:-1.375s}.yarl__slide_loading line:nth-of-type(6){animation-delay:-1.25s}.yarl__slide_loading line:nth-of-type(7){animation-delay:-1.125s}.yarl__slide_loading line:nth-of-type(8){animation-delay:-1s}.yarl__slide_error{width:var(--yarl__slide_icon_error_size,48px);height:var(--yarl__slide_icon_error_size,48px);color:var(--yarl__slide_icon_error_color,red)}@media(prefers-reduced-motion){.yarl__portal,.yarl__slide{transition:unset}.yarl__slide_loading,.yarl__slide_loading line{animation:unset}}.yarl__toolbar{position:absolute;top:0;right:0;bottom:auto;left:auto;display:flex;justify-content:flex-end;padding:var(--yarl__toolbar_padding,8px)}[dir=rtl] .yarl__toolbar{top:0;right:auto;bottom:auto;left:0}.yarl__icon{width:var(--yarl__icon_size,32px);height:var(--yarl__icon_size,32px)}.yarl__button{cursor:pointer;-webkit-appearance:none;appearance:none;background-color:var(--yarl__button_background_color,#0000);border:var(--yarl__button_border,0);margin:var(--yarl__button_margin,0);outline:none;line-height:0;padding:var(--yarl__button_padding,8px);color:var(--yarl__color_button,#fffc);filter:var(--yarl__button_filter,drop-shadow(2px 2px 2px rgba(0,0,0,.8)));-webkit-tap-highlight-color:transparent}.yarl__button:focus{color:var(--yarl__color_button_active,#fff)}.yarl__button:focus:not(:focus-visible){color:var(--yarl__color_button,#fffc)}.yarl__button:focus-visible{color:var(--yarl__color_button_active,#fff)}@media(hover:hover){.yarl__button:focus-visible:hover,.yarl__button:focus:hover,.yarl__button:hover{color:var(--yarl__color_button_active,#fff)}}.yarl__button:disabled{color:var(--yarl__color_button_disabled,#fff6);cursor:default}.yarl__navigation_next,.yarl__navigation_prev{position:absolute;top:50%;transform:translateY(-50%);padding:var(--yarl__navigation_button_padding,24px 16px)}.yarl__navigation_prev{left:0}[dir=rtl] .yarl__navigation_prev{left:unset;right:0;transform:translateY(-50%) rotate(180deg)}.yarl__navigation_next{right:0}[dir=rtl] .yarl__navigation_next{left:0;right:unset;transform:translateY(-50%) rotate(180deg)}.yarl__no_scroll{height:100%;overflow:hidden;overscroll-behavior:none}@keyframes yarl__delayed_fadein{0%{opacity:0}80%{opacity:0}to{opacity:1}}@keyframes yarl__stroke_opacity{0%{stroke-opacity:1}to{stroke-opacity:.125}}";
 
 // src/client/extra.css
 var extra_default = `/* Native media, the media tab, and the lightbox host. */
@@ -2799,806 +2795,806 @@ var extra_default = `/* Native media, the media tab, and the lightbox host. */
 `;
 
 // src/client/styles.css
-var styles_default2 = `.vms-root {\r
-  position: relative;\r
-  display: flex;\r
-  flex-direction: column;\r
-  height: 100%;\r
-  min-height: 0;\r
-  min-width: 0;\r
-  container-type: inline-size;\r
-  background: var(--dsw-alias-bg-base, #fff);\r
-  color: var(--dsw-alias-label-primary, #0f1115);\r
-  font-family: var(--dsh-font-family-text, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);\r
-  font-size: 13px;\r
-  line-height: 1.45;\r
-  --vms-bg: var(--dsw-alias-bg-base, #fff);\r
-  --vms-layer: var(--dsw-alias-bg-layer-1, #fff);\r
-  --vms-layer2: var(--dsw-alias-bg-layer-2, #f1f3f6);\r
-  --vms-layer3: var(--dsw-alias-bg-layer-3, #e7ebf0);\r
-  --vms-ink: var(--dsw-alias-label-primary, #0f1115);\r
-  --vms-ink2: var(--dsw-alias-label-secondary, #454b53);\r
-  --vms-ink3: var(--dsw-alias-label-tertiary, #747b84);\r
-  --vms-ink4: var(--dsw-alias-label-caption, #9ca3ad);\r
-  --vms-line: var(--dsw-alias-border-l2, rgba(15, 17, 21, 0.12));\r
-  --vms-line2: var(--dsw-alias-border-l3, rgba(15, 17, 21, 0.16));\r
-  --vms-accent: var(--dsw-alias-link, #4176e6);\r
-  --vms-accent-soft: color-mix(in srgb, var(--vms-accent) 12%, transparent);\r
-  --vms-tape: #c28a2e;\r
-  --vms-tape-soft: rgba(194, 138, 46, 0.14);\r
-  --vms-mint: #2f9c7f;\r
-  --vms-mint-soft: rgba(47, 156, 127, 0.14);\r
-  --vms-violet: #8b7ad8;\r
-  --vms-danger: #c24747;\r
-  --vms-radius-card: var(--dsw-radius-lg, 16px);\r
-  --vms-radius-control: var(--dsw-radius-sm, 8px);\r
-  --vms-radius-md: var(--dsw-radius-md, 12px);\r
-  --vms-radius-panel: var(--dsw-radius-xl, 20px);\r
-  --vms-ease: cubic-bezier(0.2, 0.8, 0.2, 1);\r
-}\r
-.vms-root *, .vms-root *::before, .vms-root *::after { box-sizing: border-box; }\r
-.vms-root button, .vms-root input, .vms-root select { font: inherit; color: inherit; }\r
-.vms-root button { cursor: pointer; }\r
-.vms-root button:focus-visible, .vms-root input:focus-visible, .vms-root select:focus-visible, .vms-root a:focus-visible {\r
-  outline: 2px solid var(--vms-accent); outline-offset: 1px;\r
-}\r
-.vms-mono { font-family: var(--dsh-font-family-code, "Cascadia Mono", "SF Mono", Consolas, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }\r
-\r
-.vms-head { flex: none; padding: 13px 16px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer); position: relative; z-index: 5; }\r
-.vms-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }\r
-.vms-title h2 { margin: 0; font-size: 19px; font-weight: 550; letter-spacing: -0.015em; }\r
-.vms-title p { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--vms-ink3); }\r
-.vms-title p span:nth-child(even) { color: var(--vms-ink4); }\r
-.vms-actions { display: flex; align-items: center; gap: 5px; flex: none; }\r
-.vms-icon-btn {\r
-  width: 34px; height: 34px; border: 0; border-radius: var(--vms-radius-control);\r
-  display: inline-grid; place-items: center; background: transparent; color: var(--vms-ink3); flex: none; text-decoration: none;\r
-}\r
-.vms-icon-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-icon-btn[aria-pressed="true"] { background: var(--vms-accent-soft); color: var(--vms-accent); }\r
-.vms-icon-btn:disabled { opacity: .45; cursor: default; }\r
-.vms-icon-btn.is-strong { background: var(--vms-ink); color: var(--vms-bg); width: 34px; height: 34px; }\r
-.vms-ghost-btn, .vms-primary-btn, .vms-seg-btn, .vms-filter-btn, .vms-dir-btn, .vms-reset-btn {\r
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;\r
-  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);\r
-  background: transparent; color: var(--vms-ink2); height: 34px; padding: 0 11px; font-size: 12px; white-space: nowrap;\r
-}\r
-.vms-ghost-btn:hover, .vms-filter-btn:hover, .vms-dir-btn:hover, .vms-reset-btn:hover { background: var(--vms-layer2); }\r
-.vms-primary-btn { background: var(--vms-accent); border-color: transparent; color: var(--vms-bg); }\r
-.vms-primary-btn:hover { filter: brightness(1.06); }\r
-.vms-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--vms-layer2); border: 0.5px solid var(--vms-line); }\r
-.vms-seg-btn { width: 28px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink4); display: grid; place-items: center; }\r
-.vms-seg-btn.is-active { background: var(--vms-layer3); color: var(--vms-ink); box-shadow: 0 1px 2px rgba(0,0,0,.10); }\r
-\r
-.vms-search-row { display: flex; gap: 7px; margin-top: 11px; }\r
-.vms-search {\r
-  flex: 1; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;\r
-  border-radius: 10px; border: 0.5px solid var(--vms-line); background: var(--vms-layer2); color: var(--vms-ink4);\r
-  transition: border-color 150ms, box-shadow 150ms;\r
-}\r
-.vms-search:focus-within { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); background: var(--vms-layer); }\r
-.vms-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--vms-ink); font-size: 13px; }\r
-.vms-search input::placeholder { color: var(--vms-ink4); }\r
-.vms-search input::-webkit-search-cancel-button { -webkit-appearance: none; }\r
-.vms-filter-btn.is-open { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-accent-soft); color: var(--vms-accent); }\r
-.vms-filter-count { font-style: normal; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--vms-accent); color: var(--vms-bg); font-size: 9px; display: inline-grid; place-items: center; font-family: var(--dsh-font-family-code, monospace); }\r
-\r
-.vms-type-row { display: flex; gap: 5px; margin-top: 9px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }\r
-.vms-type-row::-webkit-scrollbar { display: none; }\r
-.vms-type-chip {\r
-  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;\r
-  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);\r
-  background: transparent; color: var(--vms-ink3); font-size: 10.5px; white-space: nowrap;\r
-}\r
-.vms-type-chip b { font-weight: 600; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); }\r
-.vms-type-chip:hover { background: var(--vms-layer2); color: var(--vms-ink2); }\r
-.vms-type-chip.is-active { background: var(--vms-ink); border-color: var(--vms-ink); color: var(--vms-bg); }\r
-.vms-type-chip.is-active b { color: inherit; opacity: .62; }\r
-.vms-type-chip[data-kind="video"].is-active { background: var(--vms-tape); border-color: var(--vms-tape); color: #1a1208; }\r
-.vms-type-chip[data-kind="audio"].is-active { background: var(--vms-mint); border-color: var(--vms-mint); color: #071b15; }\r
-\r
-.vms-filter-panel {\r
-  display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr auto auto; gap: 7px; align-items: end;\r
-  margin-top: 9px; padding: 9px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-md);\r
-  background: var(--vms-layer2); animation: vms-panel-in 160ms var(--vms-ease);\r
-}\r
-.vms-field { display: grid; gap: 3px; min-width: 0; }\r
-.vms-field span { font-size: 9px; color: var(--vms-ink4); padding-left: 2px; }\r
-.vms-field select {\r
-  width: 100%; height: 29px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);\r
-  background: var(--vms-layer); color: var(--vms-ink2); font-size: 10.5px; padding: 0 22px 0 7px;\r
-  appearance: none; outline: 0;\r
-  background-image: linear-gradient(45deg, transparent 50%, var(--vms-ink4) 50%), linear-gradient(135deg, var(--vms-ink4) 50%, transparent 50%);\r
-  background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;\r
-  background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;\r
-}\r
-.vms-dir-btn svg { transition: transform 160ms; }\r
-.vms-dir-btn[data-dir="asc"] svg { transform: rotate(180deg); }\r
-.vms-reset-btn { border: 0; color: var(--vms-ink3); }\r
-.vms-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }\r
-.vms-chip {\r
-  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px 0 8px;\r
-  border-radius: 999px; background: var(--vms-accent-soft); color: var(--vms-accent);\r
-  border: 0.5px solid color-mix(in srgb, var(--vms-accent) 28%, transparent); font-size: 9.5px;\r
-}\r
-.vms-chip button { width: 14px; height: 14px; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; font-size: 12px; line-height: 1; padding: 0; }\r
-.vms-chip button:hover { background: rgba(0,0,0,.10); }\r
-\r
-.vms-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--vms-line2) transparent; position: relative; }\r
-.vms-scan-banner { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 7px; padding: 7px 16px; font-size: 10px; color: var(--vms-ink3); background: color-mix(in srgb, var(--vms-layer) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 0.5px solid var(--vms-line); }\r
-.vms-scan-banner i { width: 6px; height: 6px; border-radius: 50%; background: var(--vms-accent); animation: vms-pulse 1.2s infinite; }\r
-\r
-.vms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--vms-card-min, 158px), 1fr)); gap: 12px; padding: 14px 16px 18px; }\r
-.vms-card {\r
-  min-width: 0; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-card); overflow: hidden;\r
-  background: var(--vms-layer); outline: 0;\r
-  transition: border-color 160ms, transform 160ms var(--vms-ease), box-shadow 160ms;\r
-  animation: vms-card-in 260ms var(--vms-ease) both;\r
-}\r
-@container (max-width: 430px) {\r
-  .vms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }\r
-  .vms-card-info { padding: 8px; }\r
-  .vms-card-info h3 { font-size: 10.5px; }\r
-  .vms-card-info p { font-size: 9px; }\r
-}\r
-@media (hover: hover) {\r
-  .vms-card:hover { border-color: var(--vms-line2); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.10); }\r
-  .vms-card:hover .vms-card-actions { opacity: 1; transform: none; }\r
-  .vms-card:hover .vms-play-btn { opacity: 1; }\r
-  .vms-card:hover .vms-poster, .vms-card:hover .vms-thumb-video { transform: scale(1.035); }\r
-}\r
-.vms-card:focus-visible { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); }\r
-.vms-card[data-playing] { border-color: color-mix(in srgb, var(--vms-accent) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--vms-accent) 45%, transparent); }\r
-.vms-card-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #0d1016; }\r
-.vms-poster, .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 420ms var(--vms-ease); }\r
-.vms-thumb-box { position: absolute; inset: 0; }\r
-.vms-thumb-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.6); background: linear-gradient(145deg, #17202b, #0a0f15); }\r
-.vms-video-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: rgba(255,255,255,.68); background: linear-gradient(145deg, #17202b, #0a0f15); font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; letter-spacing: .06em; }\r
-.vms-card-index { position: absolute; top: 7px; left: 7px; z-index: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; color: rgba(255,255,255,.84); background: rgba(8,10,14,.56); border: 0.5px solid rgba(255,255,255,.16); border-radius: 5px; padding: 2px 4px; backdrop-filter: blur(6px); }\r
-.vms-kind-badge { position: absolute; top: 7px; right: 7px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; font-size: 8.5px; color: rgba(255,255,255,.9); background: rgba(8,10,14,.56); border: 0.5px solid rgba(255,255,255,.16); border-radius: 5px; padding: 2px 5px; backdrop-filter: blur(6px); }\r
-.vms-kind-badge i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }\r
-.vms-kind-badge[data-kind="video"] { color: #f0c37c; }\r
-.vms-kind-badge[data-kind="audio"] { color: #92e6c9; }\r
-.vms-kind-badge[data-kind="image"] { color: #b8d2ff; }\r
-.vms-duration { position: absolute; right: 7px; bottom: 7px; z-index: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; color: rgba(255,255,255,.9); background: rgba(8,10,14,.64); border-radius: 4px; padding: 2px 4px; backdrop-filter: blur(6px); }\r
-.vms-play-btn { position: absolute; left: 50%; top: 50%; z-index: 4; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 0.5px solid rgba(255,255,255,.26); border-radius: 50%; display: grid; place-items: center; background: rgba(8,10,14,.52); color: #fff; backdrop-filter: blur(10px); opacity: 0; transition: transform 160ms var(--vms-ease), background 160ms, opacity 160ms; }\r
-.vms-play-btn:hover { transform: scale(1.07); background: var(--vms-accent); }\r
-.vms-card-actions { position: absolute; z-index: 4; right: 7px; bottom: 7px; display: flex; gap: 4px; opacity: 0; transform: translateY(3px); transition: opacity 160ms, transform 160ms; }\r
-.vms-card-actions .vms-mini-action { width: 25px; height: 25px; border: 0.5px solid rgba(255,255,255,.18); border-radius: 7px; background: rgba(8,10,14,.64); color: #fff; display: grid; place-items: center; backdrop-filter: blur(8px); padding: 0; }\r
-.vms-mini-action:hover { background: rgba(8,10,14,.82); }\r
-.vms-card-info { padding: 9px 10px 10px; display: grid; gap: 3px; }\r
-.vms-card-info h3 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-card-info p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-playing-note { display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--vms-accent); }\r
-.vms-playing-note i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-accent); }\r
-\r
-.vms-audio-poster { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 10px; color: #fff; background: linear-gradient(140deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); }\r
-.vms-poster-top { display: flex; align-items: center; justify-content: space-between; }\r
-.vms-poster-glyph { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: rgba(255,255,255,.13); }\r
-.vms-poster-mono { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; color: rgba(255,255,255,.66); }\r
-.vms-poster-wave { display: flex; align-items: center; gap: 2px; height: 38%; opacity: .72; }\r
-.vms-poster-wave i { flex: 1; border-radius: 1px; background: rgba(255,255,255,.76); }\r
-.vms-poster-bottom { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; color: rgba(255,255,255,.7); }\r
-\r
-.vms-inline-video { position: absolute; inset: 0; z-index: 3; background: #05070a; }\r
-.vms-seekbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(5,7,10,.72); }\r
-.vms-seek-range { flex: 1; min-width: 0; height: 4px; margin: 0; accent-color: var(--vms-accent); cursor: pointer; }\r
-.vms-seek-range:disabled { cursor: default; opacity: .45; }\r
-.vms-seek-time { flex: none; font-size: 10px; color: rgba(255,255,255,.86); font-variant-numeric: tabular-nums; }\r
-.vms-inline-video .vms-seekbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }\r
-.vms-inline-audio .vms-seekbar { background: transparent; padding: 2px 0; }\r
-.vms-native-video .vms-seekbar, .vms-native-audio .vms-seekbar { flex: none; }\r
-.vms-inline-video video { width: 100%; height: 100%; object-fit: contain; display: block; }\r
-.vms-inline-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 5px; padding: 0 6px; color: #fff; background: linear-gradient(to top, rgba(5,7,10,.88), rgba(5,7,10,.3)); }\r
-.vms-inline-bar button { width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: #fff; display: grid; place-items: center; padding: 0; }\r
-.vms-inline-bar button:hover { background: rgba(255,255,255,.14); }\r
-.vms-inline-bar input { flex: 1; min-width: 0; height: 3px; accent-color: #fff; }\r
-.vms-inline-bar .vms-mono { font-size: 8px; opacity: .85; }\r
-.vms-inline-audio { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 11px; color: #fff; background: linear-gradient(140deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); }\r
-.vms-inline-audio audio { display: none; }\r
-.vms-ia-top { display: flex; align-items: center; gap: 7px; min-width: 0; }\r
-.vms-ia-glyph { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: rgba(255,255,255,.13); flex: none; }\r
-.vms-ia-top b { font-size: 10.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-ia-bars { display: flex; align-items: center; gap: 2px; height: 26px; opacity: .82; }\r
-.vms-ia-bars i { flex: 1; border-radius: 1px; background: rgba(255,255,255,.72); }\r
-.vms-inline-audio[data-playing] .vms-ia-bars i { animation: vms-wave 1s ease-in-out infinite alternate; }\r
-.vms-ia-controls { display: flex; align-items: center; gap: 5px; }\r
-.vms-ia-controls button { width: 21px; height: 21px; border: 0; border-radius: 5px; background: transparent; color: #fff; display: grid; place-items: center; padding: 0; }\r
-.vms-ia-controls button:hover { background: rgba(255,255,255,.14); }\r
-.vms-ia-controls input { flex: 1; min-width: 0; height: 3px; accent-color: #fff; }\r
-.vms-ia-controls .vms-mono { font-size: 8px; opacity: .82; }\r
-.vms-inline-error { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 6px; background: rgba(8,10,14,.88); color: rgba(255,255,255,.8); font-size: 9.5px; }\r
-\r
-.vms-rows { padding: 6px 10px 14px; }\r
-.vms-list-head {\r
-  display: grid; grid-template-columns: 62px minmax(0, 1fr) 86px 80px 68px 32px;\r
-  gap: 10px; padding: 8px 10px 6px; font-size: 10.5px; color: var(--vms-ink4); border-bottom: 0.5px solid var(--vms-line);\r
-}\r
-.vms-list-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-list-head button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }\r
-.vms-list-head button:hover { color: var(--vms-ink2); }\r
-.vms-list-head button.is-active { color: var(--vms-ink); font-weight: 600; }\r
-.vms-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 32px; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 0.5px solid transparent; cursor: pointer; }\r
-.vms-row[data-detail="detailed"] { grid-template-columns: 62px minmax(0, 1fr) 86px 80px 68px 32px; }\r
-@media (hover: hover) { .vms-row:hover { background: var(--vms-layer2); border-color: var(--vms-line); } }\r
-.vms-row:focus-visible { outline: 2px solid var(--vms-accent); outline-offset: -1px; }\r
-.vms-row-thumb { position: relative; width: 62px; height: 40px; border-radius: 8px; overflow: hidden; background: #0d1016; }\r
-.vms-row-thumb .vms-poster, .vms-row-thumb .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\r
-.vms-row-thumb .vms-poster-top, .vms-row-thumb .vms-poster-wave, .vms-row-thumb .vms-poster-bottom,\r
-.vms-row-thumb .vms-audio-poster { align-items: center; justify-content: center; }\r
-.vms-row-thumb .vms-doc-poster { align-items: center; justify-content: center; }\r
-.vms-row-duration { position: absolute; right: 2px; bottom: 2px; font-family: var(--dsh-font-family-code, monospace); font-size: 7px; color: #fff; background: rgba(5,7,10,.7); border-radius: 3px; padding: 1px 3px; }\r
-.vms-row-main { min-width: 0; display: grid; gap: 2px; }\r
-.vms-row-main b { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-row-main small { font-size: 11px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-row-kind { font-size: 11px; display: flex; align-items: center; gap: 5px; color: var(--vms-ink3); }\r
-.vms-row-kind i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }\r
-.vms-row-kind[data-kind="video"] { color: var(--vms-tape); }\r
-.vms-row-kind[data-kind="audio"] { color: var(--vms-mint); }\r
-.vms-row-kind[data-kind="image"] { color: var(--vms-accent); }\r
-.vms-row-kind[data-kind="document"] { color: #6f8fd8; }\r
-.vms-row-kind[data-kind="archive"] { color: #c99a5b; }\r
-.vms-row-kind[data-kind="code"] { color: #7fb99a; }\r
-.vms-row-size, .vms-row-time { font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-row-play { width: 30px; height: 30px; border: 0; border-radius: 8px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink2); }\r
-.vms-row-play:hover { background: var(--vms-accent); color: #fff; }\r
-@container (max-width: 560px) {\r
-  .vms-row[data-detail="detailed"] { grid-template-columns: 48px minmax(0, 1fr) 72px 28px; }\r
-  .vms-row[data-detail="detailed"] .vms-row-time,\r
-  .vms-row[data-detail="detailed"] .vms-row-size { display: none; }\r
-  .vms-list-head { grid-template-columns: 48px minmax(0, 1fr) 72px 28px; }\r
-  .vms-list-head > :nth-child(3), .vms-list-head > :nth-child(5) { display: none; }\r
-  .vms-row-thumb { width: 48px; height: 30px; }\r
-}\r
-\r
-.vms-more { display: flex; justify-content: center; padding: 0 16px 18px; }\r
-.vms-empty { display: grid; justify-items: center; gap: 6px; padding: 52px 20px; text-align: center; }\r
-.vms-empty-art { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink4); margin-bottom: 4px; }\r
-.vms-empty b { font-size: 12.5px; font-weight: 600; }\r
-.vms-empty p { margin: 0 0 8px; font-size: 10.5px; color: var(--vms-ink4); max-width: 320px; }\r
-.vms-skeleton-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--vms-card-min, 158px), 1fr)); gap: 12px; padding: 14px 16px; }\r
-.vms-skeleton { aspect-ratio: 0.92; border-radius: var(--vms-radius-card); background: linear-gradient(110deg, var(--vms-layer2) 8%, var(--vms-layer3) 18%, var(--vms-layer2) 33%); background-size: 200% 100%; animation: vms-shimmer 1.3s linear infinite; }\r
-.vms-status { flex: none; height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; border-top: 0.5px solid var(--vms-line); font-size: 11px; color: var(--vms-ink4); background: var(--vms-layer); }\r
-.vms-status-right { display: flex; align-items: center; gap: 5px; white-space: nowrap; }\r
-.vms-status-right i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-mint); }\r
-.vms-toast { position: absolute; right: 16px; bottom: 42px; z-index: 70; display: inline-flex; align-items: center; gap: 6px; padding: 8px 11px; border-radius: 10px; background: var(--vms-ink); color: var(--vms-bg); font-size: 10.5px; box-shadow: 0 18px 48px rgba(0,0,0,.24); animation: vms-toast-in 200ms var(--vms-ease); }\r
-\r
-.vms-add-head { display: flex; align-items: center; justify-content: space-between; }\r
-.vms-add-head b { font-size: 12px; font-weight: 600; }\r
-.vms-input { width: 100%; height: 31px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control); background: var(--vms-layer2); padding: 0 8px; font-size: 10.5px; color: var(--vms-ink); outline: 0; }\r
-.vms-input:focus { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); background: var(--vms-layer); }\r
-.vms-hint { margin: 0; font-size: 9px; color: var(--vms-ink4); line-height: 1.5; }\r
-.vms-form-error { margin: 0; font-size: 9.5px; color: var(--vms-danger); }\r
-.vms-add-actions { display: flex; justify-content: flex-end; gap: 6px; }\r
-\r
-/* overlay */\r
-.vms-overlay { position: absolute; inset: 0; z-index: 40; display: flex; padding: 8px; }\r
-.vms-overlay-backdrop { position: absolute; inset: 0; background: rgba(8,10,14,.46); backdrop-filter: blur(7px); animation: vms-fade 180ms var(--vms-ease); }\r
-.vms-sheet { position: relative; margin: auto; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--vms-layer); border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-panel); box-shadow: 0 28px 80px rgba(0,0,0,.38); animation: vms-sheet-in 220ms var(--vms-ease); }\r
-.vms-sheet-head { flex: none; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 9px 0 13px; border-bottom: 0.5px solid var(--vms-line); }\r
-.vms-sheet-title { min-width: 0; display: flex; align-items: center; gap: 7px; }\r
-.vms-kind-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vms-tape); box-shadow: 0 0 0 3px var(--vms-tape-soft); flex: none; }\r
-.vms-kind-dot[data-kind="audio"] { background: var(--vms-mint); box-shadow: 0 0 0 3px var(--vms-mint-soft); }\r
-.vms-kind-dot[data-kind="image"] { background: var(--vms-accent); box-shadow: 0 0 0 3px var(--vms-accent-soft); }\r
-.vms-sheet-title h2 { margin: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-sheet-path { font-family: var(--dsh-font-family-code, monospace); font-size: 9px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-sheet-actions { display: flex; align-items: center; gap: 4px; flex: none; }\r
-.vms-sheet-stage { flex: 1; min-height: 0; position: relative; display: flex; background: #08090c; overflow: hidden; }\r
-.vms-sheet-foot { flex: none; border-top: 0.5px solid var(--vms-line); padding: 7px 9px 8px; background: var(--vms-layer); }\r
-.vms-sheet-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 3px 6px; }\r
-.vms-sheet-meta .vms-mono { font-size: 9px; color: var(--vms-ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-meta-note { color: var(--vms-ink4); font-size: 8.5px !important; }\r
-.vms-filmstrip { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }\r
-.vms-filmstrip::-webkit-scrollbar { display: none; }\r
-.vms-film-thumb { position: relative; flex: none; width: 58px; height: 34px; border-radius: 6px; overflow: hidden; border: 1.5px solid transparent; background: #0d1016; padding: 0; opacity: .62; transition: opacity 150ms, border-color 150ms; }\r
-.vms-film-thumb:hover { opacity: .9; }\r
-.vms-film-thumb.is-active { opacity: 1; border-color: var(--vms-accent); }\r
-.vms-film-thumb .vms-poster, .vms-film-thumb .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\r
-.vms-film-thumb .vms-poster-top, .vms-film-thumb .vms-poster-wave, .vms-film-thumb .vms-poster-bottom,\r
-.vms-film-thumb .vms-audio-poster { align-items: center; justify-content: center; }\r
-\r
-.vms-player { flex: 1; min-height: 0; display: flex; flex-direction: column; }\r
-.vms-player-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; background: #08090c; }\r
-.vms-video-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }\r
-.vms-video-stage video { width: 100%; height: 100%; object-fit: contain; background: #08090c; }\r
-.vms-stage-backdrop { position: absolute; inset: -26px; background-size: cover; background-position: center; filter: blur(34px) brightness(.36) saturate(.9); opacity: .82; transform: scale(1.05); pointer-events: none; }\r
-.vms-audio-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; padding: 24px; background: radial-gradient(80% 80% at 50% 35%, color-mix(in srgb, var(--vms-cover-b, #244) 35%, #08090c), #08090c 72%); }\r
-.vms-audio-stage audio { display: none; }\r
-.vms-audio-art { width: 142px; height: 142px; border-radius: 20px; display: grid; place-items: center; background: linear-gradient(145deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); box-shadow: 0 22px 60px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.14); color: rgba(255,255,255,.86); }\r
-.vms-audio-waves { display: flex; align-items: center; gap: 3px; height: 44px; width: min(82%, 420px); }\r
-.vms-audio-waves i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.55); }\r
-.vms-audio-waves.is-playing i { animation: vms-wave 1.05s ease-in-out infinite alternate; }\r
-.vms-audio-title { text-align: center; color: #fff; }\r
-.vms-audio-title b { display: block; font-size: 14px; font-weight: 550; }\r
-.vms-audio-title span { display: block; margin-top: 3px; font-family: var(--dsh-font-family-code, monospace); font-size: 9.5px; color: rgba(255,255,255,.5); }\r
-.vms-player-error { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: rgba(255,255,255,.86); background: rgba(8,10,14,.9); font-size: 11px; }\r
-.vms-error-download { display: inline-flex; align-items: center; gap: 5px; height: 29px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; text-decoration: none; font-size: 10px; }\r
-.vms-controls { flex: none; height: 48px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border-top: 0.5px solid var(--vms-line); background: var(--vms-layer); overflow: hidden; }\r
-.vms-controls .vms-icon-btn { width: 28px; height: 28px; color: var(--vms-ink3); }\r
-.vms-controls .vms-icon-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-time { font-size: 9px; color: var(--vms-ink3); min-width: 34px; text-align: center; }\r
-.vms-seek { flex: 1; min-width: 40px; height: 3px; accent-color: var(--vms-accent); }\r
-.vms-volume { width: 50px; height: 3px; accent-color: var(--vms-accent); }\r
-.vms-speed { width: 54px; height: 24px; border: 0.5px solid var(--vms-line); border-radius: 7px; background: var(--vms-layer2); color: var(--vms-ink2); font-size: 9px; padding: 0 2px 0 5px; outline: 0; }\r
-.vms-sep { width: 1px; height: 17px; background: var(--vms-line); margin: 0 2px; flex: none; }\r
-@container (max-width: 460px) {\r
-  .vms-volume, .vms-speed, .vms-controls .vms-sep { display: none; }\r
-  .vms-controls { gap: 3px; }\r
-}\r
-\r
-.vms-image-viewer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }\r
-.vms-image-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: grab; z-index: 1; }\r
-.vms-image-wrap:active { cursor: grabbing; }\r
-.vms-image-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; transform-origin: center; }\r
-.vms-image-tools { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; gap: 4px; }\r
-.vms-image-tools .vms-icon-btn { background: rgba(10,12,16,.58); color: #fff; border: 0.5px solid rgba(255,255,255,.16); backdrop-filter: blur(8px); }\r
-.vms-image-tools .vms-icon-btn:hover { background: rgba(10,12,16,.82); }\r
-.vms-text-tool { width: 30px; height: 30px; border: 0.5px solid rgba(255,255,255,.16); border-radius: 8px; background: rgba(10,12,16,.58); color: #fff; font-family: var(--dsh-font-family-code, monospace); font-size: 9px; backdrop-filter: blur(8px); }\r
-.vms-stage-hint { position: absolute; left: 13px; bottom: 11px; z-index: 3; font-family: var(--dsh-font-family-code, monospace); font-size: 9px; color: rgba(255,255,255,.55); pointer-events: none; }\r
-\r
-@keyframes vms-card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }\r
-@keyframes vms-sheet-in { from { opacity: 0; transform: scale(.985) translateY(6px); } to { opacity: 1; transform: none; } }\r
-@keyframes vms-fade { from { opacity: 0; } to { opacity: 1; } }\r
-@keyframes vms-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\r
-@keyframes vms-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }\r
-@keyframes vms-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }\r
-@keyframes vms-wave { from { transform: scaleY(.55); } to { transform: scaleY(1.08); } }\r
-@keyframes vms-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }\r
-@media (prefers-reduced-motion: reduce) {\r
-  .vms-root *, .vms-root *::before, .vms-root *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }\r
-}\r
-/* File-manager additions: zoom, folder navigation, document cards, menus, dialogs. */\r
-.vms-zoom { display: flex; align-items: center; gap: 2px; flex: none; padding: 2px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control); background: var(--vms-layer2); }\r
-.vms-zoom .vms-icon-btn { width: 25px; height: 25px; }\r
-.vms-zoom-range { width: 66px; height: 3px; accent-color: var(--vms-accent); }\r
-.vms-detail-seg { gap: 2px; }\r
-.vms-seg-text { height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink4); font-size: 10px; }\r
-.vms-seg-text.is-active { background: var(--vms-layer3); color: var(--vms-ink); box-shadow: 0 1px 2px rgba(0,0,0,.10); }\r
-\r
-.vms-folder-row { position: relative; display: flex; align-items: center; gap: 7px; margin-top: 9px; min-width: 0; }\r
-.vms-crumb { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 1; }\r
-.vms-crumb-seg { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; padding: 3px 6px; border-radius: 6px; color: var(--vms-ink3); font-size: 12px; }\r
-.vms-crumb-seg:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-crumb-seg.is-active { color: var(--vms-ink); font-weight: 550; }\r
-.vms-crumb-sep { color: var(--vms-ink4); flex: none; }\r
-.vms-folder-btn { flex: none; }\r
-.vms-folder-btn.is-open { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-accent-soft); color: var(--vms-accent); }\r
-.vms-folder-pop {\r
-  position: absolute; z-index: 31; top: calc(100% + 5px); right: 0; width: min(320px, calc(100% - 4px));\r
-  max-height: 300px; overflow: auto; padding: 5px; border: 0.5px solid var(--vms-line2);\r
-  border-radius: var(--vms-radius-md); background: var(--vms-layer);\r
-  box-shadow: 0 20px 56px rgba(0,0,0,.22); animation: vms-panel-in 160ms var(--vms-ease);\r
-}\r
-.vms-folder-item { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink2); font-size: 10.5px; text-align: left; }\r
-.vms-folder-item:hover { background: var(--vms-layer2); }\r
-.vms-folder-item.is-active { background: var(--vms-accent-soft); color: var(--vms-accent); }\r
-.vms-folder-item svg { flex: none; color: var(--vms-ink4); }\r
-.vms-check { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--vms-ink3); white-space: nowrap; }\r
-.vms-check input { accent-color: var(--vms-accent); margin: 0; }\r
-\r
-/* Designed thumbnails for documents, archives, code and unknown files. */\r
-.vms-doc-poster {\r
-  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;\r
-  padding: 12px; overflow: hidden; color: #fff;\r
-  background: linear-gradient(140deg, color-mix(in srgb, var(--vms-cover-a, #203047) 82%, #0d1722), var(--vms-cover-b, #0d1722));\r
-}\r
-.vms-doc-poster::before { content: ""; position: absolute; inset: 9px; border-radius: 5px; background: rgba(255,255,255,.055); border: 0.5px solid rgba(255,255,255,.12); }\r
-.vms-doc-fold { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; background: linear-gradient(225deg, rgba(255,255,255,.22) 50%, transparent 50%); border-top-right-radius: 4px; }\r
-.vms-doc-glyph { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: rgba(255,255,255,.11); }\r
-.vms-doc-glyph.is-large { width: 38px; height: 38px; border-radius: 10px; z-index: 1; }\r
-.vms-doc-ext { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; letter-spacing: .08em; color: rgba(255,255,255,.7); z-index: 1; }\r
-.vms-doc-ext.is-large { font-size: 10px; color: rgba(255,255,255,.86); }\r
-.vms-doc-lines { position: relative; z-index: 1; display: grid; gap: 3px; width: 54%; margin-top: 2px; }\r
-.vms-doc-lines i { height: 2px; border-radius: 1px; background: rgba(255,255,255,.18); }\r
-.vms-doc-lines i:nth-child(2) { width: 78%; }\r
-.vms-doc-lines i:nth-child(3) { width: 55%; }\r
-.vms-doc-poster[data-kind="document"] { background: linear-gradient(145deg, #223553, #0c141f); }\r
-.vms-doc-poster[data-kind="archive"] { background: linear-gradient(145deg, #3f2d16, #150e06); }\r
-.vms-doc-poster[data-kind="code"] { background: linear-gradient(145deg, #183a33, #071410); }\r
-.vms-doc-poster[data-kind="other"] { background: linear-gradient(145deg, #2b2f38, #0d1015); }\r
-.vms-doc-poster.is-text { display: block; padding: 10px 10px 22px; background: #f7f5ef; color: #2a2b2f; }\r
-.vms-doc-poster.is-text::before { inset: 7px 7px 19px; background: #fffdf8; border-color: rgba(30,30,30,.10); }\r
-.vms-doc-snippet {\r
-  position: relative; z-index: 1; margin: 2px 3px 0; padding: 2px 4px; height: calc(100% - 2px);\r
-  overflow: hidden; white-space: pre; font-family: var(--dsh-font-family-code, monospace);\r
-  font-size: 6.5px; line-height: 1.45; color: #4b4b52;\r
-}\r
-.vms-doc-snippet.is-empty { display: grid; place-items: center; text-align: center; color: #9a968c; font-family: inherit; font-size: 9px; }\r
-.vms-doc-poster.is-text .vms-doc-foot {\r
-  position: absolute; left: 9px; right: 9px; bottom: 5px; z-index: 2; display: flex; align-items: center; gap: 4px; color: #7a7468;\r
-}\r
-.vms-doc-poster.is-text .vms-doc-glyph { width: 16px; height: 16px; background: rgba(0,0,0,.06); border-radius: 4px; }\r
-.vms-doc-poster.is-text .vms-doc-ext { color: #7a7468; font-size: 7px; }\r
-.vms-row-thumb .vms-doc-poster.is-text { display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, #e6e1d3, #f7f5ef); }\r
-.vms-row-thumb .vms-doc-poster.is-text::before { display: none; }\r
-\r
-/* Batch-metadata banner. */\r
-.vms-meta-banner {\r
-  position: sticky; bottom: 8px; z-index: 6; width: max-content; margin: 0 auto 10px;\r
-  display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;\r
-  background: var(--vms-ink); color: var(--vms-bg); font-size: 9.5px; box-shadow: 0 8px 24px rgba(0,0,0,.18);\r
-}\r
-.vms-meta-banner i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-bg); animation: vms-pulse 1.2s infinite; }\r
-\r
-/* File action menu. */\r
-.vms-menu {\r
-  position: fixed; z-index: 120; width: 196px; padding: 5px;\r
-  border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-md);\r
-  background: var(--vms-layer); box-shadow: 0 22px 60px rgba(0,0,0,.28);\r
-  animation: vms-panel-in 140ms var(--vms-ease);\r
-}\r
-.vms-menu-head { display: flex; align-items: center; gap: 6px; padding: 5px 7px 6px; border-bottom: 0.5px solid var(--vms-line); margin-bottom: 4px; color: var(--vms-ink3); }\r
-.vms-menu-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 550; color: var(--vms-ink2); }\r
-.vms-menu-item { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink2); font-size: 10.5px; text-align: left; }\r
-.vms-menu-item:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-menu-item.is-danger { color: var(--vms-danger); }\r
-.vms-menu-item.is-danger:hover { background: color-mix(in srgb, var(--vms-danger) 12%, transparent); }\r
-.vms-menu-item svg { flex: none; color: var(--vms-ink4); }\r
-.vms-menu-item.is-danger svg { color: inherit; }\r
-\r
-/* Dialogs. */\r
-.vms-dialog-layer { position: absolute; inset: 0; z-index: 60; display: flex; padding: 18px; }\r
-.vms-dialog-backdrop { position: absolute; inset: 0; background: rgba(8,10,14,.42); backdrop-filter: blur(6px); animation: vms-fade 160ms var(--vms-ease); }\r
-.vms-dialog {\r
-  position: relative; margin: auto; width: min(360px, 100%); padding: 12px;\r
-  border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-md);\r
-  background: var(--vms-layer); box-shadow: 0 28px 80px rgba(0,0,0,.34);\r
-  animation: vms-sheet-in 200ms var(--vms-ease);\r
-}\r
-.vms-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }\r
-.vms-dialog-head b { font-size: 12.5px; font-weight: 600; }\r
-.vms-dialog-form { display: grid; gap: 9px; }\r
-.vms-dialog-field { display: grid; gap: 5px; }\r
-.vms-dialog-field > span { font-size: 9.5px; color: var(--vms-ink4); }\r
-.vms-dialog-hint { font-size: 9px; color: var(--vms-ink4); line-height: 1.45; }\r
-.vms-dialog-text { margin: 0; font-size: 11px; line-height: 1.55; color: var(--vms-ink2); }\r
-.vms-dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }\r
-.vms-primary-btn.is-danger { background: var(--vms-danger); color: #fff; }\r
-\r
-/* Document / PDF preview. */\r
-.vms-sheet-stage.is-pdf { background: #202124; }\r
-.vms-pdf-frame { width: 100%; height: 100%; border: 0; background: #fff; }\r
-.vms-sheet-stage.is-text { background: var(--vms-bg); }\r
-.vms-text-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }\r
-.vms-text-content {\r
-  flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; white-space: pre;\r
-  font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; line-height: 1.6;\r
-  color: var(--vms-ink); background: var(--vms-bg); tab-size: 2;\r
-}\r
-.vms-preview-note { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 9.5px; color: var(--vms-ink3); background: var(--vms-layer2); border-bottom: 0.5px solid var(--vms-line); }\r
-.vms-sheet-stage.is-text > .vms-preview-note:only-child { margin: auto; border: 0; background: transparent; }\r
-.vms-generic-preview { margin: auto; display: grid; justify-items: center; gap: 9px; padding: 32px; text-align: center; color: var(--vms-ink2); }\r
-.vms-generic-glyph { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink3); }\r
-.vms-generic-preview b { font-size: 14px; font-weight: 550; }\r
-.vms-generic-preview p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); }\r
-.vms-generic-preview small { font-size: 9.5px; color: var(--vms-ink4); }\r
-/* Selection, tree view, batch bar and rich previews. */\r
-.vms-card[data-selected] { border-color: color-mix(in srgb, var(--vms-accent) 70%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--vms-accent) 55%, transparent); }\r
-.vms-select-badge { position: absolute; z-index: 6; left: 7px; bottom: 7px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--vms-accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.28); }\r
-.vms-row[data-selected] { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); }\r
-\r
-.vms-selection-bar {\r
-  flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 16px;\r
-  border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2);\r
-  overflow-x: auto; scrollbar-width: none;\r
-}\r
-.vms-selection-bar::-webkit-scrollbar { display: none; }\r
-.vms-selection-bar b { font-size: 10.5px; font-weight: 600; margin-right: 2px; white-space: nowrap; }\r
-.vms-selection-bar .vms-ghost-btn { height: 26px; background: var(--vms-layer); }\r
-.vms-selection-bar .vms-ghost-btn.is-danger { color: var(--vms-danger); border-color: color-mix(in srgb, var(--vms-danger) 30%, transparent); }\r
-\r
-.vms-tree-wrap { padding: 6px 10px 16px; }\r
-.vms-tree-head {\r
-  display: grid; grid-template-columns: 14px 18px minmax(0, 1fr) 78px 72px 62px 28px;\r
-  gap: 8px; padding: 6px 8px 5px; font-size: 9px; color: var(--vms-ink4);\r
-  border-bottom: 0.5px solid var(--vms-line);\r
-}\r
-.vms-tree { display: flex; flex-direction: column; padding-top: 3px; }\r
-.vms-tree.is-empty { padding: 28px 12px; color: var(--vms-ink4); font-size: 10.5px; text-align: center; }\r
-.vms-tree-row {\r
-  display: grid; grid-template-columns: 14px 18px minmax(0, 1fr) 28px;\r
-  align-items: center; gap: 8px; min-height: 29px; padding: 3px 8px;\r
-  border-radius: 8px; border: 0.5px solid transparent; cursor: pointer; outline: 0;\r
-}\r
-.vms-tree-row[data-detail="detailed"] { grid-template-columns: 14px 18px minmax(0, 1fr) 78px 72px 62px 28px; }\r
-.vms-tree-row:hover { background: var(--vms-layer2); border-color: var(--vms-line); }\r
-.vms-tree-row:focus-visible { outline: 2px solid var(--vms-accent); outline-offset: -1px; }\r
-.vms-tree-row[data-selected] { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); }\r
-.vms-tree-row.is-folder .vms-tree-name { font-weight: 550; }\r
-.vms-tree-chevron { display: grid; place-items: center; color: var(--vms-ink4); }\r
-.vms-tree-chevron svg { transition: transform 150ms var(--vms-ease); }\r
-.vms-tree-chevron[data-expanded] svg { transform: rotate(90deg); }\r
-.vms-tree-folder-icon { display: grid; place-items: center; color: var(--vms-tape); }\r
-.vms-tree-file-icon { display: grid; place-items: center; color: var(--vms-ink3); }\r
-.vms-tree-file-icon[data-kind="image"] { color: var(--vms-accent); }\r
-.vms-tree-file-icon[data-kind="video"] { color: var(--vms-tape); }\r
-.vms-tree-file-icon[data-kind="audio"] { color: var(--vms-mint); }\r
-.vms-tree-file-icon[data-kind="document"] { color: #6f8fd8; }\r
-.vms-tree-file-icon[data-kind="archive"] { color: #c99a5b; }\r
-.vms-tree-file-icon[data-kind="code"] { color: #7fb99a; }\r
-.vms-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }\r
-.vms-tree-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--vms-ink4); }\r
-.vms-tree-more { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--vms-ink4); display: grid; place-items: center; opacity: 0; }\r
-.vms-tree-row:hover .vms-tree-more, .vms-tree-row:focus-within .vms-tree-more { opacity: 1; }\r
-.vms-tree-more:hover { background: var(--vms-layer3); color: var(--vms-ink); }\r
-@container (max-width: 560px) {\r
-  .vms-tree-head { grid-template-columns: 14px 18px minmax(0, 1fr) 72px 28px; }\r
-  .vms-tree-head > :nth-child(4), .vms-tree-head > :nth-child(6) { display: none; }\r
-  .vms-tree-row[data-detail="detailed"] { grid-template-columns: 14px 18px minmax(0, 1fr) 72px 28px; }\r
-  .vms-tree-row[data-detail="detailed"] > :nth-child(4),\r
-  .vms-tree-row[data-detail="detailed"] > :nth-child(6) { display: none; }\r
-}\r
-\r
-/* Rich previews. */\r
-.vms-rich-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--vms-bg); }\r
-.vms-preview-modes { flex: none; display: flex; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2); }\r
-.vms-preview-modes button { height: 24px; padding: 0 9px; border: 0.5px solid var(--vms-line); border-radius: 7px; background: transparent; color: var(--vms-ink3); font-size: 9.5px; }\r
-.vms-preview-modes button.is-active { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); color: var(--vms-accent); }\r
-.vms-markdown {\r
-  flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 30px; line-height: 1.7;\r
-  font-size: 11.5px; color: var(--vms-ink); background: var(--vms-bg);\r
-}\r
-.vms-markdown h1, .vms-markdown h2, .vms-markdown h3, .vms-markdown h4 { margin: 1.1em 0 .45em; line-height: 1.35; font-weight: 600; }\r
-.vms-markdown h1 { font-size: 1.55em; border-bottom: 0.5px solid var(--vms-line); padding-bottom: .3em; }\r
-.vms-markdown h2 { font-size: 1.3em; border-bottom: 0.5px solid var(--vms-line); padding-bottom: .25em; }\r
-.vms-markdown h3 { font-size: 1.12em; }\r
-.vms-markdown p, .vms-markdown ul, .vms-markdown ol, .vms-markdown blockquote, .vms-markdown pre, .vms-markdown table { margin: .65em 0; }\r
-.vms-markdown ul, .vms-markdown ol { padding-left: 1.5em; }\r
-.vms-markdown li { margin: .2em 0; }\r
-.vms-markdown a { color: var(--vms-accent); text-decoration: none; }\r
-.vms-markdown a:hover { text-decoration: underline; }\r
-.vms-markdown img { max-width: 100%; height: auto; border-radius: 8px; }\r
-.vms-markdown blockquote { padding: .3em .9em; border-left: 3px solid var(--vms-line2); color: var(--vms-ink3); background: var(--vms-layer2); border-radius: 0 6px 6px 0; }\r
-.vms-markdown code { font-family: var(--dsh-font-family-code, monospace); font-size: .92em; background: var(--vms-layer2); border-radius: 4px; padding: .12em .35em; }\r
-.vms-markdown pre { background: #0f1218; color: #d9dee7; border-radius: 9px; padding: 11px 13px; overflow: auto; font-size: 10px; line-height: 1.55; }\r
-.vms-markdown pre code { background: transparent; padding: 0; color: inherit; }\r
-.vms-markdown table { border-collapse: collapse; width: 100%; font-size: 10.5px; }\r
-.vms-markdown th, .vms-markdown td { border: 0.5px solid var(--vms-line); padding: 5px 8px; text-align: left; }\r
-.vms-markdown th { background: var(--vms-layer2); font-weight: 600; }\r
-.vms-markdown hr { border: 0; border-top: 0.5px solid var(--vms-line); margin: 1.2em 0; }\r
-\r
-.vms-code-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0f1218; }\r
-.vms-code-head { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 6px 12px; border-bottom: 0.5px solid rgba(255,255,255,.09); color: rgba(255,255,255,.5); font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; }\r
-.vms-code-content { flex: 1; min-height: 0; margin: 0; padding: 13px 16px 24px; overflow: auto; white-space: pre; tab-size: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; line-height: 1.6; color: #d6dbe5; background: transparent; }\r
-.vms-code-content code { font: inherit; }\r
-.hljs-comment, .hljs-quote { color: #7f8a9e; font-style: italic; }\r
-.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-link { color: #c792ea; }\r
-.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: #a5d6a7; }\r
-.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable { color: #f2b880; }\r
-.hljs-title, .hljs-title.class_, .hljs-title.function_, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: #82aaff; }\r
-.hljs-attr, .hljs-property, .hljs-params { color: #e5c07b; }\r
-.hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: #7fdbca; }\r
-.hljs-meta, .hljs-doctag { color: #ffcb6b; }\r
-.hljs-deletion { color: #ff7b72; }\r
-.hljs-emphasis { font-style: italic; }\r
-.hljs-strong { font-weight: 700; }\r
-\r
-.vms-html-note { flex: none; padding: 6px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2); color: var(--vms-ink3); font-size: 9.5px; }\r
-.vms-html-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }\r
-.vms-table-wrap { flex: 1; min-height: 0; overflow: auto; background: var(--vms-bg); }\r
-.vms-table { border-collapse: collapse; min-width: 100%; font-size: 10.5px; }\r
-.vms-table th, .vms-table td { border: 0.5px solid var(--vms-line); padding: 5px 9px; text-align: left; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }\r
-.vms-table th { position: sticky; top: 0; background: var(--vms-layer2); font-weight: 600; z-index: 1; }\r
-.vms-table tr:nth-child(even) td { background: color-mix(in srgb, var(--vms-layer2) 45%, transparent); }\r
-\r
-@container (max-width: 520px) {\r
-  .vms-selection-bar { padding: 6px 10px; }\r
-  .vms-selection-bar .vms-ghost-btn { font-size: 9.5px; padding: 0 7px; }\r
-}\r
-\r
-/* Session-only filter. */\r
-.vms-session-row { display: flex; align-items: center; gap: 6px; margin-top: 9px; }\r
-.vms-session-btn {\r
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;\r
-  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);\r
-  background: transparent; color: var(--vms-ink3); font-size: 10.5px; white-space: nowrap;\r
-}\r
-.vms-session-btn:hover:not(:disabled) { background: var(--vms-layer2); color: var(--vms-ink2); }\r
-.vms-session-btn.is-active { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); color: var(--vms-accent); }\r
-.vms-session-btn:disabled { opacity: .45; cursor: default; }\r
-\r
-/* Drag ghost, timeline and the compact header. */\r
-.vms-drag-ghost {\r
-  position: fixed; z-index: 200; display: inline-flex; align-items: center; gap: 6px;\r
-  max-width: 260px; padding: 5px 9px; border-radius: 8px; pointer-events: none;\r
-  background: var(--vms-ink); color: var(--vms-bg); font-size: 10px;\r
-  box-shadow: 0 12px 30px rgba(0,0,0,.28);\r
-}\r
-.vms-drag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
-.vms-drag-target { color: color-mix(in srgb, var(--vms-bg) 72%, transparent); white-space: nowrap; }\r
-.vms-tree-row[draggable="false"] { user-select: none; -webkit-user-select: none; }\r
-\r
-.vms-timeline-wrap { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 26px; }\r
-.vms-timeline { display: grid; gap: 14px; }\r
-\r
-/* Day section: a sticky header that collapses the whole day. */\r
-.vms-tl-section { display: grid; gap: 6px; }\r
-.vms-tl-section-head {\r
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; width: 100%;\r
-  padding: 5px 8px; border: 0; border-radius: 7px; cursor: pointer; text-align: left;\r
-  font-size: 11px; font-weight: 600; color: var(--vms-ink3);\r
-  background: color-mix(in srgb, var(--vms-layer) 92%, transparent); backdrop-filter: blur(8px);\r
-}\r
-.vms-tl-section-head:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-tl-section-chevron { display: grid; place-items: center; color: var(--vms-ink4); transition: transform 150ms var(--vms-ease); }\r
-.vms-tl-section-head[aria-expanded="true"] .vms-tl-section-chevron { transform: rotate(90deg); }\r
-.vms-tl-section-count { margin-left: auto; font-family: var(--dsh-font-family-code, monospace); font-size: 10px; color: var(--vms-ink4); font-weight: 400; }\r
-\r
-/* Axis: the vertical rail every turn hangs off. */\r
-.vms-tl-axis { position: relative; display: grid; gap: 8px; padding-left: 16px; }\r
-.vms-tl-axis::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 1px; background: var(--vms-line2); }\r
-\r
-.vms-tl-node {\r
-  position: relative; display: grid; gap: 7px; padding: 9px 11px;\r
-  border: 0.5px solid var(--vms-line); border-radius: 10px; background: var(--vms-layer);\r
-  transition: border-color 140ms, box-shadow 140ms;\r
-}\r
-.vms-tl-node:hover { border-color: var(--vms-line2); box-shadow: 0 2px 10px rgba(0,0,0,.05); }\r
-.vms-tl-dot {\r
-  position: absolute; left: -15px; top: 15px; width: 9px; height: 9px; border-radius: 50%;\r
-  background: var(--vms-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vms-accent) 22%, transparent);\r
-}\r
-.vms-tl-body { display: grid; gap: 6px; min-width: 0; }\r
-\r
-/* Turn header doubles as the collapse control. */\r
-.vms-tl-head {\r
-  display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0;\r
-  padding: 1px 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; text-align: left;\r
-}\r
-.vms-tl-head:hover { color: var(--vms-ink); }\r
-.vms-tl-clock { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 11px; color: var(--vms-ink4); }\r
-.vms-tl-prompt { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--vms-ink); }\r
-.vms-tl-count { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); }\r
-.vms-tl-chevron { flex: none; display: grid; place-items: center; color: var(--vms-ink4); transition: transform 150ms var(--vms-ease); }\r
-.vms-tl-head[aria-expanded="true"] .vms-tl-chevron { transform: rotate(90deg); }\r
-.vms-tl-node.is-collapsed .vms-tl-dot { background: var(--vms-ink4); box-shadow: none; }\r
-\r
-/* Colour-coded type tag, shared by rows and tiles. */\r
-.vms-tl-tag {\r
-  flex: none; padding: 0 6px; border-radius: 4px; font-size: 10px; line-height: 18px;\r
-  background: var(--vms-layer2); color: var(--vms-ink3); border: 0.5px solid var(--vms-line);\r
-}\r
-.vms-tl-diff { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; }\r
-.vms-tl-diff.is-added { color: var(--vms-mint); }\r
-.vms-tl-diff.is-deleted { color: var(--vms-danger); }\r
-\r
-/* List layout */\r
-.vms-tl-group { display: grid; gap: 1px; }\r
-.vms-tl-dir { display: flex; align-items: center; gap: 5px; padding: 5px 2px 3px; font-size: 10.5px; color: var(--vms-ink4); }\r
-.vms-tl-rows { display: grid; gap: 1px; }\r
-.vms-tl-row {\r
-  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 3px 8px;\r
-  border: 0; border-left: 2px solid transparent; border-radius: 7px; background: transparent;\r
-  color: var(--vms-ink2); font-size: 12px; text-align: left;\r
-}\r
-.vms-tl-row:hover:not(.is-missing) { background: var(--vms-layer2); border-left-color: var(--vms-accent); color: var(--vms-ink); }\r
-.vms-tl-row.is-missing { opacity: .55; cursor: default; }\r
-.vms-tl-row-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }\r
-.vms-tl-row-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
-\r
-/* Grid layout: tiles sized by the panel's zoom slider. */\r
-.vms-tl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, var(--vms-card-min, 158px)), 1fr)); gap: 8px; }\r
-.vms-tl-tile {\r
-  display: grid; gap: 5px; padding: 10px; min-width: 0;\r
-  border: 0.5px solid var(--vms-line); border-radius: 10px; background: var(--vms-layer2);\r
-  color: var(--vms-ink2); text-align: left;\r
-  transition: border-color 140ms, transform 140ms var(--vms-ease), background 140ms;\r
-}\r
-.vms-tl-tile:hover:not(.is-missing) { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-layer); transform: translateY(-1px); }\r
-.vms-tl-tile.is-missing { opacity: .55; cursor: default; }\r
-.vms-tl-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--vms-layer3); }\r
-.vms-tl-tile-thumb { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; background: var(--vms-layer3); }\r
-.vms-tl-tile-wave { color: var(--vms-accent); }\r
-.vms-tl-tile-name { font-size: 11.5px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }\r
-.vms-tl-tile-meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }\r
-\r
-/* Per-kind colour, applied to the icon chip and the tag border. */\r
-.vms-tl-row[data-kind="image"] .vms-tl-row-icon, .vms-tl-tile[data-kind="image"] .vms-tl-tile-icon { background: color-mix(in srgb, #4176e6 16%, transparent); color: #4176e6; }\r
-.vms-tl-row[data-kind="video"] .vms-tl-row-icon, .vms-tl-tile[data-kind="video"] .vms-tl-tile-icon { background: color-mix(in srgb, #c28a2e 18%, transparent); color: #a8752a; }\r
-.vms-tl-row[data-kind="audio"] .vms-tl-row-icon, .vms-tl-tile[data-kind="audio"] .vms-tl-tile-icon { background: color-mix(in srgb, #2f9c7f 16%, transparent); color: #2f9c7f; }\r
-.vms-tl-row[data-kind="document"] .vms-tl-row-icon, .vms-tl-tile[data-kind="document"] .vms-tl-tile-icon { background: color-mix(in srgb, #6f8fd8 16%, transparent); color: #5b7bc4; }\r
-.vms-tl-row[data-kind="archive"] .vms-tl-row-icon, .vms-tl-tile[data-kind="archive"] .vms-tl-tile-icon { background: color-mix(in srgb, #c99a5b 18%, transparent); color: #b0834a; }\r
-.vms-tl-row[data-kind="code"] .vms-tl-row-icon, .vms-tl-tile[data-kind="code"] .vms-tl-tile-icon { background: color-mix(in srgb, #7fb99a 18%, transparent); color: #5f9c7d; }\r
-.vms-tl-row[data-kind="other"] .vms-tl-row-icon, .vms-tl-tile[data-kind="other"] .vms-tl-tile-icon { background: var(--vms-layer3); color: var(--vms-ink3); }\r
-\r
-.vms-tl-row[data-kind="image"] .vms-tl-tag, .vms-tl-tile[data-kind="image"] .vms-tl-tag { color: #4176e6; border-color: color-mix(in srgb, #4176e6 30%, transparent); }\r
-.vms-tl-row[data-kind="video"] .vms-tl-tag, .vms-tl-tile[data-kind="video"] .vms-tl-tag { color: #a8752a; border-color: color-mix(in srgb, #c28a2e 32%, transparent); }\r
-.vms-tl-row[data-kind="audio"] .vms-tl-tag, .vms-tl-tile[data-kind="audio"] .vms-tl-tag { color: #2f9c7f; border-color: color-mix(in srgb, #2f9c7f 30%, transparent); }\r
-.vms-tl-row[data-kind="document"] .vms-tl-tag, .vms-tl-tile[data-kind="document"] .vms-tl-tag { color: #5b7bc4; border-color: color-mix(in srgb, #6f8fd8 30%, transparent); }\r
-.vms-tl-row[data-kind="archive"] .vms-tl-tag, .vms-tl-tile[data-kind="archive"] .vms-tl-tag { color: #b0834a; border-color: color-mix(in srgb, #c99a5b 32%, transparent); }\r
-.vms-tl-row[data-kind="code"] .vms-tl-tag, .vms-tl-tile[data-kind="code"] .vms-tl-tag { color: #5f9c7d; border-color: color-mix(in srgb, #7fb99a 32%, transparent); }\r
-\r
-.vms-tl-empty { display: grid; justify-items: center; gap: 7px; padding: 46px 20px; text-align: center; color: var(--vms-ink3); }\r
-.vms-tl-empty b { font-size: 12px; }\r
-.vms-tl-empty p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); max-width: 300px; }\r
-\r
-/* Timeline probe list: names which Host surface failed to yield events. */\r
-.vms-tl-probe { margin: 2px 0 6px; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 9.5px; color: var(--vms-ink4); }\r
-.vms-tl-probe li { display: flex; align-items: center; gap: 6px; }\r
-.vms-tl-probe code { font-family: var(--dsh-font-family-code, monospace); color: var(--vms-ink3); }\r
-\r
-.vms-tl-error { display: block; max-width: 320px; margin: 2px 0 4px; padding: 5px 8px; border-radius: 6px; background: color-mix(in srgb, var(--vms-danger) 10%, transparent); color: var(--vms-danger); font-family: var(--dsh-font-family-code, monospace); font-size: 9.5px; text-align: left; overflow-wrap: anywhere; }\r
-\r
-/* File rows: a colour per type, a compact chip, and zebra striping for reading. */\r
-.vms-row-main b { display: flex; align-items: center; gap: 6px; }\r
-.vms-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
-.vms-row-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--vms-layer2); color: var(--vms-ink3); }\r
-.vms-row-main small { display: flex; align-items: center; gap: 5px; }\r
-.vms-row-chip { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 17px; background: var(--vms-layer2); color: var(--vms-ink3); border: 0.5px solid var(--vms-line); }\r
-.vms-row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\r
-.vms-row[data-kind="image"] .vms-row-icon { background: color-mix(in srgb, #4176e6 16%, transparent); color: #4176e6; }\r
-.vms-row[data-kind="video"] .vms-row-icon { background: color-mix(in srgb, #c28a2e 18%, transparent); color: #a8752a; }\r
-.vms-row[data-kind="audio"] .vms-row-icon { background: color-mix(in srgb, #2f9c7f 16%, transparent); color: #2f9c7f; }\r
-.vms-row[data-kind="document"] .vms-row-icon { background: color-mix(in srgb, #6f8fd8 16%, transparent); color: #5b7bc4; }\r
-.vms-row[data-kind="archive"] .vms-row-icon { background: color-mix(in srgb, #c99a5b 18%, transparent); color: #b0834a; }\r
-.vms-row[data-kind="code"] .vms-row-icon { background: color-mix(in srgb, #7fb99a 18%, transparent); color: #5f9c7d; }\r
-.vms-row[data-kind="image"] .vms-row-chip { color: #4176e6; border-color: color-mix(in srgb, #4176e6 28%, transparent); }\r
-.vms-row[data-kind="video"] .vms-row-chip { color: #a8752a; border-color: color-mix(in srgb, #c28a2e 30%, transparent); }\r
-.vms-row[data-kind="audio"] .vms-row-chip { color: #2f9c7f; border-color: color-mix(in srgb, #2f9c7f 28%, transparent); }\r
-.vms-row[data-kind="document"] .vms-row-chip { color: #5b7bc4; border-color: color-mix(in srgb, #6f8fd8 28%, transparent); }\r
-.vms-row[data-kind="archive"] .vms-row-chip { color: #b0834a; border-color: color-mix(in srgb, #c99a5b 30%, transparent); }\r
-.vms-row[data-kind="code"] .vms-row-chip { color: #5f9c7d; border-color: color-mix(in srgb, #7fb99a 30%, transparent); }\r
-.vms-rows .vms-row:nth-child(even) { background: color-mix(in srgb, var(--vms-layer2) 55%, transparent); }\r
-.vms-rows .vms-row:nth-child(even):hover { background: var(--vms-layer2); }\r
-.vms-row[data-selected] { border-left: 2px solid var(--vms-accent); }\r
-\r
-/* Toggle button shared by view, layout, detail and timeline controls.\r
-   It had no rule before, so these buttons rendered with browser defaults. */\r
-.vms-toggle-btn {\r
-  display: inline-flex; align-items: center; gap: 6px; flex: none;\r
-  height: 34px; padding: 0 11px; white-space: nowrap;\r
-  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);\r
-  background: transparent; color: var(--vms-ink2); font-size: 12px;\r
-}\r
-.vms-toggle-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }\r
-.vms-toggle-btn.is-active {\r
-  background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent);\r
-  color: var(--vms-accent);\r
-}\r
-.vms-toggle-btn svg { flex: none; }\r
-\r
-/* Timeline entries are divs with role=button so a drag gesture is delivered as\r
-   pointer events instead of button activation. Restore button affordances. */\r
-.vms-tl-tile, .vms-tl-row { cursor: pointer; user-select: none; -webkit-user-select: none; }\r
-.vms-tl-tile.is-missing, .vms-tl-row.is-missing { cursor: default; }\r
-.vms-tl-tile:focus-visible, .vms-tl-row:focus-visible {\r
-  outline: 2px solid var(--vms-accent); outline-offset: 1px;\r
-}\r
-\r
-/* Drag ghost: a live copy of the pressed card or row follows the pointer, the\r
-   way the OS file manager lifts an item. Slightly transparent and lifted so it\r
-   reads as "held", and it never intercepts the pointer. */\r
-.vms-drag-clone {\r
-  position: fixed; z-index: 200; pointer-events: none;\r
-  transform: scale(0.96); transform-origin: center;\r
-  opacity: .88; border-radius: var(--vms-radius-md, 12px);\r
-  box-shadow: 0 18px 40px rgba(0,0,0,.34), 0 0 0 1.5px color-mix(in srgb, var(--vms-accent) 70%, transparent);\r
-  filter: saturate(1.04);\r
-  transition: opacity 120ms, box-shadow 120ms, transform 120ms;\r
-}\r
-.vms-drag-clone.is-targeting {\r
-  opacity: .95; transform: scale(1);\r
-  box-shadow: 0 22px 52px rgba(0,0,0,.4), 0 0 0 2px var(--vms-accent);\r
-}\r
-.vms-drag-clone-body { border-radius: inherit; overflow: hidden; background: var(--vms-layer); }\r
-.vms-drag-clone-body * { cursor: grabbing !important; }\r
-/* Inner media and chrome stay dimmed in the copy so it reads as an object, not a control. */\r
-.vms-drag-clone-body video, .vms-drag-clone-body img { pointer-events: none; }\r
-.vms-drag-clone .vms-drag-target {\r
-  position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%);\r
-  padding: 2px 9px; border-radius: 999px; white-space: nowrap;\r
-  background: var(--vms-accent); color: #fff; font-size: 10px;\r
-  box-shadow: 0 4px 14px rgba(0,0,0,.28);\r
-}\r
+var styles_default2 = `.vms-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, #0f1115);
+  font-family: var(--dsh-font-family-text, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: 13px;
+  line-height: 1.45;
+  --vms-bg: var(--dsw-alias-bg-base, #fff);
+  --vms-layer: var(--dsw-alias-bg-layer-1, #fff);
+  --vms-layer2: var(--dsw-alias-bg-layer-2, #f1f3f6);
+  --vms-layer3: var(--dsw-alias-bg-layer-3, #e7ebf0);
+  --vms-ink: var(--dsw-alias-label-primary, #0f1115);
+  --vms-ink2: var(--dsw-alias-label-secondary, #454b53);
+  --vms-ink3: var(--dsw-alias-label-tertiary, #747b84);
+  --vms-ink4: var(--dsw-alias-label-caption, #9ca3ad);
+  --vms-line: var(--dsw-alias-border-l2, rgba(15, 17, 21, 0.12));
+  --vms-line2: var(--dsw-alias-border-l3, rgba(15, 17, 21, 0.16));
+  --vms-accent: var(--dsw-alias-link, #4176e6);
+  --vms-accent-soft: color-mix(in srgb, var(--vms-accent) 12%, transparent);
+  --vms-tape: #c28a2e;
+  --vms-tape-soft: rgba(194, 138, 46, 0.14);
+  --vms-mint: #2f9c7f;
+  --vms-mint-soft: rgba(47, 156, 127, 0.14);
+  --vms-violet: #8b7ad8;
+  --vms-danger: #c24747;
+  --vms-radius-card: var(--dsw-radius-lg, 16px);
+  --vms-radius-control: var(--dsw-radius-sm, 8px);
+  --vms-radius-md: var(--dsw-radius-md, 12px);
+  --vms-radius-panel: var(--dsw-radius-xl, 20px);
+  --vms-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.vms-root *, .vms-root *::before, .vms-root *::after { box-sizing: border-box; }
+.vms-root button, .vms-root input, .vms-root select { font: inherit; color: inherit; }
+.vms-root button { cursor: pointer; }
+.vms-root button:focus-visible, .vms-root input:focus-visible, .vms-root select:focus-visible, .vms-root a:focus-visible {
+  outline: 2px solid var(--vms-accent); outline-offset: 1px;
+}
+.vms-mono { font-family: var(--dsh-font-family-code, "Cascadia Mono", "SF Mono", Consolas, monospace); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+
+.vms-head { flex: none; padding: 13px 16px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer); position: relative; z-index: 5; }
+.vms-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.vms-title h2 { margin: 0; font-size: 19px; font-weight: 550; letter-spacing: -0.015em; }
+.vms-title p { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--vms-ink3); }
+.vms-title p span:nth-child(even) { color: var(--vms-ink4); }
+.vms-actions { display: flex; align-items: center; gap: 5px; flex: none; }
+.vms-icon-btn {
+  width: 34px; height: 34px; border: 0; border-radius: var(--vms-radius-control);
+  display: inline-grid; place-items: center; background: transparent; color: var(--vms-ink3); flex: none; text-decoration: none;
+}
+.vms-icon-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-icon-btn[aria-pressed="true"] { background: var(--vms-accent-soft); color: var(--vms-accent); }
+.vms-icon-btn:disabled { opacity: .45; cursor: default; }
+.vms-icon-btn.is-strong { background: var(--vms-ink); color: var(--vms-bg); width: 34px; height: 34px; }
+.vms-ghost-btn, .vms-primary-btn, .vms-seg-btn, .vms-filter-btn, .vms-dir-btn, .vms-reset-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);
+  background: transparent; color: var(--vms-ink2); height: 34px; padding: 0 11px; font-size: 12px; white-space: nowrap;
+}
+.vms-ghost-btn:hover, .vms-filter-btn:hover, .vms-dir-btn:hover, .vms-reset-btn:hover { background: var(--vms-layer2); }
+.vms-primary-btn { background: var(--vms-accent); border-color: transparent; color: var(--vms-bg); }
+.vms-primary-btn:hover { filter: brightness(1.06); }
+.vms-seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--vms-layer2); border: 0.5px solid var(--vms-line); }
+.vms-seg-btn { width: 28px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink4); display: grid; place-items: center; }
+.vms-seg-btn.is-active { background: var(--vms-layer3); color: var(--vms-ink); box-shadow: 0 1px 2px rgba(0,0,0,.10); }
+
+.vms-search-row { display: flex; gap: 7px; margin-top: 11px; }
+.vms-search {
+  flex: 1; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px;
+  border-radius: 10px; border: 0.5px solid var(--vms-line); background: var(--vms-layer2); color: var(--vms-ink4);
+  transition: border-color 150ms, box-shadow 150ms;
+}
+.vms-search:focus-within { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); background: var(--vms-layer); }
+.vms-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--vms-ink); font-size: 13px; }
+.vms-search input::placeholder { color: var(--vms-ink4); }
+.vms-search input::-webkit-search-cancel-button { -webkit-appearance: none; }
+.vms-filter-btn.is-open { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-accent-soft); color: var(--vms-accent); }
+.vms-filter-count { font-style: normal; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--vms-accent); color: var(--vms-bg); font-size: 9px; display: inline-grid; place-items: center; font-family: var(--dsh-font-family-code, monospace); }
+
+.vms-type-row { display: flex; gap: 5px; margin-top: 9px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+.vms-type-row::-webkit-scrollbar { display: none; }
+.vms-type-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);
+  background: transparent; color: var(--vms-ink3); font-size: 10.5px; white-space: nowrap;
+}
+.vms-type-chip b { font-weight: 600; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); }
+.vms-type-chip:hover { background: var(--vms-layer2); color: var(--vms-ink2); }
+.vms-type-chip.is-active { background: var(--vms-ink); border-color: var(--vms-ink); color: var(--vms-bg); }
+.vms-type-chip.is-active b { color: inherit; opacity: .62; }
+.vms-type-chip[data-kind="video"].is-active { background: var(--vms-tape); border-color: var(--vms-tape); color: #1a1208; }
+.vms-type-chip[data-kind="audio"].is-active { background: var(--vms-mint); border-color: var(--vms-mint); color: #071b15; }
+
+.vms-filter-panel {
+  display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr auto auto; gap: 7px; align-items: end;
+  margin-top: 9px; padding: 9px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-md);
+  background: var(--vms-layer2); animation: vms-panel-in 160ms var(--vms-ease);
+}
+.vms-field { display: grid; gap: 3px; min-width: 0; }
+.vms-field span { font-size: 9px; color: var(--vms-ink4); padding-left: 2px; }
+.vms-field select {
+  width: 100%; height: 29px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);
+  background: var(--vms-layer); color: var(--vms-ink2); font-size: 10.5px; padding: 0 22px 0 7px;
+  appearance: none; outline: 0;
+  background-image: linear-gradient(45deg, transparent 50%, var(--vms-ink4) 50%), linear-gradient(135deg, var(--vms-ink4) 50%, transparent 50%);
+  background-position: calc(100% - 11px) 12px, calc(100% - 7px) 12px;
+  background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
+}
+.vms-dir-btn svg { transition: transform 160ms; }
+.vms-dir-btn[data-dir="asc"] svg { transform: rotate(180deg); }
+.vms-reset-btn { border: 0; color: var(--vms-ink3); }
+.vms-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.vms-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px 0 8px;
+  border-radius: 999px; background: var(--vms-accent-soft); color: var(--vms-accent);
+  border: 0.5px solid color-mix(in srgb, var(--vms-accent) 28%, transparent); font-size: 9.5px;
+}
+.vms-chip button { width: 14px; height: 14px; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; font-size: 12px; line-height: 1; padding: 0; }
+.vms-chip button:hover { background: rgba(0,0,0,.10); }
+
+.vms-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--vms-line2) transparent; position: relative; }
+.vms-scan-banner { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 7px; padding: 7px 16px; font-size: 10px; color: var(--vms-ink3); background: color-mix(in srgb, var(--vms-layer) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 0.5px solid var(--vms-line); }
+.vms-scan-banner i { width: 6px; height: 6px; border-radius: 50%; background: var(--vms-accent); animation: vms-pulse 1.2s infinite; }
+
+.vms-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--vms-card-min, 158px), 1fr)); gap: 12px; padding: 14px 16px 18px; }
+.vms-card {
+  min-width: 0; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-card); overflow: hidden;
+  background: var(--vms-layer); outline: 0;
+  transition: border-color 160ms, transform 160ms var(--vms-ease), box-shadow 160ms;
+  animation: vms-card-in 260ms var(--vms-ease) both;
+}
+@container (max-width: 430px) {
+  .vms-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 10px; }
+  .vms-card-info { padding: 8px; }
+  .vms-card-info h3 { font-size: 10.5px; }
+  .vms-card-info p { font-size: 9px; }
+}
+@media (hover: hover) {
+  .vms-card:hover { border-color: var(--vms-line2); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.10); }
+  .vms-card:hover .vms-card-actions { opacity: 1; transform: none; }
+  .vms-card:hover .vms-play-btn { opacity: 1; }
+  .vms-card:hover .vms-poster, .vms-card:hover .vms-thumb-video { transform: scale(1.035); }
+}
+.vms-card:focus-visible { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); }
+.vms-card[data-playing] { border-color: color-mix(in srgb, var(--vms-accent) 55%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--vms-accent) 45%, transparent); }
+.vms-card-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #0d1016; }
+.vms-poster, .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 420ms var(--vms-ease); }
+.vms-thumb-box { position: absolute; inset: 0; }
+.vms-thumb-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255,255,255,.6); background: linear-gradient(145deg, #17202b, #0a0f15); }
+.vms-video-fallback { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; color: rgba(255,255,255,.68); background: linear-gradient(145deg, #17202b, #0a0f15); font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; letter-spacing: .06em; }
+.vms-card-index { position: absolute; top: 7px; left: 7px; z-index: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; color: rgba(255,255,255,.84); background: rgba(8,10,14,.56); border: 0.5px solid rgba(255,255,255,.16); border-radius: 5px; padding: 2px 4px; backdrop-filter: blur(6px); }
+.vms-kind-badge { position: absolute; top: 7px; right: 7px; z-index: 2; display: inline-flex; align-items: center; gap: 4px; font-size: 8.5px; color: rgba(255,255,255,.9); background: rgba(8,10,14,.56); border: 0.5px solid rgba(255,255,255,.16); border-radius: 5px; padding: 2px 5px; backdrop-filter: blur(6px); }
+.vms-kind-badge i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.vms-kind-badge[data-kind="video"] { color: #f0c37c; }
+.vms-kind-badge[data-kind="audio"] { color: #92e6c9; }
+.vms-kind-badge[data-kind="image"] { color: #b8d2ff; }
+.vms-duration { position: absolute; right: 7px; bottom: 7px; z-index: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; color: rgba(255,255,255,.9); background: rgba(8,10,14,.64); border-radius: 4px; padding: 2px 4px; backdrop-filter: blur(6px); }
+.vms-play-btn { position: absolute; left: 50%; top: 50%; z-index: 4; width: 40px; height: 40px; margin: -20px 0 0 -20px; border: 0.5px solid rgba(255,255,255,.26); border-radius: 50%; display: grid; place-items: center; background: rgba(8,10,14,.52); color: #fff; backdrop-filter: blur(10px); opacity: 0; transition: transform 160ms var(--vms-ease), background 160ms, opacity 160ms; }
+.vms-play-btn:hover { transform: scale(1.07); background: var(--vms-accent); }
+.vms-card-actions { position: absolute; z-index: 4; right: 7px; bottom: 7px; display: flex; gap: 4px; opacity: 0; transform: translateY(3px); transition: opacity 160ms, transform 160ms; }
+.vms-card-actions .vms-mini-action { width: 25px; height: 25px; border: 0.5px solid rgba(255,255,255,.18); border-radius: 7px; background: rgba(8,10,14,.64); color: #fff; display: grid; place-items: center; backdrop-filter: blur(8px); padding: 0; }
+.vms-mini-action:hover { background: rgba(8,10,14,.82); }
+.vms-card-info { padding: 9px 10px 10px; display: grid; gap: 3px; }
+.vms-card-info h3 { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-card-info p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-playing-note { display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--vms-accent); }
+.vms-playing-note i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-accent); }
+
+.vms-audio-poster { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 10px; color: #fff; background: linear-gradient(140deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); }
+.vms-poster-top { display: flex; align-items: center; justify-content: space-between; }
+.vms-poster-glyph { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: rgba(255,255,255,.13); }
+.vms-poster-mono { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; color: rgba(255,255,255,.66); }
+.vms-poster-wave { display: flex; align-items: center; gap: 2px; height: 38%; opacity: .72; }
+.vms-poster-wave i { flex: 1; border-radius: 1px; background: rgba(255,255,255,.76); }
+.vms-poster-bottom { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; color: rgba(255,255,255,.7); }
+
+.vms-inline-video { position: absolute; inset: 0; z-index: 3; background: #05070a; }
+.vms-seekbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: rgba(5,7,10,.72); }
+.vms-seek-range { flex: 1; min-width: 0; height: 4px; margin: 0; accent-color: var(--vms-accent); cursor: pointer; }
+.vms-seek-range:disabled { cursor: default; opacity: .45; }
+.vms-seek-time { flex: none; font-size: 10px; color: rgba(255,255,255,.86); font-variant-numeric: tabular-nums; }
+.vms-inline-video .vms-seekbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
+.vms-inline-audio .vms-seekbar { background: transparent; padding: 2px 0; }
+.vms-native-video .vms-seekbar, .vms-native-audio .vms-seekbar { flex: none; }
+.vms-inline-video video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.vms-inline-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; display: flex; align-items: center; gap: 5px; padding: 0 6px; color: #fff; background: linear-gradient(to top, rgba(5,7,10,.88), rgba(5,7,10,.3)); }
+.vms-inline-bar button { width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: #fff; display: grid; place-items: center; padding: 0; }
+.vms-inline-bar button:hover { background: rgba(255,255,255,.14); }
+.vms-inline-bar input { flex: 1; min-width: 0; height: 3px; accent-color: #fff; }
+.vms-inline-bar .vms-mono { font-size: 8px; opacity: .85; }
+.vms-inline-audio { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 11px; color: #fff; background: linear-gradient(140deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); }
+.vms-inline-audio audio { display: none; }
+.vms-ia-top { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.vms-ia-glyph { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: rgba(255,255,255,.13); flex: none; }
+.vms-ia-top b { font-size: 10.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-ia-bars { display: flex; align-items: center; gap: 2px; height: 26px; opacity: .82; }
+.vms-ia-bars i { flex: 1; border-radius: 1px; background: rgba(255,255,255,.72); }
+.vms-inline-audio[data-playing] .vms-ia-bars i { animation: vms-wave 1s ease-in-out infinite alternate; }
+.vms-ia-controls { display: flex; align-items: center; gap: 5px; }
+.vms-ia-controls button { width: 21px; height: 21px; border: 0; border-radius: 5px; background: transparent; color: #fff; display: grid; place-items: center; padding: 0; }
+.vms-ia-controls button:hover { background: rgba(255,255,255,.14); }
+.vms-ia-controls input { flex: 1; min-width: 0; height: 3px; accent-color: #fff; }
+.vms-ia-controls .vms-mono { font-size: 8px; opacity: .82; }
+.vms-inline-error { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 6px; background: rgba(8,10,14,.88); color: rgba(255,255,255,.8); font-size: 9.5px; }
+
+.vms-rows { padding: 6px 10px 14px; }
+.vms-list-head {
+  display: grid; grid-template-columns: 62px minmax(0, 1fr) 86px 80px 68px 32px;
+  gap: 10px; padding: 8px 10px 6px; font-size: 10.5px; color: var(--vms-ink4); border-bottom: 0.5px solid var(--vms-line);
+}
+.vms-list-head span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-list-head button { border: 0; background: transparent; padding: 0; color: inherit; font: inherit; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.vms-list-head button:hover { color: var(--vms-ink2); }
+.vms-list-head button.is-active { color: var(--vms-ink); font-weight: 600; }
+.vms-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 32px; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; border: 0.5px solid transparent; cursor: pointer; }
+.vms-row[data-detail="detailed"] { grid-template-columns: 62px minmax(0, 1fr) 86px 80px 68px 32px; }
+@media (hover: hover) { .vms-row:hover { background: var(--vms-layer2); border-color: var(--vms-line); } }
+.vms-row:focus-visible { outline: 2px solid var(--vms-accent); outline-offset: -1px; }
+.vms-row-thumb { position: relative; width: 62px; height: 40px; border-radius: 8px; overflow: hidden; background: #0d1016; }
+.vms-row-thumb .vms-poster, .vms-row-thumb .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vms-row-thumb .vms-poster-top, .vms-row-thumb .vms-poster-wave, .vms-row-thumb .vms-poster-bottom,
+.vms-row-thumb .vms-audio-poster { align-items: center; justify-content: center; }
+.vms-row-thumb .vms-doc-poster { align-items: center; justify-content: center; }
+.vms-row-duration { position: absolute; right: 2px; bottom: 2px; font-family: var(--dsh-font-family-code, monospace); font-size: 7px; color: #fff; background: rgba(5,7,10,.7); border-radius: 3px; padding: 1px 3px; }
+.vms-row-main { min-width: 0; display: grid; gap: 2px; }
+.vms-row-main b { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-row-main small { font-size: 11px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-row-kind { font-size: 11px; display: flex; align-items: center; gap: 5px; color: var(--vms-ink3); }
+.vms-row-kind i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.vms-row-kind[data-kind="video"] { color: var(--vms-tape); }
+.vms-row-kind[data-kind="audio"] { color: var(--vms-mint); }
+.vms-row-kind[data-kind="image"] { color: var(--vms-accent); }
+.vms-row-kind[data-kind="document"] { color: #6f8fd8; }
+.vms-row-kind[data-kind="archive"] { color: #c99a5b; }
+.vms-row-kind[data-kind="code"] { color: #7fb99a; }
+.vms-row-size, .vms-row-time { font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-row-play { width: 30px; height: 30px; border: 0; border-radius: 8px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink2); }
+.vms-row-play:hover { background: var(--vms-accent); color: #fff; }
+@container (max-width: 560px) {
+  .vms-row[data-detail="detailed"] { grid-template-columns: 48px minmax(0, 1fr) 72px 28px; }
+  .vms-row[data-detail="detailed"] .vms-row-time,
+  .vms-row[data-detail="detailed"] .vms-row-size { display: none; }
+  .vms-list-head { grid-template-columns: 48px minmax(0, 1fr) 72px 28px; }
+  .vms-list-head > :nth-child(3), .vms-list-head > :nth-child(5) { display: none; }
+  .vms-row-thumb { width: 48px; height: 30px; }
+}
+
+.vms-more { display: flex; justify-content: center; padding: 0 16px 18px; }
+.vms-empty { display: grid; justify-items: center; gap: 6px; padding: 52px 20px; text-align: center; }
+.vms-empty-art { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink4); margin-bottom: 4px; }
+.vms-empty b { font-size: 12.5px; font-weight: 600; }
+.vms-empty p { margin: 0 0 8px; font-size: 10.5px; color: var(--vms-ink4); max-width: 320px; }
+.vms-skeleton-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--vms-card-min, 158px), 1fr)); gap: 12px; padding: 14px 16px; }
+.vms-skeleton { aspect-ratio: 0.92; border-radius: var(--vms-radius-card); background: linear-gradient(110deg, var(--vms-layer2) 8%, var(--vms-layer3) 18%, var(--vms-layer2) 33%); background-size: 200% 100%; animation: vms-shimmer 1.3s linear infinite; }
+.vms-status { flex: none; height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 16px; border-top: 0.5px solid var(--vms-line); font-size: 11px; color: var(--vms-ink4); background: var(--vms-layer); }
+.vms-status-right { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.vms-status-right i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-mint); }
+.vms-toast { position: absolute; right: 16px; bottom: 42px; z-index: 70; display: inline-flex; align-items: center; gap: 6px; padding: 8px 11px; border-radius: 10px; background: var(--vms-ink); color: var(--vms-bg); font-size: 10.5px; box-shadow: 0 18px 48px rgba(0,0,0,.24); animation: vms-toast-in 200ms var(--vms-ease); }
+
+.vms-add-head { display: flex; align-items: center; justify-content: space-between; }
+.vms-add-head b { font-size: 12px; font-weight: 600; }
+.vms-input { width: 100%; height: 31px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control); background: var(--vms-layer2); padding: 0 8px; font-size: 10.5px; color: var(--vms-ink); outline: 0; }
+.vms-input:focus { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--vms-accent-soft); background: var(--vms-layer); }
+.vms-hint { margin: 0; font-size: 9px; color: var(--vms-ink4); line-height: 1.5; }
+.vms-form-error { margin: 0; font-size: 9.5px; color: var(--vms-danger); }
+.vms-add-actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* overlay */
+.vms-overlay { position: absolute; inset: 0; z-index: 40; display: flex; padding: 8px; }
+.vms-overlay-backdrop { position: absolute; inset: 0; background: rgba(8,10,14,.46); backdrop-filter: blur(7px); animation: vms-fade 180ms var(--vms-ease); }
+.vms-sheet { position: relative; margin: auto; width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--vms-layer); border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-panel); box-shadow: 0 28px 80px rgba(0,0,0,.38); animation: vms-sheet-in 220ms var(--vms-ease); }
+.vms-sheet-head { flex: none; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 9px 0 13px; border-bottom: 0.5px solid var(--vms-line); }
+.vms-sheet-title { min-width: 0; display: flex; align-items: center; gap: 7px; }
+.vms-kind-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--vms-tape); box-shadow: 0 0 0 3px var(--vms-tape-soft); flex: none; }
+.vms-kind-dot[data-kind="audio"] { background: var(--vms-mint); box-shadow: 0 0 0 3px var(--vms-mint-soft); }
+.vms-kind-dot[data-kind="image"] { background: var(--vms-accent); box-shadow: 0 0 0 3px var(--vms-accent-soft); }
+.vms-sheet-title h2 { margin: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-sheet-path { font-family: var(--dsh-font-family-code, monospace); font-size: 9px; color: var(--vms-ink4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-sheet-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.vms-sheet-stage { flex: 1; min-height: 0; position: relative; display: flex; background: #08090c; overflow: hidden; }
+.vms-sheet-foot { flex: none; border-top: 0.5px solid var(--vms-line); padding: 7px 9px 8px; background: var(--vms-layer); }
+.vms-sheet-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 3px 6px; }
+.vms-sheet-meta .vms-mono { font-size: 9px; color: var(--vms-ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vms-meta-note { color: var(--vms-ink4); font-size: 8.5px !important; }
+.vms-filmstrip { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.vms-filmstrip::-webkit-scrollbar { display: none; }
+.vms-film-thumb { position: relative; flex: none; width: 58px; height: 34px; border-radius: 6px; overflow: hidden; border: 1.5px solid transparent; background: #0d1016; padding: 0; opacity: .62; transition: opacity 150ms, border-color 150ms; }
+.vms-film-thumb:hover { opacity: .9; }
+.vms-film-thumb.is-active { opacity: 1; border-color: var(--vms-accent); }
+.vms-film-thumb .vms-poster, .vms-film-thumb .vms-thumb-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vms-film-thumb .vms-poster-top, .vms-film-thumb .vms-poster-wave, .vms-film-thumb .vms-poster-bottom,
+.vms-film-thumb .vms-audio-poster { align-items: center; justify-content: center; }
+
+.vms-player { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.vms-player-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; background: #08090c; }
+.vms-video-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.vms-video-stage video { width: 100%; height: 100%; object-fit: contain; background: #08090c; }
+.vms-stage-backdrop { position: absolute; inset: -26px; background-size: cover; background-position: center; filter: blur(34px) brightness(.36) saturate(.9); opacity: .82; transform: scale(1.05); pointer-events: none; }
+.vms-audio-stage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px; padding: 24px; background: radial-gradient(80% 80% at 50% 35%, color-mix(in srgb, var(--vms-cover-b, #244) 35%, #08090c), #08090c 72%); }
+.vms-audio-stage audio { display: none; }
+.vms-audio-art { width: 142px; height: 142px; border-radius: 20px; display: grid; place-items: center; background: linear-gradient(145deg, var(--vms-cover-a, #203047), var(--vms-cover-b, #0d1722)); box-shadow: 0 22px 60px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.14); color: rgba(255,255,255,.86); }
+.vms-audio-waves { display: flex; align-items: center; gap: 3px; height: 44px; width: min(82%, 420px); }
+.vms-audio-waves i { flex: 1; border-radius: 2px; background: rgba(255,255,255,.55); }
+.vms-audio-waves.is-playing i { animation: vms-wave 1.05s ease-in-out infinite alternate; }
+.vms-audio-title { text-align: center; color: #fff; }
+.vms-audio-title b { display: block; font-size: 14px; font-weight: 550; }
+.vms-audio-title span { display: block; margin-top: 3px; font-family: var(--dsh-font-family-code, monospace); font-size: 9.5px; color: rgba(255,255,255,.5); }
+.vms-player-error { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; color: rgba(255,255,255,.86); background: rgba(8,10,14,.9); font-size: 11px; }
+.vms-error-download { display: inline-flex; align-items: center; gap: 5px; height: 29px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,.12); color: #fff; text-decoration: none; font-size: 10px; }
+.vms-controls { flex: none; height: 48px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border-top: 0.5px solid var(--vms-line); background: var(--vms-layer); overflow: hidden; }
+.vms-controls .vms-icon-btn { width: 28px; height: 28px; color: var(--vms-ink3); }
+.vms-controls .vms-icon-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-time { font-size: 9px; color: var(--vms-ink3); min-width: 34px; text-align: center; }
+.vms-seek { flex: 1; min-width: 40px; height: 3px; accent-color: var(--vms-accent); }
+.vms-volume { width: 50px; height: 3px; accent-color: var(--vms-accent); }
+.vms-speed { width: 54px; height: 24px; border: 0.5px solid var(--vms-line); border-radius: 7px; background: var(--vms-layer2); color: var(--vms-ink2); font-size: 9px; padding: 0 2px 0 5px; outline: 0; }
+.vms-sep { width: 1px; height: 17px; background: var(--vms-line); margin: 0 2px; flex: none; }
+@container (max-width: 460px) {
+  .vms-volume, .vms-speed, .vms-controls .vms-sep { display: none; }
+  .vms-controls { gap: 3px; }
+}
+
+.vms-image-viewer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.vms-image-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: grab; z-index: 1; }
+.vms-image-wrap:active { cursor: grabbing; }
+.vms-image-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; -webkit-user-drag: none; transform-origin: center; }
+.vms-image-tools { position: absolute; top: 10px; right: 10px; z-index: 3; display: flex; gap: 4px; }
+.vms-image-tools .vms-icon-btn { background: rgba(10,12,16,.58); color: #fff; border: 0.5px solid rgba(255,255,255,.16); backdrop-filter: blur(8px); }
+.vms-image-tools .vms-icon-btn:hover { background: rgba(10,12,16,.82); }
+.vms-text-tool { width: 30px; height: 30px; border: 0.5px solid rgba(255,255,255,.16); border-radius: 8px; background: rgba(10,12,16,.58); color: #fff; font-family: var(--dsh-font-family-code, monospace); font-size: 9px; backdrop-filter: blur(8px); }
+.vms-stage-hint { position: absolute; left: 13px; bottom: 11px; z-index: 3; font-family: var(--dsh-font-family-code, monospace); font-size: 9px; color: rgba(255,255,255,.55); pointer-events: none; }
+
+@keyframes vms-card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes vms-sheet-in { from { opacity: 0; transform: scale(.985) translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes vms-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes vms-panel-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes vms-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes vms-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@keyframes vms-wave { from { transform: scaleY(.55); } to { transform: scaleY(1.08); } }
+@keyframes vms-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .vms-root *, .vms-root *::before, .vms-root *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+/* File-manager additions: zoom, folder navigation, document cards, menus, dialogs. */
+.vms-zoom { display: flex; align-items: center; gap: 2px; flex: none; padding: 2px; border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control); background: var(--vms-layer2); }
+.vms-zoom .vms-icon-btn { width: 25px; height: 25px; }
+.vms-zoom-range { width: 66px; height: 3px; accent-color: var(--vms-accent); }
+.vms-detail-seg { gap: 2px; }
+.vms-seg-text { height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink4); font-size: 10px; }
+.vms-seg-text.is-active { background: var(--vms-layer3); color: var(--vms-ink); box-shadow: 0 1px 2px rgba(0,0,0,.10); }
+
+.vms-folder-row { position: relative; display: flex; align-items: center; gap: 7px; margin-top: 9px; min-width: 0; }
+.vms-crumb { display: flex; align-items: center; gap: 2px; min-width: 0; overflow: hidden; flex: 1; }
+.vms-crumb-seg { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; background: transparent; padding: 3px 6px; border-radius: 6px; color: var(--vms-ink3); font-size: 12px; }
+.vms-crumb-seg:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-crumb-seg.is-active { color: var(--vms-ink); font-weight: 550; }
+.vms-crumb-sep { color: var(--vms-ink4); flex: none; }
+.vms-folder-btn { flex: none; }
+.vms-folder-btn.is-open { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-accent-soft); color: var(--vms-accent); }
+.vms-folder-pop {
+  position: absolute; z-index: 31; top: calc(100% + 5px); right: 0; width: min(320px, calc(100% - 4px));
+  max-height: 300px; overflow: auto; padding: 5px; border: 0.5px solid var(--vms-line2);
+  border-radius: var(--vms-radius-md); background: var(--vms-layer);
+  box-shadow: 0 20px 56px rgba(0,0,0,.22); animation: vms-panel-in 160ms var(--vms-ease);
+}
+.vms-folder-item { display: flex; align-items: center; gap: 6px; width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink2); font-size: 10.5px; text-align: left; }
+.vms-folder-item:hover { background: var(--vms-layer2); }
+.vms-folder-item.is-active { background: var(--vms-accent-soft); color: var(--vms-accent); }
+.vms-folder-item svg { flex: none; color: var(--vms-ink4); }
+.vms-check { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--vms-ink3); white-space: nowrap; }
+.vms-check input { accent-color: var(--vms-accent); margin: 0; }
+
+/* Designed thumbnails for documents, archives, code and unknown files. */
+.vms-doc-poster {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 12px; overflow: hidden; color: #fff;
+  background: linear-gradient(140deg, color-mix(in srgb, var(--vms-cover-a, #203047) 82%, #0d1722), var(--vms-cover-b, #0d1722));
+}
+.vms-doc-poster::before { content: ""; position: absolute; inset: 9px; border-radius: 5px; background: rgba(255,255,255,.055); border: 0.5px solid rgba(255,255,255,.12); }
+.vms-doc-fold { position: absolute; top: 9px; right: 9px; width: 16px; height: 16px; background: linear-gradient(225deg, rgba(255,255,255,.22) 50%, transparent 50%); border-top-right-radius: 4px; }
+.vms-doc-glyph { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: rgba(255,255,255,.11); }
+.vms-doc-glyph.is-large { width: 38px; height: 38px; border-radius: 10px; z-index: 1; }
+.vms-doc-ext { font-family: var(--dsh-font-family-code, monospace); font-size: 8px; letter-spacing: .08em; color: rgba(255,255,255,.7); z-index: 1; }
+.vms-doc-ext.is-large { font-size: 10px; color: rgba(255,255,255,.86); }
+.vms-doc-lines { position: relative; z-index: 1; display: grid; gap: 3px; width: 54%; margin-top: 2px; }
+.vms-doc-lines i { height: 2px; border-radius: 1px; background: rgba(255,255,255,.18); }
+.vms-doc-lines i:nth-child(2) { width: 78%; }
+.vms-doc-lines i:nth-child(3) { width: 55%; }
+.vms-doc-poster[data-kind="document"] { background: linear-gradient(145deg, #223553, #0c141f); }
+.vms-doc-poster[data-kind="archive"] { background: linear-gradient(145deg, #3f2d16, #150e06); }
+.vms-doc-poster[data-kind="code"] { background: linear-gradient(145deg, #183a33, #071410); }
+.vms-doc-poster[data-kind="other"] { background: linear-gradient(145deg, #2b2f38, #0d1015); }
+.vms-doc-poster.is-text { display: block; padding: 10px 10px 22px; background: #f7f5ef; color: #2a2b2f; }
+.vms-doc-poster.is-text::before { inset: 7px 7px 19px; background: #fffdf8; border-color: rgba(30,30,30,.10); }
+.vms-doc-snippet {
+  position: relative; z-index: 1; margin: 2px 3px 0; padding: 2px 4px; height: calc(100% - 2px);
+  overflow: hidden; white-space: pre; font-family: var(--dsh-font-family-code, monospace);
+  font-size: 6.5px; line-height: 1.45; color: #4b4b52;
+}
+.vms-doc-snippet.is-empty { display: grid; place-items: center; text-align: center; color: #9a968c; font-family: inherit; font-size: 9px; }
+.vms-doc-poster.is-text .vms-doc-foot {
+  position: absolute; left: 9px; right: 9px; bottom: 5px; z-index: 2; display: flex; align-items: center; gap: 4px; color: #7a7468;
+}
+.vms-doc-poster.is-text .vms-doc-glyph { width: 16px; height: 16px; background: rgba(0,0,0,.06); border-radius: 4px; }
+.vms-doc-poster.is-text .vms-doc-ext { color: #7a7468; font-size: 7px; }
+.vms-row-thumb .vms-doc-poster.is-text { display: flex; align-items: center; justify-content: center; background: linear-gradient(145deg, #e6e1d3, #f7f5ef); }
+.vms-row-thumb .vms-doc-poster.is-text::before { display: none; }
+
+/* Batch-metadata banner. */
+.vms-meta-banner {
+  position: sticky; bottom: 8px; z-index: 6; width: max-content; margin: 0 auto 10px;
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  background: var(--vms-ink); color: var(--vms-bg); font-size: 9.5px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+}
+.vms-meta-banner i { width: 5px; height: 5px; border-radius: 50%; background: var(--vms-bg); animation: vms-pulse 1.2s infinite; }
+
+/* File action menu. */
+.vms-menu {
+  position: fixed; z-index: 120; width: 196px; padding: 5px;
+  border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-md);
+  background: var(--vms-layer); box-shadow: 0 22px 60px rgba(0,0,0,.28);
+  animation: vms-panel-in 140ms var(--vms-ease);
+}
+.vms-menu-head { display: flex; align-items: center; gap: 6px; padding: 5px 7px 6px; border-bottom: 0.5px solid var(--vms-line); margin-bottom: 4px; color: var(--vms-ink3); }
+.vms-menu-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; font-weight: 550; color: var(--vms-ink2); }
+.vms-menu-item { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--vms-ink2); font-size: 10.5px; text-align: left; }
+.vms-menu-item:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-menu-item.is-danger { color: var(--vms-danger); }
+.vms-menu-item.is-danger:hover { background: color-mix(in srgb, var(--vms-danger) 12%, transparent); }
+.vms-menu-item svg { flex: none; color: var(--vms-ink4); }
+.vms-menu-item.is-danger svg { color: inherit; }
+
+/* Dialogs. */
+.vms-dialog-layer { position: absolute; inset: 0; z-index: 60; display: flex; padding: 18px; }
+.vms-dialog-backdrop { position: absolute; inset: 0; background: rgba(8,10,14,.42); backdrop-filter: blur(6px); animation: vms-fade 160ms var(--vms-ease); }
+.vms-dialog {
+  position: relative; margin: auto; width: min(360px, 100%); padding: 12px;
+  border: 0.5px solid var(--vms-line2); border-radius: var(--vms-radius-md);
+  background: var(--vms-layer); box-shadow: 0 28px 80px rgba(0,0,0,.34);
+  animation: vms-sheet-in 200ms var(--vms-ease);
+}
+.vms-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.vms-dialog-head b { font-size: 12.5px; font-weight: 600; }
+.vms-dialog-form { display: grid; gap: 9px; }
+.vms-dialog-field { display: grid; gap: 5px; }
+.vms-dialog-field > span { font-size: 9.5px; color: var(--vms-ink4); }
+.vms-dialog-hint { font-size: 9px; color: var(--vms-ink4); line-height: 1.45; }
+.vms-dialog-text { margin: 0; font-size: 11px; line-height: 1.55; color: var(--vms-ink2); }
+.vms-dialog-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.vms-primary-btn.is-danger { background: var(--vms-danger); color: #fff; }
+
+/* Document / PDF preview. */
+.vms-sheet-stage.is-pdf { background: #202124; }
+.vms-pdf-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+.vms-sheet-stage.is-text { background: var(--vms-bg); }
+.vms-text-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.vms-text-content {
+  flex: 1; min-height: 0; margin: 0; padding: 14px 16px; overflow: auto; white-space: pre;
+  font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; line-height: 1.6;
+  color: var(--vms-ink); background: var(--vms-bg); tab-size: 2;
+}
+.vms-preview-note { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 9.5px; color: var(--vms-ink3); background: var(--vms-layer2); border-bottom: 0.5px solid var(--vms-line); }
+.vms-sheet-stage.is-text > .vms-preview-note:only-child { margin: auto; border: 0; background: transparent; }
+.vms-generic-preview { margin: auto; display: grid; justify-items: center; gap: 9px; padding: 32px; text-align: center; color: var(--vms-ink2); }
+.vms-generic-glyph { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink3); }
+.vms-generic-preview b { font-size: 14px; font-weight: 550; }
+.vms-generic-preview p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); }
+.vms-generic-preview small { font-size: 9.5px; color: var(--vms-ink4); }
+/* Selection, tree view, batch bar and rich previews. */
+.vms-card[data-selected] { border-color: color-mix(in srgb, var(--vms-accent) 70%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--vms-accent) 55%, transparent); }
+.vms-select-badge { position: absolute; z-index: 6; left: 7px; bottom: 7px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--vms-accent); color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.28); }
+.vms-row[data-selected] { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); }
+
+.vms-selection-bar {
+  flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 16px;
+  border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2);
+  overflow-x: auto; scrollbar-width: none;
+}
+.vms-selection-bar::-webkit-scrollbar { display: none; }
+.vms-selection-bar b { font-size: 10.5px; font-weight: 600; margin-right: 2px; white-space: nowrap; }
+.vms-selection-bar .vms-ghost-btn { height: 26px; background: var(--vms-layer); }
+.vms-selection-bar .vms-ghost-btn.is-danger { color: var(--vms-danger); border-color: color-mix(in srgb, var(--vms-danger) 30%, transparent); }
+
+.vms-tree-wrap { padding: 6px 10px 16px; }
+.vms-tree-head {
+  display: grid; grid-template-columns: 14px 18px minmax(0, 1fr) 78px 72px 62px 28px;
+  gap: 8px; padding: 6px 8px 5px; font-size: 9px; color: var(--vms-ink4);
+  border-bottom: 0.5px solid var(--vms-line);
+}
+.vms-tree { display: flex; flex-direction: column; padding-top: 3px; }
+.vms-tree.is-empty { padding: 28px 12px; color: var(--vms-ink4); font-size: 10.5px; text-align: center; }
+.vms-tree-row {
+  display: grid; grid-template-columns: 14px 18px minmax(0, 1fr) 28px;
+  align-items: center; gap: 8px; min-height: 29px; padding: 3px 8px;
+  border-radius: 8px; border: 0.5px solid transparent; cursor: pointer; outline: 0;
+}
+.vms-tree-row[data-detail="detailed"] { grid-template-columns: 14px 18px minmax(0, 1fr) 78px 72px 62px 28px; }
+.vms-tree-row:hover { background: var(--vms-layer2); border-color: var(--vms-line); }
+.vms-tree-row:focus-visible { outline: 2px solid var(--vms-accent); outline-offset: -1px; }
+.vms-tree-row[data-selected] { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); }
+.vms-tree-row.is-folder .vms-tree-name { font-weight: 550; }
+.vms-tree-chevron { display: grid; place-items: center; color: var(--vms-ink4); }
+.vms-tree-chevron svg { transition: transform 150ms var(--vms-ease); }
+.vms-tree-chevron[data-expanded] svg { transform: rotate(90deg); }
+.vms-tree-folder-icon { display: grid; place-items: center; color: var(--vms-tape); }
+.vms-tree-file-icon { display: grid; place-items: center; color: var(--vms-ink3); }
+.vms-tree-file-icon[data-kind="image"] { color: var(--vms-accent); }
+.vms-tree-file-icon[data-kind="video"] { color: var(--vms-tape); }
+.vms-tree-file-icon[data-kind="audio"] { color: var(--vms-mint); }
+.vms-tree-file-icon[data-kind="document"] { color: #6f8fd8; }
+.vms-tree-file-icon[data-kind="archive"] { color: #c99a5b; }
+.vms-tree-file-icon[data-kind="code"] { color: #7fb99a; }
+.vms-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.vms-tree-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: var(--vms-ink4); }
+.vms-tree-more { width: 24px; height: 24px; border: 0; border-radius: 6px; background: transparent; color: var(--vms-ink4); display: grid; place-items: center; opacity: 0; }
+.vms-tree-row:hover .vms-tree-more, .vms-tree-row:focus-within .vms-tree-more { opacity: 1; }
+.vms-tree-more:hover { background: var(--vms-layer3); color: var(--vms-ink); }
+@container (max-width: 560px) {
+  .vms-tree-head { grid-template-columns: 14px 18px minmax(0, 1fr) 72px 28px; }
+  .vms-tree-head > :nth-child(4), .vms-tree-head > :nth-child(6) { display: none; }
+  .vms-tree-row[data-detail="detailed"] { grid-template-columns: 14px 18px minmax(0, 1fr) 72px 28px; }
+  .vms-tree-row[data-detail="detailed"] > :nth-child(4),
+  .vms-tree-row[data-detail="detailed"] > :nth-child(6) { display: none; }
+}
+
+/* Rich previews. */
+.vms-rich-view { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--vms-bg); }
+.vms-preview-modes { flex: none; display: flex; gap: 4px; padding: 6px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2); }
+.vms-preview-modes button { height: 24px; padding: 0 9px; border: 0.5px solid var(--vms-line); border-radius: 7px; background: transparent; color: var(--vms-ink3); font-size: 9.5px; }
+.vms-preview-modes button.is-active { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); color: var(--vms-accent); }
+.vms-markdown {
+  flex: 1; min-height: 0; overflow: auto; padding: 16px 18px 30px; line-height: 1.7;
+  font-size: 11.5px; color: var(--vms-ink); background: var(--vms-bg);
+}
+.vms-markdown h1, .vms-markdown h2, .vms-markdown h3, .vms-markdown h4 { margin: 1.1em 0 .45em; line-height: 1.35; font-weight: 600; }
+.vms-markdown h1 { font-size: 1.55em; border-bottom: 0.5px solid var(--vms-line); padding-bottom: .3em; }
+.vms-markdown h2 { font-size: 1.3em; border-bottom: 0.5px solid var(--vms-line); padding-bottom: .25em; }
+.vms-markdown h3 { font-size: 1.12em; }
+.vms-markdown p, .vms-markdown ul, .vms-markdown ol, .vms-markdown blockquote, .vms-markdown pre, .vms-markdown table { margin: .65em 0; }
+.vms-markdown ul, .vms-markdown ol { padding-left: 1.5em; }
+.vms-markdown li { margin: .2em 0; }
+.vms-markdown a { color: var(--vms-accent); text-decoration: none; }
+.vms-markdown a:hover { text-decoration: underline; }
+.vms-markdown img { max-width: 100%; height: auto; border-radius: 8px; }
+.vms-markdown blockquote { padding: .3em .9em; border-left: 3px solid var(--vms-line2); color: var(--vms-ink3); background: var(--vms-layer2); border-radius: 0 6px 6px 0; }
+.vms-markdown code { font-family: var(--dsh-font-family-code, monospace); font-size: .92em; background: var(--vms-layer2); border-radius: 4px; padding: .12em .35em; }
+.vms-markdown pre { background: #0f1218; color: #d9dee7; border-radius: 9px; padding: 11px 13px; overflow: auto; font-size: 10px; line-height: 1.55; }
+.vms-markdown pre code { background: transparent; padding: 0; color: inherit; }
+.vms-markdown table { border-collapse: collapse; width: 100%; font-size: 10.5px; }
+.vms-markdown th, .vms-markdown td { border: 0.5px solid var(--vms-line); padding: 5px 8px; text-align: left; }
+.vms-markdown th { background: var(--vms-layer2); font-weight: 600; }
+.vms-markdown hr { border: 0; border-top: 0.5px solid var(--vms-line); margin: 1.2em 0; }
+
+.vms-code-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #0f1218; }
+.vms-code-head { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 6px 12px; border-bottom: 0.5px solid rgba(255,255,255,.09); color: rgba(255,255,255,.5); font-family: var(--dsh-font-family-code, monospace); font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; }
+.vms-code-content { flex: 1; min-height: 0; margin: 0; padding: 13px 16px 24px; overflow: auto; white-space: pre; tab-size: 2; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; line-height: 1.6; color: #d6dbe5; background: transparent; }
+.vms-code-content code { font: inherit; }
+.hljs-comment, .hljs-quote { color: #7f8a9e; font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-section, .hljs-link { color: #c792ea; }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: #a5d6a7; }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-variable, .hljs-template-variable { color: #f2b880; }
+.hljs-title, .hljs-title.class_, .hljs-title.function_, .hljs-name, .hljs-selector-id, .hljs-selector-class { color: #82aaff; }
+.hljs-attr, .hljs-property, .hljs-params { color: #e5c07b; }
+.hljs-built_in, .hljs-type, .hljs-class .hljs-title { color: #7fdbca; }
+.hljs-meta, .hljs-doctag { color: #ffcb6b; }
+.hljs-deletion { color: #ff7b72; }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }
+
+.vms-html-note { flex: none; padding: 6px 10px; border-bottom: 0.5px solid var(--vms-line); background: var(--vms-layer2); color: var(--vms-ink3); font-size: 9.5px; }
+.vms-html-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+.vms-table-wrap { flex: 1; min-height: 0; overflow: auto; background: var(--vms-bg); }
+.vms-table { border-collapse: collapse; min-width: 100%; font-size: 10.5px; }
+.vms-table th, .vms-table td { border: 0.5px solid var(--vms-line); padding: 5px 9px; text-align: left; white-space: nowrap; max-width: 280px; overflow: hidden; text-overflow: ellipsis; }
+.vms-table th { position: sticky; top: 0; background: var(--vms-layer2); font-weight: 600; z-index: 1; }
+.vms-table tr:nth-child(even) td { background: color-mix(in srgb, var(--vms-layer2) 45%, transparent); }
+
+@container (max-width: 520px) {
+  .vms-selection-bar { padding: 6px 10px; }
+  .vms-selection-bar .vms-ghost-btn { font-size: 9.5px; padding: 0 7px; }
+}
+
+/* Session-only filter. */
+.vms-session-row { display: flex; align-items: center; gap: 6px; margin-top: 9px; }
+.vms-session-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);
+  background: transparent; color: var(--vms-ink3); font-size: 10.5px; white-space: nowrap;
+}
+.vms-session-btn:hover:not(:disabled) { background: var(--vms-layer2); color: var(--vms-ink2); }
+.vms-session-btn.is-active { background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent); color: var(--vms-accent); }
+.vms-session-btn:disabled { opacity: .45; cursor: default; }
+
+/* Drag ghost, timeline and the compact header. */
+.vms-drag-ghost {
+  position: fixed; z-index: 200; display: inline-flex; align-items: center; gap: 6px;
+  max-width: 260px; padding: 5px 9px; border-radius: 8px; pointer-events: none;
+  background: var(--vms-ink); color: var(--vms-bg); font-size: 10px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.28);
+}
+.vms-drag-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vms-drag-target { color: color-mix(in srgb, var(--vms-bg) 72%, transparent); white-space: nowrap; }
+.vms-tree-row[draggable="false"] { user-select: none; -webkit-user-select: none; }
+
+.vms-timeline-wrap { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 26px; }
+.vms-timeline { display: grid; gap: 14px; }
+
+/* Day section: a sticky header that collapses the whole day. */
+.vms-tl-section { display: grid; gap: 6px; }
+.vms-tl-section-head {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 5px 8px; border: 0; border-radius: 7px; cursor: pointer; text-align: left;
+  font-size: 11px; font-weight: 600; color: var(--vms-ink3);
+  background: color-mix(in srgb, var(--vms-layer) 92%, transparent); backdrop-filter: blur(8px);
+}
+.vms-tl-section-head:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-tl-section-chevron { display: grid; place-items: center; color: var(--vms-ink4); transition: transform 150ms var(--vms-ease); }
+.vms-tl-section-head[aria-expanded="true"] .vms-tl-section-chevron { transform: rotate(90deg); }
+.vms-tl-section-count { margin-left: auto; font-family: var(--dsh-font-family-code, monospace); font-size: 10px; color: var(--vms-ink4); font-weight: 400; }
+
+/* Axis: the vertical rail every turn hangs off. */
+.vms-tl-axis { position: relative; display: grid; gap: 8px; padding-left: 16px; }
+.vms-tl-axis::before { content: ""; position: absolute; left: 5px; top: 6px; bottom: 6px; width: 1px; background: var(--vms-line2); }
+
+.vms-tl-node {
+  position: relative; display: grid; gap: 7px; padding: 9px 11px;
+  border: 0.5px solid var(--vms-line); border-radius: 10px; background: var(--vms-layer);
+  transition: border-color 140ms, box-shadow 140ms;
+}
+.vms-tl-node:hover { border-color: var(--vms-line2); box-shadow: 0 2px 10px rgba(0,0,0,.05); }
+.vms-tl-dot {
+  position: absolute; left: -15px; top: 15px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--vms-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--vms-accent) 22%, transparent);
+}
+.vms-tl-body { display: grid; gap: 6px; min-width: 0; }
+
+/* Turn header doubles as the collapse control. */
+.vms-tl-head {
+  display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0;
+  padding: 1px 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; text-align: left;
+}
+.vms-tl-head:hover { color: var(--vms-ink); }
+.vms-tl-clock { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 11px; color: var(--vms-ink4); }
+.vms-tl-prompt { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--vms-ink); }
+.vms-tl-count { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); }
+.vms-tl-chevron { flex: none; display: grid; place-items: center; color: var(--vms-ink4); transition: transform 150ms var(--vms-ease); }
+.vms-tl-head[aria-expanded="true"] .vms-tl-chevron { transform: rotate(90deg); }
+.vms-tl-node.is-collapsed .vms-tl-dot { background: var(--vms-ink4); box-shadow: none; }
+
+/* Colour-coded type tag, shared by rows and tiles. */
+.vms-tl-tag {
+  flex: none; padding: 0 6px; border-radius: 4px; font-size: 10px; line-height: 18px;
+  background: var(--vms-layer2); color: var(--vms-ink3); border: 0.5px solid var(--vms-line);
+}
+.vms-tl-diff { flex: none; font-family: var(--dsh-font-family-code, monospace); font-size: 10.5px; color: var(--vms-ink4); white-space: nowrap; }
+.vms-tl-diff.is-added { color: var(--vms-mint); }
+.vms-tl-diff.is-deleted { color: var(--vms-danger); }
+
+/* List layout */
+.vms-tl-group { display: grid; gap: 1px; }
+.vms-tl-dir { display: flex; align-items: center; gap: 5px; padding: 5px 2px 3px; font-size: 10.5px; color: var(--vms-ink4); }
+.vms-tl-rows { display: grid; gap: 1px; }
+.vms-tl-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 3px 8px;
+  border: 0; border-left: 2px solid transparent; border-radius: 7px; background: transparent;
+  color: var(--vms-ink2); font-size: 12px; text-align: left;
+}
+.vms-tl-row:hover:not(.is-missing) { background: var(--vms-layer2); border-left-color: var(--vms-accent); color: var(--vms-ink); }
+.vms-tl-row.is-missing { opacity: .55; cursor: default; }
+.vms-tl-row-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; }
+.vms-tl-row-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Grid layout: tiles sized by the panel's zoom slider. */
+.vms-tl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, var(--vms-card-min, 158px)), 1fr)); gap: 8px; }
+.vms-tl-tile {
+  display: grid; gap: 5px; padding: 10px; min-width: 0;
+  border: 0.5px solid var(--vms-line); border-radius: 10px; background: var(--vms-layer2);
+  color: var(--vms-ink2); text-align: left;
+  transition: border-color 140ms, transform 140ms var(--vms-ease), background 140ms;
+}
+.vms-tl-tile:hover:not(.is-missing) { border-color: color-mix(in srgb, var(--vms-accent) 45%, transparent); background: var(--vms-layer); transform: translateY(-1px); }
+.vms-tl-tile.is-missing { opacity: .55; cursor: default; }
+.vms-tl-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--vms-layer3); }
+.vms-tl-tile-thumb { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 8px; background: var(--vms-layer3); }
+.vms-tl-tile-wave { color: var(--vms-accent); }
+.vms-tl-tile-name { font-size: 11.5px; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.vms-tl-tile-meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+
+/* Per-kind colour, applied to the icon chip and the tag border. */
+.vms-tl-row[data-kind="image"] .vms-tl-row-icon, .vms-tl-tile[data-kind="image"] .vms-tl-tile-icon { background: color-mix(in srgb, #4176e6 16%, transparent); color: #4176e6; }
+.vms-tl-row[data-kind="video"] .vms-tl-row-icon, .vms-tl-tile[data-kind="video"] .vms-tl-tile-icon { background: color-mix(in srgb, #c28a2e 18%, transparent); color: #a8752a; }
+.vms-tl-row[data-kind="audio"] .vms-tl-row-icon, .vms-tl-tile[data-kind="audio"] .vms-tl-tile-icon { background: color-mix(in srgb, #2f9c7f 16%, transparent); color: #2f9c7f; }
+.vms-tl-row[data-kind="document"] .vms-tl-row-icon, .vms-tl-tile[data-kind="document"] .vms-tl-tile-icon { background: color-mix(in srgb, #6f8fd8 16%, transparent); color: #5b7bc4; }
+.vms-tl-row[data-kind="archive"] .vms-tl-row-icon, .vms-tl-tile[data-kind="archive"] .vms-tl-tile-icon { background: color-mix(in srgb, #c99a5b 18%, transparent); color: #b0834a; }
+.vms-tl-row[data-kind="code"] .vms-tl-row-icon, .vms-tl-tile[data-kind="code"] .vms-tl-tile-icon { background: color-mix(in srgb, #7fb99a 18%, transparent); color: #5f9c7d; }
+.vms-tl-row[data-kind="other"] .vms-tl-row-icon, .vms-tl-tile[data-kind="other"] .vms-tl-tile-icon { background: var(--vms-layer3); color: var(--vms-ink3); }
+
+.vms-tl-row[data-kind="image"] .vms-tl-tag, .vms-tl-tile[data-kind="image"] .vms-tl-tag { color: #4176e6; border-color: color-mix(in srgb, #4176e6 30%, transparent); }
+.vms-tl-row[data-kind="video"] .vms-tl-tag, .vms-tl-tile[data-kind="video"] .vms-tl-tag { color: #a8752a; border-color: color-mix(in srgb, #c28a2e 32%, transparent); }
+.vms-tl-row[data-kind="audio"] .vms-tl-tag, .vms-tl-tile[data-kind="audio"] .vms-tl-tag { color: #2f9c7f; border-color: color-mix(in srgb, #2f9c7f 30%, transparent); }
+.vms-tl-row[data-kind="document"] .vms-tl-tag, .vms-tl-tile[data-kind="document"] .vms-tl-tag { color: #5b7bc4; border-color: color-mix(in srgb, #6f8fd8 30%, transparent); }
+.vms-tl-row[data-kind="archive"] .vms-tl-tag, .vms-tl-tile[data-kind="archive"] .vms-tl-tag { color: #b0834a; border-color: color-mix(in srgb, #c99a5b 32%, transparent); }
+.vms-tl-row[data-kind="code"] .vms-tl-tag, .vms-tl-tile[data-kind="code"] .vms-tl-tag { color: #5f9c7d; border-color: color-mix(in srgb, #7fb99a 32%, transparent); }
+
+.vms-tl-empty { display: grid; justify-items: center; gap: 7px; padding: 46px 20px; text-align: center; color: var(--vms-ink3); }
+.vms-tl-empty b { font-size: 12px; }
+.vms-tl-empty p { margin: 0; font-size: 10.5px; color: var(--vms-ink4); max-width: 300px; }
+
+/* Timeline probe list: names which Host surface failed to yield events. */
+.vms-tl-probe { margin: 2px 0 6px; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 9.5px; color: var(--vms-ink4); }
+.vms-tl-probe li { display: flex; align-items: center; gap: 6px; }
+.vms-tl-probe code { font-family: var(--dsh-font-family-code, monospace); color: var(--vms-ink3); }
+
+.vms-tl-error { display: block; max-width: 320px; margin: 2px 0 4px; padding: 5px 8px; border-radius: 6px; background: color-mix(in srgb, var(--vms-danger) 10%, transparent); color: var(--vms-danger); font-family: var(--dsh-font-family-code, monospace); font-size: 9.5px; text-align: left; overflow-wrap: anywhere; }
+
+/* File rows: a colour per type, a compact chip, and zebra striping for reading. */
+.vms-row-main b { display: flex; align-items: center; gap: 6px; }
+.vms-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vms-row-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--vms-layer2); color: var(--vms-ink3); }
+.vms-row-main small { display: flex; align-items: center; gap: 5px; }
+.vms-row-chip { flex: none; padding: 0 5px; border-radius: 4px; font-size: 10px; line-height: 17px; background: var(--vms-layer2); color: var(--vms-ink3); border: 0.5px solid var(--vms-line); }
+.vms-row-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vms-row[data-kind="image"] .vms-row-icon { background: color-mix(in srgb, #4176e6 16%, transparent); color: #4176e6; }
+.vms-row[data-kind="video"] .vms-row-icon { background: color-mix(in srgb, #c28a2e 18%, transparent); color: #a8752a; }
+.vms-row[data-kind="audio"] .vms-row-icon { background: color-mix(in srgb, #2f9c7f 16%, transparent); color: #2f9c7f; }
+.vms-row[data-kind="document"] .vms-row-icon { background: color-mix(in srgb, #6f8fd8 16%, transparent); color: #5b7bc4; }
+.vms-row[data-kind="archive"] .vms-row-icon { background: color-mix(in srgb, #c99a5b 18%, transparent); color: #b0834a; }
+.vms-row[data-kind="code"] .vms-row-icon { background: color-mix(in srgb, #7fb99a 18%, transparent); color: #5f9c7d; }
+.vms-row[data-kind="image"] .vms-row-chip { color: #4176e6; border-color: color-mix(in srgb, #4176e6 28%, transparent); }
+.vms-row[data-kind="video"] .vms-row-chip { color: #a8752a; border-color: color-mix(in srgb, #c28a2e 30%, transparent); }
+.vms-row[data-kind="audio"] .vms-row-chip { color: #2f9c7f; border-color: color-mix(in srgb, #2f9c7f 28%, transparent); }
+.vms-row[data-kind="document"] .vms-row-chip { color: #5b7bc4; border-color: color-mix(in srgb, #6f8fd8 28%, transparent); }
+.vms-row[data-kind="archive"] .vms-row-chip { color: #b0834a; border-color: color-mix(in srgb, #c99a5b 30%, transparent); }
+.vms-row[data-kind="code"] .vms-row-chip { color: #5f9c7d; border-color: color-mix(in srgb, #7fb99a 30%, transparent); }
+.vms-rows .vms-row:nth-child(even) { background: color-mix(in srgb, var(--vms-layer2) 55%, transparent); }
+.vms-rows .vms-row:nth-child(even):hover { background: var(--vms-layer2); }
+.vms-row[data-selected] { border-left: 2px solid var(--vms-accent); }
+
+/* Toggle button shared by view, layout, detail and timeline controls.
+   It had no rule before, so these buttons rendered with browser defaults. */
+.vms-toggle-btn {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  height: 34px; padding: 0 11px; white-space: nowrap;
+  border: 0.5px solid var(--vms-line); border-radius: var(--vms-radius-control);
+  background: transparent; color: var(--vms-ink2); font-size: 12px;
+}
+.vms-toggle-btn:hover { background: var(--vms-layer2); color: var(--vms-ink); }
+.vms-toggle-btn.is-active {
+  background: var(--vms-accent-soft); border-color: color-mix(in srgb, var(--vms-accent) 40%, transparent);
+  color: var(--vms-accent);
+}
+.vms-toggle-btn svg { flex: none; }
+
+/* Timeline entries are divs with role=button so a drag gesture is delivered as
+   pointer events instead of button activation. Restore button affordances. */
+.vms-tl-tile, .vms-tl-row { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.vms-tl-tile.is-missing, .vms-tl-row.is-missing { cursor: default; }
+.vms-tl-tile:focus-visible, .vms-tl-row:focus-visible {
+  outline: 2px solid var(--vms-accent); outline-offset: 1px;
+}
+
+/* Drag ghost: a live copy of the pressed card or row follows the pointer, the
+   way the OS file manager lifts an item. Slightly transparent and lifted so it
+   reads as "held", and it never intercepts the pointer. */
+.vms-drag-clone {
+  position: fixed; z-index: 200; pointer-events: none;
+  transform: scale(0.96); transform-origin: center;
+  opacity: .88; border-radius: var(--vms-radius-md, 12px);
+  box-shadow: 0 18px 40px rgba(0,0,0,.34), 0 0 0 1.5px color-mix(in srgb, var(--vms-accent) 70%, transparent);
+  filter: saturate(1.04);
+  transition: opacity 120ms, box-shadow 120ms, transform 120ms;
+}
+.vms-drag-clone.is-targeting {
+  opacity: .95; transform: scale(1);
+  box-shadow: 0 22px 52px rgba(0,0,0,.4), 0 0 0 2px var(--vms-accent);
+}
+.vms-drag-clone-body { border-radius: inherit; overflow: hidden; background: var(--vms-layer); }
+.vms-drag-clone-body * { cursor: grabbing !important; }
+/* Inner media and chrome stay dimmed in the copy so it reads as an object, not a control. */
+.vms-drag-clone-body video, .vms-drag-clone-body img { pointer-events: none; }
+.vms-drag-clone .vms-drag-target {
+  position: absolute; left: 50%; bottom: -10px; transform: translateX(-50%);
+  padding: 2px 9px; border-radius: 999px; white-space: nowrap;
+  background: var(--vms-accent); color: #fff; font-size: 10px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.28);
+}
 `;
 
 // src/client/library.js
 var import_react10 = __toESM(require("react"), 1);
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/index.js
+// node_modules/yet-another-react-lightbox/dist/index.js
 var React = __toESM(require("react"), 1);
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/types.js
+// node_modules/yet-another-react-lightbox/dist/types.js
 var MODULE_CAROUSEL = "carousel";
 var MODULE_CONTROLLER = "controller";
 var MODULE_NAVIGATION = "navigation";
@@ -3649,7 +3645,7 @@ var IMAGE_FIT_CONTAIN = "contain";
 var IMAGE_FIT_COVER = "cover";
 var UNKNOWN_ACTION_TYPE = "Unknown action type";
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/index.js
+// node_modules/yet-another-react-lightbox/dist/index.js
 var import_react_dom = require("react-dom");
 var cssPrefix$3 = "yarl__";
 function clsx(...classes) {
@@ -5259,7 +5255,7 @@ function Lightbox({ carousel, animation, render, toolbar, controller, noScroll: 
   );
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/counter/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/counter/index.js
 var React2 = __toESM(require("react"), 1);
 var defaultCounterProps = {
   separator: "/",
@@ -5292,7 +5288,7 @@ function Counter({ augment, addChild }) {
   addChild(MODULE_CONTROLLER, createModule(PLUGIN_COUNTER, CounterComponent));
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/fullscreen/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/fullscreen/index.js
 var React3 = __toESM(require("react"), 1);
 var defaultFullscreenProps = {
   auto: false,
@@ -5418,7 +5414,7 @@ function Fullscreen({ augment, contains, addParent }) {
   addParent(contains(PLUGIN_THUMBNAILS) ? PLUGIN_THUMBNAILS : MODULE_CONTROLLER, createModule(PLUGIN_FULLSCREEN, FullscreenContextProvider));
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/inline/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/inline/index.js
 var React4 = __toESM(require("react"), 1);
 function InlineContainer({ inline: { className, style, ...rest } = {}, styles, children }) {
   return React4.createElement(LightboxRoot, { className: clsx(cssClass("relative"), className), style: { [cssVar("controller_overscroll_behavior")]: "contain auto", ...styles.root, ...style }, ...rest }, children);
@@ -5441,7 +5437,7 @@ function Inline({ augment, replace: replace2, remove }) {
   replace2(MODULE_PORTAL, createModule(PLUGIN_INLINE, InlineContainer));
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/thumbnails/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/thumbnails/index.js
 var React5 = __toESM(require("react"), 1);
 var defaultThumbnailsProps = {
   ref: null,
@@ -5683,7 +5679,7 @@ function Thumbnails({ augment, contains, append, addParent }) {
   }
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/video/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/video/index.js
 var React6 = __toESM(require("react"), 1);
 var defaultVideoProps = {
   controls: true,
@@ -5868,7 +5864,7 @@ function Video2({ augment }) {
   }));
 }
 
-// node_modules/.pnpm/yet-another-react-lightbox@_7709b726fbc39da4b5999b327b472e42/node_modules/yet-another-react-lightbox/dist/plugins/zoom/index.js
+// node_modules/yet-another-react-lightbox/dist/plugins/zoom/index.js
 var React7 = __toESM(require("react"), 1);
 var defaultZoomProps = {
   minZoom: 1,
@@ -6735,6 +6731,7 @@ function mentionToken(path) {
   return /\s/u.test(slashed) ? `@"${slashed}" ` : `@${slashed} `;
 }
 var PREFS_KEY = "dsh-vyra-media-studio.prefs.v2";
+var PREFS_VERSION = 2;
 var PREF_DEFAULTS = {
   // The panel opens on the tile grid with the current-session filter on; the
   // timeline is one click away through the view button.
@@ -6744,7 +6741,11 @@ var PREF_DEFAULTS = {
   detail: "compact",
   sort: "name",
   dir: "asc",
-  showHidden: false,
+  // Hidden files are shown by default: agents write into dot-directories
+  // (.tmp-*, .cache) far more often than a person browses them, so hiding them
+  // made the panel look empty. A user who turns the switch off keeps that
+  // choice — the stored `false` wins over this default.
+  showHidden: true,
   includeBuild: false,
   sessionOnly: true,
   // A fresh right Sidebar opens on the file manager instead of the guide page.
@@ -6766,7 +6767,12 @@ function readPrefs() {
       detail: merged.detail === "detailed" ? "detailed" : "compact",
       sort: ["name", "time", "size", "type"].includes(merged.sort) ? merged.sort : "name",
       dir: merged.dir === "desc" ? "desc" : "asc",
-      showHidden: merged.showHidden === true,
+      // `showHidden` flipped its default to true in 0.5.3: agents write into
+      // dot-directories constantly, so hiding them made the panel look empty.
+      // A value saved by this build carries `prefsVersion`, so a `false` with
+      // that marker is the user's own choice and wins; a `false` without it
+      // came from the old default and is migrated once.
+      showHidden: parsed.prefsVersion !== PREFS_VERSION ? PREF_DEFAULTS.showHidden : merged.showHidden !== false,
       includeBuild: merged.includeBuild === true,
       sessionOnly: merged.sessionOnly !== false,
       openFilesByDefault: merged.openFilesByDefault !== false
@@ -6777,7 +6783,7 @@ function readPrefs() {
 }
 function writePrefs(prefs) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs, prefsVersion: PREFS_VERSION }));
   } catch {
   }
 }
@@ -6917,7 +6923,7 @@ function kindIcon(kind, ext = "") {
 // src/client/preview.js
 var import_react4 = __toESM(require("react"), 1);
 
-// node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/index.mjs
+// node_modules/mdurl/index.mjs
 var mdurl_exports = {};
 __export(mdurl_exports, {
   decode: () => decode_default,
@@ -6926,7 +6932,7 @@ __export(mdurl_exports, {
   parse: () => parse_default
 });
 
-// node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/lib/decode.mjs
+// node_modules/mdurl/lib/decode.mjs
 var decodeCache = {};
 function getDecodeCache(exclude) {
   let cache = decodeCache[exclude];
@@ -7009,7 +7015,7 @@ decode.defaultChars = ";/?:@&=+$,#";
 decode.componentChars = "";
 var decode_default = decode;
 
-// node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/lib/encode.mjs
+// node_modules/mdurl/lib/encode.mjs
 var encodeCache = {};
 function getEncodeCache(exclude) {
   let cache = encodeCache[exclude];
@@ -7073,7 +7079,7 @@ encode.defaultChars = ";/?:@&=+$,-_.!~*'()#";
 encode.componentChars = "-_.!~*'()";
 var encode_default = encode;
 
-// node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/lib/format.mjs
+// node_modules/mdurl/lib/format.mjs
 function format(url) {
   let result = "";
   result += url.protocol || "";
@@ -7091,7 +7097,7 @@ function format(url) {
   return result;
 }
 
-// node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/lib/parse.mjs
+// node_modules/mdurl/lib/parse.mjs
 function Url() {
   this.protocol = null;
   this.slashes = null;
@@ -7273,7 +7279,7 @@ Url.prototype.parseHost = function(host) {
 };
 var parse_default = urlParse;
 
-// node_modules/.pnpm/uc.micro@3.0.0/node_modules/uc.micro/build/index.mjs
+// node_modules/uc.micro/build/index.mjs
 var build_exports = {};
 __export(build_exports, {
   Any: () => Any,
@@ -7290,7 +7296,7 @@ var P = /[!-#%-\*,-\/:;\?@\[-\]_\{\}\xA1\xA7\xAB\xB6\xB7\xBB\xBF\u037E\u0387\u05
 var S = /[\$\+<->\^`\|~\xA2-\xA6\xA8\xA9\xAC\xAE-\xB1\xB4\xB8\xD7\xF7\u02C2-\u02C5\u02D2-\u02DF\u02E5-\u02EB\u02ED\u02EF-\u02FF\u0375\u0384\u0385\u03F6\u0482\u058D-\u058F\u0606-\u0608\u060B\u060E\u060F\u06DE\u06E9\u06FD\u06FE\u07F6\u07FE\u07FF\u0888\u09F2\u09F3\u09FA\u09FB\u0AF1\u0B70\u0BF3-\u0BFA\u0C7F\u0D4F\u0D79\u0E3F\u0F01-\u0F03\u0F13\u0F15-\u0F17\u0F1A-\u0F1F\u0F34\u0F36\u0F38\u0FBE-\u0FC5\u0FC7-\u0FCC\u0FCE\u0FCF\u0FD5-\u0FD8\u109E\u109F\u1390-\u1399\u166D\u17DB\u1940\u19DE-\u19FF\u1B61-\u1B6A\u1B74-\u1B7C\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED-\u1FEF\u1FFD\u1FFE\u2044\u2052\u207A-\u207C\u208A-\u208C\u20A0-\u20C1\u2100\u2101\u2103-\u2106\u2108\u2109\u2114\u2116-\u2118\u211E-\u2123\u2125\u2127\u2129\u212E\u213A\u213B\u2140-\u2144\u214A-\u214D\u214F\u218A\u218B\u2190-\u2307\u230C-\u2328\u232B-\u2429\u2440-\u244A\u249C-\u24E9\u2500-\u2767\u2794-\u27C4\u27C7-\u27E5\u27F0-\u2982\u2999-\u29D7\u29DC-\u29FB\u29FE-\u2B73\u2B76-\u2BFF\u2CE5-\u2CEA\u2E50\u2E51\u2E80-\u2E99\u2E9B-\u2EF3\u2F00-\u2FD5\u2FF0-\u2FFF\u3004\u3012\u3013\u3020\u3036\u3037\u303E\u303F\u309B\u309C\u3190\u3191\u3196-\u319F\u31C0-\u31E5\u31EF\u3200-\u321E\u322A-\u3247\u3250\u3260-\u327F\u328A-\u32B0\u32C0-\u33FF\u4DC0-\u4DFF\uA490-\uA4C6\uA700-\uA716\uA720\uA721\uA789\uA78A\uA828-\uA82B\uA836-\uA839\uAA77-\uAA79\uAB5B\uAB6A\uAB6B\uFB29\uFBB2-\uFBD2\uFD40-\uFD4F\uFD90\uFD91\uFDC8-\uFDCF\uFDFC-\uFDFF\uFE62\uFE64-\uFE66\uFE69\uFF04\uFF0B\uFF1C-\uFF1E\uFF3E\uFF40\uFF5C\uFF5E\uFFE0-\uFFE6\uFFE8-\uFFEE\uFFFC\uFFFD]|\uD800[\uDD37-\uDD3F\uDD79-\uDD89\uDD8C-\uDD8E\uDD90-\uDD9C\uDDA0\uDDD0-\uDDFC]|\uD802[\uDC77\uDC78\uDEC8]|\uD803[\uDD8E\uDD8F\uDED1-\uDED8]|\uD805\uDF3F|\uD807[\uDFD5-\uDFF1]|\uD81A[\uDF3C-\uDF3F\uDF45]|\uD82F\uDC9C|\uD833[\uDC00-\uDCEF\uDCFA-\uDCFC\uDD00-\uDEB3\uDEBA-\uDED0\uDEE0-\uDEF0\uDF50-\uDFC3]|\uD834[\uDC00-\uDCF5\uDD00-\uDD26\uDD29-\uDD64\uDD6A-\uDD6C\uDD83\uDD84\uDD8C-\uDDA9\uDDAE-\uDDEA\uDE00-\uDE41\uDE45\uDF00-\uDF56]|\uD835[\uDEC1\uDEDB\uDEFB\uDF15\uDF35\uDF4F\uDF6F\uDF89\uDFA9\uDFC3]|\uD836[\uDC00-\uDDFF\uDE37-\uDE3A\uDE6D-\uDE74\uDE76-\uDE83\uDE85\uDE86]|\uD838[\uDD4F\uDEFF]|\uD83B[\uDCAC\uDCB0\uDD2E\uDEF0\uDEF1]|\uD83C[\uDC00-\uDC2B\uDC30-\uDC93\uDCA0-\uDCAE\uDCB1-\uDCBF\uDCC1-\uDCCF\uDCD1-\uDCF5\uDD0D-\uDDAD\uDDE6-\uDE02\uDE10-\uDE3B\uDE40-\uDE48\uDE50\uDE51\uDE60-\uDE65\uDF00-\uDFFF]|\uD83D[\uDC00-\uDED8\uDEDC-\uDEEC\uDEF0-\uDEFC\uDF00-\uDFD9\uDFE0-\uDFEB\uDFF0]|\uD83E[\uDC00-\uDC0B\uDC10-\uDC47\uDC50-\uDC59\uDC60-\uDC87\uDC90-\uDCAD\uDCB0-\uDCBB\uDCC0\uDCC1\uDCD0-\uDCD8\uDD00-\uDE57\uDE60-\uDE6D\uDE70-\uDE7C\uDE80-\uDE8A\uDE8E-\uDEC6\uDEC8\uDECD-\uDEDC\uDEDF-\uDEEA\uDEEF-\uDEF8\uDF00-\uDF92\uDF94-\uDFEF\uDFFA]/;
 var Z = /[ \xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/;
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/decode-codepoint.js
+// node_modules/entities/dist/decode-codepoint.js
 var c1 = [
   8364,
   0,
@@ -7341,7 +7347,7 @@ function codePointToString(codePoint) {
   return codePoint - 1 >>> 0 < 127 || codePoint - 160 >>> 0 < 55136 ? String.fromCharCode(codePoint) : String.fromCodePoint(replaceCodePoint(codePoint));
 }
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/internal/decode-shared.js
+// node_modules/entities/dist/internal/decode-shared.js
 var BASE91_INVERSE = /* @__PURE__ */ (() => {
   const table2 = new Uint8Array(127);
   let code2 = 0;
@@ -7446,10 +7452,10 @@ function decodeTrieDict(input, resultLength, atomCount, dict1AtomCount, ngramCou
   return out;
 }
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/generated/decode-data-html.js
+// node_modules/entities/dist/generated/decode-data-html.js
 var htmlDecodeTree = /* @__PURE__ */ decodeTrieDict("!}.&u%}'&}*'~!6*)%&,~!J~!J~%L~y<~!R,~~%Lu~~#GD~~#|)1#%}^%}2%+#.##%##%}&%##%'#%##&%#%#'%#&#%#&#'#%%#&#%##%#)%''%&%#%#'%#%%#%%}%%%#%#&(23#%%#&-%0%('1#(##%#'##+%'*.:1}#%#6-+(%'%%#%%%}#L'2351&('%}&/N'(0(/*-%(%%}#'+&T%7.2}#&%&#%#36/5##%&%%#&#%%#))2%%##%&&'0~!#*+&'%1~!%).'3q?&%'1~!.##%6(~!+%%%(Gw'rT~!E#<nA%#jZ~!H%(~!42##~!*31&~!G%U~#)5~#`3~!J~!Z~%]~%Y~%C~!q~!u~#kz~%#~!6'~!D~!U~!?~#T~!c%~!G#'~%7|~!G~!J~!G&~#pb~(Df}#%}*&}#%##%##%##&#-}&'#'&%#.++}%mI,#,@&(}*%}*'%&##&#%##%}&0}#.},U},%}+%}&%}#%##&}B%(}(%}+%)})%##%#&}&%##%&}<%}>%#%&}*%}(%}9%}/%})%}*%}*%}?&}&%}3%}&*#%})%#%#)}#&#-#+*%E%%'%'#%}#*V##&##I}#&&##%&%#&&Qf%%))w/0+&%#(#.%-''''++++7}>%4'',##1,#%#&%##&#'##&#*#9)%&%}#*}%,#+P(%A&%#'&##wSD',9E00#y#@}(+}&%&>~!#~!X}#*}(&&}(&}(,%}%&#+&}#&}I%#%}%)#(},'%#*}4%%#%}(''}#/##(##),%-##%%)#&}(.}&%#&}%%}*&#%},&&}&%}#%*'#%})%}D&}&%}-&}6&#&}-,%}#%})-(~+`~,=?~I9'9%~!,#%})%})%}@%}?%}(~!?~#<~#pP~#BG~#=1#%K+~#?#~%;)~#A~#mF1~#A'~'X%'~#lR~#N~'N~#r~#m#-~#i'?%#'%~#B%##%,%#~#_%#0%~#]732~,w~2+#:&#%&'0%&>%}#>##F+)#%&&#(+_}4&}-%}(&}@&}O7Fdf0@+/v4}&WU##&/0#&'('B#%}.%}'+#%}#%%&#&%#%##+#&#)#6#'#.},%}c%},%#%##%&#&%#&~#>'*-.%##%##%}#%%}%'~#)D1}#%*&~#_%%'(~#S2%'.}#~#=##*'*-%}&'%'##&&~'E%.#&~#M4}%%##&'%#~#O1##%&#'+~#<B%##%%'%+~#;#@%}#&%#&&%#(~#H1}'%'##&&~#?A}&'~#D#%32}'&&&&~#[}'(#%}'~#;C})&}%%#%~#=&%,3}%'(#%%~#^'#&&)#%'~#Y%-~#d-%'~#^%%&#&&&}#~#b~2t*&'~&(~&@~0%~e~3}%*''0})&}+~!9##-}#%-hD*)1fC#%/&/fB#40~!+#)*4~!+~!K'&:~!/*7~!.#~!H~!L':~%x&~!H#~!*~%1~!I#~!+A~#p'~!F~~#-#~,,(~.Z~!V~%;'B'mq-W~!N~%I%#&&#&}#%},%%}'%}+X#%}#&}(%}'%}<%}#%}%%'}'%}:~![)9@~%>~#UA%-%##&~!C%~!-.9:~!1~!-^2/:a~!y,D*J#-5)/4~%23,~#G~!L1~!0X3`~!2+~!!0-~&E~!W~!o,>Y&]~%cZx_&~#O*9#A#'#+I'%#)~!0B*-5A+-((F&*M#)(-7-5+'-3a5Vi~!Y~!?+[)%3),ERHm~!+:D,VG.+)?fB%%*(%)'(#&80%1'8`K8?`+'Z#&O&'H5#*9)A%%5&3))0%39+.*7#()&&*=4@**L)<'_&*+..;(#*+)./&0#3)%')-8(4ixD(&.}%,('aI:,)%,k2231T)I'#/-W7,/'Q#.'Y24+h')37</31&83##&0#),H(?'&?/1##%#&&#%''-%&&&#(&''&#.-'%#%%(,')*'&#&#'##%(%(#%('#&##%%%%('%#%#%%#%#&%##h>w+v<ayvyvcg.uuhKr}g/v|g>u9i[~>g5uI~=RvdwEg;v/g;uk!!TTSx]@RT!U!#!@VBRUU!'UTe-d0c`e&gSdicedFcrdTaqb.kYcAohdYd@a3e+d}dMdtd.aJ#bqcK`dle/e.e'dwdPdodddjbEb}ogd^ofdpduc6j?l%d{drdqc)d7bacOdQ%T#Y)X.sR[yH>6Vyv3[xwLu>vo'!*.[yBacahoj>6Rew3[xqdZa#!a&#^(X-[yG>6Vyu3[xvg3sEr|g.u/Ri9db0T#^(Xa)!-[y;>6Vylg4wKs{JwNZt3@3r=c4Z([xlg;wKt!cpq's@v7A'*a(a+!-a#[y<3Dt?3Dt'>6Vym3[xmg9rxsNJwLZt4~?r?db1T#`-!(Xa,!0[yS>6Vz%NuQs.g4wKtnJwNZtS@3r>c4Z([y%g;wKtrdga8!a(!#&T*Y-Xa#!a0<or[yc3Dtq>6Vz43[y3JwNZtf@3s!Ju}!%Dti:pm3c_%X#tjB5pkd6q!r]u?voC'*-a.a2!0a&a+[yI3DtI3Ds~3DtH>6Vyw3[xx;:s#~<5pKJwNZtE@3r~d`a)!a2T#a.(!+U.X1[yT3Dt`3Dtv>6Vz&3[y&g9rxwzcxstPu.<rAJwLZtT~?r@dZa%!a.&^*Za(/Reu[ya>6Vz23[y1g3sEr}wkg{NuQRg{ci(U#5@b`~,cg#U(2WnH5wugcRh7dX#T(Y,a'Ta!!a,[yZ<]mj>6Vz,3[y+Pv#5ReZKu+=,%!H}7ABwkaS?Rh:BcW(X#<]mrj:ubv/ARekdg%!(!a.*Ta(Y.X1!#sP>Rl*Dt6[y>>6Vyo3Wf*jOvuumvuRgRJuq*!:9<B@bX~3jVv&v@s@5Re[d/rQt{uAvo&a&a*)a2!,0Wf!3Dt0=Bs'>6Re}3[xy~<5s%JwJZt1~Gs)c;&!#2sJkNuXvzq7rxu,Re8dka4!a8(aEZ+a@Y.X1Xa)[yd=Bs(3DtP>6Vz53[y4cX#X&Re:avRe9~<5s&JwJZtQ~Gs*i^rzvdRg+Jv{%!2sbB@bX}kdga,!Za?&^*T1/!a'Dt+[y6>6Vyf3Wf%g/u;s4hGu6?Rh-JvZ,!c%#&RoX54Rivj7uyvf8RgTKvZB%*!2sGh<vu5Rgq<=C::9bb~#dZ#T&Ta6Y.X*Dt>[y93Wf)coZ(T,6VyifluvRgC@95@B@bX~/hFu34cC#T,k/unq8w8Q5RkUklwQuzunq8w8Q5Rk8d/rJu?v8w9)-&!a0a;a&aIWejg3sEr/h1s<DtDJvyZqY5aws3Jvy!&Wei~Hr1:au5@Bag>23E~5c:Z&bX};kKv?w&unuVu5Rjc;>bs)#~@:Rh.=ay<a]C;b`}Vd6s/t{uAvoaxa()!a,a7%-a#a2Dt,[yF2Wo[>6Vyt3[xuNuPRi&NuPwpi#RoWh?vf8Ri%Jv]!%Ri:KvxD!.'2WeAjZu`q9rxu,Re7woeAg-unLq(qA_/*2Wg_g3u5q^9:4E}/jTrxrzv=Wkkd~0UX#^^Xa-a1a5T&a=U1a'*aEa]!a*aPaA-adok[y54Rn>;:p3~Dp5g9rpsFNvZqjg3uJp4~<5p0Pw;5qlJwNZt*@3p1Pw:5p/Ou!5p2JvG'!6Vye=<qnJvh_[xhg3v,Rh3kOwOw-sDuev/Re^dha[a%!%!a+#Ta7)-5TaCaO!aka!a)sf[yb2>Rl!9ARiq5E}Qg=ucRkBE|oJrJ_@Wk~@Wk{JrJ_@Wk|@WkyJrJ_@Wk}@WkzJvO_[y2g-vMRmiKuYC!)&>Ri;>Ri<@3RkNc](X#@9Rk=g5vuRmhKvDB!+'=]meg3u4Rmgd)#Y'Vz3CARmfd`a+!%T'!+#Ta1Ta6TaM-sTDt9[yA9sYd'%Y#s[[xpj:ueunaXRgEjRq,v-vuqdd2'`#6Rev<32@5>:2<E}5xIo9a*X#Y(;5RePJvD_g>vyRgNj8w)v8<wggs:RgXiZt|vjx,hSq3ah!-(~@:Ro/Ou!5RhWj^v(pyw8unRhUdx-UY#^Ua.a3a70!)%UX1TaDa)'omRiRRhE[y:3Dsz=Br,>6Vyj3[xkg6ruwjcqsrPw;5r*Ku]D'Zt-@3r(~?r.i[vwv]dU1a--U#`a4(g/vsRhPOu!5RhLj:rmu9Wo!~@:wdh@g/vsRiTjXuvvNr}:RhBj^v(pyw8unRn]dz1UYa'a+^Y(!aETZalaRY.Ta?a4[yDJw1!#qLsW>6Vyrfzq-pLflpwRe|Js>%!Dt@3Dt&Jvy_[xs~HrnjMuwpsw'RecKu+D#'!t<~Grl~?rjg5u-x,gwp{ah!-(~@:Rg~Ou!5Rh'jXuvvNr}:Rh#cW#X/c;&!#2sLi[v7u7RgpJv)(!iLrxu,Re6j7v@s@5Se[e7d`aW!Za(a`T.a#!a3!&aDa-!9)Dt_=6s+3[x~~DR|h~DS6avhGun5RkZj3w)v-]mkKunB!&*]kb97R|i<ARk<c:Z(6Vy}Juh'!wziMRoS:F|vkLuauJv5vtvQRh1d='T+Y#VyO~DR|jcF#T'7R|g97R|kJv3'!ay<Rj,Jvh&!:ReXcsa6*a+#a#_aIRf9aLRf?c,Z&Rf5Rf7c.Z&Rf;Rf>cQ#%T'p-Rf8Rf=ct#%'(*!,p,Rf4p+Rf6Rf:Rf<d~'Ua%U*^UYa(!a,-!#a4YaTalaEX0a8a<Weo3Dt/3Dsx=Br93Wen~Dr;~<5p<JwNZt2@3p=Pw:5p;Ou!5r3c7&!#:p>3Ds}KvGB)_6Vyk2sM=<r7x'eovA(!hFu1ARf}cV#X&@r5j6rvwQa^Rf3c=Za'wkghJv__g;unRggA53B9=b^}%j6uduo5Jq;!(hIv%2Re`Ou4ARe_e%a#^^^Xa&!a*a2!&a6YaP!*ad!#a:aE/5Rn?[y@>6Vyp;:pE~DrY~<5pBJwNZt8@3pCh=rt3rWPw:5pAJup_[xoNuPpF9c!#'45pD5ARn)d8#X'X*3@rU72s]h>v<<sSjJpqvewOJq/(!hNw'5ReBk0s2u3w/w'5ReE5@Jq.!a+JQ!&WeU23d(#Y&RjG5]jBk!u7w&u0udARjEe#+^^^Ub#!a2/a`Z(agT1!a-a;|@TaG!aS[yV=Re~fow'RguNuPRe?bz#'>RoUWeL>:Cbb|?JwPZtVg6ruRmzJvD'!6Vz(g/vmRh~Jvy_[y(g9voRgyx*cy(#2>Ri2B9b]~9kIw9u7rluJu3Rg]dI#a%UY'@=p%CAx.gQZ&RhwwygtRm{x5g_Z'+ABqR9Woa=Bp&dV#^*Xa'!&@o{g4v]Rk;Jv{!%Rk[wkkiA5RkiwwfUB=x,fUuqC&*!>RfTg8v0RfV~ARfSd;rJsAuAv9wR'ae+/aO!a@aza/a#[yQ@Wg!2Wemg3sEr0JvB_g>uvReWg2v+Re=KupB_+[y!2AbY~-~Hr2AJwD!(h<~El>h<~El?Kun@+_:9b`}Kg-v/Ri3g;vtwyk_9]k_d=&T#*U.6qh@Ab`|K9:H|CJv[!&3Dtex'fDwC%!Rf[9WlMd[(^X,!a%Z06Vz!@WgBg=v~Rgvg,QRe@awd,#Y+jTv|Q~EfWj]uNr|~FRfXdy#Y&^Ua%!aO.!(a)Ua;=!a@aKap!a-,a!Ta]a[rSa]p?[y82sK=Bq~;:p:~<5p8Pw:5p7d'#Y'Wf(;RnRi[u4w&RgJJvG'!6Vyh=<r#ijuuv/sIKuYD'ZtG@3p9~Gr&d2#`(g<vtRgFj`u5w&rqpxRf2CJuY!+:wfnTOu!5Rg}jNs1ucv&RfwJvA!&3@q|BDcC#T,k/unq8w8Q5RkTklwQuzunq8w8Q5Rk9dga#!a'!a=#a0!:+Tb*b@aO.a4!aba8aFJv^}?!VyR~Dr<g;u%Rn.~<5p[x'e`wNZtR@3p]Pw:5pZhNvjBp.woe_g5u-r4JwF!%DtO3:ooc7&!#:p^3DtpLuGw(!+%)Dtk6Vz#2sd=<r8d'#Y([y#<x3gJt`w@!)%}MRiowzikRij=]ilxAf3,U(#B2Rf#g0v-Rm[ck{`U#]giKv3>)!&6Ri154s,KuGB_%@r68r:dJ|t`#X(9<E|u2@H|rx3gJu?w'!+'1Nu7Reg4=H~+9<wxgY95Rm]xLggZ-`(X}U2:Ri4h<uOawRmsJv__5@bb{jbV~3dka#a'a]!,#a+U=a>b6a3b%!/aKa/)!arwve^VyJ;:pR~DpTg3uJpS~<5pOPw;5qmPw:5pNOu!5pQJvG'!6Vyx=<qoJvA!{~Jup!%@qk7Rn/KvyD!}''[xz;>wkh'?Rh,x8gyt`w5D!&),(SgyccRgztJ@3pPB5p#d'(Y#<]mmifubw&RgoJvE&!82s^JvF&!8Rf,ADb]~;x=h'rNu]vK!,%'*0RnORh)4Rh*AqQg-vaRnNg;wHwkh'ba~4cE#Ta*x3gctyw@'!+%RnFRnD<4Rn@hFvK5RnCxWg[#`&a0Ua()`1Rm75Rg[c]%X#qi8Rg^NvdRj>BwzgZauwji7Rm6A4wgg]d1#&(*,.0a#Rm;Rm<Rm=Rm>Rm?Rm@RmARmBe%#^^^Xaea?aC/b+(,!a+a#!a/!>a&Ta<aKbD!2wphBRnk[yPw}hE|.=Br-3Dtm>6Vy~g6urRf.x,hPrNav!%'RnqRo%Ro#Nu;q[Pw;5r+JwNZtM@3r)d'#Y'Weh;xChL#`&RnmRnoKu}>%(!Rne~Bs-;2wjcussJv+'!aYSO}6@B<5?ba~8LrNvj!.%*ROwungw~ng~:9;Ri^>wtnig;wHRnixDh@|(UZ.x1h@|)!#:2<H|*xHn]#-UX'3Ro)z=iT}6ARns=Bwsn_wpnaRncw]aR(#UXa&Ua*a/=]iPd'#Y&Ro'WnXf{QRm2hNvj]nZd`'T~&1`{|`#9b]{}c:'!#Wl{>@=be}]?cl{{U#:5Abb}Jds#^YaF!a*b4a#a3aPa>&Tb!bH!*a_!Eau?/a&RjY<]gj>6Vz*;:pe~DrZg,QRj1JwNZtX@wihspcJvZ&!VyX9WmOJu|!|N2WmHJvh&!]ht~Bpbcn&T(!#RmQ<s7Nu;padH#X'`+WmJ@>RmKCARhnKup=!)&Wf+:RhqNuPpf9c!#'45pd5AwghpARn(Ls@w!%,)!RmP@Wfe<E|IJva!&WmNg8vsRmLd`*.`#Y'Xa!axRn*]hrA8Rhug5s@rXg8u!RmMd8#X'X*3@rV72smdI*#UY&RmICARho~GsgxVgd)Ta'U-Y&Xa!T#RnEWnA@Wffg1uDRi0hFvK5RnBxGnG&#`%owp)@wsf+bX}Ze-*1!a*^^^Ua|!#a.aq&Ya2!a>.a6!a:aO`aJDtL[y`@Wg#>6Vz12@wzoYRoZNuPRi!NuPRhzg=ucRi,@=b`{Yg=ucRi-ACJvB!&Sh[ebSh]ebi`wUuFRm4Jw2_[y0JvB!.<Ju(!&SoG}6Shd}6<Ju(!&SoH}6She}6Kur@._g5vHRieJvx!{L2G{Kx6gd'T#?Rh82Wi5cZ#X(g1w)Rm5dW-Y(Ta#!a)!#aYa=wnfE=su2>>bU{0j9udv:<svj8uQv-7RgHdE%#^'sq9sp=>Bb_{TJv`!&g/r|snj6v(us5d,#Y(56H}[978H}]Jw5!&g1rushJvB!+j;v{u5?zDhd}6}bj;v{u5?zDhe}6}ce*#`(^^^a[aea!=!a6a*aoXb1a.!aAbL!b>,b'aL!aV@Wf|2Wlg3[y/JwNZt^@3piPw:5pgJunZou3@rsJva&!Vy_g<v~Rm#JvG'!6Vz0=<r{Ju{%!:pj@WfsiXuJu3Rm:JvZ&!WfA~Bph@c4Z&Dtwax5rubx(#:awRk1@d,#Y&RfjRfid1#,Y(@Wfp2Wlrg5s@ryKu[@!,'=]ig9wlk?Rk>g5u-rqJvy'!@9RkQcH(T#=>Ri~@<wkj(Wj(KuZB*!&<7rw@9RkRcH(T#=>Ri}@<wkj)Wj)dg(Ta2Xa9X#`-!a*CARhg@@=I}d9x;c~#X%so=<sj>2@@=aybb}XjWv0Q~EfEj3vLv;<d,#Y(56H}`978H}_dgaPaFa'a/!#a3Y0a_a;a|!1(a7-[yE3[xt;:pJNvZrrg3uJrvJwNZt=@3pIh=rt3rxPw:5pGOu!5rpJvG'!6Vys=<rz@c4Z&Dt(ax5rtJvZ!&~BpH@wsfNg-vaRlNci*U#=<wei<F}a5@Jq.!a*JQ!%@qZ23d(#Y&RjH5]jCk!u7w&u0udARjFd/prq=tyvpaEa(a:.!a1aZ(@@=I}:9wpd%=<sX55w_h}@@=I{t=ay<aU@@=I}T=ay<2@@=I})?C9:9au@9Cb]}DP~=x-fAZ(2Wl1=ay<aU@@=I}>5@d##Y+jTv|vV~EfFj]uNpn~FRfGdgaK!Z2&!a8a-Tb({E!acTbM*!a(DtY[yYd'%Y#sl[y*hHvh>Re5x2c{Z}.j4uCvcawRiMd+#X+_x&d!},<5RkX;2Hzw@x,gavfB-!{CcF&T#Roe;RodwWbBg5urRgaKvHC*_6Vz+<4opieuew&Rmq@d]&Y)X,T#X0Rh}<BqP=4qS9:ReMg/ujReNJw0!/<Jui%!bd{kawwnemRelAxUa?a3#*.&UX(Ya+a/RhvRnQ<o}9Wmtd-#Y&RgSRmw9;Rmxay=Rmyg-vaRmuxEhSrNu,v-voC!%(aR.a(a7+1Ro1>Ro5CE{A9b]{@;5x#eO{:g;urRi+KrNA!%(Ro3>Ro79;Ri_Ku@>{;&!x%gX|{KunA_+g5QRj/g3u5Rj#g>uERj%wio/xRhS&!,!#^1U}wba{8>>@=be}qC@:D5ba{7Ku+A&!}x?ba}t>>@=be}se(aA^^^Uat!b0#{pa+awUazbGa#aLb9bgaWac'a5TbS=Br!d1#`%scp_Jvl!#rT>Re0JvX&!VyN=H{Fcm#U&:pY=ReaJv2&!]h0=]nUJvG'!6Vy|=<r%JrM_=]h2@Wlud'#)U'Wf'b]{i=]h/Jvh!&~BpWg=v]RnMx+ny#'Nu;pVwjnu=]nwxJnx,T#`&Reqwjnt=]nvieu9vrRjLLuYwP(#+!th@wih5pX~Gr'g5v/Rh4KunA'!-CARnP@wwiN:Rm_9x'cvw>!|l=<saKvAA!0&3@q}>w^e1bp#&Re2Re3BDx7gH#T|f5H|eKuZ>!%(:qNAH{]Jv6!+3B2B9=b^{X<5<B92:E{ZLvhwA(a;a%!igQuyRmad+#Y}m@3Rh5d8#X'X*:AqUAHzmaxwbh<aXRnVcF}RT#Nw&cj#U(BWnug/vsRntdka)(a3+.Zb7aYYan1!bVa@Xa}[y^@b[{G=H{+hFu73Rj&Pv#5ReQcK%T#sig1v{Rj'Ku+D#'!t]~Grm~?rkKuMB!01d5#`'Vy.ta3Dtu~Hroc8#'{^45s85AwZbP&!#Rn!wghxWn#KvEA!)&2RlA2RlBx:h|#(T,=]j09Wobz>x]z/@awRoTd+#Y(az]hFhCrm4d,#Y+jTv|Q~EfMj]uNr|~FRfOdCa!Xa9_X#@<plJvf!%b`{(9;Rgwc;.!#2x7cw#T|UDb]|T5Ju={(!=@E{&Jv)&!Ab`{'awJvf!~*>>@=be{#KuY>!+&4Ezyi[ugv&RjIdea+T)#UXa&T-T&a!Rh9auRmW=]kLg5vuRn+g3u4Rn-Ow6ARn,hHus5xNk?#UX(U~)/g8v0RkD~AwkkF?Ri.OuNBwkkA?Ri/d|a2`a*^UYa.!aBTZaTa'Xa;!(!2!-a#b2[yC>6Vyq3[xr2Wi?g1rusVh%s?DtF~<5rbJs;%!DtBfswKtCj[uvuSsEu3RgVx3o:u+wN'*Zt;@3rd~Grh~?rfg8w)Lq)qE&-a%!>bI|`jWv0vV~EfCjTv|vV~Ef@j]uNpn~FRfBcK#T']gWNu7x,k7q4ai(0!hHv8<RhmkMu9vrsBuev/RhlCJvB!,g<v{wchh~@:Rhji[vrv{wchi~@:RhkdS&a5UY#Ta!RgPwwiI5BwciI~@:Rh`x'iJvj'!5]iJPu8Bwch]~@:Rhach)U#h3rp]gLh@t|Ax,hTq3ah!-(~@:Ro0Ou!5RhXj^v(pyw8unRhVd|)`,^UYas!a?/a2Z'a^Ta{Tb7Ta(a#!a,Wf&9sZ3DtAadamov=Bqt3[xig8vsRm~>waiL2b`{QJv*_Ouv2qgj<v]v2BqfdR'X*X#Y-@3qr~Gqv~?p6hHv-]glPup5Lq+q?_%*b_{qF{n9b^{rOu4ARhpKvCD!+&~Bqp:5Dbb}nwoiKl&unuTuBv]v+ueunaXRf0=Jvh!0nKufu8v1w&w7q%w&uHrz:Rgnj5w,uxDJq/(!hNw'5ReCk0s2u3w/w'5ReFd>Za&!*UaA=<wkgsRnSJv^!%Refifw3vyRgOKu_B'!,<]gkiiu:w&Rh<=C@a^<B57@2F{[<B5@aW:=3away9A5aW=<B=C@a^<B57@2F{Ie-#`(^^^bCara.b8aza6!/bZ,!adTbnTbOb+aFaS!aAT9@Wf~2Wli3Dtl2@d,#Y&RfnRfmJwJZtN~GqyJva&!VyMg<v~Rm%iXuJu3Rm9Jv[_=]ih9wlkDRkCd1#`(@Wg>2Wls3cH#T(@<Rj*=>Ri|b~'#23s9h<~El.d'#Y&Dtxi^rzvdRl#d*#U%(o|B2s`hJwSaxRmDKv4B&!1:Rmdd5#`'Vx}to~Hq{x'f1v3(!BA5ba|bJv_&!Wfug1v]ReIdO+U/Y#&G}-8wze=Rh{g1v]ReHg/uQRf/by#)ibQwERl/cH#T(@<Rj+=>Ri{cNu+vlax-!(#a0qa9<Rii2;;bU{H;x<i=&X#Rk`<4wwi=C9H~8xAI(Y#<azRi@45wXI<B9;5bb~7dL(X#Xa(+!aL6Vy{g5QqOau:5au2@ay547EzbxOcU(UX-T#Ta#:Cbb|A?wjh/b_|SOw6ARgtihr}u7Rhy<d1#T)X1@@=I|~=ay<2@@=aybb}Sj3vLv;<d,#Y(56H}A978H}@dGpvs@uAu`vcw9*!aFa+ai%(b!aXa8.a?a[ozWey=sU2@G}Nch&U#Rf_WexKu+D#'!t:~Gr`~?r^j]uNr|~FRg*j^psurwJt|RmcKv)@&!)7Rkv~Br[@wxfO:Rl3co#U'6Rezj_q#vIuavjRltwzeyh@vr5JqD0!>aY?C9:9au@9Cb]}9cl#U*5;5<H||jbuus1ucv&Rfvg1v~d/pppzqFr^a--a~!aMat1(hFv;Wiz@@=Izoj5uuv-7Rix~Cw`fk2WlVcZ#X,k)u3vWs@u2]ktg;wEx'fBq(_2Wg/jTv|vV~EfoJv]!15x'hzqG!(P~EfU~CRl_j6v(us5x4i-#T(2WmZ?C2F|d>Kq<aj1!*jTqIsBv=Wl`~Cw`fi2WlWj`v0u*~>RlR=c>Z,k#u3vWs@u2]kr<c1Z+jTqIsBv=Wla~Cw`fm2WlXdmb3!a{(arZa`bkTa%TbQTa-a9+c'!aM!/[yL=Bqug.w'RifhFvyDRj.g>vgwyk^9]k^Jv3_@WfbAARkhJw2_[x|JvB_wkoIRoKwkoJRoLd'(Y#<]gm=<9<H|yd'%_X#skDtb3awwqkgNulRkgdB#^',9:p'hJwSaxRmEBwVb8@4=H|qLu+w50&!)@3qs~?pU>Awwn;;Rn=c:Z'ARn<=<qwKvC@!/&~BqqJv6!&]eVb^z^xRge'/a%+^`#Sge}6<4Rn3=]n0Pw2>Rn8Jw0!&>Rn:>Rn6cY#a7+!a&=<wkaNw~h3z_c5Z{=wjh#=]nLKv^D!&)Vyz=bW|swYb<WetcG#T(2wxa@qVx@gD#Y&b^|V5JwG&!5bb|pg/w&RgD@x=kHs=uAvn!a%%/'+RmSRh694Ro`g-vaRmRhHv-]mlxCcS#`&ba~.5cD#Ta)P~=d,#Y(56H{>978H{Dd_#{2^Y%_+qbbb{6g3sERhsbU{?dfa.,`a(Xa<!aiX#(55RiG54RiHcI#T'WiU3RiVNvdwtfcRlKNvdd,#Y&RlHRlExQgf.1*^T'X#Sgf}6Wn4=]hfPrk>Rn7Jw0!&>Rn5>Rn9Lunw?&a2!,5<oq@@wqfdRlJj5Q~=d,#Y(~ARfcOuN]fdDKw;ay(}i!547E}j?cI#T(@5bV}iCbV}hdv(^^Tb?a40,b##Tbo!a*bR!a<b|a/!aKai!aU[yK=]o^g:v>ReGJwPZtK<7Rh+h<~El,Pv#5ReR@awwxjCg,ulRjDJv6&!]j!z?aQeeg>w=Sh<eeJw;!&axEzOg,Qosc!#*:wkeJ]eJ>x'h-u(!%Ro.w~h.zPdNZ(X,Ya![x{;9ReY;wkgxRiF:x?ap#Y&RmUg<s2Rkod]+UY0TZ'!a&A9sw<=bczLNvuw{gqzNhJwSaxRmCKuLay!#&s_Rf-55b^{uJvZa!!c%#(55Ri654wmiu5RiuawLu,vp!+}^%b_}Y9;wkgxba}o>A9:=b^}zKuh=a''!3awRk3c*'!#aHRk6c+Z&Rk5Rk4Jv)&!awRjSawd9*`#0?C2@EzMj8u<uJ5RmbjQrquJu3x,k>uq@_+=ayb^|W~ARkEOuN]k@7dhzV^X/X&a-#zRzSb`zXcJzTT#2WkVKvDBzW!%FzY9;5bbzWjQrquJu3Jw3%!b`zU=ayb^zQd:#X(T-a!6Vyywxh}=b]{Jg=u1RiAdGp~qHtzv!w(wA+a+a;<!aJaYai'anasb(=azRmV:Cbb{MLq2vb!%')RjuRjrRjtRjqx3jnqCw3!%')Rk(Rk+Rk&Rk)Lq2vb!%')Rj{RjxRjzRjwLq2vb!%')RjsRjpRjfRjex3jcqCw3!%')Rk'Rk*RjkRjl9<CbbzfOu4ARhxLq2vb!%')RjyRjvRjhRjgx=joq*uKvb!%')+-Rk.Rk%Rj~Rk-Rk#Rj}x=jdq*uKvb!%')+-Rk,Rk!Rj|RjmRjjRjidAq&qKs@uAv8Aa.'*-a@a&0!aM@a5[y73Dsy3Ds|3Dt):wxgI2sHJwJZt.~Gqxwsf0ikrzt}Rl0Jvy_[xj~HqzKv_A|D!&WfP8axRoVcf,U#k(v]v+ueunaXRf1Ju}'!g8u#Ri=jQw!sCunLprq>!,')~<5qeGzq9F{W=c##%s5au:5aU3CBE|;d4#X(D!a&6Vygx(b;#(=]ed?C2F{N<capoq2r[a&!aPa9,'Pw;5s:@@=I|,55w_h|@@=IzcP~=x'fCqB_2Wl2>aU@@=I|1OuNBc1Z+jTqIsBv=Wlc~Cw`fl2WlZ~AcTa%!Z+jTqIsBv=Wlb~Cw`fh2WlYk+uNqJsBv=WlSg,u3dca3#UXaMYa)TaB-=cM|7T#<bI}l5@B932:aV2G{BOuNBJq:|M!5Ezt=<B=C@a^<B57@2F{v>cB{/T#=ay<bI{3Jv6!a.6BKq0ah&+!5E}HP~Ef{978BaU@@=Iza<7d#.Y#978BaU@@=IzH~AJq0!(@@=IzG978BaU@@=IzFe,aU*Y&^^^bvJb,b:bFad!a,c2Ta>aL.bo6!a#CbTa'T#Re{2Wlh2@G{yg6t~Ro_NvdRfticuRQRllJv3&!x&c|zs@Jw3!%RflwpfkRlpKuL;%(!Re<@G|C2GzdhIvuBwgjAg-u0RjAKQB%!(GzZ@G|5NuuRl7d='T+Y#Vy[g<v~Rm!==G|>JvA!)@wma=]m1ifuaw&RmnLs@vT'!|/+[y,g:v>ReTJw1!#qX=x!eC{bLu+wT&)ZtZauq_~Graci&U#F|89:r_Lupvq!.)&2RlG8RfaC=x!eF{_h?rpWlmd&'!#X|&]k::xJey#`'T|+<E|&2@H|%dE#(^,g;u.RiEg6vjRiC9xCkA{O|zY#g=ucRmXKs0@!&*@G|m@awRknJuh!,3d(}gY}eJvj!%Rm):Jw3!%Rm+Rm-Ls0w(&!a(a#@b[|6cZ#X'7RkxWgAOu4ARn'dH'U#Y*Vz-Wm'CARm}d]*#a%^a*T'aK!a<9bV{PC=p*Jw4!&SgxcbB5r]idw(wBRmF7xFkt#&`(Rm/Rm8E|!JuY_9:Rl5=wrgr2:bbxd@xXfB(a*#T+!.X0X1Ta/a'T&RlDRfL>RlyARl9b[z[>RfZ:RlL:RfRwlg/ARl;9;RlxKv,A/!%7s69<74=BA5ba{-8Bde#`a<XaKYa1,a'P~=wxfB2bZ}}?C972@@=I}r8@55B9;5bb}G978B2@@=aybb}3j3vLv;<Jw3&!>Rfk=ayb^}4~Ad1#`*@@=aybb{w2@>==<bbz]dx+UY#^UaF!a9!bB'Ya1.!ajXa#%olRhD[y=3Dt#Ov5BrHKuMB%!(Rf^Wep~HrJwkiQjKr|~FRg)Ku+D#'!t5~GrF~?rDdV)UY,Z/_7RkuG{<~BrBg,rlsO:235B@bX}|d?a1!#`(6Vyn5@d##Y+jTv|vV~EfIj]uNpn~FRfH7Lq2vb1!a9-978BaU@@=Iz9978BbU}#~AJq0!(@@=Iz8978BaU@@=Iz7~AJQ|}!978BbU}!JvkaK!AdUa21-U#`a+(g/vsRn~Ou!5RPj:rmu9WhOjXuvvNr}:RhAj^v(pyw8unRn[kPr}p|u7vwv]RiSBd;pppzq@qHQa?(b.!a.a`@.|xa(hFv;Wiyj5uuv-7Riw~Cw`fg2WlU978BbU|wOuNBJqG!(P~EfD~CRlQcZ#X,k)u3vWs@u2]ksg;wEx'f@q1_2Wg.j]uNpn~FRfqJv]!15x'h{qG!(@@=IzK~CRl^j6v(us5x4i,#T(2WmY?C2F{1>Kq<aj1!*jTqIsBv=Wld~Cw`fj2Wl[j`v0u*~>RlT=c>Z,k#u3vWs@u2]kq<c1Z+jTqIsBv=Wle~Cw`fn2Wl]dn1#c(a(b^a2!b/bAT(bj!aDa7bu,a_a{c0!2T0g:v>ReD2@G{42@G{5~DpM~<5rc=Bx6i>{RT#RnI@zCx]y]z:2Jv[!zr5Awyk]9]k]dD(Y+X#6Vz.g=wKtgwhaCwgmTWj2Lu,w%_+/[y-B;b^xeg3u3Rj-2@bX{*KrJ<!+'@Wg(g?QRlC@Jv`!%b[zIwsfII}8JQ_@w|kW|=Jv(%!AqcOuNBJvEzh!bYzjLs@wP#(0!oy@>RkdJwMZtc3Dtd@BcG#T'9bWxg2@2Fznd*#Y+;2x'c}w<zizixNgwa#Z'U+!/!a'!a+w~g~z6wcn{Rn}wcnzRn|5Rh%=]nJg5vuRmvNvdRlvcprJu}w*az*a#!%.a.'Bot9qT]kj@Wg'ay2Gzv@Jv`!%b[zEwsfHI}1;ck#Ux`<Cbbx_Lu+w!a&0*!wko*wwo,So,}6Juqxf!E}PigQuyRm`d3(`#8>Rn%:A5B;bZ~%KvhCa!a2!x>k7#Uxb@b{#xaRk7Jw0!)>wwhlShl}6>wwhmShm}6CJvB!.x'hhvj{!!5Bwkhhbaz}x'hivjz~!5Bwkhibaz|xEhTrNu,v-vpD!a%&/)a3a.,%Ro2t[CE{)@3re9b]{%wjo09:rgc:Z&Ro6=<riifuaw&RmoKrNA!%(Ro4>Ro89;Ri`dSaL'UYzxZb)7Rka3xRhT&!,!#^1U}vbaz{>>@=be}yC@:D5bazzKu+A&!}{?ba}y>>@=be}wxBh[t`u~vJvr!%a!a()a,a0a4RoC=]o;Ju(!%RoGRhdwjh`=]oAg>w#Ro?g5vuRo=NvdRl|Ku]C.!&;RoEJvB!%RoORoMBx'h[v+_?w~h`}~5?w~hd~!xKh]oiptu-utv.vp!#%&a30a@a'a+(a/aOp(o~p!RoDJu(!%RoHRhewjha=]oBNvdRl}g>w#Ro@g5vuRo>c[#X']o<CauRoRAd-#Y':RkpauRoQKu]C.!&;RoFJvB!%RoNRoPBx'h]v+_?w~ha}t5?w~he}ue!/UbhYacXaW^Tc&a;b:a-c/#b&aja1(!cL+!bKbt!bmcRc9aIc?8[yW3Dtt94Rg`Jv}!&SiRMzBhEebShEMNuPRe>x7gL#TzuwjirRipc<Z&>on;>z=h-MSh.Mwqczx'a7vj&!>Re4@=ResJt__NuPRi*NuPRi)j]uNr|~FRfzKrJ>_+@Wfy@Wf]2WocKrJ<!+'@Wg%g/QRl@@Jv`!&awRl<wsfFIzgLu(w*!.*&ShBMwvhIRhI9;RhNx1hK'!#Sn]Mx1hK~0!#:2<H~7cNu+w7D*'1ZtW>Rn1~?rOc:Z&Rn2=<rQ<7wjh&=BSnLMc]#X(6Vz)w[b=a!U#9wzgMc3#&(RgMRitRis<x,gKt`ax!&+SioM=BSilMc3#&(RgKRinRimKurB,!&SiQMzBhDebShDM6BJQ!(P~Efx978B2@@=I}WLrJw!!,a*&@G}O@9wkibRid@@x'fKwC!&SlDMSfLMjUv~Q~EfKKv3@a+!(hFv-]mpx/hYZ(C5RiWz<o/MwkhY?So/M@x,gbvfB*&!SgEM:SoeeehFu3:Rgbda(,^TZa)X/7Sg[eb:2RgI~BrMC@wgkc:wwkcRerx3h(uUvK!&*,SnOM4Sh*MArRg;wHRh(x=h;rJvPwI!a4',a'0@Wg&=BSh/Mg>w=Rh=g3w*wwgGRgGcW(X#;Sg}M2Gzk@Jv`!&awRl=wsfGIz`dKZ*T'Y-:RhR7RhQg5u-p`j6v(us5d,#Y+~Awkia?RicOuNBwkibba}Ld6p~tyu_vbAa'a+!a/'a3aEa8a!>Sh,ebJv{!&Sh@ebSaReb9;SgwebNuPRi(NvdRl)NuPRi'hHu^<Rm^Jvv_@Wl(g;u1Si/ebKu'B&!*Sh?eb@Wl'z@aPeb95Si.ebcpputyvjB)!,&a+0a%ShAMWeK@G}C@WfJ9;RhMwvhH9w{ia}ix,hJvRA1(!zAn[MRhHx1hJ~*!#hFv(BSn[MBJQ!(@@=I~'978B2@@=I}2db.Ua<'X}+T#a0XaG2G}E;wkg|wuh!Rh!x,hZu,@)!&So0MVy)C5RiXACJvB!&5RiY5RiZg8w)cG}*T#2@bU}=KsA>(!a.3wkhZba~(x,h^u(A!&(SoCMRhb5Bz=h[eb?w~hb~6x,h_u(A!&(SoDMRhc5Bz=h]eb?w~hc~6e)aA1T#T,^^^c-bMb&blcPaP(a/!0!bA=b5c@a(!bfbrc#2afwmhARnjwchORnp2Wlf3DtsNvdRl-2@wpa<]m0bx(#:awRk2@Jw3!%RfhwpfgRlnKQB%!(G{V@G|'NuuRl6d='T+Y#VyUg<v~Rl~==G|<Jv+'!aYShC}6@B<5?ba~8@Jw3'!g2QRljhLrpWlOd+#Y'g.w'rIg>w*wgj@g-u0Rj@Lu+wT&)ZtUauq]~GrGci&U#F|39:rELrNvj!.%*RhCwunfw~nf~:9;Ri]>wtnhg;wHRnhx3hDs@v~!/+'@Wfr@9RkSNu&Rlo=@<5GzoKs0@_+@Wl+@awRkmJuh!-3d(}pY#qWJvj!%Rm(:Jw3!%Rm,Rm*de&!1U-U#`)Re;@G|.@9Ri82@wjfvRlq=@<5GzpLvOvr!).&2RlF8Rf`C=x!eE{.Jw3_g2QRlkhLrpWlPde(!#U{s,UXa*Ta'[y'g:v>ReS;x0PZ&RnlRnn~HrKJw1}f!=x!eB|2w]aP(#Xa&a*Ta.Ua2a7=]iOd'#Y&Ro&WnWg;u.RiDg6vjRiBNvdRlzhNvj]nYJuW_2Wm3x)kFze{9d])!a.!,Y01!#&aC!a3RndC=ox~BrC@2b^{pg,rlse7x'ksuq!%Rm.E{xidw(wBRmGx9o+)X#wwo-So-}69:Rl4@xSf@a#XZ'X)X,Ta(/ARl8b[xc>RfY:RlI:RfQwlg.ARl:9;Rlwdn'#^XafaQa1X1TaHTa)@b[{zcZ#X'7RkwWg@Ou4ARn&x)kG#{,g7u/RkGdH'U#Y*Vz'Wm&CARm|bx#(A]gUbUzJj9Q~=d,#Y(56H}l978H{U7d,0#U*2>ABb_xZ978BbU{e~AJQ{g!978BbU{hxMh?ad{oUYZ.x1h?{l!#:2<H{mx3n[t{vl!,&a%3Ro(z=iS}6ARnr=Bwsn^wvn`Rnbd`*T}B0!#^X'BG{c9b]{a>>@=be}F?JvS!&BG{d7BG}(Bde#`a1X,Ya@!a'P~=wxf@2bZ}I56B2@@=aybb}08@55B9;5bb}<j3vLv;<Jw3&!>Rfg=ayb^}&OuNBKuLA!)a!P~=x#fD{f2@>==<bbzl?C972@@=Ix^d6rSu,v7w*C(0a)a6#B+a%!sQ[y?3Dt%3[xn~<5rLOu!5p@Ku+D#'!t7~GrP~?rNKvlaya7'!h+v-5qMg=t|cd,U#5AAaa5Abb{S@52B5@a[@52B5Gx[iXueu;d<#`a(!/549C;ag>23ExY5@Dah89b^~689Jv)!~2b[~1Lv'w(%*!a#bX|aPrmawRe]keu7uhv-q6rxu,q`xTo]/a5aU!bNaDXbi!b-!ao!b<bwA!#5@B932:aV2G|:d-)Y#hJrL>RhG<7@C5<H|_=Cau:5aj5@B932:bJ|ng>vIbs)#?C2F|9jPv0w.vISh-MKvUaz(.!9ABbb|[5;5<H|Eg>unwfh;9:4E|YjQsBt|vjx'hYq3!(?C2F|J:2<BaY?C2F|GOu!5x,g|p{ah!-(?C2F|c9:4E|OjXuvvNr}:Rh&i[w*t|cd+U#jJvsu)vsSn~Mkfrmu9p}u7vwv]So!McW#Xa!ax5@A5aY:5;5<H|>kJv~vYrquJu3x4ib#T)2@SmZM?C2F|Bj:rmu9@xPhI(a*a#U#`a3-5Abb|L~@:RhK9:4E|0@52B5G|#C::aY?C2F|-:2<BaY?C2F|.5Jvk!a)javYrquJu3x4ia#T)2@SmYM?C2F|HAxPhH(!a#U#`a*-5Abb|4~@:RhJ9:4E|R@52B5G|F:2<BaY?C2F|Sc^#Xa2j=Qq5CJvB!-g<v{z;hhM?C2F|Zi[vrv{z;hiM?C2F|XKsA>!a)-g<v{z;h[eb?C2F|]i[vrv{z;h]eb?C2F|^iZu.vix,hZq3ah!.(?C2F|QOu!5ShXM:2<BaY?C2F|P", 13494, 2713, 49, 25, 61);
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/internal/bin-trie-flags.js
+// node_modules/entities/dist/internal/bin-trie-flags.js
 var BinTrieFlags;
 (function(BinTrieFlags2) {
   BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
@@ -7459,7 +7465,7 @@ var BinTrieFlags;
   BinTrieFlags2[BinTrieFlags2["VALUE_MASK"] = 8191] = "VALUE_MASK";
 })(BinTrieFlags || (BinTrieFlags = {}));
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/decode.js
+// node_modules/entities/dist/decode.js
 var CharCodes;
 (function(CharCodes2) {
   CharCodes2[CharCodes2["AMP"] = 38] = "AMP";
@@ -7733,7 +7739,7 @@ function decodeHTMLStrict(htmlString) {
   return decodeWithTrie(htmlString, true, false);
 }
 
-// node_modules/.pnpm/entities@8.1.0/node_modules/entities/dist/index.js
+// node_modules/entities/dist/index.js
 var EntityLevel;
 (function(EntityLevel2) {
   EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
@@ -7748,7 +7754,7 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
-// node_modules/.pnpm/linkify-it@6.1.0/node_modules/linkify-it/build/index.mjs
+// node_modules/linkify-it/build/index.mjs
 var REBuilder = class {
   src_Any = Any.source;
   src_Cc = Cc.source;
@@ -7795,7 +7801,7 @@ var REBuilder = class {
     return this.cache.text_separators ??= /[><\uff5c]/;
   }
   get_pseudo_letter() {
-    return this.cache.src_pseudo_letter ??= new RegExp(`(?:(?!${this.get_text_separators().source}|${this.src_ZPCc})${this.src_Any})`);
+    return this.cache.src_pseudo_letter ??= new RegExp(`(?:(?!${this.get_text_separators().source}|${this.src_ZPCc})(?:${this.src_Any}))`);
   }
   get_ipv4_addr() {
     return this.cache.src_ip4 ??= /* @__PURE__ */ new RegExp("(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])[.]){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])");
@@ -7824,7 +7830,7 @@ var REBuilder = class {
     return this.cache.src_path_terminator ??= new RegExp(`${this.src_ZPCc}|${this.get_text_separators().source}`);
   }
   get_path() {
-    return this.cache.src_path ??= new RegExp(`(?:[/?#](?:${this.nestedPairRE("[", "]")}|${this.nestedPairRE("(", ")")}|${this.nestedPairRE("{", "}")}|\\"(?:(?!${this.src_ZCc}|["]).){1,100}\\"|\\'(?:(?!${this.src_ZCc}|[']).){1,100}\\'|\\'(?=${this.get_pseudo_letter().source}|[-])|\\.{2,20}[:]?[a-zA-Z0-9%/&]|\\.(?!${this.src_ZCc}|[.]|$)|` + (this.opts["---"] ? "\\-(?!--(?:[^-]|$))(?:-{0,19})|" : "\\-{1,20}|") + `,(?!${this.src_ZCc}|$)|;(?!${this.src_ZCc}|$)|\\!{1,20}(?!${this.src_ZCc}|[!]|$)|\\?(?!${this.src_ZCc}|[?]|$)|` + this.get_path_extra().source + `[\\\\/:%@#&=_~*]|(?!${this.get_path_terminator().source}).){1,${this.opts.maxLength}}|\\/)?`);
+    return this.cache.src_path ??= new RegExp(`(?:[/?#](?:${this.nestedPairRE("[", "]")}|${this.nestedPairRE("(", ")")}|${this.nestedPairRE("{", "}")}|\\"(?:(?!${this.src_ZCc}|["]).){1,100}\\"|\\'(?:(?!${this.src_ZCc}|[']).){1,100}\\'|\\'(?=${this.get_pseudo_letter().source}|[-]|:[a-zA-Z0-9])|\\.{2,20}[:]?[a-zA-Z0-9%/&]|\\.(?!${this.src_ZCc}|[.)]|$)|` + (this.opts["---"] ? "\\-(?!--(?:[^-]|$))(?:-{0,19})|" : "\\-{1,20}|") + `,(?!${this.src_ZCc}|$)|;(?!${this.src_ZCc}|$)|\\!{1,20}(?!${this.src_ZCc}|[!]|$)|\\?(?!${this.src_ZCc}|[?]|$)|` + this.get_path_extra().source + `[\\\\/:%@#&=_~*]|(?!${this.get_path_terminator().source}).){1,${this.opts.maxLength}}|\\/)?`);
   }
   get_mail_name() {
     return this.cache.src_mail_name ??= /* @__PURE__ */ new RegExp("[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9](?:[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9]|[.](?=[-!#$%&'*+/=?^_`{|}~a-zA-Z0-9])){0,63}");
@@ -7842,13 +7848,13 @@ var REBuilder = class {
     return this.cache.src_domain_root ??= new RegExp("(?:" + this.get_xn().source + `|${this.get_pseudo_letter().source}{1,63})`);
   }
   get_domain() {
-    return this.cache.src_domain ??= new RegExp("(?:" + this.get_xn().source + `|(?:${this.get_pseudo_letter().source})|(?:${this.get_pseudo_letter().source}(?:-|${this.get_pseudo_letter().source}){0,61}${this.get_pseudo_letter().source}))`);
+    return this.cache.src_domain ??= new RegExp(`(?:(?:${this.get_pseudo_letter().source})|(?:${this.get_pseudo_letter().source}(?:-|${this.get_pseudo_letter().source}){0,61}${this.get_pseudo_letter().source}))`);
   }
   get_url_host_port() {
     return this.cache.url_host_port ??= new RegExp("(?:" + this.get_ipv6_url_host().source + `|(?:(?:(?:${this.get_domain().source})\\.){0,10}${this.get_domain().source}))` + this.get_port().source + this.get_host_terminator().source);
   }
-  get_fuzzy_url_host_port() {
-    return this.cache.fuzzy_url_host_port ??= new RegExp("(?:" + (this.opts.fuzzyIP ? this.get_ipv4_addr().source + "|" : "") + `(?:(?:(?:${this.get_domain().source})\\.){1,10}(?:${this.get_tld().source})))` + this.get_host_terminator().source);
+  get_fuzzy_url_host() {
+    return this.cache.fuzzy_url_host ??= new RegExp(`(?:(?:${this.get_domain().source})\\.){1,10}(?:${this.get_tld().source})` + this.get_host_terminator().source, "i");
   }
   get_mail_host() {
     return this.cache.src_mail_host ??= new RegExp("(?:" + this.get_ipv6_mail_host().source + `|(?:(?:(?:${this.get_domain().source})\\.){0,4}${this.get_domain().source}))` + this.get_host_terminator().source);
@@ -7862,8 +7868,20 @@ var REBuilder = class {
   get_fuzzy_mail_host_search() {
     return this.cache.mail_fuzzy_host_search ??= new RegExp(`@${this.get_fuzzy_mail_host().source}`, "ig");
   }
-  get_fuzzy_link_search() {
-    return this.cache.link_fuzzy_search ??= new RegExp(`(^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))(?:(?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host_port().source}${this.get_path().source})`, "ig");
+  get_tld_search() {
+    return this.cache.tld_search ??= new RegExp(`\\.(?:${this.get_tld().source})` + this.get_host_terminator().source, "ig");
+  }
+  get_fuzzy_ipv4_search() {
+    return this.cache.fuzzy_ipv4_search ??= new RegExp(`(?:^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))(${this.get_ipv4_addr().source})` + this.get_host_terminator().source, "ig");
+  }
+  get_fuzzy_link_host_validator() {
+    return this.cache.fuzzy_link_host_validator ??= new RegExp(`(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc})((?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host().source})$`, "i");
+  }
+  get_fuzzy_link_host_at_start_validator() {
+    return this.cache.fuzzy_link_host_at_start_validator ??= new RegExp(`(?:^|(?![.:/\\-_@])(?:[$+<=>^\`|\uFF5C]|${this.src_ZPCc}))((?![$+<=>^\`|\uFF5C])${this.get_fuzzy_url_host().source})$`, "i");
+  }
+  get_path_validator() {
+    return this.cache.path_validator ??= new RegExp(this.get_path().source, "iy");
   }
   get_http_validator() {
     return this.cache.http_validator ??= new RegExp("\\/\\/" + (this.opts.urlAuth ? this.get_auth().source : "") + this.get_url_host_port().source + this.get_path().source, "iy");
@@ -7902,15 +7920,11 @@ var defaultSchemas = {
   "ftp:": web_schema,
   "//": {
     validate: function(text2, pos, self) {
+      if (pos >= 3 && (text2[pos - 3] === ":" || text2[pos - 3] === "/")) return 0;
       const re = self.re.get_relative_proto_validator();
       re.lastIndex = pos;
       const m = re.exec(text2);
-      if (m) {
-        if (pos >= 3 && text2[pos - 3] === ":") return 0;
-        if (pos >= 3 && text2[pos - 3] === "/") return 0;
-        return m[0].length;
-      }
-      return 0;
+      return m ? m[0].length : 0;
     },
     normalize: (match, self) => self.normalize(match)
   },
@@ -8071,9 +8085,12 @@ var LinkifyIt = class {
     re.lastIndex = 0;
     while ((m = re.exec(text2)) !== null) if (this.testSchemaAt(text2, m[2], re.lastIndex)) return true;
     if (this.__opts__.fuzzyLink && this.__schemas__["http:"]) {
-      re = this.re.get_fuzzy_link_search();
-      re.lastIndex = 0;
-      if (re.exec(text2) !== null) return true;
+      if (this.__opts__.fuzzyIP) {
+        re = this.re.get_fuzzy_ipv4_search();
+        re.lastIndex = 0;
+        if (re.test(text2)) return true;
+      }
+      if (this.findFuzzyLinkHost(text2, 0)) return true;
     }
     if (this.__opts__.fuzzyEmail && this.__schemas__["mailto:"]) {
       if (text2.indexOf("@") >= 0) {
@@ -8087,6 +8104,28 @@ var LinkifyIt = class {
       }
     }
     return false;
+  }
+  findFuzzyLinkHost(text2, pos) {
+    const re = this.re.get_tld_search();
+    re.lastIndex = pos;
+    let m;
+    while ((m = re.exec(text2)) !== null) {
+      let start = Math.max(0, pos - 2, m.index - 64);
+      if (start > 0 && text2.charCodeAt(start) >= 56320 && text2.charCodeAt(start) <= 57343 && text2.charCodeAt(start - 1) >= 55296 && text2.charCodeAt(start - 1) <= 56319) start--;
+      const host = (start === 0 ? this.re.get_fuzzy_link_host_at_start_validator() : this.re.get_fuzzy_link_host_validator()).exec(text2.slice(start, re.lastIndex));
+      if (!host) continue;
+      const index = re.lastIndex - host[1].length;
+      if (index < pos) continue;
+      if (this.__opts__["---"] && text2[re.lastIndex] === "-") {
+        const fullHost = this.re.get_fuzzy_url_host().exec(text2.slice(index));
+        if (fullHost && fullHost[0].length > host[1].length) continue;
+      }
+      return {
+        schema: "",
+        index,
+        lastIndex: re.lastIndex
+      };
+    }
   }
   /**
   * Similar to {@link LinkifyIt.test} but checks only specific protocol tail exactly
@@ -8109,21 +8148,24 @@ var LinkifyIt = class {
   match(text2) {
     const result = [];
     const schemaRe = this.re.get_schema_search();
-    let fuzzyLinkRe;
+    let fuzzyIPRe;
     let mailHostRe;
     let mailNameRe;
+    let fuzzyDomainCandidate;
+    let fuzzyIPCandidate;
     let fuzzyLinkCandidate;
     let fuzzyEmailCandidate;
     let schemaPrefix;
     let schemaDone = false;
-    let fuzzyLinkDone = false;
+    let fuzzyDomainDone = !this.__opts__.fuzzyLink || !this.__schemas__["http:"];
+    let fuzzyIPDone = fuzzyDomainDone || !this.__opts__.fuzzyIP;
     let fuzzyEmailDone = false;
     let pos = 0;
     if (!text2.length) return null;
     schemaRe.lastIndex = 0;
-    if (this.__opts__.fuzzyLink && this.__schemas__["http:"]) {
-      fuzzyLinkRe = this.re.get_fuzzy_link_search();
-      fuzzyLinkRe.lastIndex = 0;
+    if (!fuzzyIPDone) {
+      fuzzyIPRe = this.re.get_fuzzy_ipv4_search();
+      fuzzyIPRe.lastIndex = 0;
     }
     if (this.__opts__.fuzzyEmail && this.__schemas__["mailto:"]) {
       mailHostRe = this.re.get_fuzzy_mail_host_search();
@@ -8152,26 +8194,33 @@ var LinkifyIt = class {
           if (mailHostRe.lastIndex < scanFrom) mailHostRe.lastIndex = scanFrom;
         }
       }
-      if (fuzzyLinkRe && !fuzzyLinkDone && (!fuzzyLinkCandidate || fuzzyLinkCandidate.index < pos)) {
-        if (fuzzyLinkRe.lastIndex < scanFrom) fuzzyLinkRe.lastIndex = scanFrom;
-        for (; ; ) {
-          const m = fuzzyLinkRe.exec(text2);
-          if (!m) {
-            fuzzyLinkDone = true;
-            fuzzyLinkCandidate = void 0;
-            break;
-          }
-          fuzzyLinkCandidate = {
-            schema: "",
-            index: m.index + m[1].length,
-            lastIndex: m.index + m[0].length
-          };
-          if (fuzzyLinkCandidate.index >= pos) break;
-          if (fuzzyLinkRe.lastIndex < scanFrom) fuzzyLinkRe.lastIndex = scanFrom;
+      if ((!fuzzyDomainDone || !fuzzyIPDone) && (!fuzzyLinkCandidate || fuzzyLinkCandidate.index < pos)) {
+        if (!fuzzyDomainDone && (!fuzzyDomainCandidate || fuzzyDomainCandidate.index < pos)) {
+          fuzzyDomainCandidate = this.findFuzzyLinkHost(text2, pos);
+          if (!fuzzyDomainCandidate) fuzzyDomainDone = true;
         }
+        if (fuzzyIPRe && !fuzzyIPDone && (!fuzzyIPCandidate || fuzzyIPCandidate.index < pos)) {
+          if (fuzzyIPRe.lastIndex < pos - 2) fuzzyIPRe.lastIndex = pos - 2;
+          for (; ; ) {
+            const m = fuzzyIPRe.exec(text2);
+            if (!m) {
+              fuzzyIPDone = true;
+              fuzzyIPCandidate = void 0;
+              break;
+            }
+            fuzzyIPCandidate = {
+              schema: "",
+              index: fuzzyIPRe.lastIndex - m[1].length,
+              lastIndex: fuzzyIPRe.lastIndex
+            };
+            if (fuzzyIPCandidate.index >= pos) break;
+          }
+        }
+        fuzzyLinkCandidate = fuzzyDomainCandidate;
+        if (fuzzyIPCandidate && (!fuzzyLinkCandidate || fuzzyIPCandidate.index <= fuzzyLinkCandidate.index)) fuzzyLinkCandidate = fuzzyIPCandidate;
       }
       let fuzzyCandidate = fuzzyEmailCandidate;
-      if (!fuzzyCandidate || fuzzyLinkCandidate && (fuzzyLinkCandidate.index < fuzzyCandidate.index || fuzzyLinkCandidate.index === fuzzyCandidate.index && fuzzyLinkCandidate.lastIndex > fuzzyCandidate.lastIndex)) fuzzyCandidate = fuzzyLinkCandidate;
+      if (!fuzzyCandidate || fuzzyLinkCandidate && fuzzyLinkCandidate.index < fuzzyCandidate.index) fuzzyCandidate = fuzzyLinkCandidate;
       let schemaCandidate;
       if (!schemaDone) for (; ; ) {
         if (!schemaPrefix) {
@@ -8206,6 +8255,16 @@ var LinkifyIt = class {
       }
       let candidate = schemaCandidate;
       if (!candidate || fuzzyEmailCandidate && (fuzzyEmailCandidate.index < candidate.index || fuzzyEmailCandidate.index === candidate.index && fuzzyEmailCandidate.lastIndex > candidate.lastIndex)) candidate = fuzzyEmailCandidate;
+      if (fuzzyLinkCandidate && (!candidate || fuzzyLinkCandidate.index <= candidate.index)) {
+        const pathRe = this.re.get_path_validator();
+        pathRe.lastIndex = fuzzyLinkCandidate.lastIndex;
+        const path = pathRe.exec(text2);
+        fuzzyLinkCandidate = {
+          schema: "",
+          index: fuzzyLinkCandidate.index,
+          lastIndex: path ? pathRe.lastIndex : fuzzyLinkCandidate.lastIndex
+        };
+      }
       if (!candidate || fuzzyLinkCandidate && (fuzzyLinkCandidate.index < candidate.index || fuzzyLinkCandidate.index === candidate.index && fuzzyLinkCandidate.lastIndex > candidate.lastIndex)) candidate = fuzzyLinkCandidate;
       if (!candidate) break;
       if (candidate === fuzzyEmailCandidate) fuzzyEmailCandidate = void 0;
@@ -8270,7 +8329,7 @@ var LinkifyIt = class {
   }
 };
 
-// node_modules/.pnpm/punycode.js@2.3.1/node_modules/punycode.js/punycode.es6.js
+// node_modules/punycode.js/punycode.es6.js
 var maxInt = 2147483647;
 var base = 36;
 var tMin = 1;
@@ -8504,17 +8563,17 @@ var punycode = {
 };
 var punycode_es6_default = punycode;
 
-// node_modules/.pnpm/markdown-it@15.0.3/node_modules/markdown-it/dist/markdown-it.mjs
-/*! markdown-it 15.0.3 https://github.com/markdown-it/markdown-it @license MIT */
+// node_modules/markdown-it/dist/markdown-it.mjs
+/*! markdown-it 15.1.0 https://github.com/markdown-it/markdown-it @license MIT */
 var __defProp2 = Object.defineProperty;
-var __exportAll = (all, no_symbols) => {
-  let target = {};
+var __exportAll = (all, flags) => {
+  let target = Object.setPrototypeOf({}, null);
   for (var name in all) __defProp2(target, name, {
     get: all[name],
     enumerable: true
   });
-  if (!no_symbols) __defProp2(target, Symbol.toStringTag, { value: "Module" });
-  return target;
+  if (!(flags & 1)) __defProp2(target, Symbol.toStringTag, { value: "Module" });
+  return flags & 2 ? target : Object.preventExtensions(target);
 };
 var utils_exports = /* @__PURE__ */ __exportAll({
   arrayReplaceAt: () => arrayReplaceAt,
@@ -8639,6 +8698,7 @@ function isPunctChar(ch) {
   return P.test(ch) || S.test(ch);
 }
 function isPunctCharCode(code2) {
+  if (code2 < 128) return isMdAsciiPunct(code2);
   return isPunctChar(fromCodePoint(code2));
 }
 function isMdAsciiPunct(ch) {
@@ -8681,7 +8741,7 @@ function isMdAsciiPunct(ch) {
   }
 }
 function normalizeReference(str) {
-  str = str.trim().replace(/\s+/g, " ");
+  str = asciiTrim(str).replace(/[ \t\n\r]+/g, " ");
   return str.toLowerCase().toUpperCase();
 }
 function isAsciiTrimmable(c2) {
@@ -8828,109 +8888,16 @@ var helpers_exports = /* @__PURE__ */ __exportAll({
   parseLinkLabel: () => parseLinkLabel,
   parseLinkTitle: () => parseLinkTitle
 });
-function _typeof(o) {
-  "@babel/helpers - typeof";
-  return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
-    return typeof o2;
-  } : function(o2) {
-    return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
-  }, _typeof(o);
-}
-function toPrimitive(t, r) {
-  if ("object" != _typeof(t) || !t) return t;
-  var e = t[Symbol.toPrimitive];
-  if (void 0 !== e) {
-    var i = e.call(t, r || "default");
-    if ("object" != _typeof(i)) return i;
-    throw new TypeError("@@toPrimitive must return a primitive value.");
-  }
-  return ("string" === r ? String : Number)(t);
-}
-function toPropertyKey(t) {
-  var i = toPrimitive(t, "string");
-  return "symbol" == _typeof(i) ? i : i + "";
-}
-function _defineProperty(e, r, t) {
-  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
-    value: t,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  }) : e[r] = t, e;
-}
 var Token = class {
   constructor(type, tag, nesting) {
-    _defineProperty(
-      this,
-      /**
-      * Source map info. Format: `[ line_begin, line_end ]`
-      */
-      "map",
-      null
-    );
-    _defineProperty(
-      this,
-      /**
-      * nesting level, the same as `state.level`
-      */
-      "level",
-      0
-    );
-    _defineProperty(
-      this,
-      /**
-      * An array of child nodes (inline and img tokens)
-      */
-      "children",
-      null
-    );
-    _defineProperty(
-      this,
-      /**
-      * In a case of self-closing tag (code, html, fence, etc.),
-      * it has contents of this tag.
-      */
-      "content",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * '*' or '_' for emphasis, fence string for fence, etc.
-      */
-      "markup",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * Additional information:
-      *
-      * - Info string for "fence" tokens
-      * - The value "auto" for autolink "link_open" and "link_close" tokens
-      * - The string value of the item marker for ordered-list "list_item_open" tokens
-      */
-      "info",
-      ""
-    );
-    _defineProperty(
-      this,
-      /**
-      * True for block-level tokens, false for inline tokens.
-      * Used in renderer to calculate line breaks
-      */
-      "block",
-      false
-    );
-    _defineProperty(
-      this,
-      /**
-      * If it's true, ignore this element when rendering. Used for tight lists
-      * to hide paragraphs.
-      */
-      "hidden",
-      false
-    );
+    this.map = null;
+    this.level = 0;
+    this.children = null;
+    this.content = "";
+    this.markup = "";
+    this.info = "";
+    this.block = false;
+    this.hidden = false;
     this.type = type;
     this.tag = tag;
     this.attrs = null;
@@ -8981,6 +8948,36 @@ var Token = class {
     else this.attrs[idx][1] = `${this.attrs[idx][1]} ${value}`;
   }
 };
+function _typeof(o) {
+  "@babel/helpers - typeof";
+  return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o2) {
+    return typeof o2;
+  } : function(o2) {
+    return o2 && "function" == typeof Symbol && o2.constructor === Symbol && o2 !== Symbol.prototype ? "symbol" : typeof o2;
+  }, _typeof(o);
+}
+function toPrimitive(t, e) {
+  if ("object" != _typeof(t) || !t) return t;
+  var r;
+  if ("undefined" != typeof Symbol && void 0 !== (r = t[Symbol.toPrimitive])) {
+    var i = r.call(t, e || "default");
+    if ("object" != _typeof(i)) return i;
+    throw new TypeError("@@toPrimitive must return a primitive value.");
+  }
+  return ("string" === e ? String : Number)(t);
+}
+function toPropertyKey(t) {
+  var i = toPrimitive(t, "string");
+  return "symbol" == _typeof(i) ? i : i + "";
+}
+function _defineProperty(e, r, t) {
+  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
+    value: t,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  }) : e[r] = t, e;
+}
 var Ruler = class {
   constructor() {
     _defineProperty(
@@ -9386,9 +9383,9 @@ var StateCore = class {
 var UNNORMALIZED_NEWLINE_RE = /\r\n?/g;
 var NULL_RE = /\0/g;
 function normalize(state) {
-  let str;
-  str = state.src.replace(UNNORMALIZED_NEWLINE_RE, "\n");
-  str = str.replace(NULL_RE, "\uFFFD");
+  let str = state.src;
+  if (str.indexOf("\r") >= 0) str = str.replace(UNNORMALIZED_NEWLINE_RE, "\n");
+  if (str.indexOf("\0") >= 0) str = str.replace(NULL_RE, "\uFFFD");
   state.src = str;
 }
 function block(state) {
@@ -9412,7 +9409,9 @@ function strip_references(state) {
   if (tokens.length !== last) tokens.length = last;
 }
 function inline(state) {
+  var _state$env;
   const tokens = state.tokens;
+  if ((_state$env = state.env) === null || _state$env === void 0 ? void 0 : _state$env.references) state.env.referenceBudget = Math.max(1e5, state.src.length);
   for (let i = 0, l = tokens.length; i < l; i++) {
     const tok = tokens[i];
     if (tok.type === "inline") state.md.inline.parse(tok.content, state.md, state.env, tok.children);
@@ -9623,8 +9622,8 @@ function process_inlines(tokens, state) {
         nextChar = tokens[j].content.charCodeAt(0);
         break;
       }
-      const isLastPunctChar = isMdAsciiPunct(lastChar) || isPunctCharCode(lastChar);
-      const isNextPunctChar = isMdAsciiPunct(nextChar) || isPunctCharCode(nextChar);
+      const isLastPunctChar = isPunctCharCode(lastChar);
+      const isNextPunctChar = isPunctCharCode(nextChar);
       const isLastWhiteSpace = isWhiteSpace(lastChar);
       const isNextWhiteSpace = isWhiteSpace(nextChar);
       if (isNextWhiteSpace) canOpen = false;
@@ -9862,7 +9861,6 @@ var StateBlock = class {
     return queue.join("");
   }
 };
-var MAX_AUTOCOMPLETED_CELLS = 65536;
 function getLine(state, line) {
   const pos = state.bMarks[line] + state.tShift[line];
   const max = state.eMarks[line];
@@ -9895,6 +9893,7 @@ function escapedSplit(str) {
   return result;
 }
 function table(state, startLine, endLine, silent) {
+  var _state$env, _state$env2, _state$env2$tableCell;
   if (startLine + 2 > endLine) return false;
   let nextLine = startLine + 1;
   if (state.sCount[nextLine] < state.blkIndent) return false;
@@ -9935,6 +9934,8 @@ function table(state, startLine, endLine, silent) {
   const columnCount = columns.length;
   if (columnCount === 0 || columnCount !== aligns.length) return false;
   if (silent) return true;
+  (_state$env = state.env) !== null && _state$env !== void 0 || (state.env = {});
+  (_state$env2$tableCell = (_state$env2 = state.env).tableCellBudget) !== null && _state$env2$tableCell !== void 0 || (_state$env2.tableCellBudget = 1e5);
   const oldParentType = state.parentType;
   state.parentType = "table";
   const terminatorRules = state.md.block.ruler.getRules("blockquote");
@@ -9956,7 +9957,6 @@ function table(state, startLine, endLine, silent) {
   state.push("tr_close", "tr", -1);
   state.push("thead_close", "thead", -1);
   let tbodyLines;
-  let autocompletedCells = 0;
   for (nextLine = startLine + 2; nextLine < endLine; nextLine++) {
     if (state.sCount[nextLine] < state.blkIndent) break;
     let terminate = false;
@@ -9971,8 +9971,9 @@ function table(state, startLine, endLine, silent) {
     columns = escapedSplit(lineText);
     if (columns.length && columns[0] === "") columns.shift();
     if (columns.length && columns[columns.length - 1] === "") columns.pop();
-    autocompletedCells += columnCount - columns.length;
-    if (autocompletedCells > MAX_AUTOCOMPLETED_CELLS) break;
+    const missingCells = Math.max(0, columnCount - columns.length);
+    if (missingCells > state.env.tableCellBudget) break;
+    state.env.tableCellBudget -= missingCells;
     if (nextLine === startLine + 2) {
       const token_tbo = state.push("tbody_open", "tbody", 1);
       token_tbo.map = tbodyLines = [startLine + 2, 0];
@@ -10552,13 +10553,16 @@ var html_blocks_default = [
   "track",
   "ul"
 ];
-var open_tag = `<[A-Za-z][A-Za-z0-9\\-]*(?:\\s+[a-zA-Z_:][a-zA-Z0-9:._-]*(?:\\s*=\\s*(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*"))?)*\\s*\\/?>`;
-var close_tag = "<\\/[A-Za-z][A-Za-z0-9\\-]*\\s*>";
+var attr_name = "[a-zA-Z_:][a-zA-Z0-9:._-]*";
+var attr_value = `(?:[^"'=<>\`\\x00-\\x20]+|'[^']*'|"[^"]*")`;
+var ws = "[ \\t\\n\\r]";
+var open_tag = `<[A-Za-z][A-Za-z0-9\\-]*${`(?:${ws}+${attr_name}(?:${ws}*=${ws}*${attr_value})?)`}*${ws}*\\/?>`;
+var close_tag = `<\\/[A-Za-z][A-Za-z0-9\\-]*${ws}*>`;
 new RegExp(`^(?:${open_tag}|${close_tag}|<!---?>|<!--(?:[^-]|-[^-]|--[^>])*-->|<[?][\\s\\S]*?[?]>|<![A-Za-z][^>]*>|<!\\[CDATA\\[[\\s\\S]*?\\]\\]>)`);
 var HTML_OPEN_CLOSE_TAG_RE = new RegExp(`^(?:${open_tag}|${close_tag})`);
 var HTML_SEQUENCES = [
   [
-    /^<(script|pre|style|textarea)(?=(\s|>|$))/i,
+    /^<(script|pre|style|textarea)(?=([ \t]|>|$))/i,
     /<\/(script|pre|style|textarea)>/i,
     true
   ],
@@ -10583,12 +10587,12 @@ var HTML_SEQUENCES = [
     true
   ],
   [
-    new RegExp(`^</?(${html_blocks_default.join("|")})(?=(\\s|/?>|$))`, "i"),
+    new RegExp(`^</?(${html_blocks_default.join("|")})(?=([ \\t]|/?>|$))`, "i"),
     /^$/,
     true
   ],
   [
-    new RegExp(`${HTML_OPEN_CLOSE_TAG_RE.source}\\s*$`),
+    new RegExp(`${HTML_OPEN_CLOSE_TAG_RE.source}[ \\t]*$`),
     /^$/,
     false
   ]
@@ -10927,8 +10931,8 @@ var StateInline = class {
       const lowSurr = this.src.charCodeAt(pos + 1);
       nextChar = (lowSurr & 64512) === 56320 ? 65536 + (nextChar - 55296 << 10) + (lowSurr - 56320) : 65533;
     } else if ((nextChar & 64512) === 56320) nextChar = 65533;
-    const isLastPunctChar = isMdAsciiPunct(lastChar) || isPunctCharCode(lastChar);
-    const isNextPunctChar = isMdAsciiPunct(nextChar) || isPunctCharCode(nextChar);
+    const isLastPunctChar = isPunctCharCode(lastChar);
+    const isNextPunctChar = isPunctCharCode(nextChar);
     const isLastWhiteSpace = isWhiteSpace(lastChar);
     const isNextWhiteSpace = isWhiteSpace(nextChar);
     const left_flanking = !isNextWhiteSpace && (!isNextPunctChar || isLastWhiteSpace || isLastPunctChar);
@@ -11030,9 +11034,9 @@ function newline(state, silent) {
   if (!silent) {
     if (pmax >= 0 && state.pending.charCodeAt(pmax) === 32) {
       if (pmax >= 1 && state.pending.charCodeAt(pmax - 1) === 32) {
-        let ws = pmax - 1;
-        while (ws >= 1 && state.pending.charCodeAt(ws - 1) === 32) ws--;
-        state.pending = state.pending.slice(0, ws);
+        let ws2 = pmax - 1;
+        while (ws2 >= 1 && state.pending.charCodeAt(ws2 - 1) === 32) ws2--;
+        state.pending = state.pending.slice(0, ws2);
         state.push("hardbreak", "br", 0);
       } else {
         state.pending = state.pending.slice(0, -1);
@@ -11348,6 +11352,15 @@ function link(state, silent) {
     }
     href = ref.href;
     title = ref.title;
+    if (state.env.referenceBudget !== void 0) {
+      var _title$length;
+      const cost = href.length + ((_title$length = title === null || title === void 0 ? void 0 : title.length) !== null && _title$length !== void 0 ? _title$length : 0);
+      if (cost > state.env.referenceBudget) {
+        state.pos = oldPos;
+        return false;
+      }
+      if (!silent) state.env.referenceBudget -= cost;
+    }
   }
   if (!silent) {
     state.pos = labelStart;
@@ -11431,6 +11444,15 @@ function image(state, silent) {
     }
     href = ref.href;
     title = ref.title;
+    if (state.env.referenceBudget !== void 0) {
+      var _title$length;
+      const cost = href.length + ((_title$length = title === null || title === void 0 ? void 0 : title.length) !== null && _title$length !== void 0 ? _title$length : 0);
+      if (cost > state.env.referenceBudget) {
+        state.pos = oldPos;
+        return false;
+      }
+      if (!silent) state.env.referenceBudget -= cost;
+    }
   }
   if (!silent) {
     content = state.src.slice(labelStart, labelEnd);
@@ -11771,6 +11793,7 @@ var ParserInline = class {
   * Process input string and push inline tokens into `outTokens`
   */
   parse(str, md, env, outTokens) {
+    if (!str) return;
     const state = new this.State(str, md, env, outTokens);
     this.tokenize(state);
     const rules = this.ruler2.getRules("");
@@ -12210,11 +12233,11 @@ _defineProperty(MarkdownIt, "ParserInline", ParserInline);
 _defineProperty(MarkdownIt, "StateInline", StateInline);
 var MarkdownItCallable = callable(MarkdownIt);
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/core.js
+// node_modules/highlight.js/es/core.js
 var import_core = __toESM(require_core(), 1);
 var core_default = import_core.default;
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/bash.js
+// node_modules/highlight.js/es/languages/bash.js
 function bash(hljs) {
   const regex = hljs.regex;
   const VAR = {};
@@ -12248,17 +12271,19 @@ function bash(hljs) {
     end: /\)/,
     contains: [hljs.BACKSLASH_ESCAPE]
   };
-  const COMMENT = hljs.inherit(
-    hljs.COMMENT(),
-    {
-      match: [
-        /(^|\s)/,
-        /#.*$/
-      ],
-      scope: {
-        2: "comment"
-      }
+  function COMMENT_BOUNDARY_CALLBACK(match, response) {
+    if (match.index === 0) {
+      return;
     }
+    const charBeforeMatch = match.input[match.index - 1];
+    if (/\s/.test(charBeforeMatch)) {
+      return;
+    }
+    response.ignoreMatch();
+  }
+  const COMMENT = hljs.inherit(
+    hljs.COMMENT(/#/, /$/),
+    { "on:begin": COMMENT_BOUNDARY_CALLBACK }
   );
   const HERE_DOC = {
     begin: /<<-?\s*(?=\w+)/,
@@ -12320,11 +12345,15 @@ function bash(hljs) {
     relevance: 10
   });
   const FUNCTION = {
-    className: "function",
-    begin: /\w[\w\d_]*\s*\(\s*\)\s*\{/,
+    scope: "function",
+    begin: /\b\w+\s*\(\s*\)\s*\{/,
     returnBegin: true,
-    contains: [hljs.inherit(hljs.TITLE_MODE, { begin: /\w[\w\d_]*/ })],
+    contains: [hljs.inherit(hljs.TITLE_MODE, { begin: /\w+/ })],
     relevance: 0
+  };
+  const BASH_ARGUMENTS = {
+    match: [/\s/, /-{1,2}[\w-]+/],
+    scope: { 2: "attr" }
   };
   const KEYWORDS3 = [
     "if",
@@ -12597,6 +12626,7 @@ function bash(hljs) {
       FUNCTION,
       ARITHMETIC,
       COMMENT,
+      BASH_ARGUMENTS,
       HERE_DOC,
       PATH_MODE,
       QUOTE_STRING,
@@ -12608,7 +12638,7 @@ function bash(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/c.js
+// node_modules/highlight.js/es/languages/c.js
 function c(hljs) {
   const regex = hljs.regex;
   const C_LINE_COMMENT_MODE = hljs.COMMENT("//", "$", { contains: [{ begin: /\\\n/ }] });
@@ -12697,6 +12727,22 @@ function c(hljs) {
     ],
     relevance: 0
   };
+  const CONTINUED_PREPROCESSOR_NUMBER = {
+    scope: "number",
+    begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)+/
+  };
+  const UNHIGHLIGHTED_PREPROCESSOR_NUMBER = {
+    begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)*/
+  };
+  const PREPROCESSOR_CONTAINS = [
+    {
+      begin: /\\\n/,
+      relevance: 0
+    },
+    hljs.inherit(STRINGS, { className: "string" }),
+    C_LINE_COMMENT_MODE,
+    hljs.C_BLOCK_COMMENT_MODE
+  ];
   const PREPROCESSOR_INCLUDE = {
     scope: "meta",
     begin: /#\s*include\b/,
@@ -12718,17 +12764,24 @@ function c(hljs) {
   };
   const PREPROCESSOR = {
     className: "meta",
-    begin: /#\s*[a-z]+\b/,
     end: /$/,
     keywords: { keyword: "if else elif endif define undef warning error line pragma _Pragma ifdef ifndef elifdef elifndef include" },
-    contains: [
+    variants: [
       {
-        begin: /\\\n/,
-        relevance: 0
+        begin: /#\s*define\b/,
+        contains: [
+          CONTINUED_PREPROCESSOR_NUMBER,
+          NUMBERS,
+          ...PREPROCESSOR_CONTAINS
+        ]
       },
-      hljs.inherit(STRINGS, { className: "string" }),
-      C_LINE_COMMENT_MODE,
-      hljs.C_BLOCK_COMMENT_MODE
+      {
+        begin: /#\s*[a-z]+\b/,
+        contains: [
+          UNHIGHLIGHTED_PREPROCESSOR_NUMBER,
+          ...PREPROCESSOR_CONTAINS
+        ]
+      }
     ]
   };
   const PREPROCESSORS = [
@@ -12822,12 +12875,95 @@ function c(hljs) {
     "bool",
     "imaginary"
   ];
+  const C_LITERALS = [
+    "true",
+    "false",
+    "NULL"
+  ];
+  const C_BUILT_INS = [
+    "stdin",
+    "stdout",
+    "stderr",
+    "abort",
+    "abs",
+    "acos",
+    "asin",
+    "atan2",
+    "atan",
+    "calloc",
+    "ceil",
+    "cosh",
+    "cos",
+    "exit",
+    "exp",
+    "fabs",
+    "floor",
+    "fmod",
+    "fprintf",
+    "fputs",
+    "free",
+    "frexp",
+    "fscanf",
+    "isalnum",
+    "isalpha",
+    "iscntrl",
+    "isdigit",
+    "isgraph",
+    "islower",
+    "isprint",
+    "ispunct",
+    "isspace",
+    "isupper",
+    "isxdigit",
+    "tolower",
+    "toupper",
+    "labs",
+    "ldexp",
+    "log10",
+    "log",
+    "malloc",
+    "realloc",
+    "memchr",
+    "memcmp",
+    "memcpy",
+    "memset",
+    "modf",
+    "pow",
+    "printf",
+    "putchar",
+    "puts",
+    "scanf",
+    "sinh",
+    "sin",
+    "snprintf",
+    "sprintf",
+    "sqrt",
+    "sscanf",
+    "strcat",
+    "strchr",
+    "strcmp",
+    "strcpy",
+    "strcspn",
+    "strlen",
+    "strncat",
+    "strncmp",
+    "strncpy",
+    "strpbrk",
+    "strrchr",
+    "strspn",
+    "strstr",
+    "tanh",
+    "tan",
+    "vfprintf",
+    "vprintf",
+    "vsprintf"
+  ];
   const KEYWORDS3 = {
     keyword: C_KEYWORDS,
     type: C_TYPES,
-    literal: "true false NULL",
+    literal: C_LITERALS,
     // TODO: apply hinting work similar to what was done in cpp.js
-    built_in: "std string wstring cin cout cerr clog stdin stdout stderr stringstream istringstream ostringstream auto_ptr deque list queue stack vector map set pair bitset multiset multimap unordered_set unordered_map unordered_multiset unordered_multimap priority_queue make_pair array shared_ptr abort terminate abs acos asin atan2 atan calloc ceil cosh cos exit exp fabs floor fmod fprintf fputs free frexp fscanf future isalnum isalpha iscntrl isdigit isgraph islower isprint ispunct isspace isupper isxdigit tolower toupper labs ldexp log10 log malloc realloc memchr memcmp memcpy memset modf pow printf putchar puts scanf sinh sin snprintf sprintf sqrt sscanf strcat strchr strcmp strcpy strcspn strlen strncat strncmp strncpy strpbrk strrchr strspn strstr tanh tan vfprintf vprintf vsprintf endl initializer_list unique_ptr"
+    built_in: C_BUILT_INS
   };
   const EXPRESSION_CONTAINS = [
     ...PREPROCESSORS,
@@ -12965,7 +13101,7 @@ function c(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/cpp.js
+// node_modules/highlight.js/es/languages/cpp.js
 function cpp(hljs) {
   const regex = hljs.regex;
   const C_LINE_COMMENT_MODE = hljs.COMMENT("//", "$", { contains: [{ begin: /\\\n/ }] });
@@ -13022,7 +13158,9 @@ function cpp(hljs) {
     scope: "meta",
     begin: /#\s*include\b/,
     end: /$/,
-    keywords: { keyword: "include" },
+    keywords: [
+      "include"
+    ],
     contains: [
       {
         // the `\` at the end of a line signaling continuation
@@ -13037,19 +13175,60 @@ function cpp(hljs) {
       hljs.C_BLOCK_COMMENT_MODE
     ]
   };
+  const CONTINUED_PREPROCESSOR_NUMBER = {
+    scope: "number",
+    begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)+/
+  };
+  const UNHIGHLIGHTED_PREPROCESSOR_NUMBER = {
+    begin: /[+-]?\b[0-9](?:'?[0-9])*(?:'\\\n[0-9](?:'?[0-9])*)*/
+  };
+  const PREPROCESSOR_CONTAINS = [
+    {
+      begin: /\\\n/,
+      relevance: 0
+    },
+    hljs.inherit(STRINGS, { className: "string" }),
+    C_LINE_COMMENT_MODE,
+    hljs.C_BLOCK_COMMENT_MODE
+  ];
   const PREPROCESSOR = {
     className: "meta",
-    begin: /#\s*[a-z]+\b/,
     end: /$/,
-    keywords: { keyword: "if else elif endif define undef warning error line pragma _Pragma ifdef ifndef include" },
-    contains: [
+    keywords: [
+      "if",
+      "else",
+      "elif",
+      "embed",
+      "endif",
+      "define",
+      "undef",
+      "warning",
+      "error",
+      "line",
+      "pragma",
+      "_Pragma",
+      "ifdef",
+      "ifndef",
+      "elifdef",
+      "elifndef",
+      "include"
+    ],
+    variants: [
       {
-        begin: /\\\n/,
-        relevance: 0
+        begin: /#\s*define\b/,
+        contains: [
+          CONTINUED_PREPROCESSOR_NUMBER,
+          NUMBERS,
+          ...PREPROCESSOR_CONTAINS
+        ]
       },
-      hljs.inherit(STRINGS, { className: "string" }),
-      C_LINE_COMMENT_MODE,
-      hljs.C_BLOCK_COMMENT_MODE
+      {
+        begin: /#\s*[a-z]+\b/,
+        contains: [
+          UNHIGHLIGHTED_PREPROCESSOR_NUMBER,
+          ...PREPROCESSOR_CONTAINS
+        ]
+      }
     ]
   };
   const PREPROCESSORS = [
@@ -13061,7 +13240,6 @@ function cpp(hljs) {
     begin: regex.optional(NAMESPACE_RE) + hljs.IDENT_RE,
     relevance: 0
   };
-  const FUNCTION_TITLE = regex.optional(NAMESPACE_RE) + hljs.IDENT_RE + "\\s*\\(";
   const MAX_FUNCTION_TYPE_TOKENS = 12;
   const RESERVED_KEYWORDS = [
     "alignas",
@@ -13089,6 +13267,7 @@ function cpp(hljs) {
     "constexpr",
     "constinit",
     "continue",
+    "contract_assert",
     "decltype",
     "default",
     "delete",
@@ -13119,8 +13298,10 @@ function cpp(hljs) {
     "or",
     "or_eq",
     "override",
+    "pre",
     "private",
     "protected",
+    "post",
     "public",
     "reflexpr",
     "register",
@@ -13150,8 +13331,11 @@ function cpp(hljs) {
     "volatile",
     "while",
     "xor",
-    "xor_eq"
+    "xor_eq",
+    "_Atomic",
+    "_BitInt"
   ];
+  const FUNCTION_TITLE = regex.optional(NAMESPACE_RE) + `\\b(?!(?:${RESERVED_KEYWORDS.map((k) => k.replace(/\|\d+/, "")).join("|")})\\b)` + hljs.IDENT_RE + "\\s*\\(";
   const RESERVED_TYPES = [
     "bool",
     "char",
@@ -13346,16 +13530,18 @@ function cpp(hljs) {
     built_in: BUILT_IN,
     _type_hints: TYPE_HINTS
   };
+  const RESERVED_KEYWORD_RE = regex.either(
+    ...RESERVED_KEYWORDS.map((keyword) => keyword.replace(/\|\d+$/, ""))
+  );
   const FUNCTION_DISPATCH = {
-    className: "function.dispatch",
-    relevance: 0,
+    scope: "function.dispatch",
     keywords: {
       // Only for relevance, not highlighting.
       _hint: FUNCTION_HINTS
     },
     begin: regex.concat(
       /\b/,
-      `(?!${RESERVED_KEYWORDS.join("|")})`,
+      `(?!${RESERVED_KEYWORD_RE}\\b)`,
       hljs.IDENT_RE,
       regex.lookahead(/(<[^<>]+>|)\s*\(/)
     )
@@ -13528,7 +13714,7 @@ function cpp(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/csharp.js
+// node_modules/highlight.js/es/languages/csharp.js
 function csharp(hljs) {
   const BUILT_IN_KEYWORDS = [
     "bool",
@@ -13695,9 +13881,8 @@ function csharp(hljs) {
     relevance: 0
   };
   const RAW_STRING = {
-    className: "string",
-    begin: /"""("*)(?!")(.|\n)*?"""\1/,
-    relevance: 1
+    scope: "string",
+    begin: /"""("*)(?!")(?:(?!"""\1(?!"))[^])*?"""\1(?!")/
   };
   const VERBATIM_STRING = {
     className: "string",
@@ -13866,10 +14051,10 @@ function csharp(hljs) {
       },
       {
         // [Attributes("")]
-        className: "meta",
-        begin: "^\\s*\\[(?=[\\w])",
+        scope: "meta",
+        begin: /^[^\S\r\n\u2028\u2029]*\[(?=\w)/,
         excludeBegin: true,
-        end: "\\]",
+        end: /\]/,
         excludeEnd: true,
         contains: [
           {
@@ -13886,8 +14071,10 @@ function csharp(hljs) {
         relevance: 0
       },
       {
-        className: "function",
-        begin: "(" + TYPE_IDENT_RE + "\\s+)+" + hljs.IDENT_RE + "\\s*(<[^=]+>\\s*)?\\(",
+        scope: "function",
+        // a method's own type parameters never nest, so `<[^<>=]+>` stops at the
+        // first '>': in `Task<int> Run<T>(` the name is `Run`, not `Task`
+        begin: "\\b(" + TYPE_IDENT_RE + "\\s+){1,10}" + hljs.IDENT_RE + "\\s*(<[^<>=]+>\\s*)?\\(",
         returnBegin: true,
         end: /\s*[{;=]/,
         excludeEnd: true,
@@ -13899,7 +14086,7 @@ function csharp(hljs) {
             relevance: 0
           },
           {
-            begin: hljs.IDENT_RE + "\\s*(<[^=]+>\\s*)?\\(",
+            begin: hljs.IDENT_RE + "\\s*(<[^<>=]+>\\s*)?\\(",
             returnBegin: true,
             contains: [
               hljs.TITLE_MODE,
@@ -13931,8 +14118,65 @@ function csharp(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/css.js
+// node_modules/highlight.js/es/languages/css.js
+var ESCAPE_RE = "\\\\(?:[\\da-fA-F]{6}(?=[\\da-fA-F])|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?|[^\\da-fA-F\\r\\n])";
+var SELECTOR_IDENT_RE = (first, rest) => "(?:" + first + "|" + ESCAPE_RE + ")(?:" + rest + "|" + ESCAPE_RE + ")*";
+var CSS_LENGTH_UNITS = [
+  "svmin",
+  "svmax",
+  "lvmin",
+  "lvmax",
+  "dvmin",
+  "dvmax",
+  "cqmin",
+  "cqmax",
+  "vmin",
+  "vmax",
+  "dpcm",
+  "dppx",
+  "grad",
+  "turn",
+  "svw",
+  "svh",
+  "svi",
+  "svb",
+  "lvw",
+  "lvh",
+  "lvi",
+  "lvb",
+  "dvw",
+  "dvh",
+  "dvi",
+  "dvb",
+  "cqw",
+  "cqh",
+  "cqi",
+  "cqb",
+  "rem",
+  "dpi",
+  "kHz",
+  "deg",
+  "rad",
+  "em",
+  "ex",
+  "ch",
+  "vw",
+  "vh",
+  "vi",
+  "vb",
+  "cm",
+  "mm",
+  "in",
+  "pt",
+  "pc",
+  "px",
+  "Hz",
+  "ms",
+  "%",
+  "s"
+];
 var MODES = (hljs) => {
+  const regex = hljs.regex;
   return {
     IMPORTANT: {
       scope: "meta",
@@ -13951,6 +14195,30 @@ var MODES = (hljs) => {
       className: "built_in",
       begin: /[\w-]+(?=\()/
     },
+    // url() and Less data-uri() take a quoted string or an unquoted URL token.
+    // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+    // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+    // real strings, including data-uri's two-string form. An unquoted token may
+    // contain commas (data URLs). A comma does not start a token, so it stays
+    // plain between data-uri's quoted arguments. The mode also ends at a newline
+    // so a missing ')' cannot consume the next rule.
+    URL_FUNCTION: {
+      begin: [/\b(?:url|data-uri)\b/, /\(/],
+      beginScope: { 1: "built_in" },
+      end: /\)|\n/,
+      // A missing ')' must not scan into the next rule for a later parenthesis.
+      endsWithParent: true,
+      contains: [
+        hljs.APOS_STRING_MODE,
+        hljs.QUOTE_STRING_MODE,
+        {
+          scope: "string",
+          // Do not start on a brace; that belongs to the surrounding rule.
+          begin: /[^)\s,'"{}]/,
+          end: /(?=[)\s'"{}])/
+        }
+      ]
+    },
     ATTRIBUTE_SELECTOR_MODE: {
       scope: "selector-attr",
       begin: /\[/,
@@ -13963,12 +14231,35 @@ var MODES = (hljs) => {
     },
     CSS_NUMBER_MODE: {
       scope: "number",
-      begin: hljs.NUMBER_RE + "(%|em|ex|ch|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc|px|deg|grad|rad|turn|s|ms|Hz|kHz|dpi|dpcm|dppx)?",
+      begin: regex.concat(
+        hljs.NUMBER_RE,
+        regex.optional(regex.either(...CSS_LENGTH_UNITS))
+      )
+    },
+    // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+    // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+    // the number rule can match the digit. Forward scan only: no lookbehind
+    // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+    CSS_IDENTIFIER: {
+      match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
       relevance: 0
     },
     CSS_VARIABLE: {
-      className: "attr",
-      begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+      // A dashed identifier can start with another hyphen or a digit after '--'.
+      scope: "attr",
+      match: /--[A-Za-z0-9_-]+/
+    },
+    // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+    // word whose next token is `{`, `,`, end of line, or the start of a
+    // comment. Comment rules already in the grammar consume the comment; do
+    // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+    // `&-leave-to {}` alone.
+    KEYFRAME_POSITION: {
+      match: [
+        /(?:^|[\s,{}])/,
+        /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+      ],
+      scope: { 2: "selector-tag" }
     }
   };
 };
@@ -14098,6 +14389,39 @@ var TAGS = [
   ...HTML_TAGS,
   ...SVG_TAGS
 ];
+var SCOPE_AT_RULE = (hljs, modes, {
+  lineComments = false,
+  selectorInterpolation
+} = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const ident = SELECTOR_IDENT_RE("[a-zA-Z_-]", "[a-zA-Z0-9_-]");
+  const id = SELECTOR_IDENT_RE("[a-zA-Z0-9_-]", "[a-zA-Z0-9_-]");
+  const selectorGroup = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [
+      ...comments,
+      modes.ATTRIBUTE_SELECTOR_MODE,
+      ...selectorInterpolation ? [selectorInterpolation] : [],
+      { match: regex.concat(/\./, ident), scope: "selector-class" },
+      { match: regex.concat(/#/, id), scope: "selector-id" },
+      {
+        match: regex.concat(/::?/, "(?:" + PSEUDO_SELECTORS.join("|") + ")", /(?![\w-])/),
+        scope: "selector-pseudo"
+      },
+      "self"
+    ]
+  };
+  return {
+    // Less may use this name for a variable, a ruleset call, or a map lookup.
+    begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+    beginScope: "keyword",
+    end: /(?=[{};])/,
+    keywords: { $pattern: /[a-z-]+/, keyword: "to" },
+    contains: [...comments, selectorGroup]
+  };
+};
 var MEDIA_FEATURES = [
   "any-hover",
   "any-pointer",
@@ -14109,6 +14433,7 @@ var MEDIA_FEATURES = [
   "device-height",
   "device-width",
   "display-mode",
+  "dynamic-range",
   "forced-colors",
   "grid",
   "height",
@@ -14121,12 +14446,14 @@ var MEDIA_FEATURES = [
   "pointer",
   "prefers-color-scheme",
   "prefers-contrast",
+  "prefers-reduced-data",
   "prefers-reduced-motion",
   "prefers-reduced-transparency",
   "resolution",
   "scan",
   "scripting",
   "update",
+  "video-dynamic-range",
   "width",
   // TODO: find a better solution?
   "min-width",
@@ -14209,7 +14536,15 @@ var PSEUDO_CLASSES = [
   "where"
   // where()
 ].sort().reverse();
+var DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS = [
+  "checkmark",
+  "details-content",
+  "file-selector-button",
+  "picker",
+  "picker-icon"
+];
 var PSEUDO_ELEMENTS = [
+  ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS,
   "after",
   "backdrop",
   "before",
@@ -14218,12 +14553,21 @@ var PSEUDO_ELEMENTS = [
   "first-letter",
   "first-line",
   "grammar-error",
+  "highlight",
   "marker",
   "part",
   "placeholder",
+  "search-text",
   "selection",
   "slotted",
-  "spelling-error"
+  "spelling-error",
+  "target-text",
+  "view-transition",
+  "view-transition-group",
+  "view-transition-group-children",
+  "view-transition-image-pair",
+  "view-transition-old",
+  "view-transition-new"
 ].sort().reverse();
 var ATTRIBUTES = [
   "accent-color",
@@ -14233,6 +14577,7 @@ var ATTRIBUTES = [
   "alignment-baseline",
   "all",
   "anchor-name",
+  "anchor-scope",
   "animation",
   "animation-composition",
   "animation-delay",
@@ -14605,6 +14950,10 @@ var ATTRIBUTES = [
   "pointer-events",
   "position",
   "position-anchor",
+  "position-area",
+  "position-try",
+  "position-try-fallbacks",
+  "position-try-order",
   "position-visibility",
   "print-color-adjust",
   "quotes",
@@ -14724,7 +15073,10 @@ var ATTRIBUTES = [
   "view-timeline-axis",
   "view-timeline-inset",
   "view-timeline-name",
+  "view-transition-class",
+  "view-transition-group",
   "view-transition-name",
+  "view-transition-scope",
   "visibility",
   "voice-balance",
   "voice-duration",
@@ -14748,13 +15100,65 @@ var ATTRIBUTES = [
   "z-index",
   "zoom"
 ].sort().reverse();
+var COUNTER_STYLE_DESCRIPTORS = [
+  "additive-symbols",
+  "fallback",
+  "negative",
+  "pad",
+  "prefix",
+  "range",
+  "speak-as",
+  "suffix",
+  "symbols",
+  "system"
+];
+var COUNTER_STYLE_AT_RULE = (hljs, modes, { lineComments = false } = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+  const ident = SELECTOR_IDENT_RE("[a-zA-Z_\\u0080-\\uffff-]", "[a-zA-Z0-9_\\u0080-\\uffff-]");
+  const values = [
+    ...comments,
+    hljs.QUOTE_STRING_MODE,
+    hljs.APOS_STRING_MODE,
+    modes.CSS_NUMBER_MODE,
+    modes.FUNCTION_DISPATCH
+  ];
+  const parameters = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [...values, "self"]
+  };
+  return {
+    begin: regex.concat(
+      /@counter-style/,
+      regex.lookahead(regex.concat(trivia, "+", ident, trivia, "*", /\{/))
+    ),
+    beginScope: "keyword",
+    end: /\}/,
+    contains: [
+      ...comments,
+      {
+        begin: [
+          /(?:^|[\s;{])/,
+          regex.either(...COUNTER_STYLE_DESCRIPTORS),
+          regex.lookahead(regex.concat(trivia, "*", /:/))
+        ],
+        beginScope: { 2: "attribute" },
+        end: /(?=[;}])/,
+        contains: [...values, parameters]
+      }
+    ]
+  };
+};
+var PSEUDO_SELECTORS = PSEUDO_CLASSES.concat(PSEUDO_ELEMENTS).sort().reverse();
 function css(hljs) {
   const regex = hljs.regex;
   const modes = MODES(hljs);
   const VENDOR_PREFIX = { begin: /-(webkit|moz|ms|o)-(?=[a-z])/ };
   const AT_MODIFIERS = "and or not only";
   const AT_PROPERTY_RE = /@-?\w[\w]*(-\w+)*/;
-  const IDENT_RE3 = "[a-zA-Z-][a-zA-Z0-9_-]*";
+  const IDENT_RE3 = SELECTOR_IDENT_RE("[a-zA-Z-]", "[a-zA-Z0-9_-]");
   const STRINGS = [
     hljs.APOS_STRING_MODE,
     hljs.QUOTE_STRING_MODE
@@ -14771,13 +15175,14 @@ function css(hljs) {
     },
     contains: [
       modes.BLOCK_COMMENT,
+      COUNTER_STYLE_AT_RULE(hljs, modes),
       VENDOR_PREFIX,
       // to recognize keyframe 40% etc which are outside the scope of our
       // attribute value mode
       modes.CSS_NUMBER_MODE,
       {
         className: "selector-id",
-        begin: /#[A-Za-z0-9_-]+/,
+        begin: "#" + SELECTOR_IDENT_RE("[A-Za-z0-9_-]", "[A-Za-z0-9_-]"),
         relevance: 0
       },
       {
@@ -14815,34 +15220,17 @@ function css(hljs) {
           modes.CSS_NUMBER_MODE,
           modes.UNICODE_RANGE,
           ...STRINGS,
-          // needed to highlight these as strings and to avoid issues with
-          // illegal characters that might be inside urls that would trigger the
-          // languages illegal stack
-          {
-            begin: /(url|data-uri)\(/,
-            end: /\)/,
-            relevance: 0,
-            // from keywords
-            keywords: { built_in: "url data-uri" },
-            contains: [
-              ...STRINGS,
-              {
-                className: "string",
-                // any character other than `)` as in `url()` will be the start
-                // of a string, which ends with `)` (from the parent mode)
-                begin: /[^)]/,
-                endsWithParent: true,
-                excludeEnd: true
-              }
-            ]
-          },
-          modes.FUNCTION_DISPATCH
+          // Swallow URL tokens before illegal `=`, `'`, or `$` can see them.
+          modes.URL_FUNCTION,
+          modes.FUNCTION_DISPATCH,
+          // after functions, so `var`/`calc` stay built_in; see CSS_IDENTIFIER
+          modes.CSS_IDENTIFIER
         ]
       },
+      SCOPE_AT_RULE(hljs, modes),
       {
         begin: regex.lookahead(/@/),
         end: "[{;]",
-        relevance: 0,
         illegal: /:/,
         // break on Less variables @var: ...
         contains: [
@@ -14851,16 +15239,22 @@ function css(hljs) {
             begin: AT_PROPERTY_RE
           },
           {
-            begin: /\s/,
+            // Prelude starts at whitespace, `(`, or a comment — not `:`, so
+            // `@supports:` still hits illegal and stays a Less variable.
+            begin: /(?=[\s(/])/,
             endsWithParent: true,
             excludeEnd: true,
-            relevance: 0,
             keywords: {
               $pattern: /[a-z-]+/,
               keyword: AT_MODIFIERS,
               attribute: MEDIA_FEATURES.join(" ")
             },
             contains: [
+              modes.BLOCK_COMMENT,
+              {
+                match: /\bselector(?=\()/,
+                scope: "built_in"
+              },
               {
                 begin: /[a-z-]+(?=:)/,
                 className: "attribute"
@@ -14879,7 +15273,7 @@ function css(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/dockerfile.js
+// node_modules/highlight.js/es/languages/dockerfile.js
 function dockerfile(hljs) {
   const KEYWORDS3 = [
     "from",
@@ -14913,8 +15307,9 @@ function dockerfile(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/go.js
+// node_modules/highlight.js/es/languages/go.js
 function go(hljs) {
+  const regex = hljs.regex;
   const LITERALS3 = [
     "true",
     "false",
@@ -14924,12 +15319,15 @@ function go(hljs) {
   const BUILT_INS3 = [
     "append",
     "cap",
+    "clear",
     "close",
     "complex",
     "copy",
     "imag",
     "len",
     "make",
+    "max",
+    "min",
     "new",
     "panic",
     "print",
@@ -14939,8 +15337,10 @@ function go(hljs) {
     "delete"
   ];
   const TYPES3 = [
+    "any",
     "bool",
     "byte",
+    "comparable",
     "complex64",
     "complex128",
     "error",
@@ -14993,6 +15393,18 @@ function go(hljs) {
     literal: LITERALS3,
     built_in: BUILT_INS3
   };
+  const PARAMS = {
+    scope: "params",
+    begin: /\(/,
+    end: /\)/,
+    endsParent: true,
+    keywords: KEYWORDS3,
+    illegal: /["']/
+  };
+  const RECEIVER = hljs.inherit(PARAMS, {
+    begin: regex.concat(/\(/, regex.lookahead(/[^)]+\)\s*(?!func\b)[a-zA-Z_]\w*\s*\(/)),
+    endsParent: false
+  });
   return {
     name: "Go",
     aliases: ["golang"],
@@ -15057,30 +15469,37 @@ function go(hljs) {
         end: "\\s*(\\{|$)",
         excludeEnd: true,
         contains: [
+          RECEIVER,
           hljs.TITLE_MODE,
-          {
-            className: "params",
-            begin: /\(/,
-            end: /\)/,
-            endsParent: true,
-            keywords: KEYWORDS3,
-            illegal: /["']/
-          }
+          PARAMS
         ]
       }
     ]
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/ini.js
+// node_modules/highlight.js/es/languages/ini.js
 function ini(hljs) {
   const regex = hljs.regex;
+  function VALUE_BOUNDARY_CALLBACK(matchdata, response) {
+    if (matchdata.index > 0) {
+      const charBeforeMatch = matchdata.input[matchdata.index - 1];
+      if (/[\w.]/.test(charBeforeMatch)) {
+        response.ignoreMatch();
+        return;
+      }
+    }
+    const nextTwo = matchdata.input.slice(matchdata.index + matchdata[0].length, matchdata.index + matchdata[0].length + 2);
+    if (/^\.\d$/.test(nextTwo)) {
+      response.ignoreMatch();
+    }
+  }
   const NUMBERS = {
-    className: "number",
+    scope: "number",
     relevance: 0,
     variants: [
-      { begin: /([+-]+)?[\d]+_[\d_]+/ },
-      { begin: hljs.NUMBER_RE }
+      { begin: /([+-]+)?[\d]+_[\d_]+/, "on:begin": VALUE_BOUNDARY_CALLBACK },
+      { begin: hljs.NUMBER_RE, "on:begin": VALUE_BOUNDARY_CALLBACK }
     ]
   };
   const COMMENTS = hljs.COMMENT();
@@ -15188,7 +15607,7 @@ function ini(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/java.js
+// node_modules/highlight.js/es/languages/java.js
 var decimalDigits = "[0-9](_*[0-9])*";
 var frac = `\\.(${decimalDigits})`;
 var hexDigits = "[0-9a-fA-F](_*[0-9a-fA-F])*";
@@ -15225,7 +15644,7 @@ function java(hljs) {
   const regex = hljs.regex;
   const JAVA_IDENT_RE = "[\xC0-\u02B8a-zA-Z_$][\xC0-\u02B8a-zA-Z_$0-9]*";
   const ARRAY_BRACKETS_OPTIONAL_RE = "(?:(?:\\s*\\[\\s*])+)?";
-  const SIMPLE_TYPE_RE = JAVA_IDENT_RE + "<@@@>" + ARRAY_BRACKETS_OPTIONAL_RE;
+  const SIMPLE_TYPE_RE = JAVA_IDENT_RE + "(?:\\." + JAVA_IDENT_RE + ")*<@@@>" + ARRAY_BRACKETS_OPTIONAL_RE;
   const WILDCARD_TYPE_RE = "\\?(?:\\s+(?:extends|super)\\s+" + SIMPLE_TYPE_RE + ")?";
   const TYPE_ARG_RE = "(?:" + WILDCARD_TYPE_RE + "|" + SIMPLE_TYPE_RE + ")";
   const TYPE_ARGS_OPTIONAL_RE = recurRegex(
@@ -15455,7 +15874,7 @@ function java(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/javascript.js
+// node_modules/highlight.js/es/languages/javascript.js
 var IDENT_RE = "[A-Za-z$_][0-9A-Za-z$_]*";
 var KEYWORDS = [
   "as",
@@ -15639,7 +16058,9 @@ function javascript(hljs) {
         // `<Array<Array<number>>`, etc.
         nextChar === "<" || // the , gives away that this is not HTML
         // `<T, A extends keyof T, V>`
-        nextChar === ","
+        nextChar === "," || // the [ gives away that this is a type assertion, not HTML
+        // `<string[]>`
+        nextChar === "["
       ) {
         response.ignoreMatch();
         return;
@@ -15670,15 +16091,15 @@ function javascript(hljs) {
     built_in: BUILT_INS,
     "variable.language": BUILT_IN_VARIABLES
   };
-  const decimalDigits3 = "[0-9](_?[0-9])*";
-  const frac3 = `\\.(${decimalDigits3})`;
+  const decimalDigits2 = "[0-9](_?[0-9])*";
+  const frac2 = `\\.(${decimalDigits2})`;
   const decimalInteger = `0|[1-9](_?[0-9])*|0[0-7]*[89][0-9]*`;
   const NUMBER = {
     className: "number",
     variants: [
       // DecimalLiteral
-      { begin: `(\\b(${decimalInteger})((${frac3})|\\.)?|(${frac3}))[eE][+-]?(${decimalDigits3})\\b` },
-      { begin: `\\b(${decimalInteger})\\b((${frac3})\\b|\\.)?|(${frac3})\\b` },
+      { begin: `(\\b(${decimalInteger})((${frac2})|\\.)?|(${frac2}))[eE][+-]?(${decimalDigits2})\\b` },
+      { begin: `\\b(${decimalInteger})\\b((${frac2})\\b|\\.)?|(${frac2})\\b` },
       // DecimalBigIntegerLiteral
       { begin: `\\b(0|[1-9](_?[0-9])*)n\\b` },
       // NonDecimalIntegerLiteral
@@ -15794,6 +16215,7 @@ function javascript(hljs) {
       hljs.C_LINE_COMMENT_MODE
     ]
   };
+  const VALUE_START_RE = "(" + hljs.RE_STARTERS_RE + "|\\b(case|return|throw)\\b)\\s*";
   const SUBST_INTERNALS = [
     hljs.APOS_STRING_MODE,
     hljs.QUOTE_STRING_MODE,
@@ -15815,7 +16237,17 @@ function javascript(hljs) {
     end: /\}/,
     keywords: KEYWORDS$1,
     contains: [
-      "self"
+      "self",
+      COMMENT,
+      { match: /\+\+|--/, skip: true },
+      // a slash after a postfix operator is division
+      {
+        // A regexp in value position can itself contain // or /*.
+        begin: regex.concat(VALUE_START_RE, /(?=\/)/),
+        end: /(?=\S)/,
+        keywords: "return throw case",
+        contains: [COMMENT, hljs.inherit(hljs.REGEXP_MODE, { endsParent: true })]
+      }
     ].concat(SUBST_INTERNALS)
   });
   const SUBST_AND_COMMENTS = [].concat(COMMENT, SUBST.contains);
@@ -15878,8 +16310,8 @@ function javascript(hljs) {
     match: regex.either(
       // Hard coded exceptions
       /\bJSON/,
-      // Float32Array, OutT
-      /\b[A-Z][a-z]+([A-Z][a-z]*|\d)*/,
+      // Float32Array, OutT, Si18n
+      /\b[A-Z][a-z]+([A-Z][a-z]*|\d[a-z]+|\d)*/,
       // CSSFactory, CSSFactoryT
       /\b[A-Z]{2,}([A-Z][a-z]+|\d)+([A-Z][a-z]*)*/,
       // FPs, FPsT
@@ -15889,7 +16321,7 @@ function javascript(hljs) {
       // BLAH
       // this will be flagged as a UPPER_CASE_CONSTANT instead
     ),
-    className: "title.class",
+    scope: "title.class",
     keywords: {
       _: [
         // se we still get relevance credit for JS library classes
@@ -15900,9 +16332,10 @@ function javascript(hljs) {
   };
   const USE_STRICT = {
     label: "use_strict",
-    className: "meta",
+    scope: "meta",
     relevance: 10,
-    begin: /^\s*['"]use (strict|asm)['"]/
+    // whitespace on the directive's own line only, never across a line break (#4582)
+    match: /^[^\S\r\n\u2028\u2029]*['"]use (strict|asm)['"]/
   };
   const FUNCTION_DEFINITION = {
     variants: [
@@ -16008,7 +16441,7 @@ function javascript(hljs) {
     aliases: ["js", "jsx", "mjs", "cjs"],
     keywords: KEYWORDS$1,
     // this will be extended by TypeScript
-    exports: { PARAMS_CONTAINS, CLASS_REFERENCE },
+    exports: { PARAMS_CONTAINS, CLASS_REFERENCE, TEMPLATE_STRING },
     illegal: /#(?![$_A-Za-z])/,
     contains: [
       hljs.SHEBANG({
@@ -16036,7 +16469,7 @@ function javascript(hljs) {
       FUNCTION_VARIABLE,
       {
         // "value" container
-        begin: "(" + hljs.RE_STARTERS_RE + "|\\b(case|return|throw)\\b)\\s*",
+        begin: VALUE_START_RE,
         keywords: "return throw case",
         relevance: 0,
         contains: [
@@ -16158,7 +16591,7 @@ function javascript(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/json.js
+// node_modules/highlight.js/es/languages/json.js
 var EXTENDED_NUMBER_RE = "([-+]?)(\\b0[xX][a-fA-F0-9]+|(\\b\\d+(\\.\\d*)?|\\.\\d+)([eE][-+]?\\d+)?)|NaN|[-+]?Infinity";
 var EXTENDED_NUMBER_MODE = {
   scope: "number",
@@ -16205,33 +16638,7 @@ function json(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/kotlin.js
-var decimalDigits2 = "[0-9](_*[0-9])*";
-var frac2 = `\\.(${decimalDigits2})`;
-var hexDigits2 = "[0-9a-fA-F](_*[0-9a-fA-F])*";
-var NUMERIC2 = {
-  className: "number",
-  variants: [
-    // DecimalFloatingPointLiteral
-    // including ExponentPart
-    { begin: `(\\b(${decimalDigits2})((${frac2})|\\.)?|(${frac2}))[eE][+-]?(${decimalDigits2})[fFdD]?\\b` },
-    // excluding ExponentPart
-    { begin: `\\b(${decimalDigits2})((${frac2})[fFdD]?\\b|\\.([fFdD]\\b)?)` },
-    { begin: `(${frac2})[fFdD]?\\b` },
-    { begin: `\\b(${decimalDigits2})[fFdD]\\b` },
-    // HexadecimalFloatingPointLiteral
-    { begin: `\\b0[xX]((${hexDigits2})\\.?|(${hexDigits2})?\\.(${hexDigits2}))[pP][+-]?(${decimalDigits2})[fFdD]?\\b` },
-    // DecimalIntegerLiteral
-    { begin: "\\b(0|[1-9](_*[0-9])*)[lL]?\\b" },
-    // HexIntegerLiteral
-    { begin: `\\b0[xX](${hexDigits2})[lL]?\\b` },
-    // OctalIntegerLiteral
-    { begin: "\\b0(_*[0-7])*[lL]?\\b" },
-    // BinaryIntegerLiteral
-    { begin: "\\b0[bB][01](_*[01])*[lL]?\\b" }
-  ],
-  relevance: 0
-};
+// node_modules/highlight.js/es/languages/kotlin.js
 function kotlin(hljs) {
   const KEYWORDS3 = {
     keyword: "abstract as val var vararg get set class object open private protected public noinline crossinline dynamic final enum if else do while for when throw try catch finally import package is in fun override companion reified inline lateinit init interface annotation data sealed internal infix operator out by constructor super tailrec where const inner suspend typealias external expect actual",
@@ -16313,7 +16720,26 @@ function kotlin(hljs) {
       }
     ]
   };
-  const KOTLIN_NUMBER_MODE = NUMERIC2;
+  const decimalDigits2 = "[0-9](_*[0-9])*";
+  const fractional = `\\.(${decimalDigits2})`;
+  const KOTLIN_NUMBER_MODE = {
+    scope: "number",
+    variants: [
+      // DecimalFloatingPointLiteral
+      // including ExponentPart
+      { match: `(\\b(${decimalDigits2})((${fractional})|\\.)?|(${fractional}))[eE][+-]?(${decimalDigits2})[fF]?\\b` },
+      // excluding ExponentPart
+      { match: `\\b(${decimalDigits2})((${fractional})[fF]?\\b|\\.([fF]\\b)?)` },
+      { match: `(${fractional})[fF]?\\b` },
+      { match: `\\b(${decimalDigits2})[fF]\\b` },
+      // DecimalIntegerLiteral
+      { match: /\b(0|[1-9](_*[0-9])*)[uU]?L?\b/ },
+      // HexIntegerLiteral
+      { match: /\b0[xX]([0-9a-fA-F](_*[0-9a-fA-F])*)[uU]?L?\b/ },
+      // BinaryIntegerLiteral
+      { match: /\b0[bB][01](_*[01])*[uU]?L?\b/ }
+    ]
+  };
   const KOTLIN_NESTED_COMMENT = hljs.COMMENT(
     "/\\*",
     "\\*/",
@@ -16462,8 +16888,65 @@ function kotlin(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/less.js
+// node_modules/highlight.js/es/languages/less.js
+var ESCAPE_RE2 = "\\\\(?:[\\da-fA-F]{6}(?=[\\da-fA-F])|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?|[^\\da-fA-F\\r\\n])";
+var SELECTOR_IDENT_RE2 = (first, rest) => "(?:" + first + "|" + ESCAPE_RE2 + ")(?:" + rest + "|" + ESCAPE_RE2 + ")*";
+var CSS_LENGTH_UNITS2 = [
+  "svmin",
+  "svmax",
+  "lvmin",
+  "lvmax",
+  "dvmin",
+  "dvmax",
+  "cqmin",
+  "cqmax",
+  "vmin",
+  "vmax",
+  "dpcm",
+  "dppx",
+  "grad",
+  "turn",
+  "svw",
+  "svh",
+  "svi",
+  "svb",
+  "lvw",
+  "lvh",
+  "lvi",
+  "lvb",
+  "dvw",
+  "dvh",
+  "dvi",
+  "dvb",
+  "cqw",
+  "cqh",
+  "cqi",
+  "cqb",
+  "rem",
+  "dpi",
+  "kHz",
+  "deg",
+  "rad",
+  "em",
+  "ex",
+  "ch",
+  "vw",
+  "vh",
+  "vi",
+  "vb",
+  "cm",
+  "mm",
+  "in",
+  "pt",
+  "pc",
+  "px",
+  "Hz",
+  "ms",
+  "%",
+  "s"
+];
 var MODES2 = (hljs) => {
+  const regex = hljs.regex;
   return {
     IMPORTANT: {
       scope: "meta",
@@ -16482,6 +16965,30 @@ var MODES2 = (hljs) => {
       className: "built_in",
       begin: /[\w-]+(?=\()/
     },
+    // url() and Less data-uri() take a quoted string or an unquoted URL token.
+    // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+    // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+    // real strings, including data-uri's two-string form. An unquoted token may
+    // contain commas (data URLs). A comma does not start a token, so it stays
+    // plain between data-uri's quoted arguments. The mode also ends at a newline
+    // so a missing ')' cannot consume the next rule.
+    URL_FUNCTION: {
+      begin: [/\b(?:url|data-uri)\b/, /\(/],
+      beginScope: { 1: "built_in" },
+      end: /\)|\n/,
+      // A missing ')' must not scan into the next rule for a later parenthesis.
+      endsWithParent: true,
+      contains: [
+        hljs.APOS_STRING_MODE,
+        hljs.QUOTE_STRING_MODE,
+        {
+          scope: "string",
+          // Do not start on a brace; that belongs to the surrounding rule.
+          begin: /[^)\s,'"{}]/,
+          end: /(?=[)\s'"{}])/
+        }
+      ]
+    },
     ATTRIBUTE_SELECTOR_MODE: {
       scope: "selector-attr",
       begin: /\[/,
@@ -16494,12 +17001,35 @@ var MODES2 = (hljs) => {
     },
     CSS_NUMBER_MODE: {
       scope: "number",
-      begin: hljs.NUMBER_RE + "(%|em|ex|ch|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc|px|deg|grad|rad|turn|s|ms|Hz|kHz|dpi|dpcm|dppx)?",
+      begin: regex.concat(
+        hljs.NUMBER_RE,
+        regex.optional(regex.either(...CSS_LENGTH_UNITS2))
+      )
+    },
+    // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+    // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+    // the number rule can match the digit. Forward scan only: no lookbehind
+    // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+    CSS_IDENTIFIER: {
+      match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
       relevance: 0
     },
     CSS_VARIABLE: {
-      className: "attr",
-      begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+      // A dashed identifier can start with another hyphen or a digit after '--'.
+      scope: "attr",
+      match: /--[A-Za-z0-9_-]+/
+    },
+    // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+    // word whose next token is `{`, `,`, end of line, or the start of a
+    // comment. Comment rules already in the grammar consume the comment; do
+    // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+    // `&-leave-to {}` alone.
+    KEYFRAME_POSITION: {
+      match: [
+        /(?:^|[\s,{}])/,
+        /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+      ],
+      scope: { 2: "selector-tag" }
     }
   };
 };
@@ -16625,10 +17155,71 @@ var SVG_TAGS2 = [
   "foreignObject",
   "clipPath"
 ];
+var FONT_FEATURE_AT_RULES = [
+  "annotation",
+  "character-variant",
+  "font-feature-values",
+  "ornaments",
+  "styleset",
+  "stylistic",
+  "swash"
+];
+var FONT_FEATURE_AT_RULE = (hljs, { lineBounded = false } = {}) => ({
+  begin: hljs.regex.either(
+    /@font-feature-values(?=["'])/,
+    hljs.regex.concat(
+      /@/,
+      "(?:" + FONT_FEATURE_AT_RULES.join("|") + ")",
+      /(?!\s*[:(])(?=[\s{]|\/\*|$)/
+    )
+  ),
+  beginScope: "keyword",
+  // Only Stylus uses the newline itself to end an indented header.
+  end: lineBounded ? /(?=[{;}\r\n]|$)/ : /(?=[{;}])/,
+  contains: [
+    hljs.QUOTE_STRING_MODE,
+    hljs.APOS_STRING_MODE,
+    hljs.C_BLOCK_COMMENT_MODE,
+    hljs.C_LINE_COMMENT_MODE
+  ]
+});
 var TAGS2 = [
   ...HTML_TAGS2,
   ...SVG_TAGS2
 ];
+var SCOPE_AT_RULE2 = (hljs, modes, {
+  lineComments = false,
+  selectorInterpolation
+} = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const ident = SELECTOR_IDENT_RE2("[a-zA-Z_-]", "[a-zA-Z0-9_-]");
+  const id = SELECTOR_IDENT_RE2("[a-zA-Z0-9_-]", "[a-zA-Z0-9_-]");
+  const selectorGroup = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [
+      ...comments,
+      modes.ATTRIBUTE_SELECTOR_MODE,
+      ...selectorInterpolation ? [selectorInterpolation] : [],
+      { match: regex.concat(/\./, ident), scope: "selector-class" },
+      { match: regex.concat(/#/, id), scope: "selector-id" },
+      {
+        match: regex.concat(/::?/, "(?:" + PSEUDO_SELECTORS2.join("|") + ")", /(?![\w-])/),
+        scope: "selector-pseudo"
+      },
+      "self"
+    ]
+  };
+  return {
+    // Less may use this name for a variable, a ruleset call, or a map lookup.
+    begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+    beginScope: "keyword",
+    end: /(?=[{};])/,
+    keywords: { $pattern: /[a-z-]+/, keyword: "to" },
+    contains: [...comments, selectorGroup]
+  };
+};
 var MEDIA_FEATURES2 = [
   "any-hover",
   "any-pointer",
@@ -16640,6 +17231,7 @@ var MEDIA_FEATURES2 = [
   "device-height",
   "device-width",
   "display-mode",
+  "dynamic-range",
   "forced-colors",
   "grid",
   "height",
@@ -16652,12 +17244,14 @@ var MEDIA_FEATURES2 = [
   "pointer",
   "prefers-color-scheme",
   "prefers-contrast",
+  "prefers-reduced-data",
   "prefers-reduced-motion",
   "prefers-reduced-transparency",
   "resolution",
   "scan",
   "scripting",
   "update",
+  "video-dynamic-range",
   "width",
   // TODO: find a better solution?
   "min-width",
@@ -16740,7 +17334,15 @@ var PSEUDO_CLASSES2 = [
   "where"
   // where()
 ].sort().reverse();
+var DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS2 = [
+  "checkmark",
+  "details-content",
+  "file-selector-button",
+  "picker",
+  "picker-icon"
+];
 var PSEUDO_ELEMENTS2 = [
+  ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS2,
   "after",
   "backdrop",
   "before",
@@ -16749,12 +17351,21 @@ var PSEUDO_ELEMENTS2 = [
   "first-letter",
   "first-line",
   "grammar-error",
+  "highlight",
   "marker",
   "part",
   "placeholder",
+  "search-text",
   "selection",
   "slotted",
-  "spelling-error"
+  "spelling-error",
+  "target-text",
+  "view-transition",
+  "view-transition-group",
+  "view-transition-group-children",
+  "view-transition-image-pair",
+  "view-transition-old",
+  "view-transition-new"
 ].sort().reverse();
 var ATTRIBUTES2 = [
   "accent-color",
@@ -16764,6 +17375,7 @@ var ATTRIBUTES2 = [
   "alignment-baseline",
   "all",
   "anchor-name",
+  "anchor-scope",
   "animation",
   "animation-composition",
   "animation-delay",
@@ -17136,6 +17748,10 @@ var ATTRIBUTES2 = [
   "pointer-events",
   "position",
   "position-anchor",
+  "position-area",
+  "position-try",
+  "position-try-fallbacks",
+  "position-try-order",
   "position-visibility",
   "print-color-adjust",
   "quotes",
@@ -17255,7 +17871,10 @@ var ATTRIBUTES2 = [
   "view-timeline-axis",
   "view-timeline-inset",
   "view-timeline-name",
+  "view-transition-class",
+  "view-transition-group",
   "view-transition-name",
+  "view-transition-scope",
   "visibility",
   "voice-balance",
   "voice-duration",
@@ -17279,13 +17898,65 @@ var ATTRIBUTES2 = [
   "z-index",
   "zoom"
 ].sort().reverse();
-var PSEUDO_SELECTORS = PSEUDO_CLASSES2.concat(PSEUDO_ELEMENTS2).sort().reverse();
+var COUNTER_STYLE_DESCRIPTORS2 = [
+  "additive-symbols",
+  "fallback",
+  "negative",
+  "pad",
+  "prefix",
+  "range",
+  "speak-as",
+  "suffix",
+  "symbols",
+  "system"
+];
+var COUNTER_STYLE_AT_RULE2 = (hljs, modes, { lineComments = false } = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+  const ident = SELECTOR_IDENT_RE2("[a-zA-Z_\\u0080-\\uffff-]", "[a-zA-Z0-9_\\u0080-\\uffff-]");
+  const values = [
+    ...comments,
+    hljs.QUOTE_STRING_MODE,
+    hljs.APOS_STRING_MODE,
+    modes.CSS_NUMBER_MODE,
+    modes.FUNCTION_DISPATCH
+  ];
+  const parameters = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [...values, "self"]
+  };
+  return {
+    begin: regex.concat(
+      /@counter-style/,
+      regex.lookahead(regex.concat(trivia, "+", ident, trivia, "*", /\{/))
+    ),
+    beginScope: "keyword",
+    end: /\}/,
+    contains: [
+      ...comments,
+      {
+        begin: [
+          /(?:^|[\s;{])/,
+          regex.either(...COUNTER_STYLE_DESCRIPTORS2),
+          regex.lookahead(regex.concat(trivia, "*", /:/))
+        ],
+        beginScope: { 2: "attribute" },
+        end: /(?=[;}])/,
+        contains: [...values, parameters]
+      }
+    ]
+  };
+};
+var PSEUDO_SELECTORS2 = PSEUDO_CLASSES2.concat(PSEUDO_ELEMENTS2).sort().reverse();
 function less(hljs) {
   const modes = MODES2(hljs);
-  const PSEUDO_SELECTORS$1 = PSEUDO_SELECTORS;
+  const PSEUDO_SELECTORS$1 = PSEUDO_SELECTORS2;
   const AT_MODIFIERS = "and or not only";
   const IDENT_RE3 = "[\\w-]+";
   const INTERP_IDENT_RE = "(" + IDENT_RE3 + "|@\\{" + IDENT_RE3 + "\\})";
+  const INTERP_SELECTOR_RE = "(" + SELECTOR_IDENT_RE2("[\\w-]", "[\\w-]") + "|@\\{" + IDENT_RE3 + "\\})";
   const RULES = [];
   const VALUE_MODES = [];
   const STRING_MODE = function(c2) {
@@ -17322,14 +17993,7 @@ function less(hljs) {
     STRING_MODE('"'),
     modes.CSS_NUMBER_MODE,
     // fixme: it does not include dot for numbers like .5em :(
-    {
-      begin: "(url|data-uri)\\(",
-      starts: {
-        className: "string",
-        end: "[\\)\\n]",
-        excludeEnd: true
-      }
-    },
+    modes.URL_FUNCTION,
     modes.UNICODE_RANGE,
     modes.HEXCOLOR,
     PARENS_MODE,
@@ -17349,7 +18013,13 @@ function less(hljs) {
     { beginKeywords: "and not" },
     modes.FUNCTION_DISPATCH
   );
-  const VALUE_WITH_RULESETS = VALUE_MODES.concat({
+  RULES.push({
+    begin: /@property(?=\s+--)/,
+    beginScope: "keyword",
+    end: /\}/,
+    contains: VALUE_MODES
+  });
+  const VALUE_WITH_RULESETS = VALUE_MODES.concat(modes.CSS_IDENTIFIER, {
     begin: /\{/,
     end: /\}/,
     contains: RULES
@@ -17360,13 +18030,39 @@ function less(hljs) {
     contains: [{ beginKeywords: "and not" }].concat(VALUE_MODES)
     // using this form to override VALUE’s 'function' match
   };
+  RULES.push(SCOPE_AT_RULE2(hljs, modes, {
+    lineComments: true,
+    selectorInterpolation: {
+      match: "@\\{" + IDENT_RE3 + "\\}",
+      scope: "variable"
+    }
+  }));
+  const PROPERTY_VALUE_PARENS = {
+    begin: /\(/,
+    end: /\)/,
+    keywords: AT_KEYWORDS,
+    relevance: 0
+  };
+  const PROPERTY_VALUE_MODES = VALUE_MODES.map(
+    (mode) => mode === PARENS_MODE ? PROPERTY_VALUE_PARENS : mode
+  );
+  PROPERTY_VALUE_MODES.push(modes.CSS_IDENTIFIER);
+  PROPERTY_VALUE_PARENS.contains = PROPERTY_VALUE_MODES;
+  RULES.push(COUNTER_STYLE_AT_RULE2(hljs, modes, { lineComments: true }));
   const RULE_MODE = {
     begin: INTERP_IDENT_RE + "\\s*:",
     returnBegin: true,
     end: /[;}]/,
-    relevance: 0,
     contains: [
       { begin: /-(webkit|moz|ms|o)-/ },
+      {
+        scope: "attr",
+        begin: hljs.regex.concat(modes.CSS_VARIABLE.match, /(?=\s*:)/),
+        starts: {
+          endsWithParent: true,
+          contains: PROPERTY_VALUE_MODES
+        }
+      },
       modes.CSS_VARIABLE,
       {
         className: "attribute",
@@ -17376,14 +18072,16 @@ function less(hljs) {
           endsWithParent: true,
           illegal: "[<=$]",
           relevance: 0,
-          contains: VALUE_MODES
+          contains: PROPERTY_VALUE_MODES
         }
       }
     ]
   };
   const AT_RULE_MODE = {
     className: "keyword",
-    begin: "@(import|media|charset|font-face|(-[a-z]+-)?keyframes|supports|document|namespace|page|viewport|host)\\b",
+    // Match @layer directives, excluding Less variable declarations
+    // (@layer: ...) and detached ruleset calls (@layer()).
+    begin: "@(import|media|charset|font-face|(-[a-z]+-)?keyframes|supports|document|namespace|page|viewport|host|layer(?!\\s*[:(])(?=[\\s;{]|/\\*|$))\\b",
     starts: {
       end: "[;{}]",
       keywords: AT_KEYWORDS,
@@ -17443,8 +18141,8 @@ function less(hljs) {
       },
       modes.CSS_NUMBER_MODE,
       IDENT_MODE("selector-tag", INTERP_IDENT_RE, 0),
-      IDENT_MODE("selector-id", "#" + INTERP_IDENT_RE),
-      IDENT_MODE("selector-class", "\\." + INTERP_IDENT_RE, 0),
+      IDENT_MODE("selector-id", "#" + INTERP_SELECTOR_RE),
+      IDENT_MODE("selector-class", "\\." + INTERP_SELECTOR_RE, 0),
       IDENT_MODE("selector-tag", "&", 0),
       modes.ATTRIBUTE_SELECTOR_MODE,
       {
@@ -17476,6 +18174,7 @@ function less(hljs) {
     hljs.C_LINE_COMMENT_MODE,
     hljs.C_BLOCK_COMMENT_MODE,
     AT_RULE_MODE,
+    FONT_FEATURE_AT_RULE(hljs),
     VAR_RULE_MODE,
     PSEUDO_SELECTOR_MODE,
     RULE_MODE,
@@ -17491,7 +18190,7 @@ function less(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/lua.js
+// node_modules/highlight.js/es/languages/lua.js
 function lua(hljs) {
   const OPENING_LONG_BRACKET = "\\[=*\\[";
   const CLOSING_LONG_BRACKET = "\\]=*\\]";
@@ -17552,9 +18251,8 @@ function lua(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/markdown.js
+// node_modules/highlight.js/es/languages/markdown.js
 function markdown(hljs) {
-  const regex = hljs.regex;
   const INLINE_HTML = {
     begin: /<\/?[A-Za-z_]/,
     end: ">",
@@ -17566,8 +18264,28 @@ function markdown(hljs) {
     className: "code",
     variants: [
       // TODO: fix to allow these to work with sublanguage also
-      { begin: "(`{3,})[^`](.|\\n)*?\\1`*[ ]*" },
-      { begin: "(~{3,})[^~](.|\\n)*?\\1~*[ ]*" },
+      // Per CommonMark §4.5, a closing fence must be at least as long (>=) as
+      // the opening fence; shorter fences inside are content, longer ones close it.
+      {
+        begin: /(`{3,})(?=[^`])/,
+        end: /(`{3,})[ ]*/,
+        "on:begin": (m, resp) => {
+          resp.data._beginLen = m[1].length;
+        },
+        "on:end": (m, resp) => {
+          if (m[1].length < resp.data._beginLen) resp.ignoreMatch();
+        }
+      },
+      {
+        begin: /(~{3,})(?=[^~])/,
+        end: /(~{3,})[ ]*/,
+        "on:begin": (m, resp) => {
+          resp.data._beginLen = m[1].length;
+        },
+        "on:end": (m, resp) => {
+          if (m[1].length < resp.data._beginLen) resp.ignoreMatch();
+        }
+      },
       // needed to allow markdown as a sublanguage to work
       {
         begin: "```",
@@ -17617,41 +18335,70 @@ function markdown(hljs) {
       }
     ]
   };
-  const URL_SCHEME = /[A-Za-z][A-Za-z0-9+.-]*/;
+  const scheme = /(?:(?:data|javascript|mailto):|[A-Za-z][A-Za-z0-9+.-]*:\/\/)/y;
+  function scanLinks(text2, start) {
+    const last = {
+      reference: -1,
+      absolute: -1,
+      relative: -1,
+      any: -1
+    };
+    const pending = Object.assign({}, last);
+    let end = start;
+    for (; end < text2.length && !/[\n\r\u2028\u2029]/.test(text2[end]); end++) {
+      if (text2[end] === "]") {
+        last.reference = pending.reference;
+        if (text2[end + 1] === "[") pending.reference = end;
+        if (text2[end + 1] !== "(") continue;
+        pending.any = end;
+        scheme.lastIndex = end + 2;
+        if (scheme.test(text2)) pending.absolute = end;
+        if (/[./?&#]/.test(text2[end + 2])) pending.relative = end;
+      } else if (text2[end] === ")") {
+        last.any = pending.any;
+        last.absolute = pending.absolute;
+        last.relative = pending.relative;
+      }
+    }
+    return {
+      start,
+      end,
+      last
+    };
+  }
+  const linkData = {};
+  function linkVariant(kind, relevance) {
+    return {
+      data: linkData,
+      begin: /\[/,
+      relevance,
+      "on:begin": (match, response) => {
+        const { index } = match;
+        const { data } = response;
+        if (data.input !== match.input || index < data.line.start || index >= data.line.end) {
+          data.line = scanLinks(match.input, index);
+          data.input = match.input;
+        }
+        const { last } = data.line;
+        if (last[kind] < index + (kind === "any" ? 1 : 2)) response.ignoreMatch();
+      }
+    };
+  }
+  const PLAIN_BRACKET = {
+    match: /\[/,
+    relevance: 0
+  };
   const LINK = {
     variants: [
-      // too much like nested array access in so many languages
-      // to have any real relevance
-      {
-        begin: /\[.+?\]\[.*?\]/,
-        relevance: 0
-      },
-      // popular internet URLs
-      {
-        begin: /\[.+?\]\(((data|javascript|mailto):|(?:http|ftp)s?:\/\/).*?\)/,
-        relevance: 2
-      },
-      {
-        begin: regex.concat(/\[.+?\]\(/, URL_SCHEME, /:\/\/.*?\)/),
-        relevance: 2
-      },
-      // relative urls
-      {
-        begin: /\[.+?\]\([./?&#].*?\)/,
-        relevance: 1
-      },
-      // whatever else, lower relevance (might not be a link at all)
-      {
-        begin: /\[.*?\]\(.*?\)/,
-        relevance: 0
-      }
+      linkVariant("reference", 0),
+      linkVariant("absolute", 2),
+      linkVariant("relative", 1),
+      linkVariant("any", 0)
     ],
     returnBegin: true,
     contains: [
-      {
-        // empty strings for alt or link text
-        match: /\[(?=\])/
-      },
+      // empty strings for alt or link text
+      { match: /\[(?=\])/ },
       {
         className: "string",
         relevance: 0,
@@ -17715,7 +18462,8 @@ function markdown(hljs) {
   ITALIC.contains.push(BOLD_WITHOUT_ITALIC);
   let CONTAINABLE = [
     INLINE_HTML,
-    LINK
+    LINK,
+    PLAIN_BRACKET
   ];
   [
     BOLD,
@@ -17754,7 +18502,7 @@ function markdown(hljs) {
     end: "$"
   };
   const ENTITY = {
-    //https://spec.commonmark.org/0.31.2/#entity-references
+    // https://spec.commonmark.org/0.31.2/#entity-references
     scope: "literal",
     match: /&([a-zA-Z0-9]+|#[0-9]{1,7}|#[Xx][0-9a-fA-F]{1,6});/
   };
@@ -17778,12 +18526,13 @@ function markdown(hljs) {
       CODE,
       LINK,
       LINK_REFERENCE,
+      PLAIN_BRACKET,
       ENTITY
     ]
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/php.js
+// node_modules/highlight.js/es/languages/php.js
 function php(hljs) {
   const regex = hljs.regex;
   const NOT_PERL_ETC = /(?![A-Za-z0-9])(?![$])/;
@@ -17803,6 +18552,9 @@ function php(hljs) {
     scope: "variable",
     match: "\\$+" + IDENT_RE3
   };
+  const LINE_COMMENT_END = /$|(?=\?>)/;
+  const C_LINE_COMMENT_MODE = hljs.COMMENT("//", LINE_COMMENT_END);
+  const HASH_COMMENT_MODE = hljs.COMMENT("#", LINE_COMMENT_END);
   const PREPROCESSOR = {
     scope: "meta",
     variants: [
@@ -18177,8 +18929,8 @@ function php(hljs) {
       VARIABLE,
       LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
       hljs.C_BLOCK_COMMENT_MODE,
-      hljs.C_LINE_COMMENT_MODE,
-      hljs.HASH_COMMENT_MODE,
+      C_LINE_COMMENT_MODE,
+      HASH_COMMENT_MODE,
       STRING,
       NUMBER,
       CONSTRUCTOR_CALL
@@ -18202,8 +18954,8 @@ function php(hljs) {
     NAMED_ARGUMENT,
     LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
     hljs.C_BLOCK_COMMENT_MODE,
-    hljs.C_LINE_COMMENT_MODE,
-    hljs.HASH_COMMENT_MODE,
+    C_LINE_COMMENT_MODE,
+    HASH_COMMENT_MODE,
     STRING,
     NUMBER,
     CONSTRUCTOR_CALL
@@ -18257,8 +19009,8 @@ function php(hljs) {
     keywords: KEYWORDS3,
     contains: [
       ATTRIBUTES4,
-      hljs.HASH_COMMENT_MODE,
-      hljs.COMMENT("//", "$"),
+      HASH_COMMENT_MODE,
+      C_LINE_COMMENT_MODE,
       hljs.COMMENT(
         "/\\*",
         "\\*/",
@@ -18332,8 +19084,8 @@ function php(hljs) {
               VARIABLE,
               LEFT_AND_RIGHT_SIDE_OF_DOUBLE_COLON,
               hljs.C_BLOCK_COMMENT_MODE,
-              hljs.C_LINE_COMMENT_MODE,
-              hljs.HASH_COMMENT_MODE,
+              C_LINE_COMMENT_MODE,
+              HASH_COMMENT_MODE,
               STRING,
               NUMBER
             ]
@@ -18390,7 +19142,7 @@ function php(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/plaintext.js
+// node_modules/highlight.js/es/languages/plaintext.js
 function plaintext(hljs) {
   return {
     name: "Plain text",
@@ -18402,10 +19154,19 @@ function plaintext(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/python.js
+// node_modules/highlight.js/es/languages/python.js
 function python(hljs) {
   const regex = hljs.regex;
   const IDENT_RE3 = new RegExp("[\\p{XID_Start}_]\\p{XID_Continue}*", "u");
+  const MODULE_PATH = regex.concat(IDENT_RE3, "(?:", /[ \t]*\.[ \t]*/, IDENT_RE3, ")*");
+  const IMPORT_FROM = regex.concat(
+    /[ \t]*/,
+    regex.either(
+      regex.concat(/(?:\.[ \t]*)*/, MODULE_PATH, /[ \t]+/),
+      /(?:\.[ \t]*)+/
+    ),
+    /import\b/
+  );
   const RESERVED_WORDS = [
     "and",
     "as",
@@ -18549,8 +19310,16 @@ function python(hljs) {
     type: TYPES3
   };
   const PROMPT = {
-    className: "meta",
-    begin: /^(>>>|\.\.\.) /
+    variants: [
+      {
+        match: [/^[ \t]{0,40}/, />>> /],
+        scope: { 2: "meta" }
+      },
+      {
+        match: /^\.\.\. /,
+        scope: "meta"
+      }
+    ]
   };
   const SUBST = {
     className: "subst",
@@ -18559,9 +19328,38 @@ function python(hljs) {
     keywords: KEYWORDS3,
     illegal: /#/
   };
+  const FORMAT_SPEC = {
+    begin: /:/,
+    end: /(?=\})/,
+    contains: []
+  };
+  const BRACES = {
+    begin: /\{/,
+    end: /\}/,
+    keywords: KEYWORDS3,
+    contains: []
+  };
+  const PARENS = {
+    begin: /\(/,
+    end: /\)/,
+    keywords: KEYWORDS3,
+    contains: []
+  };
+  const BRACKETS = {
+    begin: /\[/,
+    end: /\]/,
+    keywords: KEYWORDS3,
+    contains: []
+  };
   const LITERAL_BRACKET = {
     begin: /\{\{/,
     relevance: 0
+  };
+  const FSTRING_ESCAPE = {
+    begin: /\\[^{]/
+  };
+  const NAMED_UNICODE_ESCAPE = {
+    begin: /\\N\{[^{}\n]*\}/
   };
   const STRING = {
     className: "string",
@@ -18586,20 +19384,42 @@ function python(hljs) {
         relevance: 10
       },
       {
-        begin: /([fFtT][rR]|[rR][fFtT]|[fFtT])'''/,
+        begin: /[fFtT]'''/,
         end: /'''/,
         contains: [
-          hljs.BACKSLASH_ESCAPE,
+          NAMED_UNICODE_ESCAPE,
+          FSTRING_ESCAPE,
           PROMPT,
           LITERAL_BRACKET,
           SUBST
         ]
       },
       {
-        begin: /([fFtT][rR]|[rR][fFtT]|[fFtT])"""/,
+        begin: /[fFtT]"""/,
         end: /"""/,
         contains: [
-          hljs.BACKSLASH_ESCAPE,
+          NAMED_UNICODE_ESCAPE,
+          FSTRING_ESCAPE,
+          PROMPT,
+          LITERAL_BRACKET,
+          SUBST
+        ]
+      },
+      {
+        begin: /([fFtT][rR]|[rR][fFtT])'''/,
+        end: /'''/,
+        contains: [
+          FSTRING_ESCAPE,
+          PROMPT,
+          LITERAL_BRACKET,
+          SUBST
+        ]
+      },
+      {
+        begin: /([fFtT][rR]|[rR][fFtT])"""/,
+        end: /"""/,
+        contains: [
+          FSTRING_ESCAPE,
           PROMPT,
           LITERAL_BRACKET,
           SUBST
@@ -18624,19 +19444,39 @@ function python(hljs) {
         end: /"/
       },
       {
-        begin: /([fFtT][rR]|[rR][fFtT]|[fFtT])'/,
+        begin: /[fFtT]'/,
         end: /'/,
         contains: [
-          hljs.BACKSLASH_ESCAPE,
+          NAMED_UNICODE_ESCAPE,
+          FSTRING_ESCAPE,
           LITERAL_BRACKET,
           SUBST
         ]
       },
       {
-        begin: /([fFtT][rR]|[rR][fFtT]|[fFtT])"/,
+        begin: /[fFtT]"/,
         end: /"/,
         contains: [
-          hljs.BACKSLASH_ESCAPE,
+          NAMED_UNICODE_ESCAPE,
+          FSTRING_ESCAPE,
+          LITERAL_BRACKET,
+          SUBST
+        ]
+      },
+      {
+        begin: /([fFtT][rR]|[rR][fFtT])'/,
+        end: /'/,
+        contains: [
+          FSTRING_ESCAPE,
+          LITERAL_BRACKET,
+          SUBST
+        ]
+      },
+      {
+        begin: /([fFtT][rR]|[rR][fFtT])"/,
+        end: /"/,
+        contains: [
+          FSTRING_ESCAPE,
           LITERAL_BRACKET,
           SUBST
         ]
@@ -18736,7 +19576,15 @@ function python(hljs) {
       }
     ]
   };
+  FORMAT_SPEC.contains = [SUBST, NUMBER];
+  PARENS.contains = ["self", BRACKETS, BRACES, STRING, NUMBER, PROMPT];
+  BRACKETS.contains = ["self", PARENS, BRACES, STRING, NUMBER, PROMPT];
+  BRACES.contains = ["self", PARENS, BRACKETS, STRING, NUMBER, PROMPT];
   SUBST.contains = [
+    FORMAT_SPEC,
+    PARENS,
+    BRACKETS,
+    BRACES,
     STRING,
     NUMBER,
     PROMPT
@@ -18766,6 +19614,37 @@ function python(hljs) {
         relevance: 0
       },
       { match: /\bor\b/, scope: "keyword" },
+      {
+        // Only enter import mode for `from` followed by a module and `import`.
+        // Leave `yield from` and `raise ... from` in expression mode.
+        begin: regex.either(
+          /\bimport\b/,
+          regex.concat(/\bfrom\b/, regex.lookahead(IMPORT_FROM))
+        ),
+        end: /$/,
+        keywords: "from import as",
+        contains: [hljs.HASH_COMMENT_MODE]
+      },
+      {
+        match: [
+          /\./,
+          IDENT_RE3,
+          /(?=\s*\()/
+        ],
+        scope: {
+          2: "title.function.invoke"
+        }
+      },
+      {
+        match: [
+          /\./,
+          IDENT_RE3,
+          /(?!\s*[\(\[])/
+        ],
+        scope: {
+          2: "property"
+        }
+      },
       STRING,
       COMMENT_TYPE,
       hljs.HASH_COMMENT_MODE,
@@ -18822,7 +19701,7 @@ function python(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/ruby.js
+// node_modules/highlight.js/es/languages/ruby.js
 function ruby(hljs) {
   const regex = hljs.regex;
   const RUBY_METHOD_RE = "([a-zA-Z_]\\w*[!?=]?|[-+~]@|<<|>>|=~|===?|<=>|[<>]=?|\\*\\*|[-/+%^&*~`|]|\\[\\]=?)";
@@ -19032,6 +19911,33 @@ function ruby(hljs) {
       { begin: "\\b0(_?[0-7])+r?i?\\b" }
     ]
   };
+  const REGEXP_CONTAINS = [
+    hljs.BACKSLASH_ESCAPE,
+    SUBST,
+    {
+      begin: /\[/,
+      end: /\]/,
+      contains: [
+        hljs.BACKSLASH_ESCAPE
+      ]
+    },
+    {
+      begin: /\{/,
+      end: /\}/,
+      contains: ["self", hljs.BACKSLASH_ESCAPE, SUBST]
+    }
+  ];
+  const REGEXP = {
+    scope: "regexp",
+    contains: REGEXP_CONTAINS,
+    illegal: /\n/,
+    variants: [
+      { begin: /%r\{/, end: /\}[a-z]*/ },
+      { begin: /%r\(/, end: /\)[a-z]*/ },
+      { begin: /%r!/, end: /![a-z]*/ },
+      { begin: /%r\[/, end: /\][a-z]*/ }
+    ]
+  };
   const PARAMS = {
     variants: [
       {
@@ -19122,13 +20028,15 @@ function ruby(hljs) {
     UPPER_CASE_CONSTANT,
     CLASS_REFERENCE,
     METHOD_DEFINITION,
+    REGEXP,
     {
       // swallow the scope resolution operator so `::` is not read as a symbol
       begin: "::"
     },
     {
-      className: "symbol",
-      begin: hljs.UNDERSCORE_IDENT_RE + "(!|\\?)?:",
+      scope: "symbol",
+      // `name:` is a symbol key, but `Name::method` is a scope resolution
+      begin: regex.concat(hljs.UNDERSCORE_IDENT_RE, /(!|\?)?:(?!:)/),
       relevance: 0
     },
     {
@@ -19163,32 +20071,13 @@ function ruby(hljs) {
       keywords: "unless",
       contains: [
         {
-          className: "regexp",
-          contains: [
-            hljs.BACKSLASH_ESCAPE,
-            SUBST
-          ],
+          scope: "regexp",
+          contains: REGEXP_CONTAINS,
           illegal: /\n/,
           variants: [
             {
               begin: "/",
               end: "/[a-z]*"
-            },
-            {
-              begin: /%r\{/,
-              end: /\}[a-z]*/
-            },
-            {
-              begin: "%r\\(",
-              end: "\\)[a-z]*"
-            },
-            {
-              begin: "%r!",
-              end: "![a-z]*"
-            },
-            {
-              begin: "%r\\[",
-              end: "\\][a-z]*"
             }
           ]
         }
@@ -19203,9 +20092,10 @@ function ruby(hljs) {
   const RVM_PROMPT = "(\\w+-)?\\d+\\.\\d+\\.\\d+(p\\d+)?[^\\d][^>]+>";
   const IRB_DEFAULT = [
     {
-      begin: /^\s*=>/,
+      begin: /^[^\S\r\n\u2028\u2029]*=>/,
       starts: {
         end: "$",
+        keywords: { literal: RUBY_KEYWORDS.literal },
         contains: RUBY_DEFAULT_CONTAINS
       }
     },
@@ -19235,7 +20125,7 @@ function ruby(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/rust.js
+// node_modules/highlight.js/es/languages/rust.js
 function rust(hljs) {
   const regex = hljs.regex;
   const RAW_IDENTIFIER = /(r#)?/;
@@ -19251,6 +20141,10 @@ function rust(hljs) {
       regex.lookahead(/\s*\(/)
     )
   };
+  const META_COMMENT = [
+    hljs.C_LINE_COMMENT_MODE,
+    hljs.COMMENT("/\\*", "\\*/", { contains: ["self"] })
+  ];
   const NUMBER_SUFFIX = "([ui](8|16|32|64|128|size)|f(16|32|64|128))?";
   const KEYWORDS3 = [
     "abstract",
@@ -19383,6 +20277,26 @@ function rust(hljs) {
     "assert_ne!",
     "debug_assert_ne!"
   ];
+  const QUOTE_STRING = hljs.inherit(hljs.QUOTE_STRING_MODE, {
+    begin: /b?"/,
+    illegal: null
+  });
+  const RAW_STRING = hljs.END_SAME_AS_BEGIN({
+    scope: "string",
+    begin: /b?r(#{0,255})"/,
+    end: /"(#{0,255})/
+  });
+  const CHARACTER = {
+    scope: "string",
+    begin: /b?'/,
+    end: /'/,
+    contains: [
+      {
+        scope: "char.escape",
+        match: /\\('|"|\\|\w|x\w{2}|u\w{4}|U\w{8})/
+      }
+    ]
+  };
   const TYPES3 = [
     "i8",
     "i16",
@@ -19423,31 +20337,14 @@ function rust(hljs) {
     contains: [
       hljs.C_LINE_COMMENT_MODE,
       hljs.COMMENT("/\\*", "\\*/", { contains: ["self"] }),
-      hljs.inherit(hljs.QUOTE_STRING_MODE, {
-        begin: /b?"/,
-        illegal: null
-      }),
+      QUOTE_STRING,
       {
         scope: "symbol",
         // negative lookahead to avoid matching `'`
         begin: /'[a-zA-Z_][a-zA-Z0-9_]*(?!')/
       },
-      {
-        scope: "string",
-        variants: [
-          { begin: /b?r(#*)"(.|\n)*?"\1(?!#)/ },
-          {
-            begin: /b?'/,
-            end: /'/,
-            contains: [
-              {
-                scope: "char.escape",
-                match: /\\('|"|\\|\w|x\w{2}|u\w{4}|U\w{8})/
-              }
-            ]
-          }
-        ]
-      },
+      RAW_STRING,
+      CHARACTER,
       {
         scope: "number",
         variants: [
@@ -19485,12 +20382,31 @@ function rust(hljs) {
         begin: "#!?\\[",
         end: "\\]",
         contains: [
+          ...META_COMMENT,
+          QUOTE_STRING,
+          RAW_STRING,
+          CHARACTER,
           {
-            scope: "string",
-            begin: /"/,
-            end: /"/,
+            variants: [
+              {
+                begin: /\(/,
+                end: /\)/
+              },
+              {
+                begin: /\[/,
+                end: /\]/
+              },
+              {
+                begin: /\{/,
+                end: /\}/
+              }
+            ],
             contains: [
-              hljs.BACKSLASH_ESCAPE
+              "self",
+              ...META_COMMENT,
+              QUOTE_STRING,
+              RAW_STRING,
+              CHARACTER
             ]
           }
         ]
@@ -19562,8 +20478,65 @@ function rust(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/scss.js
+// node_modules/highlight.js/es/languages/scss.js
+var ESCAPE_RE3 = "\\\\(?:[\\da-fA-F]{6}(?=[\\da-fA-F])|[\\da-fA-F]{1,6}(?![\\da-fA-F]) ?|[^\\da-fA-F\\r\\n])";
+var SELECTOR_IDENT_RE3 = (first, rest) => "(?:" + first + "|" + ESCAPE_RE3 + ")(?:" + rest + "|" + ESCAPE_RE3 + ")*";
+var CSS_LENGTH_UNITS3 = [
+  "svmin",
+  "svmax",
+  "lvmin",
+  "lvmax",
+  "dvmin",
+  "dvmax",
+  "cqmin",
+  "cqmax",
+  "vmin",
+  "vmax",
+  "dpcm",
+  "dppx",
+  "grad",
+  "turn",
+  "svw",
+  "svh",
+  "svi",
+  "svb",
+  "lvw",
+  "lvh",
+  "lvi",
+  "lvb",
+  "dvw",
+  "dvh",
+  "dvi",
+  "dvb",
+  "cqw",
+  "cqh",
+  "cqi",
+  "cqb",
+  "rem",
+  "dpi",
+  "kHz",
+  "deg",
+  "rad",
+  "em",
+  "ex",
+  "ch",
+  "vw",
+  "vh",
+  "vi",
+  "vb",
+  "cm",
+  "mm",
+  "in",
+  "pt",
+  "pc",
+  "px",
+  "Hz",
+  "ms",
+  "%",
+  "s"
+];
 var MODES3 = (hljs) => {
+  const regex = hljs.regex;
   return {
     IMPORTANT: {
       scope: "meta",
@@ -19582,6 +20555,30 @@ var MODES3 = (hljs) => {
       className: "built_in",
       begin: /[\w-]+(?=\()/
     },
+    // url() and Less data-uri() take a quoted string or an unquoted URL token.
+    // The name is scoped here so it is not eaten before FUNCTION_DISPATCH, and
+    // the opening parenthesis is consumed but not scoped. Quoted arguments stay
+    // real strings, including data-uri's two-string form. An unquoted token may
+    // contain commas (data URLs). A comma does not start a token, so it stays
+    // plain between data-uri's quoted arguments. The mode also ends at a newline
+    // so a missing ')' cannot consume the next rule.
+    URL_FUNCTION: {
+      begin: [/\b(?:url|data-uri)\b/, /\(/],
+      beginScope: { 1: "built_in" },
+      end: /\)|\n/,
+      // A missing ')' must not scan into the next rule for a later parenthesis.
+      endsWithParent: true,
+      contains: [
+        hljs.APOS_STRING_MODE,
+        hljs.QUOTE_STRING_MODE,
+        {
+          scope: "string",
+          // Do not start on a brace; that belongs to the surrounding rule.
+          begin: /[^)\s,'"{}]/,
+          end: /(?=[)\s'"{}])/
+        }
+      ]
+    },
     ATTRIBUTE_SELECTOR_MODE: {
       scope: "selector-attr",
       begin: /\[/,
@@ -19594,12 +20591,35 @@ var MODES3 = (hljs) => {
     },
     CSS_NUMBER_MODE: {
       scope: "number",
-      begin: hljs.NUMBER_RE + "(%|em|ex|ch|rem|vw|vh|vmin|vmax|cm|mm|in|pt|pc|px|deg|grad|rad|turn|s|ms|Hz|kHz|dpi|dpcm|dppx)?",
+      begin: regex.concat(
+        hljs.NUMBER_RE,
+        regex.optional(regex.either(...CSS_LENGTH_UNITS3))
+      )
+    },
+    // Consume identifiers before CSS_NUMBER_MODE can split a digit after '-'.
+    // preserve-3d / --gray-500 start at a letter; --3d starts at '--', before
+    // the number rule can match the digit. Forward scan only: no lookbehind
+    // (v11) and no callback. relevance 0 so idents do not affect autodetection.
+    CSS_IDENTIFIER: {
+      match: /[a-zA-Z_][a-zA-Z0-9_-]*|--[0-9][a-zA-Z0-9_-]*/,
       relevance: 0
     },
     CSS_VARIABLE: {
-      className: "attr",
-      begin: /--[A-Za-z_][A-Za-z0-9_-]*/
+      // A dashed identifier can start with another hyphen or a digit after '--'.
+      scope: "attr",
+      match: /--[A-Za-z0-9_-]+/
+    },
+    // `from` / `to` keyframe selectors (scoped like CSS does it). Only a whole
+    // word whose next token is `{`, `,`, end of line, or the start of a
+    // comment. Comment rules already in the grammar consume the comment; do
+    // not lex it here. Leave `to right`, `@for $i from 1 through 3`, and
+    // `&-leave-to {}` alone.
+    KEYFRAME_POSITION: {
+      match: [
+        /(?:^|[\s,{}])/,
+        /(?:from|to)(?=\s*(?:\/\*|\/\/|[{,]|$))/
+      ],
+      scope: { 2: "selector-tag" }
     }
   };
 };
@@ -19729,6 +20749,39 @@ var TAGS3 = [
   ...HTML_TAGS3,
   ...SVG_TAGS3
 ];
+var SCOPE_AT_RULE3 = (hljs, modes, {
+  lineComments = false,
+  selectorInterpolation
+} = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const ident = SELECTOR_IDENT_RE3("[a-zA-Z_-]", "[a-zA-Z0-9_-]");
+  const id = SELECTOR_IDENT_RE3("[a-zA-Z0-9_-]", "[a-zA-Z0-9_-]");
+  const selectorGroup = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [
+      ...comments,
+      modes.ATTRIBUTE_SELECTOR_MODE,
+      ...selectorInterpolation ? [selectorInterpolation] : [],
+      { match: regex.concat(/\./, ident), scope: "selector-class" },
+      { match: regex.concat(/#/, id), scope: "selector-id" },
+      {
+        match: regex.concat(/::?/, "(?:" + PSEUDO_SELECTORS3.join("|") + ")", /(?![\w-])/),
+        scope: "selector-pseudo"
+      },
+      "self"
+    ]
+  };
+  return {
+    // Less may use this name for a variable, a ruleset call, or a map lookup.
+    begin: /@scope(?!\s*(?::|\[|\(\s*\)))(?=[\s({]|\/\*|$)/,
+    beginScope: "keyword",
+    end: /(?=[{};])/,
+    keywords: { $pattern: /[a-z-]+/, keyword: "to" },
+    contains: [...comments, selectorGroup]
+  };
+};
 var MEDIA_FEATURES3 = [
   "any-hover",
   "any-pointer",
@@ -19740,6 +20793,7 @@ var MEDIA_FEATURES3 = [
   "device-height",
   "device-width",
   "display-mode",
+  "dynamic-range",
   "forced-colors",
   "grid",
   "height",
@@ -19752,12 +20806,14 @@ var MEDIA_FEATURES3 = [
   "pointer",
   "prefers-color-scheme",
   "prefers-contrast",
+  "prefers-reduced-data",
   "prefers-reduced-motion",
   "prefers-reduced-transparency",
   "resolution",
   "scan",
   "scripting",
   "update",
+  "video-dynamic-range",
   "width",
   // TODO: find a better solution?
   "min-width",
@@ -19840,7 +20896,15 @@ var PSEUDO_CLASSES3 = [
   "where"
   // where()
 ].sort().reverse();
+var DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS3 = [
+  "checkmark",
+  "details-content",
+  "file-selector-button",
+  "picker",
+  "picker-icon"
+];
 var PSEUDO_ELEMENTS3 = [
+  ...DETAIL_AND_FORM_CONTROL_PSEUDO_ELEMENTS3,
   "after",
   "backdrop",
   "before",
@@ -19849,12 +20913,21 @@ var PSEUDO_ELEMENTS3 = [
   "first-letter",
   "first-line",
   "grammar-error",
+  "highlight",
   "marker",
   "part",
   "placeholder",
+  "search-text",
   "selection",
   "slotted",
-  "spelling-error"
+  "spelling-error",
+  "target-text",
+  "view-transition",
+  "view-transition-group",
+  "view-transition-group-children",
+  "view-transition-image-pair",
+  "view-transition-old",
+  "view-transition-new"
 ].sort().reverse();
 var ATTRIBUTES3 = [
   "accent-color",
@@ -19864,6 +20937,7 @@ var ATTRIBUTES3 = [
   "alignment-baseline",
   "all",
   "anchor-name",
+  "anchor-scope",
   "animation",
   "animation-composition",
   "animation-delay",
@@ -20236,6 +21310,10 @@ var ATTRIBUTES3 = [
   "pointer-events",
   "position",
   "position-anchor",
+  "position-area",
+  "position-try",
+  "position-try-fallbacks",
+  "position-try-order",
   "position-visibility",
   "print-color-adjust",
   "quotes",
@@ -20355,7 +21433,10 @@ var ATTRIBUTES3 = [
   "view-timeline-axis",
   "view-timeline-inset",
   "view-timeline-name",
+  "view-transition-class",
+  "view-transition-group",
   "view-transition-name",
+  "view-transition-scope",
   "visibility",
   "voice-balance",
   "voice-duration",
@@ -20379,6 +21460,58 @@ var ATTRIBUTES3 = [
   "z-index",
   "zoom"
 ].sort().reverse();
+var COUNTER_STYLE_DESCRIPTORS3 = [
+  "additive-symbols",
+  "fallback",
+  "negative",
+  "pad",
+  "prefix",
+  "range",
+  "speak-as",
+  "suffix",
+  "symbols",
+  "system"
+];
+var COUNTER_STYLE_AT_RULE3 = (hljs, modes, { lineComments = false } = {}) => {
+  const regex = hljs.regex;
+  const comments = lineComments ? [hljs.C_BLOCK_COMMENT_MODE, hljs.C_LINE_COMMENT_MODE] : [hljs.C_BLOCK_COMMENT_MODE];
+  const trivia = /(?:[\t\n\f\r ]|\/\*(?:[^*]|\*(?!\/))*\*\/)/;
+  const ident = SELECTOR_IDENT_RE3("[a-zA-Z_\\u0080-\\uffff-]", "[a-zA-Z0-9_\\u0080-\\uffff-]");
+  const values = [
+    ...comments,
+    hljs.QUOTE_STRING_MODE,
+    hljs.APOS_STRING_MODE,
+    modes.CSS_NUMBER_MODE,
+    modes.FUNCTION_DISPATCH
+  ];
+  const parameters = {
+    begin: /\(/,
+    end: /\)/,
+    contains: [...values, "self"]
+  };
+  return {
+    begin: regex.concat(
+      /@counter-style/,
+      regex.lookahead(regex.concat(trivia, "+", ident, trivia, "*", /\{/))
+    ),
+    beginScope: "keyword",
+    end: /\}/,
+    contains: [
+      ...comments,
+      {
+        begin: [
+          /(?:^|[\s;{])/,
+          regex.either(...COUNTER_STYLE_DESCRIPTORS3),
+          regex.lookahead(regex.concat(trivia, "*", /:/))
+        ],
+        beginScope: { 2: "attribute" },
+        end: /(?=[;}])/,
+        contains: [...values, parameters]
+      }
+    ]
+  };
+};
+var PSEUDO_SELECTORS3 = PSEUDO_CLASSES3.concat(PSEUDO_ELEMENTS3).sort().reverse();
 function scss(hljs) {
   const modes = MODES3(hljs);
   const PSEUDO_ELEMENTS$1 = PSEUDO_ELEMENTS3;
@@ -20398,17 +21531,18 @@ function scss(hljs) {
     contains: [
       hljs.C_LINE_COMMENT_MODE,
       hljs.C_BLOCK_COMMENT_MODE,
+      COUNTER_STYLE_AT_RULE3(hljs, modes, { lineComments: true }),
       // to recognize keyframe 40% etc which are outside the scope of our
       // attribute value mode
       modes.CSS_NUMBER_MODE,
       {
         className: "selector-id",
-        begin: "#[A-Za-z0-9_-]+",
+        begin: "#" + SELECTOR_IDENT_RE3("[A-Za-z0-9_-]", "[A-Za-z0-9_-]"),
         relevance: 0
       },
       {
         className: "selector-class",
-        begin: "\\.[A-Za-z0-9_-]+",
+        begin: "\\." + SELECTOR_IDENT_RE3("[A-Za-z0-9_-]", "[A-Za-z0-9_-]"),
         relevance: 0
       },
       modes.ATTRIBUTE_SELECTOR_MODE,
@@ -20418,6 +21552,7 @@ function scss(hljs) {
         // was there, before, but why?
         relevance: 0
       },
+      modes.KEYFRAME_POSITION,
       {
         className: "selector-pseudo",
         begin: ":(" + PSEUDO_CLASSES$1.join("|") + ")"
@@ -20452,7 +21587,10 @@ function scss(hljs) {
           hljs.QUOTE_STRING_MODE,
           hljs.APOS_STRING_MODE,
           modes.IMPORTANT,
-          modes.FUNCTION_DISPATCH
+          modes.URL_FUNCTION,
+          modes.FUNCTION_DISPATCH,
+          // property values only; @media uses its own number mode
+          modes.CSS_IDENTIFIER
         ]
       },
       // matching these here allows us to treat them more like regular CSS
@@ -20465,6 +21603,7 @@ function scss(hljs) {
           keyword: "@page @font-face"
         }
       },
+      SCOPE_AT_RULE3(hljs, modes, { lineComments: true }),
       {
         begin: "@",
         end: "[{;]",
@@ -20475,9 +21614,15 @@ function scss(hljs) {
           attribute: MEDIA_FEATURES3.join(" ")
         },
         contains: [
+          hljs.C_LINE_COMMENT_MODE,
+          hljs.C_BLOCK_COMMENT_MODE,
           {
             begin: AT_IDENTIFIER,
             className: "keyword"
+          },
+          {
+            match: /\bselector(?=\()/,
+            scope: "built_in"
           },
           {
             begin: /[a-z-]+(?=:)/,
@@ -20495,7 +21640,7 @@ function scss(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/sql.js
+// node_modules/highlight.js/es/languages/sql.js
 function sql(hljs) {
   const regex = hljs.regex;
   const COMMENT_MODE = hljs.COMMENT("--", "$");
@@ -21138,7 +22283,7 @@ function sql(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/swift.js
+// node_modules/highlight.js/es/languages/swift.js
 function source(re) {
   if (!re) return null;
   if (typeof re === "string") return re;
@@ -21146,6 +22291,9 @@ function source(re) {
 }
 function lookahead(re) {
   return concat("(?=", re, ")");
+}
+function negativeLookahead(re) {
+  return concat("(?!", re, ")");
 }
 function concat(...args) {
   const joined = args.map((x) => source(x)).join("");
@@ -21513,6 +22661,7 @@ var availabilityKeywords = [
   "swift"
 ];
 function swift(hljs) {
+  const TRAILING_PAREN_REGEX = /[^\S\r\n]*\(/;
   const WHITESPACE = {
     match: /\s+/,
     relevance: 0
@@ -21533,10 +22682,13 @@ function swift(hljs) {
     ],
     className: { 2: "keyword" }
   };
-  const KEYWORD_GUARD = {
-    // Consume .keyword to prevent highlighting properties and methods as keywords.
-    match: concat(/\./, either(...keywords)),
-    relevance: 0
+  const KEYWORD_PROP_GUARD = {
+    match: [
+      /\./,
+      either(...keywords.map(keywordWrapper)),
+      negativeLookahead(TRAILING_PAREN_REGEX)
+    ],
+    scope: { 2: "property" }
   };
   const PLAIN_KEYWORDS = keywords.filter((kw) => typeof kw === "string").concat(["_|0"]);
   const REGEX_KEYWORDS = keywords.filter((kw) => typeof kw !== "string").concat(keywordTypes).map(keywordWrapper);
@@ -21558,22 +22710,13 @@ function swift(hljs) {
   };
   const KEYWORD_MODES = [
     DOT_KEYWORD,
-    KEYWORD_GUARD,
+    KEYWORD_PROP_GUARD,
     KEYWORD
   ];
-  const BUILT_IN_GUARD = {
-    // Consume .built_in to prevent highlighting properties and methods.
-    match: concat(/\./, either(...builtIns)),
-    relevance: 0
-  };
   const BUILT_IN = {
-    className: "built_in",
-    match: concat(/\b/, either(...builtIns), /(?=\()/)
+    scope: "built_in",
+    match: concat(/\b/, either(...builtIns), lookahead(TRAILING_PAREN_REGEX))
   };
-  const BUILT_INS3 = [
-    BUILT_IN_GUARD,
-    BUILT_IN
-  ];
   const OPERATOR_GUARD = {
     // Prevent -> from being highlighting as an operator.
     match: /->/,
@@ -21596,16 +22739,16 @@ function swift(hljs) {
     OPERATOR_GUARD,
     OPERATOR
   ];
-  const decimalDigits3 = "([0-9]_*)+";
-  const hexDigits3 = "([0-9a-fA-F]_*)+";
+  const decimalDigits2 = "([0-9]_*)+";
+  const hexDigits2 = "([0-9a-fA-F]_*)+";
   const NUMBER = {
     className: "number",
     relevance: 0,
     variants: [
       // decimal floating-point-literal (subsumes decimal-literal)
-      { match: `\\b(${decimalDigits3})(\\.(${decimalDigits3}))?([eE][+-]?(${decimalDigits3}))?\\b` },
+      { match: `\\b(${decimalDigits2})(\\.(${decimalDigits2}))?([eE][+-]?(${decimalDigits2}))?\\b` },
       // hexadecimal floating-point-literal (subsumes hexadecimal-literal)
-      { match: `\\b0x(${hexDigits3})(\\.(${hexDigits3}))?([pP][+-]?(${decimalDigits3}))?\\b` },
+      { match: `\\b0x(${hexDigits2})(\\.(${hexDigits2}))?([pP][+-]?(${decimalDigits2}))?\\b` },
       // octal-literal
       { match: /\b0o([0-7]_*)+\b/ },
       // binary-literal
@@ -21802,7 +22945,7 @@ function swift(hljs) {
       ...COMMENTS,
       REGEXP,
       ...KEYWORD_MODES,
-      ...BUILT_INS3,
+      BUILT_IN,
       ...OPERATORS,
       NUMBER,
       STRING,
@@ -21856,11 +22999,12 @@ function swift(hljs) {
     endsParent: true,
     illegal: /["']/
   };
+  const FUNCTION_IDENT = either(QUOTED_IDENTIFIER.match, identifier, operator);
   const FUNCTION_OR_MACRO = {
     match: [
       /(func|macro)/,
       /\s+/,
-      either(QUOTED_IDENTIFIER.match, identifier, operator)
+      FUNCTION_IDENT
     ],
     className: {
       1: "keyword",
@@ -21919,7 +23063,7 @@ function swift(hljs) {
   };
   const CLASS_FUNC_DECLARATION = {
     match: [
-      /class\b/,
+      /\bclass\b/,
       /\s+/,
       /func\b/,
       /\s+/,
@@ -21933,7 +23077,7 @@ function swift(hljs) {
   };
   const CLASS_VAR_DECLARATION = {
     match: [
-      /class\b/,
+      /\bclass\b/,
       /\s+/,
       /var\b/
     ],
@@ -21944,7 +23088,7 @@ function swift(hljs) {
   };
   const TYPE_DECLARATION = {
     begin: [
-      /(struct|protocol|class|extension|enum|actor)/,
+      /\b(struct|protocol|class|extension|enum|actor)/,
       /\s+/,
       identifier,
       /\s*/
@@ -21972,12 +23116,52 @@ function swift(hljs) {
       }
     ]
   };
+  function noneOf(list2) {
+    return negativeLookahead(either(...list2));
+  }
+  const METHODS_ONLY = [...keywords, ...builtIns];
+  const FUNCTION_CALL = {
+    variants: [
+      {
+        match: [
+          /\./,
+          FUNCTION_IDENT,
+          lookahead(TRAILING_PAREN_REGEX)
+        ],
+        scope: { 2: "title.function.invoke" }
+      },
+      {
+        match: [
+          /\./,
+          FUNCTION_IDENT,
+          negativeLookahead(TRAILING_PAREN_REGEX)
+        ],
+        scope: { 2: "property" }
+      },
+      {
+        scope: "title.function.invoke",
+        match: concat(
+          either(/\b/, /#/),
+          noneOf(METHODS_ONLY.map((x) => concat(x, TRAILING_PAREN_REGEX))),
+          FUNCTION_IDENT,
+          lookahead(TRAILING_PAREN_REGEX)
+        )
+      },
+      {
+        scope: "title.function.invoke",
+        match: concat(
+          QUOTED_IDENTIFIER.match,
+          lookahead(TRAILING_PAREN_REGEX)
+        )
+      }
+    ]
+  };
   for (const variant of STRING.variants) {
     const interpolation = variant.contains.find((mode) => mode.label === "interpol");
     interpolation.keywords = KEYWORDS3;
     const submodes = [
       ...KEYWORD_MODES,
-      ...BUILT_INS3,
+      BUILT_IN,
       ...OPERATORS,
       NUMBER,
       STRING,
@@ -22015,19 +23199,20 @@ function swift(hljs) {
       },
       REGEXP,
       ...KEYWORD_MODES,
-      ...BUILT_INS3,
+      BUILT_IN,
       ...OPERATORS,
       NUMBER,
       STRING,
-      ...IDENTIFIERS,
       ...ATTRIBUTES4,
       TYPE,
-      TUPLE
+      TUPLE,
+      FUNCTION_CALL,
+      ...IDENTIFIERS
     ]
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/typescript.js
+// node_modules/highlight.js/es/languages/typescript.js
 var IDENT_RE2 = "[A-Za-z$_][0-9A-Za-z$_]*";
 var KEYWORDS2 = [
   "as",
@@ -22211,7 +23396,9 @@ function javascript2(hljs) {
         // `<Array<Array<number>>`, etc.
         nextChar === "<" || // the , gives away that this is not HTML
         // `<T, A extends keyof T, V>`
-        nextChar === ","
+        nextChar === "," || // the [ gives away that this is a type assertion, not HTML
+        // `<string[]>`
+        nextChar === "["
       ) {
         response.ignoreMatch();
         return;
@@ -22242,15 +23429,15 @@ function javascript2(hljs) {
     built_in: BUILT_INS2,
     "variable.language": BUILT_IN_VARIABLES2
   };
-  const decimalDigits3 = "[0-9](_?[0-9])*";
-  const frac3 = `\\.(${decimalDigits3})`;
+  const decimalDigits2 = "[0-9](_?[0-9])*";
+  const frac2 = `\\.(${decimalDigits2})`;
   const decimalInteger = `0|[1-9](_?[0-9])*|0[0-7]*[89][0-9]*`;
   const NUMBER = {
     className: "number",
     variants: [
       // DecimalLiteral
-      { begin: `(\\b(${decimalInteger})((${frac3})|\\.)?|(${frac3}))[eE][+-]?(${decimalDigits3})\\b` },
-      { begin: `\\b(${decimalInteger})\\b((${frac3})\\b|\\.)?|(${frac3})\\b` },
+      { begin: `(\\b(${decimalInteger})((${frac2})|\\.)?|(${frac2}))[eE][+-]?(${decimalDigits2})\\b` },
+      { begin: `\\b(${decimalInteger})\\b((${frac2})\\b|\\.)?|(${frac2})\\b` },
       // DecimalBigIntegerLiteral
       { begin: `\\b(0|[1-9](_?[0-9])*)n\\b` },
       // NonDecimalIntegerLiteral
@@ -22366,6 +23553,7 @@ function javascript2(hljs) {
       hljs.C_LINE_COMMENT_MODE
     ]
   };
+  const VALUE_START_RE = "(" + hljs.RE_STARTERS_RE + "|\\b(case|return|throw)\\b)\\s*";
   const SUBST_INTERNALS = [
     hljs.APOS_STRING_MODE,
     hljs.QUOTE_STRING_MODE,
@@ -22387,7 +23575,17 @@ function javascript2(hljs) {
     end: /\}/,
     keywords: KEYWORDS$1,
     contains: [
-      "self"
+      "self",
+      COMMENT,
+      { match: /\+\+|--/, skip: true },
+      // a slash after a postfix operator is division
+      {
+        // A regexp in value position can itself contain // or /*.
+        begin: regex.concat(VALUE_START_RE, /(?=\/)/),
+        end: /(?=\S)/,
+        keywords: "return throw case",
+        contains: [COMMENT, hljs.inherit(hljs.REGEXP_MODE, { endsParent: true })]
+      }
     ].concat(SUBST_INTERNALS)
   });
   const SUBST_AND_COMMENTS = [].concat(COMMENT, SUBST.contains);
@@ -22450,8 +23648,8 @@ function javascript2(hljs) {
     match: regex.either(
       // Hard coded exceptions
       /\bJSON/,
-      // Float32Array, OutT
-      /\b[A-Z][a-z]+([A-Z][a-z]*|\d)*/,
+      // Float32Array, OutT, Si18n
+      /\b[A-Z][a-z]+([A-Z][a-z]*|\d[a-z]+|\d)*/,
       // CSSFactory, CSSFactoryT
       /\b[A-Z]{2,}([A-Z][a-z]+|\d)+([A-Z][a-z]*)*/,
       // FPs, FPsT
@@ -22461,7 +23659,7 @@ function javascript2(hljs) {
       // BLAH
       // this will be flagged as a UPPER_CASE_CONSTANT instead
     ),
-    className: "title.class",
+    scope: "title.class",
     keywords: {
       _: [
         // se we still get relevance credit for JS library classes
@@ -22472,9 +23670,10 @@ function javascript2(hljs) {
   };
   const USE_STRICT = {
     label: "use_strict",
-    className: "meta",
+    scope: "meta",
     relevance: 10,
-    begin: /^\s*['"]use (strict|asm)['"]/
+    // whitespace on the directive's own line only, never across a line break (#4582)
+    match: /^[^\S\r\n\u2028\u2029]*['"]use (strict|asm)['"]/
   };
   const FUNCTION_DEFINITION = {
     variants: [
@@ -22580,7 +23779,7 @@ function javascript2(hljs) {
     aliases: ["js", "jsx", "mjs", "cjs"],
     keywords: KEYWORDS$1,
     // this will be extended by TypeScript
-    exports: { PARAMS_CONTAINS, CLASS_REFERENCE },
+    exports: { PARAMS_CONTAINS, CLASS_REFERENCE, TEMPLATE_STRING },
     illegal: /#(?![$_A-Za-z])/,
     contains: [
       hljs.SHEBANG({
@@ -22608,7 +23807,7 @@ function javascript2(hljs) {
       FUNCTION_VARIABLE,
       {
         // "value" container
-        begin: "(" + hljs.RE_STARTERS_RE + "|\\b(case|return|throw)\\b)\\s*",
+        begin: VALUE_START_RE,
         keywords: "return throw case",
         relevance: 0,
         contains: [
@@ -22767,9 +23966,10 @@ function typescript(hljs) {
     contains: [tsLanguage.exports.CLASS_REFERENCE]
   };
   const USE_STRICT = {
-    className: "meta",
+    scope: "meta",
     relevance: 10,
-    begin: /^\s*['"]use strict['"]/
+    // whitespace on the directive's own line only, never across a line break (#4582)
+    match: /^[^\S\r\n\u2028\u2029]*['"]use strict['"]/
   };
   const TS_SPECIFIC_KEYWORDS = [
     "type",
@@ -22831,6 +24031,30 @@ function typescript(hljs) {
   swapMode(tsLanguage, "use_strict", USE_STRICT);
   const functionDeclaration = tsLanguage.contains.find((m) => m.label === "func.def");
   functionDeclaration.relevance = 0;
+  const TYPE_PARAMETERS = {
+    begin: /</,
+    end: />/,
+    keywords: KEYWORDS$1,
+    contains: [
+      // `=>` inside a function type must not close the list
+      { match: /=>/ },
+      // nor a `>` inside a string literal type
+      hljs.APOS_STRING_MODE,
+      hljs.QUOTE_STRING_MODE,
+      tsLanguage.exports.TEMPLATE_STRING,
+      tsLanguage.exports.CLASS_REFERENCE,
+      "self"
+    ]
+  };
+  functionDeclaration.variants.unshift({
+    match: [
+      /function/,
+      /\s+/,
+      IDENT_RE$1,
+      /(?=\s*<)/
+    ]
+  });
+  functionDeclaration.contains.unshift(TYPE_PARAMETERS);
   Object.assign(tsLanguage, {
     name: "TypeScript",
     aliases: [
@@ -22843,7 +24067,7 @@ function typescript(hljs) {
   return tsLanguage;
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/xml.js
+// node_modules/highlight.js/es/languages/xml.js
 function xml(hljs) {
   const regex = hljs.regex;
   const TAG_NAME_RE = regex.concat(/[\p{L}_]/u, regex.optional(/[\p{L}0-9_.-]*:/u), /[\p{L}0-9_.-]*/u);
@@ -23062,15 +24286,46 @@ function xml(hljs) {
   };
 }
 
-// node_modules/.pnpm/highlight.js@11.12.0/node_modules/highlight.js/es/languages/yaml.js
+// node_modules/highlight.js/es/languages/yaml.js
 function yaml(hljs) {
+  const regex = hljs.regex;
   const LITERALS3 = "true false yes no null";
   const URI_CHARACTERS = "[\\w#;/?:@&=+$,.~*'()[\\]]+";
+  const ANCHOR_NAME_RE = /\w[^\s,[\]{}]*/;
+  const NODE_START_BEFORE_RE = /(?:^[ \t]*|[-?:][ \t]+|[[{,][ \t]*|(?:^|\s)!\S*[ \t]+)$/;
+  const onlyAtNodeStart = (match, response) => {
+    const lookback = match.input.slice(Math.max(0, match.index - 128), match.index);
+    const lineStart = lookback.lastIndexOf("\n") + 1;
+    const before = lookback.slice(lineStart);
+    if (!NODE_START_BEFORE_RE.test(before)) response.ignoreMatch();
+  };
+  const KEY_RUN_CHAR_CLASS = "[\\w*@ :()\\./-]";
+  const runProbes = /* @__PURE__ */ new Map();
+  const withinImplicitKeyLimit = (match, response) => {
+    const keyChars = match[0].length - 1;
+    const T = 1025 - keyChars;
+    if (match.index < T) return;
+    let probe = runProbes.get(T);
+    if (!probe) {
+      probe = new RegExp("^" + KEY_RUN_CHAR_CLASS + "{" + T + "}$");
+      runProbes.set(T, probe);
+    }
+    if (probe.test(match.input.slice(match.index - T, match.index))) {
+      response.ignoreMatch();
+    }
+  };
   const KEY = {
-    className: "attr",
+    scope: "attr",
     variants: [
       // added brackets support and special char support
-      { begin: /[\w*@][\w*@ :()\./-]*:(?=[ \t]|$)/ },
+      // Bounded on purpose: YAML caps an implicit key at 1024 characters
+      // (spec 1.2.2, sections 7.4.2 and 8.2.2). Unbounded, a long line with no
+      // key was rescanned to its end from every word - quadratic in the length
+      // of the line. See #4582.
+      {
+        begin: /[\w*@][\w*@ :()\./-]{0,1023}:(?=[ \t]|$)/,
+        "on:begin": withinImplicitKeyLimit
+      },
       {
         // double quoted keys - with brackets and special char support
         begin: /"[\w*@][\w*@ :()\./-]*":(?=[ \t]|$)/
@@ -23179,12 +24434,28 @@ function yaml(hljs) {
     },
     {
       // multi line string
-      // Blocks start with a | or > followed by a newline
-      //
-      // Indentation of subsequent lines must be the same to
-      // be considered part of the block
-      className: "string",
-      begin: "[\\|>]([1-9]?[+-])?[ ]*\\n( +)[^ ][^\\n]*\\n(\\2[^\\n]+\\n?)*"
+      // WHY: blank-line pieces stay non-capturing so \2 is the indent
+      // group `( +)`. Capturing them would make indent \3 and \2 empty,
+      // so the block would swallow following keys.
+      scope: "string",
+      begin: regex.concat(
+        /[\|>]/,
+        // | or > indicator
+        /([1-9]?[+-])?/,
+        // optional chomp / indent indicator
+        /(?:[ ]*\n)+/,
+        // header newline plus leading blank lines
+        /( +)/,
+        // indent of the first content line (\2)
+        /[^ ][^\n]*\n/,
+        // first non-blank content line
+        regex.anyNumberOfTimes(regex.concat(
+          regex.anyNumberOfTimes(/[ ]*\n/),
+          // blank lines between content
+          /\2[^\n]+\n?/
+          // same indent; final newline optional
+        ))
+      )
     },
     {
       // Ruby/Rails erb
@@ -23217,14 +24488,16 @@ function yaml(hljs) {
       begin: "!!" + URI_CHARACTERS
     },
     {
-      // fragment id &ref
-      className: "meta",
-      begin: "&" + hljs.UNDERSCORE_IDENT_RE + "$"
+      // anchor &ref
+      scope: "meta",
+      match: regex.concat("&", ANCHOR_NAME_RE),
+      "on:begin": onlyAtNodeStart
     },
     {
-      // fragment reference *ref
-      className: "meta",
-      begin: "\\*" + hljs.UNDERSCORE_IDENT_RE + "$"
+      // alias *ref
+      scope: "meta",
+      match: regex.concat(/\*/, ANCHOR_NAME_RE),
+      "on:begin": onlyAtNodeStart
     },
     {
       // array listing

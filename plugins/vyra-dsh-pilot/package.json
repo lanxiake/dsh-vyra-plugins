@@ -2,10 +2,10 @@
   "name": "dsh-vyra-dsh-pilot",
   "version": "0.1.0",
   "type": "module",
-  "description": "Drive a real running DSH from outside: the vyra-pilot CLI and the dsh_pilot tool operate real Sessions, the console surface, agent teams, background jobs and a standalone relaunch. Loopback only, authenticated by the host's own auth fence.",
+  "description": "让外部工具或其他 AI 客户端（如 Claude Code、Cursor 等）通过命令行（vyra-pilot）远程操作正在运行的 DSH：发起对话、操作界面（需配合 DSH Console）、调用 Agent 团队与后台任务（主打「别人操作自己」）。",
   "main": "index.js",
   "bin": {
-    "vyra-pilot": "./cli.mjs"
+    "vyra-pilot": "cli.mjs"
   },
   "exports": {
     ".": "./index.js",
@@ -18,6 +18,7 @@
   "files": [
     "index.js",
     "core.js",
+    "core.entry.js",
     "tool.js",
     "domains/*.js",
     "cli.mjs",

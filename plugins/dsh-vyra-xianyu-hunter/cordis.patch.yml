@@ -22,3 +22,5 @@
         alertThrottleMinutes: 360
         # 素材与许可（可选）：指向你自己的 inventory.json；不配则跳过库存匹配
         licenseWhitelist: ['MIT', 'Apache-2.0', 'Apache', 'BSD', 'BSD-3-Clause']
+        # 多账号：单账号每日采集上限（搜索次数）
+        accountDailyLimit: 50

@@ -166,6 +166,7 @@
  * @module dsh-vyra-agent-team/index
  */
 import { readFileSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
@@ -1564,6 +1565,19 @@ export function apply(ctx, config = {}) {
             } catch (error) {
               warn(`智能团队工作区没建起来：${String(error?.message ?? error)}`)
             }
+            // 启动时补挂：名册里每条成员的当前会话都确保挂进「智能团队」工作区。
+            // `ensureWorkspaceOf` 只登记 firstTeam 名下的会话；重启前某成员被重新物化
+            // 换了 sessionId（心跳 no-live-agent 分支）时，新会话从没被 attach 过 ——
+            // 它在名册里，却停在侧栏「未分组」。逐支团队再走一遍登记（幂等）把孤儿会话收回来。
+            for (const summary of (Array.isArray(listed?.teams) ? listed.teams : [])) {
+              const other = summary?.id
+              if (typeof other !== 'string' || other === '' || other === firstTeam) continue
+              try {
+                await rt.ensureWorkspaceOf(other)
+              } catch {
+                // 单支团队登记失败不影响其他团队。
+              }
+            }
           }
         })
         .catch((error) => warn('最小团队没建起来：' + String(error?.message ?? error)))
@@ -2314,6 +2328,8 @@ function hostAgentsView(registry) {
   const view = {}
   if (typeof registry?.create === 'function') view.create = registry.create.bind(registry)
   if (typeof registry?.get === 'function') view.get = registry.get.bind(registry)
+  // resume：把名册里那条已有会话的持久化日志恢复成活体（`materialize` 的重启接续要靠它）。
+  if (typeof registry?.resume === 'function') view.resume = registry.resume.bind(registry)
   // 保留一个可追溯的引用：诊断/测试可以问"这是哪把注册表的包装"，而不用去猜。
   Object.defineProperty(view, 'registry', { value: registry, enumerable: false })
   return view
@@ -2614,6 +2630,14 @@ async function beatDuties({ rt, config, log, lastBeat, readOnly, now = Date.now 
             const fresh = await rematerialize(rt, teamId, item.agentId)
             if (fresh?.ok === true) {
               log.log('info', 'duty.rematerialized', { team: teamId, agent: item.agentId, session: String(fresh.sessionId ?? '') })
+              // ★ 重新物化出来的是一条**新会话**（旧会话没了才走到这里）：它既没进
+              //   「智能团队」工作区（`attachSession` 只在启动 / 建团队时跑过），也没有
+              //   会话标题。不补这一步，这条会话就永远停在侧栏的「未分组」里、名字是
+              //   「未命名」——真机复现（2026-12-17）：名册上一个会话在「智能团队」、
+              //   前一个会话在「未分组」。补挂 + 命名都 best-effort，失败不影响投递。
+              const label = typeof item.name === 'string' && item.name !== '' ? item.name : ''
+              const landed = await registerTeamWorkspace(rt, teamId, undefined, { sessionId: String(fresh.sessionId ?? ''), name: label })
+              log.log('info', 'duty.reattached', { team: teamId, agent: item.agentId, session: String(fresh.sessionId ?? ''), attached: landed.attached })
               delivered = await deliverDuty(rt, { teamId, agentId: item.agentId, text, team: null })
             }
           } catch (error) {
@@ -2700,7 +2724,16 @@ async function deliverDuty(rt, { teamId, agentId, text, team }) {
     return { ok: false, reason: 'no-live-agent' }
   }
   try {
-    target.followup({ role: 'user', content: text })
+    // ★ 必须带 id 与 source：DSH v4 会话日志要求每条消息有非空 id 与非空 source.kind，
+    //   缺一个都会让整条会话在下次加载时报「format v4 message requires a
+    //   producer-owned source kind」而无法打开（真机已复现：心跳把成员会话写坏）。
+    //   randomUUID 在这里做局部导入，避免改动模块头的导入清单。
+    target.followup({
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'agent-team', form: 'notice' },
+    })
     return { ok: true }
   } catch (error) {
     return { ok: false, reason: `followup-failed: ${String(error?.message ?? error)}` }
@@ -3316,7 +3349,7 @@ function isUnder(child, parent) {
   return left === right || left.startsWith(`${right}/`)
 }
 
-async function registerTeamWorkspace(rt, teamId, path) {
+async function registerTeamWorkspace(rt, teamId, path, extras = null) {
   const none = { registered: false, workspaceId: null, attached: 0 }
   if (typeof teamId !== 'string' || teamId === '' || typeof path !== 'string' || path === '') return none
   let registry
@@ -3361,6 +3394,29 @@ async function registerTeamWorkspace(rt, teamId, path) {
   } catch {
     agentSessions.length = 0
     named.length = 0
+  }
+  // 额外会话（例如心跳重新物化后名册已指向的那条新会话）：名册里往往读不到 ——
+  // 重新物化发生在读名册**之后**，`reread` 得等下一拍。这里直接把它并进待挂名单。
+  if (extras !== null && typeof extras === 'object' && typeof extras.sessionId === 'string' && extras.sessionId !== '') {
+    const already = agentSessions.includes(extras.sessionId)
+    if (!already) agentSessions.push(extras.sessionId)
+    if (typeof extras.name === 'string' && extras.name !== '' && !named.some((row) => row.sessionId === extras.sessionId)) {
+      named.push({ sessionId: extras.sessionId, name: extras.name })
+    }
+    // 重新物化的会话是**刚建出来的活会话**，宿主内存里还没被任何地方报告过 ——
+    // 先把标题写上，侧栏才不会一直显示「未命名」。
+    if (typeof extras.name === 'string' && extras.name !== '') {
+      try {
+        const titles = typeof rt?.get === 'function' ? rt.get('sessionTitle') : undefined
+        const sessions = typeof rt?.get === 'function' ? rt.get('sessions') : undefined
+        const session = typeof sessions?.get === 'function' ? sessions.get(extras.sessionId) : undefined
+        if (titles && typeof titles.rename === 'function' && session !== undefined && session !== null) {
+          await titles.rename(session, extras.name)
+        }
+      } catch {
+        // 标题只是展示；活会话还没进 sessions 表（重启恢复中）就跳过，下一次登记会补上。
+      }
+    }
   }
 
   // ★ 一个目录只登记**一次**。先问注册表"这个路径是不是已经有工作区"，有就复用它。

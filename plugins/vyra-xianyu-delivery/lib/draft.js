@@ -16,14 +16,28 @@ export const DRAFT_STATUS = {
 }
 
 /**
- * 平台 itemStatus。实测：0 = 在售，1 = 已下架，**-1 = 已删除**（下架接口调用后就是这个）。
- * 早先只认 '1'，于是下架成功后面板仍显示「在售」——别再用单个值判断。
+ * 平台 itemStatus。
+ *
+ * 实测到的全部取值：
+ *   '0'  在售
+ *   '1'  下架（很早以前的观察，仍然认）
+ *   '-1' 已删除（走 com.taobao.idle.item.delete 之后就是这个）
+ *   '-2' 已下架（走 seller.pc.item.batch.offline 之后实测得到，2026-12-11 真机验证）
+ *
+ * 两个「下架」值都要认：不同接口写下去的值不一样，只认一个就会出现
+ * 「下架成功了面板还显示在售」。判断一律走 isItemOnline / isItemGone，别直接比字面量。
  */
-export const ITEM_STATUS = { ONLINE: '0', OFFLINE: '1', DELETED: '-1' }
+export const ITEM_STATUS = { ONLINE: '0', OFFLINE: '1', OFFLINE_ALT: '-2', DELETED: '-1' }
 
-/** 只有在售（"0"）才允许走编辑链路；下架/删除都会让编辑把它静默重新上架。 */
+/** 只有 '0' 才允许走编辑链路；任何非在售状态编辑都会让它静默重新上架。 */
 export function isItemOnline(status) {
   return String(status ?? '') === ITEM_STATUS.ONLINE
+}
+
+/** 商品还能不能在平台上重新上架（下架 ≠ 删除）。 */
+export function isItemDelisted(status) {
+  const s = String(status ?? '')
+  return s === ITEM_STATUS.OFFLINE || s === ITEM_STATUS.OFFLINE_ALT
 }
 
 export const DRAFT_STATUS_TEXT = {

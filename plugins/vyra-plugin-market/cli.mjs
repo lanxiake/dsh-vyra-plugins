@@ -240,6 +240,30 @@ function findEntry(indexes, name, exact, lang = 'zh') {
     ?? null
 }
 
+/**
+ * A format-1 index URL ends in `.json` and is a *data* file, not an installable
+ * package. Handing it to `dsh plugin add` makes DSH pass it to pnpm as a
+ * tarball, which fails with ERR_PNPM_TARBALL_EXTRACT. Real install specs are
+ * package names, `name@version`, or Git specs carrying `#<commit>`; none of
+ * them is a `.json` URL. Detect the index URL so the CLI can refuse it with an
+ * actionable message instead of a confusing pnpm error.
+ *
+ * @param {string} spec - the `install` argument.
+ * @returns {string|null} an error message when `spec` is an index URL, else null.
+ */
+function indexUrlInstallError(spec) {
+  const text = String(spec ?? '').trim()
+  let url
+  try { url = new URL(text) } catch { return null }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+  if (!/\.json$/i.test(url.pathname)) return null
+  return `refusing to install an index URL as a plugin: ${text}\n`
+    + 'The .json index is a data file read by the client as an index source, not a package.\n'
+    + 'Add it under "settings -> plugin -> index sources", then install a plugin by name:\n'
+    + '  node plugins/vyra-plugin-market/cli.mjs install <package-name>\n'
+    + 'or pass a Git spec with a pinned commit (git+https://...#<commit>&path:...).'
+}
+
 function output(value, options, human) {
   if (options.json) { process.stdout.write(`${JSON.stringify(value, null, 2)}\n`); return }
   if (human !== '') process.stdout.write(`${human.trimEnd()}\n`)
@@ -388,6 +412,8 @@ async function main() {
       if (resolved === null) throw new Error(`no index lists ${name}; pass an explicit spec for a direct install`)
       spec = resolved.installSpec
     }
+    const indexUrlError = indexUrlInstallError(spec)
+    if (indexUrlError !== null) throw new Error(indexUrlError)
     const plan = {
       action: 'install',
       name: resolved?.name ?? name,

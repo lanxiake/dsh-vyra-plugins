@@ -39,6 +39,7 @@
  *
  * @module dsh-vyra-agent-team/tools/member
  */
+import { randomUUID } from 'node:crypto'
 import { renderReply } from '../delivery.js'
 import { PASS_TOKEN, postToGroup } from '../group.js'
 import { stopLiveTask } from '../session/stop.js'
@@ -1269,8 +1270,15 @@ export async function replyToLead(rt, { team, taskId, agentId, status, summary, 
   const fromName = nameOf(team, agentId) ?? agentId
   const text = renderReply({ fromName, workRef: `#${workId}`, text: summary === '' ? `任务 ${taskId} → ${status}。` : summary })
   try {
-    // ★ 一个实参。
-    agent.followup({ role: 'user', content: text })
+    // ★ 一个实参，且必须是完整的 UserMessage 形状：DSH v4 会话日志要求每条消息带
+    //   非空 id 与非空 source.kind，缺一个都会让整条会话在下次加载时报
+    //   「format v4 message requires a producer-owned source kind」而无法打开。
+    agent.followup({
+      id: randomUUID(),
+      role: 'user',
+      content: [{ type: 'text', text }],
+      source: { kind: 'agent-team', form: 'relay' },
+    })
     return { delivered: true, reason: REPLY_REASON.OK, to: target }
   } catch (error) {
     return { delivered: false, reason: REPLY_REASON.FOLLOWUP_FAILED, to: target, detail: String(error?.message ?? error) }

@@ -245,7 +245,10 @@ describe('★ 收尾之后 Lead 被叫醒并看到结果（规格 §9.2 的回�
 
       const message = calls[0]
       assert.equal(typeof message, 'object', 'followup 收的是消息对象')
-      const text = message.content ?? message.text ?? JSON.stringify(message)
+      // content 现在是块数组（宿主 v4 形状），文本拼出来再断言。
+      const text = Array.isArray(message.content)
+        ? message.content.map((block) => block?.text ?? '').join('')
+        : (message.content ?? message.text ?? JSON.stringify(message))
       assert.match(text, /#w_/, '★ 带上 work 编号（父会话靠它认领结果）')
       assert.match(text, /Alice/, '★ 说清是谁交回的')
       assert.match(text, /三个文件都拆好了/, '★ 成员的结果原样带到 Lead 眼前')
@@ -273,7 +276,9 @@ describe('★ 收尾之后 Lead 被叫醒并看到结果（规格 §9.2 的回�
       const { rt, calls } = makeRt({ root, db })
       await reportAsAlice(rt, { task_id: 'k_00000001', attempt_id: attemptId, status: 'failed', error: '依赖装不上' })
       assert.equal(calls.length, 1, '失败同样是结果')
-      const text = calls[0].content ?? calls[0].text ?? ''
+      const text = Array.isArray(calls[0].content)
+        ? calls[0].content.map((block) => block?.text ?? '').join('')
+        : (calls[0].content ?? calls[0].text ?? '')
       assert.match(text, /依赖装不上/, '失败原因带到 Lead')
     } finally {
       db.close()

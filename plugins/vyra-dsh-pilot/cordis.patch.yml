@@ -15,10 +15,15 @@
 # authority-changing actions, and plugin.remove still honours
 # confirmDestructive.
 #
+# Irreversible actions (plugin.remove, jobs.kill) REQUIRE confirm: true by
+# default — the gate answers confirm-required with a plain impact line first.
+# Set confirmDestructive: false only if you trust every caller of this profile.
+#
 # The user's patch layer survives plugin upgrades.
 - insert:
     - id: dsh-vyra-dsh-pilot
       name: 'dsh-vyra-dsh-pilot'
       # config:
-      #   confirmDestructive: true
+      #   confirmDestructive: false   # 仅当完全信任全部调用方时才关
+      #   allowPrivileged: true       # 允许外部调用全部功能（默认开启，设为 false 收紧边界）
       #   clientTimeoutMs: 5000

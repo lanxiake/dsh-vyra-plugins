@@ -67,7 +67,10 @@ dsh plugin --profile <profile> add dsh-vyra-plugin-market
 | `dsh-vyra-skill-mcp-manager` | 技能与 MCP 管理 | 在一个面板里浏览、搜索、安装技能与 MCP 服务器，不必为每一件都手改 profile 配置行 |
 | `dsh-vyra-ssh-terminal` | SSH 终端 | 把 SSH 终端搬进 DSH：连接档案、跳板、SFTP、端口转发与主机密钥固定。密码只进凭据服务，档案文件里没有任何秘密 |
 | `dsh-vyra-system-selection` | 系统级划词 | 在任何应用里划词，弹出原生工具条：AI 搜索、翻译、总结、解释、复制。它接管右键，所以应用自带的右键菜单不会再冒出来跟你抢。**仅 Windows** |
-| `dsh-vyra-plugin-market` | 插件市场 | 在「已安装」旁边多一个卡片式市场标签页：切换市场源、搜索，并批量安装、更新、卸载、启用或停用。读取与改动都走客户端自己的 Remote 接口，所以源列表就是「设置 → 插件 → 索引源」那一份。**已发布 npm**：[`dsh-vyra-plugin-market`](https://www.npmjs.com/package/vyra-plugin-market) |
+| `dsh-vyra-plugin-market` | 插件市场 | 左侧栏与插件页里的插件市场：Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，卡片展示 star 与 npm 下载量；支持批量安装、更新、卸载、启用或停用，并附带 Agent 可用的 `vyra-market` CLI。**已发布 npm**：[`dsh-vyra-plugin-market`](https://www.npmjs.com/package/dsh-vyra-plugin-market) |
+| `dsh-vyra-xianyu-delivery` | 闲鱼自动客服 | 闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH Agent 与技能回答买家问题；支持多账号与登录态管理、商品/草稿管理、网盘自动发货，内置「闲鱼管家」AI 助手浮窗（真实 DSH 会话、历史恢复）。**已发布 npm**：[`dsh-vyra-xianyu-delivery`](https://www.npmjs.com/package/dsh-vyra-xianyu-delivery) |
+| `dsh-vyra-xianyu-hunter` | 闲鱼猎手 | 卖家视角的闲鱼选品情报面板：AI 拆词搜索、相关性筛选、机会洞察，并参照真实高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗与多账号扫码登录、轮换采集防风控。只读研究，不发布。**已发布 npm**：[`dsh-vyra-xianyu-hunter`](https://www.npmjs.com/package/dsh-vyra-xianyu-hunter) |
+| `dsh-vyra-media-studio` | 内容决策 | 面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，以账号画像为源头，受众、角度、钩子、系列沉淀为可复用资产；右下角 AI 助手浮窗走真实 DSH 会话，支持历史会话与重启恢复。**已发布 npm**：[`dsh-vyra-media-studio`](https://www.npmjs.com/package/dsh-vyra-media-studio) |
 | `dsh-vyra-agent-cli-manager` | Agent CLI 管理 | 在 DSH 里驱动 Claude Code、Codex、OpenCode 等 Agent CLI：安装升级，并统一管理它们的 MCP、技能与提示词 |
 | `dsh-vyra-studymate` | StudyMate 学习 | 学习技能与课程引擎：定计划、讲知识、做项目。每门课还能派生音频课、旁白视频和动手工作坊，支持 DSH、Google Antigravity、Codex 与 ChatGPT Work。基于 [Cattofu 的 StudyMate](https://github.com/Miaotofu01/Study-Mate)（MIT）
 | `dsh-boot-duel` | 开工大吉 | 每次打开 Web 界面先打一局火柴人：按 `Enter` 起势，把对手血条打空即可进入首页，`Esc` 直接放行。十一质点 Verlet 骨架、胶囊命中、拳皇式打击感，三套项目故事（改需求 / 联调 / 上线）用头顶气泡吵完。设置页可关开局、改 13 个键位、换对手强度，也能直接「再来一局」

@@ -272,6 +272,13 @@ export function mentionToken(path) {
 }
 
 const PREFS_KEY = 'dsh-vyra-media-studio.prefs.v2'
+
+/**
+ * Bumped when a default changes in a way a stored value would silently
+ * override. `readPrefs` uses it to tell "the user chose this" apart from
+ * "an older build wrote the old default".
+ */
+const PREFS_VERSION = 2
 const PREF_DEFAULTS = {
   // The panel opens on the tile grid with the current-session filter on; the
   // timeline is one click away through the view button.
@@ -281,7 +288,11 @@ const PREF_DEFAULTS = {
   detail: 'compact',
   sort: 'name',
   dir: 'asc',
-  showHidden: false,
+  // Hidden files are shown by default: agents write into dot-directories
+  // (.tmp-*, .cache) far more often than a person browses them, so hiding them
+  // made the panel look empty. A user who turns the switch off keeps that
+  // choice — the stored `false` wins over this default.
+  showHidden: true,
   includeBuild: false,
   sessionOnly: true,
   // A fresh right Sidebar opens on the file manager instead of the guide page.
@@ -310,7 +321,14 @@ export function readPrefs() {
       detail: merged.detail === 'detailed' ? 'detailed' : 'compact',
       sort: ['name', 'time', 'size', 'type'].includes(merged.sort) ? merged.sort : 'name',
       dir: merged.dir === 'desc' ? 'desc' : 'asc',
-      showHidden: merged.showHidden === true,
+      // `showHidden` flipped its default to true in 0.5.3: agents write into
+      // dot-directories constantly, so hiding them made the panel look empty.
+      // A value saved by this build carries `prefsVersion`, so a `false` with
+      // that marker is the user's own choice and wins; a `false` without it
+      // came from the old default and is migrated once.
+      showHidden: parsed.prefsVersion !== PREFS_VERSION
+        ? PREF_DEFAULTS.showHidden
+        : merged.showHidden !== false,
       includeBuild: merged.includeBuild === true,
       sessionOnly: merged.sessionOnly !== false,
       openFilesByDefault: merged.openFilesByDefault !== false,
@@ -321,7 +339,7 @@ export function readPrefs() {
 }
 
 export function writePrefs(prefs) {
-  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* storage may be unavailable */ }
+  try { localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs, prefsVersion: PREFS_VERSION })) } catch { /* storage may be unavailable */ }
 }
 
 export function compareItems(left, right, sort, dir, meta) {

@@ -1119,12 +1119,29 @@ export async function apply(ctx, config = {}) {
 
   defineTool(ctx, {
     name: "skill_market_list",
-    description: "List installed SKILL skills found in the configured skill directories, with the path of each SKILL.md.",
-    parameters: { type: "object", properties: { dir: { type: "string" } }, additionalProperties: false },
+    description:
+      "List installed SKILL skills with the path of each SKILL.md. Default scope `all` reports every root the panel's 我的技能 tab shows (user dirs, custom install dirs, host-bundled and plugin-provided skills), so its total matches the panel; `market` limits it to the configured install directories (settings.skillDirs).",
+    parameters: {
+      type: "object",
+      properties: {
+        dir: { type: "string" },
+        scope: { type: "string", enum: ["all", "market"], description: "Defaults to all." },
+      },
+      additionalProperties: false,
+    },
     handler: async (args) => {
-      const dirs = args.dir ? [expandPath(args.dir)] : settings.skillDirs;
-      const items = await listInstalledSkills(dirs);
-      return { dirs, total: items.length, items };
+      if (args.dir) {
+        const dirs = [expandPath(args.dir)];
+        const items = await listInstalledSkills(dirs);
+        return { dirs, total: items.length, items };
+      }
+      if (args.scope === "market") {
+        const items = await listInstalledSkills(settings.skillDirs);
+        return { dirs: settings.skillDirs, total: items.length, items };
+      }
+      // Same enumeration as the panel's `skills.list`, so the two never disagree.
+      const grouped = await collectInstalledGrouped();
+      return { dirs: await collectDshNativeSkillDirs(), groups: grouped.groups, total: grouped.items.length, items: grouped.items };
     },
   });
 

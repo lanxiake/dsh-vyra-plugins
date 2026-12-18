@@ -106,8 +106,11 @@ async function loadSchemastery() {
  * which is why `dsh-vyra-smart-compaction` declines to fake one for the same
  * reason. Degrading loses the settings form; it must not lose the plugin.
  *
- * `confirmDestructive` is the only option, and it is `false` by default so an
- * existing profile's behaviour is unchanged until someone opts in.
+ * `confirmDestructive` defaults to `true`: irreversible actions refuse until
+ * the caller re-runs with `confirm: true`. A profile opts OUT explicitly with
+ * `confirmDestructive: false` in the plugin settings. (The library-level
+ * `createConsole` still treats an absent option as off — the product default
+ * lives here, where the shipped config is read.)
  *
  * Exported so the schema it builds can be tested directly. The top-level
  * `Config` export is `undefined` on any checkout where schemastery cannot be
@@ -121,10 +124,11 @@ export async function buildConfigSchema(load = loadSchemastery) {
   try {
     return Schema.object({
       confirmDestructive: Schema.boolean()
-        .default(false)
+        .default(true)
         .description(
-          'Require confirm: true on irreversible actions such as plugin.remove '
-          + '(需要 confirm: true 才能执行 plugin.remove 等不可逆操作)',
+          'Require confirm: true on irreversible actions such as plugin.remove (default on; '
+          + 'set false only if you trust every agent call in this profile) '
+          + '(不可逆操作需 confirm: true 才执行，默认开启；仅当完全信任本 profile 的全部 Agent 调用时才设为 false)',
         ),
       clientTimeoutMs: Schema.number()
         .default(DEFAULT_CLIENT_TIMEOUT_MS)
@@ -158,19 +162,21 @@ export const Config = await buildConfigSchema()
 /**
  * Read `confirmDestructive` off the config the Loader supplied.
  *
- * Deliberately a strict `=== true` rather than a truthy test or a default
- * merge. Two cases have to give the same answer:
+ * The gate is ON by default and only a literal `false` turns it off. Two cases
+ * have to give the same answer:
  *   - `Config` resolved, so Cordis validated the raw config and applied the
- *     schema's `.default(false)` before calling `apply` (`fiber.ts`:
+ *     schema's `.default(true)` before calling `apply` (`fiber.ts`:
  *     `resolveConfig` → `runtime.callback(ctx, config)`);
  *   - `Config` is `undefined` here, so Cordis returned the raw config
  *     unchanged and nothing filled in a default.
- * Strict equality is correct in both, and it also refuses to read a
- * neighbouring key or a truthy non-boolean as consent for an irreversible
- * action — the only failure mode with real consequences.
+ * `!== false` is correct in both: an absent key means "shipped default" (on),
+ * a neighbouring key is ignored either way, and a truthy non-boolean such as
+ * `"false"` from a hand-edited file does NOT silently disable the gate — the
+ * only failure mode with real consequences is an irreversible action running
+ * because a config typo read as consent to skip confirmation.
  */
 function confirmDestructiveFrom(config) {
-  return config?.confirmDestructive === true
+  return config?.confirmDestructive !== false
 }
 
 /**
