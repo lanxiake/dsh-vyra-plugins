@@ -2725,6 +2725,17 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.8.4 fixes parseSelectLine (escaped regexes were lost, so the box
+        // result was never parsed) and accepts both wire formats.
+        '0.8.4': {
+          publishTimestamp: 1797552000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.8.3 moves the build stamp into the picker header so a stale client
         // bundle is obvious at a glance.
         '0.8.3': {
