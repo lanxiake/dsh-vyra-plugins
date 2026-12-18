@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-xianyu-hunter",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "闲鱼猎手：卖家视角的商机研究面板。一句需求立题，AI 整理意图与搜索词，按意图把商品分成直接竞品 / 替代品 / 无关；相关性筛选、机会洞察，并从真实高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗（历史会话恢复）与多账号扫码登录、轮换采集防风控。只读研究，不发布。",
   "keywords": [
     "dsh",
@@ -29,14 +29,14 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib",
-    "!lib/ui",
+    "lib/*.js",
     "collector/collect.py",
     "collector/goofish_run.py",
     "collector/search_test.py",
     "icon.svg",
     "cordis.patch.yml",
     "README.md",
+    "README.en.md",
     "LICENSE",
     "assets/qq-group.png"
   ],
