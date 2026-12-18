@@ -2725,6 +2725,17 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.9.1 fixes the annotation toolbar position and in-image drawing, and
+        // raises the video quality defaults with a one-time settings migration.
+        '0.9.1': {
+          publishTimestamp: 1797724800,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.9.0 draws the recording toolbar at the selection edge (QQ-style)
         // and drops the confirm key: mouse-up completes the box.
         '0.9.0': {
