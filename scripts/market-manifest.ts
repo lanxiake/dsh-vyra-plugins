@@ -2714,8 +2714,8 @@ export const manifest: MarketManifest = {
         zh: 'Vyra 录屏截图',
       },
       description: {
-        en: 'Screen recording and annotated screenshots in the DSH composer: choose the desktop, a display, a window or a region; record system audio and microphone; save MP4 (H.264/AAC) or WebM; configure separate video and screenshot folders, format and shortcuts in the settings page; screenshots stay fast with no loading overlay and can hide DSH to capture other apps. Toolbar buttons show their shortcut on hover, and the screenshot overlay reads text out of the selection (Windows built-in OCR, or any dsh-tool-ocr engine) and copies the text, the image or the file in one click. Also installs a vsr CLI and an agent skill. No Python or ffmpeg required.',
-        zh: 'DSH 输入框工具条里的录屏与截图：选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音和麦克风，默认保存 MP4（H.264/AAC）或 WebM；设置页可分别配置视频与截图的存储目录、格式和快捷键；截图走常驻服务、不显示加载提示，单张几十毫秒，也可以隐藏 DSH 截取其他应用。鼠标悬停在按钮上会显示快捷键；截图拖框即识别文字（Windows 自带 OCR，或读取 dsh-tool-ocr 配置的引擎），一键复制文字 / 图片 / 文件，和 QQ、微信截图一样顺手。同时安装 vsr CLI 和 Agent 技能。不需要 Python 或 ffmpeg。',
+        en: 'Screen recording and annotated screenshots in the DSH composer: choose the desktop, a display, a window or a region; record system audio and microphone; save MP4 (H.264/AAC) or WebM; a desktop-top stop bar keeps recording stoppable from any app. Cursor is composited on export with auto zoom (0.5×–2.0× strength), click ripples with custom color, press bounce and cursor size; turning the cursor off still keeps zoom, ripples and click sound. Screenshots stay fast with no loading overlay: selection, annotations, real pixelated mosaic, one-click OCR text (Windows built-in OCR, or any dsh-tool-ocr engine), Chinese↔English translation that outputs only the translation (Chinese to English, other text to Simplified Chinese), and copy text / image / file; text and translation panels can be dragged and resized. Configure video and screenshot folders, format, frame rates, effects and shortcuts in the settings page; toolbar buttons show their shortcut on hover; also installs a vsr CLI and an agent skill. No Python or ffmpeg required.',
+        zh: 'DSH 输入框工具条里的录屏与截图：选择整个桌面 / 显示器 / 窗口 / 自定义区域，录系统声音和麦克风，默认保存 MP4（H.264/AAC）或 WebM；录制中桌面顶部有置顶停止条，切到别的应用也能点停。光标单独采集、导出时合成：自动缩放（缩放强度 0.5×–2.0×）、点击涟漪与自定义颜色、按压回弹、光标大小 0.5×–2.0×；关闭光标显示仍保留自动缩放、点击涟漪和点击音。截图走常驻服务、不显示加载提示，单张几十毫秒：选区、标注、真实像素化的马赛克、拖框即识别文字（Windows 自带 OCR，或读取 dsh-tool-ocr 配置的引擎）、中英互译（中文翻英文、其它翻简体中文，只输出译文，面板可拖动缩放），一键复制文字 / 图片 / 文件，和 QQ、微信截图一样顺手。设置页可分别配置视频与截图存储目录、格式、帧率与导出帧率、画面效果和快捷键；鼠标悬停在按钮上会显示快捷键。同时安装 vsr CLI 和 Agent 技能。不需要 Python 或 ffmpeg。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -2725,6 +2725,20 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // 0.10.0 adds the desktop-top stop bar, configurable click-ripple color,
+        // 0.5×–2.0× cursor size and zoom strength, fixes hidden-cursor effects and
+        // screenshot translation direction (zh↔en), makes panels draggable and
+        // resizable, pixelates mosaic in preview/export, and drops the old
+        // in-video masking rectangle over the stop bar.
+        '0.10.0': {
+          publishTimestamp: 1797552000,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0000000000000000000000000000000000000000',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.9.1 fixes the annotation toolbar position and in-image drawing, and
         // raises the video quality defaults with a one-time settings migration.
         '0.9.1': {
