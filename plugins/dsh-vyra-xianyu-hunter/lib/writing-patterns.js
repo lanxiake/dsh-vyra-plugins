@@ -30,49 +30,6 @@ function num(v) {
 }
 
 /**
- * 把关键词拆成用于判相关的词元。
- *
- * 踩过三次坑：
- *   1. 用整串「闲鱼自动回复」判 → 漏掉「闲鱼自动发货」，那是同一批商品
- *   2. 用 2 字滑窗 → 得到「自动」「回复」「客服」这种过泛词，几乎什么都能中
- *   3. 去掉平台词后只剩 2 个字（关键词「闲鱼客服」→ 只剩「客服」）→
- *      微博充值商品里一句「不用联系客服」就能通过过滤
- *
- * 现在的规则：
- *   - 平台词（闲鱼/淘宝/…）不作判据，但也别直接删——它说明「在哪个平台卖」
- *   - 去掉平台词后如果只剩 2 字，判据要求「核心词 + 平台词同时出现」
- *     或者该 2 字词出现在标题前段（不是正文里顺嘴提的「联系客服」）
- *   - 剩下 ≥3 字的才单独作判据
- */
-const PLATFORM_WORDS = ['闲鱼', '淘宝', '拼多多', '抖音', '快手', '小红书']
-
-/** 返回 { strict: string[], loose: string[] } */
-function keywordTokens(keyword) {
-  const kw = String(keyword || '').trim()
-  if (!kw) return { strict: [], loose: [] }
-  const parts = kw.split(/[、，,/\s|]+/).filter((t) => t.length >= 2)
-  const strict = new Set()   // 单凭它就能判同类
-  const loose = new Set()    // 需要配合平台词或出现在标题前段
-
-  for (const p of parts.length ? parts : [kw]) {
-    let core = p
-    for (const w of PLATFORM_WORDS) core = core.split(w).join('')
-    if (core.length >= 3) {
-      strict.add(core)
-      for (let i = 0; i + 3 <= core.length; i += 1) strict.add(core.slice(i, i + 3))
-    } else if (core.length === 2) {
-      // 「客服」这种 2 字词太泛，只能当弱判据
-      loose.add(core)
-    }
-    // 原词（含平台名）始终算强判据
-    if (p.length >= 3) strict.add(p)
-  }
-  return { strict: [...strict], loose: [...loose] }
-}
-
-
-
-/**
  * 构造「总结写法规律」的提示词。
  * 强调：只能基于给的标题说话，不许补充常识；要指出共同点而不是逐条复述。
  */

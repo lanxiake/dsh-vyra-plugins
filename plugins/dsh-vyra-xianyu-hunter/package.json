@@ -31,7 +31,6 @@
   "files": [
     "lib",
     "collector/collect.py",
-    "collector/relevance.py",
     "collector/search_test.py",
     "icon.svg",
     "cordis.patch.yml",
