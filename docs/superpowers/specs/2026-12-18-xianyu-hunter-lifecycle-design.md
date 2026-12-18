@@ -123,7 +123,7 @@
 
 - 每个 `type: keyword` 的旧 subject → 一个课题，`need = name`，`keywords = [name]`，`migratedFrom = 旧 id`；历史快照按关键词关联，趋势不断。
 - `type: item / seller` 的旧 subject 统一迁进「盯梢对象（从旧版迁移）」课题的 `watchTargets`。
-- `subjects.legacy.json` 与旧 watches 规则按 subjectId → topicId 改写挪到第 3 期。
+- 旧 watches 规则不改写（指标是逐词口径）；跟踪页提示逐词规则数量，在「逐词监控（旧）」里管理。
 
 ---
 
@@ -263,8 +263,12 @@
 | `topics.item` | 单条商品详情：全部字段 + 历次采集的想要数 + 判定记录 |
 | `topics.fetchDetail` | 对单条商品补抓详情（抽屉里的「抓取详情」） |
 | `topics.analysis` | 5.4 全部指标 + 机会分 |
-| `topics.decide / topics.decisions` | 决策写入与历史 |
-| `topics.review` | 复盘对比 |
+| `topics.draft` | AI 结论草稿（只给事实清单，列出清单外的可疑数字；无模型不出草稿） |
+| `topics.decide / topics.decisions` | 决策写入（联动 cadence / status / stage）与历史 |
+| `topics.review` | 复盘对比：最近一次决策快照 vs 现在 |
+| `topics.plan / topics.planExport` | 按形态出三套方案（缓存，`refresh` 重新生成）/ 导出 Markdown |
+| `topics.watches` | 课题级告警规则、近期告警、当前指标值 |
+| `topics.classifyDelivery` | 头部卖家交付方式 AI 归类（按课题缓存） |
 | `plan.gen` 等 | 入参由 subjectId 改为 topicId，增加 form |
 
 ---
@@ -295,7 +299,7 @@
 |---|---|---|
 | 第 1 期 · 立题与筛选 | Topic 模型与迁移；`intent.js`；立题确认页；三分类判定；删除重复拆词逻辑；阶段导航骨架（未实现阶段显示现有页面） | 「微信小程序、APP、网站代发布」拆出带「代发布/代上架」语义的词；直接竞品里不再出现源码、模板、会员 |
 | 第 2 期 · 采集与分析 | 两步采集 + `--details`；详情全字段；5.4 指标；5 维机会分；头部卖家卡片 | 课题分析页能给出日均想要、去重卖家数、集中度、上架时间分布（0.7.0 已实现：详情预算首轮 Top20 / 增量新增 + Top5 复抓；机会分标「待校准」；交付方式规则归类，AI 归类与定时采集抓详情移到第 3 期） |
-| 第 3 期 · 决策、方案、跟踪 | 决策留档；按形态出方案；按 cadence 调度；课题级告警；复盘视图；README 口径更新 | 一个课题走完 7 阶段，复盘页能对比决策时与当前 |
+| 第 3 期 · 决策、方案、跟踪 | 决策留档；按形态出方案；按 cadence 调度；课题级告警；复盘视图；README 口径更新 | 一个课题走完 7 阶段，复盘页能对比决策时与当前（0.8.0 已实现：决策留档 + 草稿可疑数字标注；方案按资源 / 工具 / 代办服务 / 其他出必答项与风险检查；自动复采每次跑一个课题的三步；课题级告警在采集收尾评估；交付方式按需 AI 归类。机会分校准、盯梢对象新增入口、旧规则迁移留后） |
 
 ---
 
