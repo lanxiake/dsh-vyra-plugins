@@ -104,7 +104,7 @@
 - `judge`：`{ class: 'direct'|'alternative'|'irrelevant', reason, mode: 'ai'|'rule'|'manual' }`。
 - `detail`（抓过详情才有）：`publishedAt, browse, want, collect, sold, rating, sellerItemCount, sellerSoldTotal, sellerRegisterAt, sellerGood, sellerBad, category, skillName, description, fetchedAt`。
 
-判定缓存沿用 `relevance-cache.json`，键改为 `topicId + intentHash + itemId`——意图改了缓存自动失效。手动改判沿用 `item-overrides.json`，增加 `class` 字段。
+判定缓存独立存 `judge-cache.json`，键为 `topicId::intentHash::itemId`——意图改了缓存自动失效；规则判定结果也写入缓存，模型可用后可升级为模型判定。手动改判存 `judge-overrides.json`（含 `class` 与理由），按 `topicId + itemId` 记录、**跨意图保留**。
 
 ### 4.3 Decision（决策留档）— `data/decisions.jsonl`（追加写，保留历史）
 
@@ -119,12 +119,11 @@
 
 ### 4.4 迁移
 
-启动时一次性、幂等：
+启动时一次性、幂等，只新建 `topics.json`（`subjects.json` 与 `watches.json` 不改写，`subjects.json` 保留并继续作为每个搜索词的采集单元，课题经 `keywords[].subjectId` 引用）：
 
-- 每个 `type: keyword` 的旧 subject → 一个课题，`need = intent.core = name`，`keywords = [name]`，`migratedFrom = 旧 id`；历史快照按关键词关联，趋势不断。
-- `type: item / seller` 的旧 subject → 挂到同名课题的 `watchTargets`（没有同名课题则新建「盯梢：<名称>」课题）。
-- 旧 `watches.json` 规则按 subjectId → topicId 改写。
-- `subjects.json` 保留为只读备份 `subjects.legacy.json`，不删。
+- 每个 `type: keyword` 的旧 subject → 一个课题，`need = name`，`keywords = [name]`，`migratedFrom = 旧 id`；历史快照按关键词关联，趋势不断。
+- `type: item / seller` 的旧 subject 统一迁进「盯梢对象（从旧版迁移）」课题的 `watchTargets`。
+- `subjects.legacy.json` 与旧 watches 规则按 subjectId → topicId 改写挪到第 3 期。
 
 ---
 
@@ -245,7 +244,7 @@
   - 抽屉栈只在前端；数据来自 `topics.items` / `topics.analysis`，单条商品详情来自新 RPC `topics.item`（含想要历史）。
 - 现有「调研 / 对比 / 洞察 / 出方案」四个页签分别并入：筛选+分析（调研、对比→搜索词贡献）、分析（洞察）、方案（出方案）。
 - AI 助手上下文 = 当前课题意图 + 当前阶段 + 当前阶段的关键数字。
-- `client.js`（7182 行）按阶段拆成 `lib/ui/stage-*.js` 等模块，主文件只留布局与路由。
+- `client.js` 拆成 `lib/ui/NN-*.js` 片段（`00-head.js` 公共底座、`20-topics.js` 课题组件、`50-panel.js` 主面板、`90-register.js` 注册），由 `scripts/build-client.mjs` 按文件名拼接生成 `lib/client.js`；`npm test` 里的 `--check` 保证二者一致。
 
 ---
 
@@ -256,8 +255,9 @@
 | `topics.list / topics.get / topics.delete` | 替代 `subjects.*`（旧 action 保留一期，内部转发） |
 | `topics.understand` | 需求 → 意图 + 搜索词 + 预检（不落盘） |
 | `topics.create` | 用确认后的意图与词建课题并触发首轮采集 |
-| `topics.updateIntent` | 改意图；判定缓存随 intentHash 失效 |
-| `topics.collect` | 搜索 → 判定 → 详情 三步，返回 jobId，进度可轮询 |
+| `topics.update` | 改意图 / 搜索词 / 阶段 / 复采频率；意图变化时判定缓存随 intentHash 失效 |
+| `topics.judge` | 手动改判单条商品（`class` 传空清除改判） |
+| `topics.collect` | 搜索 → 判定 → 详情 三步；第 1 期同步返回，jobId 进度轮询放第 2 期 |
 | `topics.items` | 三分类样本，支持 class 过滤 |
 | `topics.item` | 单条商品详情：全部字段 + 历次采集的想要数 + 判定记录 |
 | `topics.fetchDetail` | 对单条商品补抓详情（抽屉里的「抓取详情」） |

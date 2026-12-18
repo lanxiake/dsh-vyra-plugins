@@ -83,10 +83,13 @@ uv run --with goofish-cli python collect.py --detail-top 10 闲鱼自动发货
 
 ```
 data/
-  subjects.json          研究对象
+  topics.json            商机课题（需求原话、意图、搜索词、阶段、决策）
+  subjects.json          研究对象（每个搜索词的采集单元；课题经 keywords[].subjectId 引用）
   watches.json           监控规则
   alerts.json            告警记录
-  relevance-cache.json   AI 相关性判定缓存
+  judge-cache.json       按课题意图的三分类判定缓存（键 topicId::intentHash::itemId）
+  judge-overrides.json   手动改判（跨意图保留）
+  relevance-cache.json   旧版相关性判定缓存
   item-overrides.json    样本商品的手动增删
   research/              深度研究报告（markdown）
   assistant.json         问 AI 浮窗的会话 id、历史清单与当前研究对象上下文
@@ -104,6 +107,16 @@ data/
 ---
 
 ## 主要功能
+
+### 商机课题
+
+一句需求 → 意图 + 最多 5 个搜索词 → 三分类（直接竞品 / 替代形态 / 无关）。
+
+- **立题**：输入一句需求（如「微信小程序、APP、网站代发布」），AI 整理出结构化意图（核心服务、同义说法、服务对象、商品形态、必须满足、排除项）和最多 5 个搜索词，每个词先预检货量；模型不可用时退回规则解析。
+- **筛选**：按课题意图逐条三分类，模型不可用时按规则兜底；商品可点开看详情、想要数历史和手动改判（跨意图保留）。
+- **七阶段导航**：立题 / 采集 / 筛选已可用；分析 / 方案 / 跟踪沿用原页面（顶部可切换课题内的多个搜索词）；决策留到第 3 期。
+- **数据文件**：课题存 `topics.json`；判定缓存在 `judge-cache.json`（键 `topicId::intentHash::itemId`，意图改了自动失效）；手动改判存 `judge-overrides.json`。
+- **迁移**：旧版研究对象首次启动自动迁成课题，`subjects.json` 保留并继续作为每个搜索词的采集单元。
 
 ### 研究对象
 
