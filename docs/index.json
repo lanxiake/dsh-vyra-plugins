@@ -3520,8 +3520,8 @@
         "zh": "内容工作室"
       },
       "description": {
-        "en": "A content-decision workbench for a creator account: lead capture, breakdown, topic selection, drafting, publishing and attribution from one account profile. Audience, angle, hook and series accumulate as reusable assets. The floating AI assistant is backed by a real DSH session with history browsing and restart resume.",
-        "zh": "面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，全部以一份账号画像为源头。受众、角度、钩子、系列沉淀成四类可复用资产；右下角 AI 助手浮窗走真实 DSH 会话，支持历史会话与重启恢复。"
+        "en": "Capture an idea, research it, write it, review it. One line of inspiration searches similar content and assembles reference articles and a writing plan; AI drafts, rewrites and reviews, and the lessons you keep are used next time; hand off to Media Desk in one click. The assistant panel in the bottom-right corner runs on a real DSH session.",
+        "zh": "记灵感，查资料，写出来，再复盘。记下一句灵感，就能自动搜同类内容、整理参考文章和写作思路；AI 写初稿、改写和复盘，经验沉淀下来供下次参考；可一键交给自媒体工作台。右下角 AI 助手浮窗走真实 DSH 会话。"
       },
       "author": "lanxiake",
       "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
@@ -3530,6 +3530,19 @@
         "directory": "plugins/vyra-media-studio"
       },
       "versions": [
+        {
+          "version": "0.5.0",
+          "publishTimestamp": 1797614153,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "b3bb86f1451c320b87dec7ba8f14607157b56a2c",
+            "path": "plugins/vyra-media-studio"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        },
         {
           "version": "0.4.1",
           "publishTimestamp": 1797465600,
