@@ -21,7 +21,10 @@ import { buildPlanMessages, parsePlans, scanRisky } from './plan-ai.js'
 import { extractCorpus } from './corpus.js'
 import { evaluate, dueAlerts, dispatch, formatImText } from './watch.js'
 import { ask as askAi, resolveRoute } from './ai.js'
-import { classifyItems } from './relevance.js'
+import { classifyItems, judgeItems } from './relevance.js'
+import { CLASSES, intentHash, ruleIntent } from './intent.js'
+import { buildIntakeMessages, parseIntake, ruleIntake } from './intake.js'
+import { countClasses, judgeKey, mergeTopicItems, migrateFromSubjects, normalizeTopic } from './topics.js'
 import { createResearchStore, buildUnderstandMessages, parseJsonBlock, normalizeKeywords } from './research.js'
 import { probeKeywords } from './probe.js'
 import {
@@ -38,21 +41,29 @@ import {
   startLoginQr, archiveAccount, removeAccount, probeAccount, findWorker,
 } from './account.js'
 
-/** 拿 llm 服务与默认路由；任一缺失返回 null，让筛选退回规则模式 */
-async function classifyWithCtx(ctx, keyword, items) {
-  const llm = (() => {
-    try {
-      return ctx && typeof ctx.get === 'function' ? ctx.get('llm') : undefined
-    } catch {
-      return undefined
-    }
-  })()
+/**
+ * 拿 llm 服务与默认路由；缺任一项时 ready=false，调用方退回规则模式。
+ * @returns {Promise<{llm: object|null, route: object|null, ready: boolean}>}
+ */
+async function llmAndRoute(ctx) {
+  let llm = null
+  try {
+    llm = ctx && typeof ctx.get === 'function' ? ctx.get('llm') || null : null
+  } catch {
+    llm = null
+  }
   let route = null
   try {
     route = await resolveRoute(ctx)
   } catch {
     route = null // 没配模型不是错误，规则兜底即可
   }
+  return { llm, route, ready: Boolean(llm && typeof llm.stream === 'function' && route) }
+}
+
+/** 旧二分筛选（items.filter 用） */
+async function classifyWithCtx(ctx, keyword, items) {
+  const { llm, route } = await llmAndRoute(ctx)
   return classifyItems(llm, route, keyword, items)
 }
 import { runCollect, cooldownLeftMs, dueSubjects, cadenceMsOf, healthOf } from './collect.js'
@@ -344,6 +355,30 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  /** 预检一批搜索词：历史快照优先，没有就现搜一次（每个词 10–30 秒） */
+  function probeWords(words) {
+    return probeKeywords(
+      words,
+      {
+        snapshotOf: (word) => (snapsByKeyword(word).items.length ? snapsByKeyword(word) : null),
+        search: async (word) => {
+          await runCollect({
+            subjects: [{ id: `probe:${word}`, type: 'keyword', name: word }],
+            config: {
+              collectScript: cfg.collectScript,
+              collectCommand: cfg.collectCommand,
+              dataDir: cfg.snapshotDir || cfg.dataDir,
+              perKeywordLimit: cfg.perKeywordLimit || 30,
+              maxSubjects: 1,
+            },
+          })
+          return snapsByKeyword(word)
+        },
+      },
+      () => {},
+    )
+  }
+
   const log = (m) => {
     try {
       ctx.logger?.info?.(`xianyu-hunter: ${m}`)
@@ -356,6 +391,178 @@ export function apply(ctx, config = {}) {
 
   const subjects = () => state.subjects()
   const subjectOf = (id) => subjects().find((s) => s.id === id) || null
+
+  /* ---------------- 商机课题 ---------------- */
+
+  /**
+   * 课题列表。第一次读时把旧 subjects 迁移成课题；topics.json 一旦存在就不再迁移（幂等）。
+   * 第 1 期 subjects.json 仍是每个搜索词的采集单元，课题用 keywords[].subjectId 引用。
+   */
+  function topics() {
+    if (!state.hasTopics()) state.saveTopics(migrateFromSubjects(subjects()))
+    return state.topics()
+  }
+  const topicOf = (id) => topics().find((t) => t.id === String(id || '')) || null
+
+  /** 写回一个课题（新课题放最前） */
+  function saveTopic(topic) {
+    const list = topics()
+    const i = list.findIndex((t) => t.id === topic.id)
+    if (i >= 0) list[i] = topic
+    else list.unshift(topic)
+    state.saveTopics(list)
+    return topic
+  }
+
+  /** 启用的搜索词各对应一个 keyword 对象；同名对象复用，并按课题频率同步 cadence */
+  function ensureKeywordSubjects(topic) {
+    const list = subjects()
+    const cadence = topic.cadence === 'off' ? 'manual' : 'daily'
+    const keywords = topic.keywords.map((k) => {
+      if (k.enabled === false) return k
+      const i = list.findIndex((s) => s.type === 'keyword' && s.name === k.word)
+      if (i >= 0) {
+        list[i] = { ...list[i], cadence }
+        return { ...k, subjectId: list[i].id }
+      }
+      const subject = normalizeSubject({ type: 'keyword', name: k.word, note: k.reason.slice(0, 80), cadence }, TYPES)
+      if (!subject.id) subject.id = `keyword-${Date.now().toString(36)}-${list.length}`
+      list.unshift(subject)
+      return { ...k, subjectId: subject.id }
+    })
+    state.saveSubjects(list)
+    return { ...topic, keywords }
+  }
+
+  /** 课题内启用且对象还在的搜索词 → [{ word, subject }] */
+  function topicSubjects(topic) {
+    return topic.keywords
+      .filter((k) => k.enabled !== false && k.subjectId)
+      .map((k) => ({ word: k.word, subject: subjectOf(k.subjectId) }))
+      .filter((x) => x.subject)
+  }
+
+  /** 课题商品池：各词最新一天的样本合并去重（尚未判定） */
+  function topicPool(topic) {
+    return mergeTopicItems(topicSubjects(topic).map(({ word, subject }) => ({ word, items: itemsOf(subject) })))
+  }
+
+  /**
+   * 单条商品的最终分类查询器：手动改判优先，其次判定缓存；都没有返回 null。
+   * @param {object} topic
+   * @param {object} [cache] 默认读 judge-cache.json；刚判完的结果可直接传进来
+   */
+  function verdictLookup(topic, cache = state.judgeCache()) {
+    const overrides = state.judgeOverrides()[topic.id] || {}
+    return (itemId) => {
+      const auto = cache[judgeKey(topic, itemId)] || null
+      const o = overrides[itemId]
+      if (o) return { class: o.class, reason: o.reason, judgeMode: 'manual', auto }
+      return auto ? { class: auto.class, reason: auto.reason, judgeMode: auto.judgeMode, auto } : null
+    }
+  }
+
+  /**
+   * 课题样本三分类：缓存命中直接用；没判过的、或上次是规则判而这次模型可用的，送去判定。
+   * 规则结果也写缓存——这样没配模型时报告过滤同样生效，模型可用后自动升级为 AI 判定。
+   */
+  async function judgeTopic(topic, { refresh = false } = {}) {
+    const pool = topicPool(topic)
+    const ai = await llmAndRoute(ctx)
+    let cache = state.judgeCache()
+    const todo = pool.filter((it) => {
+      if (refresh) return true
+      const c = cache[judgeKey(topic, it.itemId)]
+      return !c || (c.judgeMode === 'rule' && ai.ready)
+    })
+    let mode = 'cache'
+    if (todo.length) {
+      const result = await judgeItems(ai.llm, ai.route, topic.intent, todo)
+      mode = result.mode
+      cache = { ...cache }
+      for (const it of result.items) {
+        cache[judgeKey(topic, it.itemId)] = { class: it.class, reason: it.reason, judgeMode: it.judgeMode }
+      }
+      try {
+        state.saveJudgeCache(cache)
+      } catch {
+        /* 缓存写失败不影响本次结果 */
+      }
+    }
+    const lookup = verdictLookup(topic, cache)
+    const items = pool
+      .map((it) => {
+        const v = lookup(it.itemId)
+        return { ...it, class: v.class, reason: v.reason, judgeMode: v.judgeMode }
+      })
+      .sort((a, b) => (Number(b.want) || 0) - (Number(a.want) || 0))
+    const stats = { byAi: 0, byRule: 0, manual: 0 }
+    for (const it of items) stats[it.judgeMode === 'ai' ? 'byAi' : it.judgeMode === 'manual' ? 'manual' : 'byRule'] += 1
+    return { mode, items, counts: countClasses(items), stats }
+  }
+
+  /** 列表用的课题摘要：每个词的最近采集日与样本数 + 已判定计数（只读缓存，不触发判定） */
+  function topicSummary(topic) {
+    const keywords = topic.keywords.map((k) => {
+      const s = k.subjectId ? subjectOf(k.subjectId) : null
+      const latest = s ? payloadsOf(s).slice(-1)[0] : null
+      return {
+        ...k,
+        latestDay: latest?.day || null,
+        sampled: latest ? latest.sampled ?? (latest.items || []).length : null,
+      }
+    })
+    const lookup = verdictLookup(topic)
+    const counts = { direct: 0, alternative: 0, irrelevant: 0, unjudged: 0 }
+    for (const it of topicPool(topic)) {
+      const v = lookup(it.itemId)
+      counts[v ? v.class : 'unjudged'] += 1
+    }
+    const days = keywords.map((k) => k.latestDay).filter(Boolean).sort()
+    return { ...topic, keywords, counts, latestDay: days.length ? days[days.length - 1] : null }
+  }
+
+  /** 单条商品在课题各词全部快照里的出现记录：每天取第一条（看想要数变化） */
+  function itemHistory(topic, itemId) {
+    const byDay = new Map()
+    for (const { word, subject } of topicSubjects(topic)) {
+      for (const p of payloadsOf(subject)) {
+        const day = String(p.day || '').slice(0, 10)
+        const hit = (p.items || []).find((x) => String(x.itemId || x.item_id || '') === itemId)
+        if (!hit || !day || byDay.has(day)) continue
+        byDay.set(day, {
+          day,
+          keyword: word,
+          want: hit.want != null ? Number(hit.want) : parseWantRaw(hit),
+          price: parsePriceRaw(hit.price),
+          rank: hit.rank == null ? null : Number(hit.rank),
+        })
+      }
+    }
+    return [...byDay.values()].sort((a, b) => (a.day < b.day ? -1 : 1))
+  }
+
+  /**
+   * 报告过滤口径：搜索词属于某个课题时，按课题三分类只保留「直接竞品」；
+   * 否则沿用旧的相关性缓存。返回 (item) => true 保留 / false 剔除 / null 未判定。
+   */
+  function keepFnFor(subject) {
+    const topic = subject.type === 'keyword'
+      ? topics().find((t) => t.keywords.some((k) => k.subjectId === subject.id))
+      : null
+    if (topic) {
+      const lookup = verdictLookup(topic)
+      return (it) => {
+        const v = lookup(String(it.itemId || it.item_id || ''))
+        return v ? v.class === 'direct' : null
+      }
+    }
+    const cache = state.relevanceCache()
+    return (it) => {
+      const c = cache[`${subject.id}::${String(it.title || '').slice(0, 60)}`]
+      return c ? c.relevant : null
+    }
+  }
 
   /** 把某对象在各天的样本聚合成「每天一份 payload」，交给 metrics 统一口径 */
   function payloadsOf(subject) {
@@ -388,7 +595,7 @@ export function apply(ctx, config = {}) {
   }
 
   /**
-   * 按 AI 相关性判定过滤当天样本，再算指标。
+   * 按课题三分类（或旧相关性判定）过滤当天样本，再算指标。
    *
    * 为什么必须过滤：闲鱼搜索结果混有大量无关商品（搜「闲鱼客服」会混进微博会员），
    * 它们的想要数会把「想要密度」「机会分」整体拉高，指标看着漂亮但是假的。
@@ -397,20 +604,16 @@ export function apply(ctx, config = {}) {
    */
   function reportOf(subject) {
     const payloads = payloadsOf(subject)
-    const cache = state.relevanceCache()
-    const keyOf = (it) => `${subject.id}::${String(it.title || '').slice(0, 60)}`
+    const keepOf = keepFnFor(subject)
 
     const summaries = payloads.map((p) => {
       const raw = summarizeSnapshot(p)
       const items = Array.isArray(p.items) ? p.items : []
-      const judged = items.filter((it) => cache[keyOf(it)])
+      const judged = items.filter((it) => keepOf(it) !== null)
       // 没有判定缓存时不要瞎过滤：宁可给全量，也不能凭空删数据
       if (!judged.length) return { ...raw, filtered: false }
 
-      const kept = items.filter((it) => {
-        const c = cache[keyOf(it)]
-        return !c || c.relevant
-      })
+      const kept = items.filter((it) => keepOf(it) !== false)
       if (kept.length === items.length) return { ...raw, filtered: true, dropped: 0 }
 
       const clean = summarizeSnapshot({ ...p, items: kept })
@@ -693,6 +896,136 @@ export function apply(ctx, config = {}) {
     switch (action) {
       case 'health':
         return health()
+      // ---- 商机课题 ----
+      case 'topics.list':
+        return { topics: topics().map(topicSummary) }
+      case 'topics.get': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        return { topic: topicSummary(topic) }
+      }
+      case 'topics.understand': {
+        // 需求 → 意图 + 搜索词 + 预检（不落盘）。模型失败不阻断，退回规则解析。
+        const need = String(body.need || '').trim()
+        if (need.length < 2) throw new Error('先写一句需求，至少 2 个字')
+        const ai = await llmAndRoute(ctx)
+        let parsed = null
+        if (ai.ready) {
+          try {
+            parsed = parseIntake(await askOnce(ai.llm, ai.route, buildIntakeMessages(need)), need)
+          } catch {
+            parsed = null
+          }
+        }
+        const { intent, keywords } = parsed || ruleIntake(need)
+        const probes = body.probe === false ? [] : await probeWords(keywords.map((k) => k.word))
+        const existing = new Set(subjects().filter((s) => s.type === 'keyword').map((s) => s.name))
+        return {
+          mode: parsed ? 'ai' : 'rule',
+          intent,
+          keywords: keywords.map((k) => {
+            const p = probes.find((x) => x.word === k.word)
+            return {
+              ...k,
+              enabled: p ? p.ok === true : k.enabled,
+              exists: existing.has(k.word),
+              probe: p ? { ok: p.ok === true, count: p.count ?? 0, supply: p.supply ?? null, note: p.note || '' } : null,
+            }
+          }),
+        }
+      }
+      case 'topics.create': {
+        const need = String(body.need || '').trim()
+        if (need.length < 2) throw new Error('课题缺少需求原话')
+        const draft = normalizeTopic({
+          need,
+          intent: body.intent && typeof body.intent === 'object' ? body.intent : ruleIntent(need),
+          keywords: body.keywords,
+          stage: 'collect',
+          cadence: body.cadence,
+        })
+        if (!draft.keywords.some((k) => k.enabled !== false)) throw new Error('至少勾选一个搜索词')
+        return { topic: topicSummary(saveTopic(ensureKeywordSubjects(draft))) }
+      }
+      case 'topics.update': {
+        // 改意图 / 搜索词 / 阶段 / 复采频率。意图内容真的变了才标 manual。
+        const prev = topicOf(body.id)
+        if (!prev) throw new Error(`没有课题 ${body.id}`)
+        const intent = body.intent && typeof body.intent === 'object'
+          ? { ...body.intent, source: intentHash(body.intent) === prev.intentHash ? prev.intent.source : 'manual' }
+          : prev.intent
+        const next = normalizeTopic({
+          ...prev,
+          intent,
+          keywords: Array.isArray(body.keywords) ? body.keywords : prev.keywords,
+          stage: body.stage || prev.stage,
+          cadence: body.cadence || prev.cadence,
+          status: body.status || prev.status,
+        })
+        const touchesSubjects = Array.isArray(body.keywords) || Boolean(body.cadence)
+        const topic = saveTopic(touchesSubjects ? ensureKeywordSubjects(next) : next)
+        return { topic: topicSummary(topic), intentChanged: topic.intentHash !== prev.intentHash }
+      }
+      case 'topics.delete': {
+        const topic = topicOf(body.id)
+        if (!topic) return { removed: false, droppedSubjects: [] }
+        const rest = topics().filter((t) => t.id !== topic.id)
+        state.saveTopics(rest)
+        const overrides = { ...state.judgeOverrides() }
+        delete overrides[topic.id]
+        state.saveJudgeOverrides(overrides)
+        // 课题独占的搜索词对象一并删（快照文件保留）；别的课题还在用的不动
+        const used = new Set(rest.flatMap((t) => [
+          ...t.keywords.map((k) => k.subjectId),
+          ...(t.watchTargets || []).map((w) => w.subjectId),
+        ]))
+        const drop = new Set(topic.keywords.map((k) => k.subjectId).filter((id) => id && !used.has(id)))
+        if (drop.size && body.keepSubjects !== true) state.saveSubjects(subjects().filter((s) => !drop.has(s.id)))
+        return { removed: true, droppedSubjects: [...drop] }
+      }
+      case 'topics.collect': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const ids = topicSubjects(topic).map((x) => x.subject.id)
+        if (!ids.length) throw new Error('这个课题没有启用的搜索词')
+        const result = await collectRun(ids)
+        const ev = evaluateAll()
+        return { ...result, alertsCreated: ev.created }
+      }
+      case 'topics.items': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        return { topicId: topic.id, intentHash: topic.intentHash, ...(await judgeTopic(topic, { refresh: body.refresh === true })) }
+      }
+      case 'topics.item': {
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const itemId = String(body.itemId || '')
+        const { items } = await judgeTopic(topic)
+        const item = items.find((it) => it.itemId === itemId)
+        if (!item) throw new Error('这个商品不在课题最新的样本里')
+        const v = verdictLookup(topic)(itemId) || {}
+        return {
+          item,
+          history: itemHistory(topic, itemId),
+          judge: { class: item.class, reason: item.reason, mode: item.judgeMode, auto: v.auto || null },
+        }
+      }
+      case 'topics.judge': {
+        // 手动改判；class 为空表示清除改判、恢复自动判定
+        const topic = topicOf(body.id)
+        if (!topic) throw new Error(`没有课题 ${body.id}`)
+        const itemId = String(body.itemId || '')
+        const cls = String(body.class || '')
+        if (!itemId) throw new Error('缺少 itemId')
+        if (cls && !CLASSES.includes(cls)) throw new Error(`未知分类 ${cls}`)
+        const all = state.judgeOverrides()
+        const mine = { ...(all[topic.id] || {}) }
+        if (cls) mine[itemId] = { class: cls, reason: String(body.reason || '').trim().slice(0, 60) || '手动改判', at: new Date().toISOString() }
+        else delete mine[itemId]
+        state.saveJudgeOverrides({ ...all, [topic.id]: mine })
+        return { itemId, class: cls || null }
+      }
       case 'subjects.list':
         return overview()
       case 'subjects.upsert': {
@@ -720,26 +1053,7 @@ export function apply(ctx, config = {}) {
           if (body.confirm !== true) {
             // 关键一步：拆完词先验证「这个词在闲鱼上有没有货」。
             // 没有货的词不建对象——否则就是建了个每天采集都为空的死对象。
-            probes = await probeKeywords(
-              words.map((w) => w.word),
-              {
-              snapshotOf: (word) => snapsByKeyword(word).items.length ? snapsByKeyword(word) : null,
-              search: async (word) => {
-                await runCollect({
-                  subjects: [{ id: `probe:${word}`, type: 'keyword', name: word }],
-                  config: {
-                    collectScript: cfg.collectScript,
-                    collectCommand: cfg.collectCommand,
-                    dataDir: cfg.snapshotDir || cfg.dataDir,
-                    perKeywordLimit: cfg.perKeywordLimit || 30,
-                    maxSubjects: 1,
-                  },
-                })
-                return snapsByKeyword(word)
-              },
-            },
-            () => {},
-          )
+            probes = await probeWords(words.map((w) => w.word))
           }
           const good = new Set(probes.filter((p) => p.ok).map((p) => p.word))
           const skipped = probes.filter((p) => !p.ok).map((p) => ({ word: p.word, note: p.note }))
