@@ -14,6 +14,8 @@ const SPLIT_CASES = [
   ['小红书下载', ['小红书'], '下载'],
   ['闲鱼自动发货', ['闲鱼'], '自动发货'],
   ['AI短视频', ['AI短视频'], ''],
+  ['代发布', [], '代发布'],
+  ['客服', [], '客服'],
   ['我想做帮人把小程序上架的生意', ['我想做帮人把小程序上架的生意'], ''],
 ]
 for (const [need, objects, core] of SPLIT_CASES) {
@@ -30,6 +32,10 @@ assert.deepEqual(ruleKeywords(dev).map((k) => k.word), ['微信小程序代发�
 assert.ok(ruleKeywords(dev).every((k) => k.role === 'core' && k.enabled === true))
 assert.equal(ruleIntent('小红书下载').form, 'tool')
 assert.deepEqual(ruleKeywords(ruleIntent('AI短视频')).map((k) => k.word), ['AI短视频'])
+const suffixOnly = ruleIntent('代发布')
+assert.equal(suffixOnly.core, '代发布')
+assert.deepEqual(suffixOnly.objects, [])
+assert.deepEqual(ruleKeywords(suffixOnly).map((k) => k.word), ['代发布'], '只有核心服务时用核心服务本身作搜索词')
 
 /* 3. 模型给的意图：中英字段都认，缺的补默认 */
 const fromAi = normalizeIntent({ 核心服务: '代发布', 服务对象: '微信小程序、APP', 排除: ['源码', '源码'], form: 'bad' }, '需求', 'ai')

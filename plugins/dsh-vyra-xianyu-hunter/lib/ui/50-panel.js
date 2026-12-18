@@ -712,13 +712,18 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
         setStage(topic.stage || suggestStage(topic))
         setItemOpen('')
         if (topicSubjectIds.length && !topicSubjectIds.includes(selRef.current)) pickSubject(topicSubjectIds[0])
-      }, [topic && topic.id])
+      }, [topic && topic.id, topicSubjectIds.join('|')])
 
-      /** 切阶段：本地立即切，后台记住（软引导，不拦） */
+      /** 切阶段：本地立即切（同时更新本地课题，切走再切回来不会退回旧阶段），后台记住（软引导，不拦） */
       const changeStage = useCallback((key) => {
         setStage(key)
         if (tab === 'accounts') setTab('research')
-        if (selTopic) rpc('topics.update', { id: selTopic, stage: key }).catch(() => {})
+        if (selTopic) {
+          setTopicBoot((b) => Object.assign({}, b, {
+            topics: b.topics.map((t) => (t.id === selTopic ? Object.assign({}, t, { stage: key }) : t)),
+          }))
+          rpc('topics.update', { id: selTopic, stage: key }).catch(() => {})
+        }
       }, [selTopic, tab])
 
       /** 课题建立 / 修改 / 删除后：刷新课题与对象，筛选重新拉取 */

@@ -99,8 +99,9 @@ export function splitNeed(need) {
   const segments = String(need || '').split(/[、，,/|；;\s]+/).map((s) => s.trim()).filter(Boolean)
   if (!segments.length) return { objects: [], core: '' }
   const last = segments[segments.length - 1]
-  if (segments.length > 1 && SERVICE_SUFFIXES.includes(last)) {
-    return { objects: toList(segments.slice(0, -1)), core: last }
+  if (SERVICE_SUFFIXES.includes(last)) {
+    // 单独一个后缀词（如「代发布」）本身就是核心服务，不能再去剥更短的「发布」
+    return { objects: segments.length > 1 ? toList(segments.slice(0, -1)) : [], core: last }
   }
   const core = SERVICE_SUFFIXES.find((s) => last.endsWith(s) && last.length > s.length) || ''
   if (!core) return { objects: toList(segments), core: '' }
@@ -168,7 +169,13 @@ export function normalizeKeywordPlan(list, max = MAX_KEYWORDS) {
 export function ruleKeywords(intent) {
   const i = intent || {}
   const objects = Array.isArray(i.objects) ? i.objects : []
-  const words = i.core ? objects.map((o) => `${o}${i.core}`) : objects.length ? objects : [i.need]
+  const words = i.core
+    ? objects.length
+      ? objects.map((o) => `${o}${i.core}`)
+      : [i.core]
+    : objects.length
+      ? objects
+      : [i.need]
   return normalizeKeywordPlan(words.map((word) => ({ word, role: 'core', reason: '按需求原话拆分' })))
 }
 
