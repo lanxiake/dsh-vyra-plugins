@@ -85,7 +85,7 @@ export function deriveItem(item, now) {
   }
 }
 
-/** 规则归类交付方式（AI 归类留到第 3 期结论草稿一起做） */
+/** 规则归类交付方式（AI 归类见 delivery-ai.js，有 AI 结果时优先用） */
 export function deliveryOf(text) {
   const t = String(text || '')
   if (/远程|代操作|代提交|代上架|代发布|代上线|代部署|代办|代做|帮你/.test(t)) return '远程代操作'
@@ -110,8 +110,11 @@ function wantSum(items) {
   return sum(items.map((it) => toNum(it.want)).filter(isNum))
 }
 
-/** 按卖家昵称分组（空昵称不计）→ 按想要合计降序的卖家列表 */
-function groupSellers(direct, totalWant, now) {
+/**
+ * 按卖家昵称分组（空昵称不计）→ 按想要合计降序的卖家列表
+ * @param {Record<string, {delivery:string, pitch:string[]}>} deliveryAi 卖家名 → AI 归类结果
+ */
+function groupSellers(direct, totalWant, now, deliveryAi = {}) {
   const map = new Map()
   for (const it of direct) {
     const name = String(it.seller || '').trim()
@@ -130,6 +133,7 @@ function groupSellers(direct, totalWant, now) {
     const stock = profile ? toNum(profile.sellerItemCount) : null
     const texts = items.map((it) => `${it.title || ''}\n${(it.detail && it.detail.description) || ''}`).join('\n')
     const ws = wantSum(items)
+    const ai = deliveryAi[name] || null
     return {
       name,
       itemIds: ids(items),
@@ -148,8 +152,9 @@ function groupSellers(direct, totalWant, now) {
       rating: soldBest ? String(soldBest.detail.rating || '') : '',
       firstPublishedAt: published.length ? new Date(Math.min(...published)).toISOString().slice(0, 10) : '',
       isNew: published.length ? now - Math.min(...published) <= 30 * DAY_MS : null,
-      delivery: deliveryOf(texts),
-      pitch: pitchOf(texts),
+      delivery: ai ? ai.delivery : deliveryOf(texts),
+      deliverySource: ai ? 'ai' : 'rule',
+      pitch: ai && ai.pitch.length ? ai.pitch : pitchOf(texts),
       topTitle: String(([...items].sort((a, b) => (toNum(b.want) || 0) - (toNum(a.want) || 0))[0] || {}).title || ''),
     }
   })
@@ -247,8 +252,9 @@ export function scoreTopic(m) {
  * @param {Map<string, Array<{day:string, want:number|null}>>} input.history itemId → 按天升序的想要数
  * @param {Array<{day:string, items:Array}>} input.days 课题级每日直接竞品（环比用）
  * @param {number} input.now 毫秒时间戳
+ * @param {Record<string, {delivery:string, pitch:string[]}>} [input.deliveryAi] 卖家名 → AI 归类的交付方式与卖点
  */
-export function buildTopicAnalysis({ items = [], keywords = [], history = new Map(), days = [], now = Date.now() } = {}) {
+export function buildTopicAnalysis({ items = [], keywords = [], history = new Map(), days = [], now = Date.now(), deliveryAi = {} } = {}) {
   const all = items.map((it) => ({ ...it, ...deriveItem(it, now) }))
   const direct = all.filter((it) => it.class === 'direct')
   const alternative = all.filter((it) => it.class === 'alternative')
@@ -258,7 +264,7 @@ export function buildTopicAnalysis({ items = [], keywords = [], history = new Ma
   const withPrice = direct.filter((it) => isNum(toNum(it.price)))
   const withConv = direct.filter((it) => isNum(it.conv))
   const totalWant = wantSum(direct)
-  const sellers = groupSellers(direct, totalWant, now)
+  const sellers = groupSellers(direct, totalWant, now, deliveryAi)
   const top3 = sellers.slice(0, 3)
   const top3Share = totalWant > 0 && top3.length ? round(sum(top3.map((s) => s.wantSum)) / totalWant, 4) : null
   const prices = withPrice.map((it) => toNum(it.price))

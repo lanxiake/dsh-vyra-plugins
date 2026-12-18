@@ -68,4 +68,21 @@ assert.equal(q.status, 'ok')
 assert.equal(q.detail.planned, 0)
 assert.equal(quiet.get('nope'), null)
 
+/* 5. onDone：成功、失败都在任务结束后调用一次；它抛错只记一行，不改任务结果 */
+const finished = []
+const hooked = createTopicJobs({
+  search: async () => ({ results: [{ status: 'fail' }] }),
+  judge: async () => ({ mode: 'cache', items: [], counts: {} }),
+  pickTargets: () => ({ round: 'incremental', itemIds: [], fresh: [], recheck: [] }),
+  fetchDetails: async () => ({ fetched: [], failed: [], lines: [], error: null }),
+  onDone: (job, t) => {
+    finished.push([job.status, t.id])
+    throw new Error('IM 不可用')
+  },
+})
+const h1 = await hooked.wait(hooked.start(topic).id)
+assert.deepEqual(finished, [['error', 't1']])
+assert.equal(h1.status, 'error')
+assert.ok(h1.lines.includes('收尾失败：IM 不可用'))
+
 console.log('topic-jobs-test ok')

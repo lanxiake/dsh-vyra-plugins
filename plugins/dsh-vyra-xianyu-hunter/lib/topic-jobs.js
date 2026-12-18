@@ -9,14 +9,39 @@
 export const MAX_JOBS = 20
 
 /**
+ * 自动采集这一轮跑什么：到期的搜索词属于某个课题 → 跑这个课题的完整任务（搜索 + 判定 + 详情）；
+ * 不属于任何课题的旧对象（loose）沿用逐词采集。一轮最多一个课题（采集串行，还有冷却）。
+ * @param {Array<{id:string}>} due dueSubjects 的结果（最久没采的在前）
+ * @param {Array<{id:string, keywords:Array<{subjectId?:string, enabled?:boolean}>}>} topics
+ * @returns {{topic: object|null, loose: Array}}
+ */
+export function pickAutoRun(due, topics) {
+  const ownerOf = new Map()
+  for (const t of topics || []) {
+    for (const k of t.keywords || []) {
+      if (k.subjectId && !ownerOf.has(k.subjectId)) ownerOf.set(k.subjectId, t)
+    }
+  }
+  const first = (due || []).find((s) => {
+    const t = ownerOf.get(s.id)
+    return t && t.cadence !== 'off'
+  })
+  return {
+    topic: first ? ownerOf.get(first.id) : null,
+    loose: (due || []).filter((s) => !ownerOf.has(s.id)),
+  }
+}
+
+/**
  * @param {object} deps
  * @param {(topic) => Promise<{results?: Array<{status:string}>, okCount?: number, failCount?: number}>} deps.search 搜索课题内启用的词
  * @param {(topic) => Promise<{mode:string, items:Array, counts:object}>} deps.judge 三分类
  * @param {(topic, items:Array) => {round:string, itemIds:string[], fresh:string[], recheck:string[]}} deps.pickTargets 选详情
  * @param {(itemIds:string[], onProgress:Function) => Promise<{fetched:string[], failed:Array, lines:string[], error:string|null}>} deps.fetchDetails 抓详情
+ * @param {(job:object, topic:object) => Promise<void>|void} [deps.onDone] 任务结束后（成功或失败）调用，如求值告警；抛错只记日志行
  * @param {() => number} [deps.now]
  */
-export function createTopicJobs({ search, judge, pickTargets, fetchDetails, now = () => Date.now() }) {
+export function createTopicJobs({ search, judge, pickTargets, fetchDetails, onDone = () => {}, now = () => Date.now() }) {
   const jobs = new Map()
   let seq = 0
   let active = null
@@ -59,6 +84,11 @@ export function createTopicJobs({ search, judge, pickTargets, fetchDetails, now 
       job.error = String(err?.message || err)
     } finally {
       job.finishedAt = iso()
+    }
+    try {
+      await onDone(view({ ...job, done: undefined }), topic)
+    } catch (err) {
+      job.lines.push(`收尾失败：${String(err?.message || err)}`)
     }
   }
 

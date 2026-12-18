@@ -14,11 +14,30 @@ export const METRIC_LABELS = Object.freeze({
   wantDensity: '想要密度',
   wantTotal: '想要总数',
   score: '机会分',
+  // 课题级（第 3 期）：口径同课题分析 5.4，环比是百分数
+  direct: '直接竞品数',
+  sellers: '卖家数',
+  dailyWant: '日均想要中位',
+  conv: '转化率中位',
+  top3: '头部 3 家集中度',
+  newSellers: '近 30 天新进场卖家',
+  newItems: '近 30 天上架',
+  wantDelta: '单品想要增量',
+  sellersChange: '卖家数环比 %',
+  priceMedianChange: '价格中位环比 %',
+  wantTotalChange: '想要合计环比 %',
 })
+
+/** 课题级规则可选的指标（面板下拉用，顺序即展示顺序） */
+export const TOPIC_METRICS = Object.freeze([
+  'sellers', 'sellersChange', 'newSellers', 'dailyWant', 'wantTotal', 'wantTotalChange', 'wantDelta',
+  'priceMedian', 'priceMedianChange', 'top3', 'conv', 'direct', 'newItems', 'score',
+])
 
 const OPERATORS = new Set(['>=', '<=', '>', '<', '=='])
 const CHANNELS = new Set(['panel', 'im'])
 const PEER_METRICS = ['supply', 'priceMedian', 'wantDensity', 'wantTotal', 'score']
+const TOPIC_PEERS = ['direct', 'sellers', 'dailyWant', 'priceMedian', 'wantTotal', 'score']
 
 /** 数字或数字字符串 → 有限数；null/undefined/''/NaN/Infinity 一律 null。 */
 function toFinite(value) {
@@ -95,6 +114,46 @@ function lastFiredMs(value) {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+/**
+ * 课题分析 → 告警用的 report 形状（latest / changes / dataQuality），键是课题 id。
+ * 课题规则带 topicId，求值时按 topicId 找这份 report；指标口径与分析页一致。
+ * @param {{id:string, need:string}} topic
+ * @param {object} analysis analysisOf(topic) 的返回
+ */
+export function topicReport(topic, analysis) {
+  const a = analysis || {}
+  const k = a.kpis || {}
+  const v = (key) => toFinite(k[key] && k[key].value)
+  const trend = a.trend || {}
+  const ch = trend.changes || {}
+  return {
+    subjectId: topic.id,
+    topicId: topic.id,
+    subject: { name: topic.need },
+    peers: TOPIC_PEERS,
+    latest: {
+      day: (trend.latest && trend.latest.day) || null,
+      sampled: toFinite(a.counts && a.counts.direct),
+      direct: toFinite(a.counts && a.counts.direct),
+      sellers: v('sellers'),
+      dailyWant: v('dailyWant'),
+      conv: v('conv'),
+      top3: v('top3'),
+      priceMedian: v('price'),
+      wantTotal: v('wantTotal'),
+      newSellers: v('newSellers'),
+      newItems: v('newItems'),
+      wantDelta: v('wantDelta'),
+      score: toFinite(a.score && a.score.score),
+      sellersChange: toFinite(ch.sellers),
+      priceMedianChange: toFinite(ch.priceMedian),
+      wantTotalChange: toFinite(ch.wantTotal),
+    },
+    changes: { priceMedian: toFinite(ch.priceMedian), sellers: toFinite(ch.sellers), wantTotal: toFinite(ch.wantTotal) },
+    dataQuality: { trendOk: (trend.days || 0) >= 2, minSampleOk: !(a.quality && a.quality.partial) },
+  }
+}
+
 /** reports 可以是 Map、以 subjectId 为键的对象、数组，或单个 report。 */
 function findReport(reports, subjectId) {
   if (!reports || !subjectId) return null
@@ -127,7 +186,7 @@ function describeDetail(watch, report) {
   if (sampled !== null) bits.push(`样本 ${fmtNumber(sampled)} 条`)
 
   const peers = []
-  for (const key of PEER_METRICS) {
+  for (const key of report?.peers || PEER_METRICS) {
     if (key === watch?.metric) continue
     const value = toFinite(latest[key] ?? (key === 'score' ? report?.opportunity?.score : null))
     if (value === null) continue
@@ -140,6 +199,8 @@ function describeDetail(watch, report) {
   if (toFinite(changes.supply) !== null) moves.push(`供给 ${signedPct(changes.supply)}`)
   if (toFinite(changes.priceMedian) !== null) moves.push(`价格 ${signedPct(changes.priceMedian)}`)
   if (toFinite(changes.wantDensity) !== null) moves.push(`想要密度 ${signedPct(changes.wantDensity)}`)
+  if (toFinite(changes.sellers) !== null) moves.push(`卖家 ${signedPct(changes.sellers)}`)
+  if (toFinite(changes.wantTotal) !== null) moves.push(`想要合计 ${signedPct(changes.wantTotal)}`)
   if (moves.length) bits.push(`环比 ${moves.join('、')}`)
 
   const quality = report?.dataQuality
@@ -167,6 +228,7 @@ function makeAlert(watch, report, nowMs, seq) {
     id: `alert-${watch.id || 'watch'}-${nowMs}-${seq}`,
     watchId: watch.id ?? null,
     subjectId: watch.subjectId ?? null,
+    topicId: watch.topicId ?? null,
     level: watch.level === 'info' || watch.level === 'error' ? watch.level : 'warn',
     title: `${name}｜${label} ${fmtNumber(value)} ${op} ${fmtNumber(threshold)}`,
     detail: describeDetail(watch, report),
@@ -197,7 +259,8 @@ export function dueAlerts(watches, reports, nowMs, throttleMinutes = 360) {
   for (const watch of list) {
     if (!watch || typeof watch !== 'object') continue
     if (watch.enabled === false) continue
-    const report = findReport(reports, watch.subjectId)
+    // 课题规则按 topicId 找课题 report；旧的逐词规则按 subjectId
+    const report = findReport(reports, watch.topicId || watch.subjectId)
     if (!report) continue
     if (!evaluate(watch, report)) continue
     const lastFired = lastFiredMs(watch.lastFiredAt)
