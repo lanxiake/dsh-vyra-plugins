@@ -73,6 +73,7 @@ export const ACTIONS = Object.freeze({
   'session.selectModel': { domain: 'session', mutating: true, destructive: false, requiresClient: false, summary: '只给这个会话切换模型（不改全局默认）', example: { sessionId: '会话id', provider: '服务商id', model: '模型id' } },
   'session.search': { domain: 'session', mutating: false, destructive: false, requiresClient: false, summary: '按关键词搜索会话内容', example: { query: '关键词' } },
   'session.fork': { domain: 'session', mutating: true, destructive: false, requiresClient: false, summary: '从会话的某个时间点分叉出一个新会话', example: { sessionId: '会话id' } },
+  'session.run': { domain: 'session', mutating: true, destructive: false, requiresClient: false, summary: '一站式派发任务：自动创建会话（或复用已有 sessionId）→ 发送消息 → 等回复完成并返回 replyText', example: { content: '请总结当前目录', title: '一次性任务', timeoutMs: 120000 } },
   // -- agent teams (dsh-vyra-agent-team's HTTP surface) ----------------------
   'team.list': { domain: 'team', mutating: false, destructive: false, requiresClient: false, summary: '列出全部 Agent 团队（拿 teamId 先调它）' },
   'team.snapshot': { domain: 'team', mutating: false, destructive: false, requiresClient: false, summary: '查看一个团队的快照（需要 teamId，先用 team.list 拿到）', example: { teamId: 't_1a2b3c4d' } },

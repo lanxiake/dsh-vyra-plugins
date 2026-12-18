@@ -68,7 +68,8 @@ dsh_console({ "action": "console.actions" }) // 全部动作，以及被永久�
 | `ui.invoke` | 触发一条命令（Web/Linux 可用；桌面端原生键盘接管，会返回键位让用户按） |
 | `ui.snapshot` | 列出当前可操作元素；弹窗打开时默认只看弹窗内，`{query:'保存'}` 只看含关键词的，`{compact:true}` 省掉坐标 |
 | `ui.act` | 像人一样操作一个元素：`click`/`type`/`select`/`scroll`/`hover`/`dblclick`/`rightclick`/`clear`。可用 `ref`（先快照）或直接用 `name` 按名字找（如 `{name:'保存', action:'click'}`） |
-| `ui.batch` | 一次调用连做多步（打开→按名点击→输入…），失败默认停下并报告第几步错了 |
+| `ui.batch` | 一次调用连做多步（打开→按名点击→输入…），失败默认停下并在 `reason`/`detail` 里报告第几步错了 |
+| `ui.screenshot` | 截取当前整页或指定区域（如 `{scope:'modal'}`）落盘为本地 PNG 文件并返回路径与尺寸 |
 | `console.map` | 整机清单一次看全，读不到的服务写进 `caveats` 而不是让整张图失败 |
 
 > **操作确认**：卸载插件等不可逆操作**默认先确认**——未带 `confirm: true` 时返回 `confirm-required`，附带人话版影响说明与可直接重试的调用；用户同意后再重试。完全信任本 profile 时可在插件设置里设 `confirmDestructive: false`。打开/点击成功后结果自带页面摘要（当前弹窗/设置节），不必再多调一次 `ui.state` 复查。

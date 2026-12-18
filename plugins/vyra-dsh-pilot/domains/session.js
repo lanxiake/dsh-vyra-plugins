@@ -55,7 +55,57 @@ function noneAborted() {
   return new AbortController().signal
 }
 
-/** Missing sessionId 鈥?the one argument most actions share. */
+/**
+ * 从 `session.wait` 返回的 records 中提取最后一条助手回复的纯文本。
+ *
+ * @param {object} value - controller.wait 的清理后返回值
+ * @returns {string|undefined} 提取出的文本，没有则返回 undefined
+ */
+function extractReplyText(value) {
+  const records = value?.output?.records
+  if (!Array.isArray(records)) return undefined
+  for (let i = records.length - 1; i >= 0; i -= 1) {
+    const ev = records[i]?.event
+    if (ev?.type !== 'assistant/message') continue
+    const content = ev?.data?.message?.content
+    if (!Array.isArray(content)) continue
+    const text = content
+      .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text)
+      .join('')
+    if (text !== '') return text
+  }
+  return undefined
+}
+
+/**
+ * 精简 `session.wait` 的输出：默认剥离 `assistant/message` 里冗长的 `stream` 分片
+ * 并附带顶层 `replyText`，避免一次 wait 吐出上百行 JSON 撑爆模型上下文。
+ *
+ * @param {object} value - controller.wait 的清理后返回值
+ * @param {boolean} includeStream - 为 true 时保留原始 stream 分片
+ * @returns {object} 精简后的 wait 结果
+ */
+function compactWaitValue(value, includeStream) {
+  const replyText = extractReplyText(value)
+  if (includeStream === true || !Array.isArray(value?.output?.records)) {
+    return present({ ...value, replyText })
+  }
+  const records = value.output.records.map((rec) => {
+    if (rec?.event?.type !== 'assistant/message' || !rec.event?.data || !('stream' in rec.event.data)) {
+      return rec
+    }
+    const { stream: _dropped, ...restData } = rec.event.data
+    return { ...rec, event: { ...rec.event, data: restData } }
+  })
+  return present({
+    ...value,
+    replyText,
+    output: { ...value.output, records },
+  })
+}
+
+/** Missing sessionId — the one argument most actions share. */
 function needSessionId(action, args) {
   const id = args?.sessionId
   if (typeof id !== 'string' || id === '') {
@@ -182,7 +232,65 @@ export async function sessionDomain(ctx, { action, args }) {
       if (outcome.failure) return outcome.failure
       const value = presentDeep(outcome.value)
       if (value === undefined) return { status: 'error', action, reason: 'session wait was not representable' }
-      return { status: 'ok', action, sessionId: has.sessionId, ...value }
+      return { status: 'ok', action, sessionId: has.sessionId, ...compactWaitValue(value, args?.includeStream === true) }
+    }
+
+    case 'session.run': {
+      const parts = promptParts(args?.content)
+      if (parts.length === 0) {
+        return { status: 'error', action, reason: 'session.run needs non-empty content (string or PromptContentPart[])' }
+      }
+      let sessionId = typeof args?.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : undefined
+      let created = false
+      if (!sessionId) {
+        const createReq = present({
+          title: typeof args?.title === 'string' ? args.title : undefined,
+          agentPreset: typeof args?.agentPreset === 'string' ? args.agentPreset : undefined,
+          cwd: typeof args?.cwd === 'string' ? args.cwd : undefined,
+        })
+        const createdOut = await call(action, () => controller.create(createReq))
+        if (createdOut.failure) return createdOut.failure
+        sessionId = createdOut.value?.sessionId
+        if (typeof sessionId !== 'string' || sessionId === '') {
+          return { status: 'error', action, reason: 'session.run could not obtain a sessionId from session.create' }
+        }
+        created = true
+      }
+      if (typeof args?.title === 'string' && args.title !== '' && typeof controller.rename === 'function') {
+        await call(action, () => controller.rename({ sessionId, title: args.title }))
+      }
+      if (typeof args?.provider === 'string' && typeof args?.model === 'string' && typeof controller.selectModel === 'function') {
+        const selOut = await call(action, () => controller.selectModel(present({
+          sessionId,
+          provider: args.provider,
+          model: args.model,
+          reasoningEffort: typeof args?.reasoningEffort === 'string' ? args.reasoningEffort : undefined,
+        })))
+        if (selOut.failure) return selOut.failure
+      }
+      const mode = args?.mode === 'steer' ? 'steer' : 'queue'
+      const promptOut = await call(action, () => controller.prompt({
+        sessionId,
+        requestId: newRequestId(),
+        content: parts,
+        mode,
+      }, noneAborted()))
+      if (promptOut.failure) return promptOut.failure
+
+      const timeoutMs = typeof args?.timeoutMs === 'number' && Number.isFinite(args.timeoutMs) && args.timeoutMs > 0
+        ? Math.floor(args.timeoutMs)
+        : 120000
+      const waitOut = await call(action, () => controller.wait(present({ sessionId, timeoutMs }), noneAborted()))
+      if (waitOut.failure) return waitOut.failure
+      const value = presentDeep(waitOut.value)
+      if (value === undefined) return { status: 'error', action, reason: 'session.run wait was not representable' }
+      return present({
+        status: 'ok',
+        action,
+        sessionId,
+        created,
+        ...compactWaitValue(value, args?.includeStream === true),
+      })
     }
 
     case 'session.events': {

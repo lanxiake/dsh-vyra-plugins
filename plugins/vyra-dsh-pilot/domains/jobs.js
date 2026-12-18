@@ -47,8 +47,40 @@ export async function jobsDomain(ctx, { action, args }) {
       }
       const cleaned = presentDeep(jobs)
       if (cleaned === undefined) return { status: 'error', action, reason: 'the job list was not representable' }
-      // An empty list with no caller is "I could not look", not "nothing ran".
-      if (Array.isArray(cleaned) && cleaned.length === 0 && caller === undefined) return needsCaller
+      // 未传 sessionId 且无归属列表为空时，尝试跨会话自动汇总最近活跃会话的后台任务。
+      if (Array.isArray(cleaned) && cleaned.length === 0 && caller === undefined) {
+        const controller = ctx.get('sessionController')
+        if (controller && typeof controller.list === 'function') {
+          try {
+            const listed = await controller.list({ limit: 20 }, new AbortController().signal)
+            const sessions = Array.isArray(listed?.sessions) ? listed.sessions : (Array.isArray(listed) ? listed : [])
+            const seenIds = new Set()
+            const aggregated = []
+            for (const item of sessions) {
+              const sid = item?.sessionId ?? item?.id
+              if (typeof sid !== 'string' || sid === '') continue
+              const found = presentDeep(service.list(sid))
+              if (!Array.isArray(found)) continue
+              for (const job of found) {
+                const key = job?.id ?? JSON.stringify(job)
+                if (seenIds.has(key)) continue
+                seenIds.add(key)
+                aggregated.push({ ...job, sessionId: sid })
+              }
+            }
+            return {
+              status: 'ok',
+              action,
+              aggregated: true,
+              sessionsChecked: sessions.length,
+              jobs: aggregated,
+            }
+          } catch {
+            // 汇总失败时退回明确提示，不假装「没有任务」。
+          }
+        }
+        return needsCaller
+      }
       return { status: 'ok', action, jobs: cleaned }
     }
 

@@ -31,10 +31,13 @@ plugin_manager install_bundle plugins/vyra-dsh-pilot
 ```sh
 vyra-pilot status                                                      # 查看 DSH 运行状态与可用能力
 vyra-pilot actions                                                     # 列出所有支持的操作（带中文说明/示例/风险等级）
+vyra-pilot call session.run --arg content=总结当前目录 --arg title=快速任务 # 一站式：新建会话→发消息→等回复并提取 replyText
 vyra-pilot call session.create --json                                  # 新建一个 DSH 会话
 vyra-pilot call session.prompt --arg sessionId=s_abc --arg content=你好 # 向该会话发消息
+vyra-pilot call jobs.list --json                                       # 不传 sessionId 自动跨会话汇总后台任务
 vyra-pilot call console.ui.open --arg target=settings                  # 远程打开 DSH 设置页（需装 DSH Console）
 vyra-pilot call console.ui.act --arg name=模型 --arg action=click      # 按名字直接点，不必先快照
+vyra-pilot call console.ui.screenshot --arg scope=modal                # 截取当前弹窗并落盘为 PNG
 vyra-pilot run ./walkthrough.json --report=./out                       # 回放自动化脚本并导出报告
 ```
 
@@ -44,7 +47,8 @@ vyra-pilot run ./walkthrough.json --report=./out                       # 回放�
 
 ## 安全边界
 
-改变权限的四类动作（沙箱模式、权限预设、审批应答、凭据写入）永远拒绝，经 `console.` 代理调用同样拒绝（`status: forbidden`，并给出替代做法）；
+外部调用默认开启 `allowPrivileged: true`，允许通过 CLI / 外部 Agent 调用全部功能（包括 `permission.setPreset`、`sandbox.setMode`、`credentials.set` 以及 `console.settings.set` 修改权限/凭据等全部设置命名空间）。如需收紧边界，可在插件设置中将 `allowPrivileged` 设为 `false`，恢复对上述四类高权限动作的永久拒绝（`status: forbidden`）。
+
 `plugin.remove` 与 `jobs.kill` 等不可逆操作**默认需要先确认**：未带 `confirm: true` 时先返回 `confirm-required`，附带人话版影响说明与可直接重试的完整调用；用户同意后再带 `--confirm`（或 `confirm: true`）重试。仅当完全信任本 profile 的全部调用方时，才在插件设置里把 `confirmDestructive` 设为 `false`。
 
 ## 为什么它能写

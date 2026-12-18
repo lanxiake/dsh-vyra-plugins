@@ -59,7 +59,7 @@ async function main() {
       console.log(action.padEnd(38), 'ERROR'.padEnd(14), String(error?.message ?? error).slice(0, 80))
     }
   }
-  console.log('\n期望（新版）：sandbox.setMode=forbidden、plugin.remove=confirm-required（未确认不执行）、ui.act 不存在元素=error/not_found。')
+  console.log('\n期望（新版，allowPrivileged 默认开启）：sandbox.setMode 缺参=error（不再 forbidden）、plugin.remove=confirm-required（未确认不执行）、ui.act 不存在元素=error/not_found。')
 }
 
 if (import.meta.main) {
