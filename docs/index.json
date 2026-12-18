@@ -4287,50 +4287,6 @@
       }
     },
     {
-      "name": "dsh-whale-room",
-      "title": {
-        "en": "Whale Room",
-        "zh": "鲸屋"
-      },
-      "description": {
-        "en": "An immersive room theme that turns the DSH home page into a walkable sci-fi room: every sidebar item becomes a physical object in the room and the main agent lives there.",
-        "zh": "鲸屋：把 DSH 主界面变成可以走进去的虚拟房间，侧栏功能变成房间里的实物，主 Agent 大肥鱼住在里面。"
-      },
-      "author": "lanxiake",
-      "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-whale-room#readme",
-      "repository": {
-        "url": "https://github.com/lanxiake/dsh-vyra-plugins",
-        "directory": "plugins/dsh-whale-room"
-      },
-      "versions": [
-        {
-          "version": "0.1.0",
-          "publishTimestamp": 1796879015,
-          "source": {
-            "type": "git",
-            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
-            "commit": "0ccebb581d791e515f51995250c2915dd666dfb3",
-            "path": "plugins/dsh-whale-room"
-          }
-        }
-      ],
-      "metadata": {
-        "category": "appearance",
-        "keywords": [
-          "theme",
-          "immersive",
-          "room",
-          "threejs",
-          "virtual-space",
-          "agent-character",
-          "主题",
-          "房间",
-          "虚拟空间",
-          "鲸屋"
-        ]
-      }
-    },
-    {
       "name": "dsh-vyra-workbench",
       "title": {
         "en": "Workbench Host",

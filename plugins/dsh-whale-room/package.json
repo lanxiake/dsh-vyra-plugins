@@ -1,5 +1,6 @@
 {
   "name": "dsh-whale-room",
+  "private": true,
   "version": "0.1.0",
   "type": "module",
   "description": "Immersive room theme: the DSH home page becomes a walkable sci-fi room where every sidebar item is a physical object and the main agent lives in it. · 鲸屋：把 DSH 主界面变成可以走进去的虚拟房间，侧栏功能变成房间里的实物，主 Agent 大肥鱼住在里面。",
