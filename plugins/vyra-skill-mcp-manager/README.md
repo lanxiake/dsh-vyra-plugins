@@ -2,7 +2,7 @@
 
 **简体中文** · [English](README.en.md)
 
-**技能和 MCP 的一体化管理界面**——浏览、搜索、安装，不必再手改 profile 的配置行。
+**技能和 MCP 的一体化管理界面**——AGENT自动化使用内置的技能和MCP市场源，浏览、搜索、安装技能和MCP，也可以通过可视化界面手动操作，不必再手改 profile 的配置行，支持一键翻译，轻松阅读。
 
 ```sh
 dsh plugin --profile web add dsh-vyra-skill-mcp-manager
