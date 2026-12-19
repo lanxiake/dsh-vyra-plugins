@@ -10,7 +10,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get } from './api.js'
-import { CloudLayer, Button, Dot, Empty, Styles, useToast } from './ui/kit.js'
+import { CloudLayer, Button, Dot, Empty, Glyph, Styles, useToast } from './ui/kit.js'
 import { GuideDialog } from './ui/guide.js'
 import { AssistantPanel } from './panel/panel.js'
 import { InspirePage } from './pages/inspire.js'
@@ -20,10 +20,10 @@ import { SettingsPage } from './pages/settings.js'
 
 /** 导航。`count` 是 `/overview` 里 counts 的字段，非零时显示在右边。 */
 const NAV = [
-  { id: 'inspire', label: '灵感', glyph: '✦', count: 'fresh' },
-  { id: 'works', label: '作品', glyph: '✎', count: 'drafting' },
-  { id: 'retro', label: '复盘', glyph: '◔' },
-  { id: 'settings', label: '设置', glyph: '⚙' },
+  { id: 'inspire', label: '灵感', icon: 'spark', tone: 'mint', count: 'fresh' },
+  { id: 'works', label: '作品', icon: 'pen', tone: 'sky', count: 'drafting' },
+  { id: 'retro', label: '复盘', icon: 'chart', tone: 'lilac' },
+  { id: 'settings', label: '设置', icon: 'settings', tone: 'sand' },
 ]
 
 /** 每页的标题和一句说明。 */
@@ -32,6 +32,13 @@ const TITLES = {
   works: ['作品', '每篇作品的参考、写作思路、正文和复盘都在一张卡里'],
   retro: ['复盘', '发出去的作品表现如何，学到的经验记在这里'],
   settings: ['设置', '写给谁、什么风格、去哪里搜，填一次就行'],
+}
+
+const PAGE_ICONS = {
+  inspire: ['spark', 'mint'],
+  works: ['pen', 'sky'],
+  retro: ['chart', 'lilac'],
+  settings: ['settings', 'sand'],
 }
 
 /**
@@ -72,6 +79,7 @@ export function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions })
   }
 
   const [title, subtitle] = TITLES[page] ?? ['内容决策', '']
+  const [pageIcon, pageTone] = PAGE_ICONS[page] ?? ['spark', 'mint']
 
   return h('div', { className: 'ms-root' },
     h(Styles),
@@ -79,9 +87,12 @@ export function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions })
     // 助手从这里渲染而不是从 overlay 注册渲染：只有这棵树拿得到宿主给的 SessionProvider。
     h(AssistantPanel, { SessionProvider, renderFactorySlot, sessions }),
     h('div', { className: 'ms-toolbar' },
-      h('div', { style: { minWidth: 0 } },
-        h('h1', null, title),
-        h('div', { className: 'ms-sub' }, subtitle),
+      h('div', { className: 'ms-titleblock', style: { minWidth: 0 } },
+        h('span', { className: 'ms-titleicon', 'data-tone': pageTone, 'aria-hidden': 'true' }, h(Glyph, { name: pageIcon, size: 22 })),
+        h('div', { style: { minWidth: 0 } },
+          h('h1', null, title),
+          h('div', { className: 'ms-sub' }, subtitle),
+        ),
       ),
       h('span', { className: 'ms-spacer' }),
       counts.researching
@@ -107,7 +118,7 @@ export function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions })
           'aria-current': page === item.id ? 'true' : 'false',
           onClick: () => go(item.id),
         },
-        h('span', { className: 'ms-navicon' }, item.glyph),
+        h('span', { className: 'ms-navicon', 'data-tone': item.tone }, h(Glyph, { name: item.icon, size: 17 })),
         h('span', { className: 'ms-truncate' }, item.label),
         item.count && counts[item.count]
           ? h('span', { className: 'ms-navcount' }, String(counts[item.count]))
@@ -120,7 +131,7 @@ export function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions })
             'aria-current': 'false',
             onClick: () => setGuideOpen(true),
           },
-          h('span', { className: 'ms-navicon' }, '?'),
+          h('span', { className: 'ms-navicon', 'data-tone': 'sand' }, h(Glyph, { name: 'book', size: 17 })),
           h('span', { className: 'ms-truncate' }, '使用指引'),
           ),
         ),

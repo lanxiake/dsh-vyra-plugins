@@ -11,7 +11,7 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { del, get, post } from '../api.js'
-import { Button, Card, Empty, Field, Pill, TextInput } from '../ui/kit.js'
+import { Button, Card, Empty, Field, Glyph, MiniCard, Pill, TextInput } from '../ui/kit.js'
 import { firstError, shortDate } from '../ui/studio.js'
 
 const AUTO_KEY = 'media-studio:auto-research'
@@ -145,8 +145,15 @@ export function InspirePage({ reload, toast, go }) {
   const filtered = filter.q.trim() !== '' || filter.tag !== ''
 
   return h('div', { className: 'ms-page' },
-    h(Card, { tone: 'mint' },
-      h('div', { className: 'ms-stack', style: { gap: 10 } },
+    h(Card, { tone: 'mint', className: 'ms-compose-card' },
+      h('div', { className: 'ms-stack', style: { gap: 12 } },
+        h('div', { className: 'ms-composehead' },
+          h('span', { className: 'ms-compose-icon', 'aria-hidden': 'true' }, h(Glyph, { name: 'spark', size: 20 })),
+          h('div', { className: 'ms-composecopy' },
+            h('div', { className: 'ms-composetitle' }, '今天想写点什么？'),
+            h('div', { className: 'ms-muted' }, '一句话就行，按回车记下；想查资料就打开旁边的「立即研究」'),
+          ),
+        ),
         h('div', { className: 'ms-row', style: { gap: 8, flexWrap: 'nowrap' } },
           h('div', { style: { flex: 1, minWidth: 0 } },
             h(TextInput, {
@@ -168,7 +175,7 @@ export function InspirePage({ reload, toast, go }) {
         h('div', { className: 'ms-row', style: { gap: 8 } },
           h(Button, { variant: 'ghost', small: true, onClick: () => setShowExtra(!showExtra) },
             showExtra ? '收起' : '加链接和标签'),
-          h('span', { className: 'ms-muted' }, auto ? '记下后会建一篇作品并开始研究' : '只记下，想研究时再点「变成作品」'),
+          h('span', { className: 'ms-muted' }, auto ? '记下后会建一篇作品并开始研究' : '只记下，想研究时点开卡片'),
         ),
         showExtra
           ? h('div', { className: 'ms-grid two', style: { gap: 12 } },
@@ -210,7 +217,7 @@ export function InspirePage({ reload, toast, go }) {
         ? h(Empty, { icon: '✦' }, filtered
           ? '没有符合条件的灵感，换个关键词或点「全部」'
           : '还没有灵感。在上面输入框写一句想法，按回车就记下了')
-        : h('div', { className: 'ms-stack', style: { gap: 10 } },
+        : h('div', { className: 'ms-cardgrid-sm' },
           items.map((item) => h(InspirationCard, {
             key: item.id,
             item,
@@ -223,32 +230,46 @@ export function InspirePage({ reload, toast, go }) {
   )
 }
 
+/** 按内容固定选一个色调，卡片不会每次刷新换颜色。 */
+function toneOf(item) {
+  const tones = ['mint', 'sky', 'lilac', 'sand', 'blush']
+  const seed = item.tags[0] || item.id || item.text || ''
+  let sum = 0
+  for (let i = 0; i < seed.length; i += 1) sum = (sum + seed.charCodeAt(i)) % 997
+  return tones[sum % tones.length]
+}
+
 /**
- * 一条灵感：内容、链接、标签和几个动作。
+ * 一条灵感：整张卡点开就是主操作，里面的小按钮管次要动作。
  * @param {{ item: object, related?: object[], onWork: (research: boolean) => void, onOpenWork: () => void, onRelated: () => void, onRemove: () => void }} props
  */
 function InspirationCard({ item, related, onWork, onOpenWork, onRelated, onRemove }) {
-  const actions = h('div', { className: 'ms-row', style: { gap: 6 } },
-    item.workId
-      ? h(Button, { small: true, onClick: onOpenWork }, '打开作品')
-      : h(Button, { small: true, variant: 'primary', onClick: () => onWork(true) }, '变成作品并研究'),
+  const open = item.workId ? onOpenWork : () => onWork(true)
+  const actions = h('div', { className: 'ms-miniactions' },
     item.workId ? null : h(Button, { small: true, variant: 'ghost', onClick: () => onWork(false) }, '只建作品'),
     h(Button, { small: true, variant: 'ghost', onClick: onRelated }, related ? '收起相似' : '找相似'),
     h(Button, { small: true, variant: 'ghost', onClick: onRemove }, '删除'),
   )
-  return h(Card, { actions, title: h('span', { className: 'ms-muted' }, shortDate(item.createdAt)) },
-    h('div', { style: { fontSize: 15, lineHeight: 1.7, whiteSpace: 'pre-wrap' } }, item.text),
-    item.link
-      ? h('div', { style: { marginTop: 6 } },
-        h('a', { href: item.link, target: '_blank', rel: 'noreferrer' }, item.link))
-      : null,
-    item.tags.length
-      ? h('div', { className: 'ms-chips', style: { marginTop: 8 } }, item.tags.map((tag) => h(Pill, { key: tag }, tag)))
-      : null,
-    related
-      ? h('div', { className: 'ms-stack', style: { gap: 4, marginTop: 10 } },
-        h('div', { className: 'ms-muted' }, related.length ? '相近的灵感：' : '没有找到相近的灵感'),
-        related.map((other) => h('div', { key: other.id, style: { color: 'var(--gh-ink-2)' } }, `• ${other.text}`)))
-      : null,
+  return h(MiniCard, {
+    tone: toneOf(item),
+    icon: h(Glyph, { name: 'quote', size: 17 }),
+    title: item.text,
+    meta: `${shortDate(item.createdAt)}，${item.workId ? '已建作品' : '未建作品'}`,
+    titleAttr: item.workId ? '点击打开作品' : '点击变成作品并研究',
+    onClick: open,
+    className: 'ms-icard',
+    footer: [actions, h('span', { key: 'go', className: 'ms-mini-go' }, item.workId ? '打开作品 →' : '开始研究 →')],
+  },
+  item.link
+    ? h('a', { href: item.link, target: '_blank', rel: 'noreferrer' }, item.link)
+    : null,
+  item.tags.length
+    ? h('div', { className: 'ms-chips' }, item.tags.map((tag) => h(Pill, { key: tag }, tag)))
+    : null,
+  related
+    ? h('div', { className: 'ms-relatedbox' },
+      h('div', { className: 'ms-muted' }, related.length ? '相近的灵感：' : '没有找到相近的灵感'),
+      related.map((other) => h('div', { key: other.id, className: 'ms-relateditem' }, `• ${other.text}`)))
+    : null,
   )
 }

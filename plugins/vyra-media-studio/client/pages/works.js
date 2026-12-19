@@ -10,11 +10,19 @@
 import { createElement as h, useCallback, useEffect, useState } from 'react'
 
 import { get, post } from '../api.js'
-import { Button, Card, Empty, Pill, Segmented, TextInput } from '../ui/kit.js'
+import { Button, Empty, Glyph, MiniCard, Pill, Segmented, TextInput } from '../ui/kit.js'
 import { ResearchPill, STAGES, firstError, metricLine, shortDate, stageLabel } from '../ui/studio.js'
 import { WorkDetail } from './work-detail.js'
 
 const STAGE_FILTERS = [{ value: 'all', label: '全部' }, ...STAGES]
+
+/** 阶段对应的卡片色调和图标，列表一眼看出进度。 */
+const STAGE_STYLE = {
+  idea: ['sky', 'bulb'],
+  researched: ['lilac', 'search'],
+  drafting: ['sand', 'pen'],
+  published: ['mint', 'send'],
+}
 
 /**
  * 作品页。
@@ -99,28 +107,34 @@ function WorkList({ reload, toast, onOpen }) {
         ? h(Empty, { icon: '✎' }, stage === 'all' && !q.trim()
           ? '还没有作品。去「灵感」页把一条想法变成作品，或者在右上角直接写个主题新建'
           : '没有符合条件的作品，换个阶段或关键词')
-        : h('div', { className: 'ms-grid two', style: { gap: 12 } },
+        : h('div', { className: 'ms-cardgrid-sm' },
           items.map((item) => h(WorkCard, { key: item.id, item, onOpen: () => onOpen(item.id) }))),
   )
 }
 
 /**
- * 列表里的一张作品卡。
+ * 列表里的一张作品小卡：整张卡都能点开。
  * @param {{ item: object, onOpen: () => void }} props
  */
 function WorkCard({ item, onOpen }) {
   const metrics = metricLine(item.review?.metrics)
-  return h(Card, {
+  const [tone, icon] = STAGE_STYLE[item.stage] ?? STAGE_STYLE.idea
+  return h(MiniCard, {
+    tone,
+    icon: h(Glyph, { name: icon, size: 17 }),
     title: item.title || item.topic,
-    actions: h(Button, { small: true, onClick: onOpen }, '打开'),
+    meta: [
+      h(Pill, { key: 'stage', tone: item.stage === 'published' ? 'ok' : undefined }, stageLabel(item.stage)),
+      h(ResearchPill, { key: 'research', research: item.research }),
+    ],
+    titleAttr: '点击打开作品',
+    onClick: onOpen,
+    footer: [
+      h('span', { key: 'refs', className: 'ms-muted' }, `参考 ${item.references.length} 篇，${shortDate(item.updatedAt)} 更新`),
+      h('span', { key: 'go', className: 'ms-mini-go' }, '打开作品 →'),
+    ],
   },
-  h('div', { className: 'ms-row', style: { gap: 6, marginBottom: 8 } },
-    h(Pill, { tone: item.stage === 'published' ? 'ok' : undefined }, stageLabel(item.stage)),
-    h(ResearchPill, { research: item.research }),
-  ),
-  item.title ? h('div', { className: 'ms-muted' }, `主题：${item.topic}`) : null,
-  h('div', { className: 'ms-muted' },
-    `参考 ${item.references.length} 篇，${shortDate(item.updatedAt)} 更新`),
-  metrics ? h('div', { style: { marginTop: 6 } }, metrics) : null,
+  item.title ? h('div', { className: 'ms-muted ms-mini-text' }, `主题：${item.topic}`) : null,
+  metrics ? h('div', { style: { fontWeight: 600, color: 'var(--gh-ink)' } }, metrics) : null,
   )
 }

@@ -9,7 +9,7 @@
 import { createElement as h, useEffect, useState } from 'react'
 
 import { get, patch as patchApi } from '../api.js'
-import { Button, Card, Dot, Empty, Field, Segmented, TextArea, TextInput } from '../ui/kit.js'
+import { Button, Card, CardTitle, Empty, Field, Glyph, Segmented, TextArea, TextInput } from '../ui/kit.js'
 import { firstError, splitLines } from '../ui/studio.js'
 
 /** 可选的搜索源，值和后端 `SEARCHABLE` 一致。 */
@@ -108,7 +108,10 @@ export function SettingsPage({ toast }) {
   }
 
   return h('div', { className: 'ms-page' },
-    h(Card, { title: '关于你（都可以不填）', tone: 'lilac' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'spark', size: 16 }), tone: 'lilac' }, '关于你（都可以不填）'),
+      tone: 'lilac',
+    },
       h('div', { className: 'ms-grid two', style: { gap: 12 } },
         h(Field, { label: '我是谁', hint: '比如：做了 5 年产品的独立开发者' }, h(TextInput, { value: form.who, onChange: set('who') })),
         h(Field, { label: '写给谁', hint: '比如：刚开始做副业的上班族' }, h(TextInput, { value: form.audience, onChange: set('audience') })),
@@ -117,7 +120,10 @@ export function SettingsPage({ toast }) {
         h(Field, { label: '红线', hint: '一行一条，AI 写作时会避开' }, h(TextArea, { value: form.redLines, onChange: set('redLines'), rows: 3 })),
       ),
     ),
-    h(Card, { title: '研究怎么跑', style: { marginTop: 12 } },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'search', size: 16 }), tone: 'mint' }, '研究怎么跑'),
+      tone: 'mint',
+    },
       h('div', { className: 'ms-stack', style: { gap: 14 } },
         h(Field, { label: '记灵感时默认', hint: '灵感页的「立即研究」开关会记住你上次的选择，这里只管第一次' },
           h(Segmented, {
@@ -139,7 +145,9 @@ export function SettingsPage({ toast }) {
     ),
     h('div', { className: 'ms-row', style: { margin: '12px 0' } },
       h(Button, { variant: 'primary', onClick: save, disabled: saving }, saving ? '保存中…' : '保存设置')),
-    h(Card, { title: '运行状态' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'check', size: 16 }), tone: 'sky' }, '运行状态'),
+    },
       status
         ? h('div', { className: 'ms-stack', style: { gap: 10 } },
           h(StatusLine, {
@@ -165,12 +173,13 @@ export function SettingsPage({ toast }) {
 }
 
 /**
- * 运行状态的一行：圆点、名称和说明。
+ * 运行状态的一张小卡：图标、名称和说明。
  * @param {{ ok: boolean, label: string, detail: string }} props
  */
 function StatusLine({ ok, label, detail }) {
-  return h('div', { className: 'ms-row', style: { gap: 8, flexWrap: 'nowrap', alignItems: 'flex-start' } },
-    h(Dot, { tone: ok ? 'ok' : 'warn' }),
+  return h('div', { className: `ms-statusline${ok ? '' : ' ms-tone-sand'}` },
+    h('span', { className: `ms-mini-icon ms-ic-${ok ? 'mint' : 'sand'}`, 'aria-hidden': 'true' },
+      h(Glyph, { name: ok ? 'check' : 'ban', size: 16 })),
     h('div', { style: { minWidth: 0 } },
       h('div', { style: { fontWeight: 600 } }, label),
       h('div', { className: 'ms-muted' }, detail)),

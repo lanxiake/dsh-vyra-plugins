@@ -11,14 +11,20 @@
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
 
 import { del, get, patch as patchApi, post } from '../api.js'
-import { Button, Card, Dialog, Empty, Field, Pill, Segmented, Tabs, TextArea, TextInput } from '../ui/kit.js'
+import { Button, Card, CardTitle, Dialog, Empty, Field, Glyph, MiniCard, Pill, Segmented, Tabs, TextArea, TextInput } from '../ui/kit.js'
 import { METRICS, ResearchPill, STAGES, copyText, firstError, splitLines, stageLabel } from '../ui/studio.js'
 
+/** 页签文字前的小图标。 */
+function tabLabel(icon, text) {
+  return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+    h(Glyph, { name: icon, size: 15 }), text)
+}
+
 const TABS = [
-  { id: 'refs', label: '参考' },
-  { id: 'plan', label: '写作思路' },
-  { id: 'body', label: '正文' },
-  { id: 'review', label: '复盘' },
+  { id: 'refs', label: tabLabel('book', '参考') },
+  { id: 'plan', label: tabLabel('bulb', '写作思路') },
+  { id: 'body', label: tabLabel('pen', '正文') },
+  { id: 'review', label: tabLabel('chart', '复盘') },
 ]
 
 /**
@@ -159,11 +165,11 @@ function HeaderFields({ work, onSave }) {
   )
 }
 
-/** 参考来源的显示名和色调。 */
+/** 参考来源的显示名、标签色调和卡片色调。 */
 const ORIGINS = {
-  manual: ['我加的', 'info'],
-  search: ['搜到的', 'ok'],
-  history: ['我的旧作', 'warn'],
+  manual: { label: '我加的', pill: 'info', tone: 'lilac', icon: 'link' },
+  search: { label: '搜到的', pill: 'ok', tone: 'mint', icon: 'search' },
+  history: { label: '我的旧作', pill: 'warn', tone: 'sand', icon: 'book' },
 }
 
 /**
@@ -188,7 +194,10 @@ function RefsTab({ work, act, busy, running }) {
 
   return h('div', { className: 'ms-stack', style: { gap: 12 } },
     research.status !== 'idle'
-      ? h(Card, { title: '这次研究', tone: research.status === 'failed' ? 'sand' : 'sky' },
+      ? h(Card, {
+        title: h(CardTitle, { icon: h(Glyph, { name: 'search', size: 16 }), tone: 'mint' }, '这次研究'),
+        tone: research.status === 'failed' ? 'sand' : 'sky',
+      },
         h('div', { className: 'ms-stack', style: { gap: 6 } },
           running ? h('div', null, `正在${research.step || '准备'}，可以先去做别的，研究完这里会更新`) : null,
           research.error ? h('div', { className: 'ms-error' }, research.error) : null,
@@ -201,7 +210,9 @@ function RefsTab({ work, act, busy, running }) {
           research.notices.map((notice) => h('div', { key: notice, className: 'ms-muted' }, `提示：${notice}`)),
         ))
       : null,
-    h(Card, { title: '加一篇参考' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'link', size: 16 }), tone: 'lilac' }, '加一篇参考'),
+    },
       h('div', { className: 'ms-row', style: { gap: 8, flexWrap: 'nowrap' } },
         h('div', { style: { flex: 2, minWidth: 0 } },
           h(TextInput, { value: url, onChange: setUrl, placeholder: '文章链接', 'aria-label': '参考链接' })),
@@ -214,35 +225,45 @@ function RefsTab({ work, act, busy, running }) {
       ? h(Empty, { icon: '⌕' }, running
         ? '正在找参考，找到会显示在这里'
         : '还没有参考。点右上角「开始研究」去搜，或者把看到的好文章链接贴进来')
-      : work.references.map((reference) => h(ReferenceCard, {
+      : h('div', { className: 'ms-cardgrid-ref' }, work.references.map((reference) => h(ReferenceCard, {
         key: reference.id,
         reference,
         onRemove: () => remove(reference),
-      })),
+      }))),
   )
 }
 
 /**
- * 一条参考：标题、来源、可借鉴的点、亮点和摘录。
+ * 一条参考小卡：整张卡点开阅读文章，标题、来源、可借鉴的点、亮点和摘录。
  * @param {{ reference: object, onRemove: () => void }} props
  */
 function ReferenceCard({ reference, onRemove }) {
-  const [label, tone] = ORIGINS[reference.origin] ?? ORIGINS.search
+  const origin = ORIGINS[reference.origin] ?? ORIGINS.search
   const heading = reference.url
     ? h('a', { href: reference.url, target: '_blank', rel: 'noreferrer' }, reference.title)
     : reference.title
-  return h(Card, {
+  const open = reference.url
+    ? () => window.open(reference.url, '_blank', 'noopener,noreferrer')
+    : undefined
+  return h(MiniCard, {
+    tone: origin.tone,
+    icon: h(Glyph, { name: origin.icon, size: 16 }),
     title: heading,
-    actions: h(Button, { small: true, variant: 'ghost', onClick: onRemove }, '移除'),
+    meta: [
+      h(Pill, { key: 'origin', tone: origin.pill }, origin.label),
+      reference.source ? h('span', { key: 'source' }, reference.source) : null,
+    ],
+    titleAttr: reference.url ? '点击阅读文章' : undefined,
+    onClick: open,
+    footer: [
+      h(Button, { key: 'remove', small: true, variant: 'ghost', onClick: onRemove }, '移除'),
+      reference.url ? h('span', { key: 'go', className: 'ms-mini-go' }, '点击阅读 →') : null,
+    ],
   },
-  h('div', { className: 'ms-row', style: { gap: 6, marginBottom: 6 } },
-    h(Pill, { tone }, label),
-    reference.source ? h('span', { className: 'ms-muted' }, reference.source) : null,
-  ),
   reference.takeaway ? h('div', null, `可以借鉴：${reference.takeaway}`) : null,
   reference.highlight ? h('div', null, `亮点：${reference.highlight}`) : null,
   reference.excerpt
-    ? h('div', { className: 'ms-muted', style: { marginTop: 6 } },
+    ? h('div', { className: 'ms-muted ms-mini-text' },
       reference.excerpt.length > 160 ? `${reference.excerpt.slice(0, 160)}…` : reference.excerpt)
     : null,
   )
@@ -295,11 +316,17 @@ function PlanTab({ work, act, busy }) {
   return h('div', { className: 'ms-stack', style: { gap: 12 } },
     empty ? h(Empty, { icon: '◎' }, '还没有写作思路。先在「参考」页开始研究，或者直接在下面自己写') : null,
     work.research.summary
-      ? h(Card, { title: '研究总结', tone: 'sky' },
+      ? h(Card, {
+        title: h(CardTitle, { icon: h(Glyph, { name: 'quote', size: 16 }), tone: 'sky' }, '研究总结'),
+        tone: 'sky',
+      },
         h('div', { style: { lineHeight: 1.75, whiteSpace: 'pre-wrap' } }, work.research.summary))
       : null,
     work.plan.titles.length
-      ? h(Card, { title: '备选标题' },
+      ? h(Card, {
+        title: h(CardTitle, { icon: h(Glyph, { name: 'spark', size: 16 }), tone: 'sand' }, '备选标题'),
+        tone: 'sand',
+      },
         h('div', { className: 'ms-chips' }, work.plan.titles.map((title) => h('button', {
           key: title,
           type: 'button',
@@ -308,7 +335,9 @@ function PlanTab({ work, act, busy }) {
           onClick: () => pickTitle(title),
         }, title))))
       : null,
-    h(Card, { title: '编辑思路' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'pen', size: 16 }), tone: 'lilac' }, '编辑思路'),
+    },
       h('div', { className: 'ms-grid two', style: { gap: 12 } },
         PLAN_FIELDS.map(({ key, label, hint }) => h(Field, { key, label, hint },
           h(TextArea, { value: form[key], onChange: (value) => setForm({ ...form, [key]: value }), rows: 6 })))),
@@ -362,7 +391,7 @@ function BodyTab({ work, act, busy, toast }) {
 
   return h('div', { className: 'ms-stack', style: { gap: 12 } },
     h(Card, {
-      title: '正文',
+      title: h(CardTitle, { icon: h(Glyph, { name: 'pen', size: 16 }), tone: 'lilac' }, '正文'),
       actions: h('div', { className: 'ms-row', style: { gap: 6 } },
         work.bodyBackup ? h(Button, { small: true, variant: 'ghost', onClick: undo, disabled: !idle }, '回到上一版') : null,
         h(Button, { small: true, variant: 'ghost', onClick: copyBody, disabled: !work.body }, '复制正文'),
@@ -379,7 +408,9 @@ function BodyTab({ work, act, busy, toast }) {
       dirty ? h('span', { className: 'ms-muted' }, '有改动还没保存，AI 改写前先保存') : null,
     ),
     ),
-    h(Card, { title: '让 AI 按一句话改' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'spark', size: 16 }), tone: 'mint' }, '让 AI 按一句话改'),
+    },
       h('div', { className: 'ms-row', style: { gap: 8, flexWrap: 'nowrap' } },
         h('div', { style: { flex: 1, minWidth: 0 } },
           h(TextInput, { value: instruction, onChange: setInstruction, placeholder: '比如：开头再短一点，多举一个例子' })),
@@ -387,7 +418,10 @@ function BodyTab({ work, act, busy, toast }) {
           busy === '修改' ? '修改中…' : '按这句改'),
       ),
     ),
-    h(Card, { title: '交给自媒体工作台', tone: 'lilac' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'send', size: 16 }), tone: 'lilac' }, '交给自媒体工作台'),
+      tone: 'lilac',
+    },
       h('div', { className: 'ms-muted', style: { marginBottom: 10 } },
         work.deskTag
           ? `已经交过去了。工作台里写完后点「取回」，按标签 ${work.deskTag} 找回标题和正文`
@@ -478,7 +512,9 @@ function ReviewTab({ work, act, busy, toast }) {
   const setMetric = (key, value) => setForm({ ...form, metrics: { ...form.metrics, [key]: value } })
 
   return h('div', { className: 'ms-stack', style: { gap: 12 } },
-    h(Card, { title: '发布数据（都可以不填）' },
+    h(Card, {
+      title: h(CardTitle, { icon: h(Glyph, { name: 'chart', size: 16 }), tone: 'sky' }, '发布数据（都可以不填）'),
+    },
       h('div', { className: 'ms-grid two', style: { gap: 12 } },
         h(Field, { label: '发在哪个平台' }, h(TextInput, { value: form.platform, onChange: (platform) => setForm({ ...form, platform }) })),
         h(Field, { label: '作品链接' }, h(TextInput, { value: form.url, onChange: (url) => setForm({ ...form, url }), placeholder: 'https://' })),
@@ -500,15 +536,28 @@ function ReviewTab({ work, act, busy, toast }) {
       ),
     ),
     suggestions
-      ? h(Card, { title: 'AI 提炼的经验', tone: 'sand' },
-        ['keep', 'avoid'].map((kind) => h('div', { key: kind, className: 'ms-stack', style: { gap: 6, marginBottom: 10 } },
-          h('div', { style: { fontWeight: 600 } }, LESSON_KINDS[kind]),
+      ? h(Card, {
+        title: h(CardTitle, { icon: h(Glyph, { name: 'spark', size: 16 }), tone: 'sand' }, 'AI 提炼的经验'),
+        tone: 'sand',
+      },
+        ['keep', 'avoid'].map((kind) => h('div', { key: kind, className: 'ms-stack', style: { gap: 8, marginBottom: 10 } },
+          h('div', { style: { fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 6 } },
+            h(Glyph, { name: kind === 'keep' ? 'check' : 'ban', size: 15 }),
+            LESSON_KINDS[kind]),
           suggestions[kind].length === 0
             ? h('div', { className: 'ms-muted' }, '这次没有')
-            : suggestions[kind].map((text) => h('div', { key: text, className: 'ms-row', style: { gap: 8 } },
-              h('span', { style: { flex: 1, minWidth: 0 } }, text),
-              h(Button, { small: true, onClick: () => adopt(text, kind), disabled: adopted.includes(text) },
-                adopted.includes(text) ? '已记下' : '记进经验库'))))))
+            : suggestions[kind].map((text) => {
+              const saved = adopted.includes(text)
+              return h(MiniCard, {
+                key: text,
+                tone: kind === 'keep' ? 'mint' : 'blush',
+                icon: h(Glyph, { name: kind === 'keep' ? 'check' : 'ban', size: 16 }),
+                title: text,
+                titleAttr: saved ? '已经记进经验库' : '点击记进经验库',
+                onClick: saved ? undefined : () => adopt(text, kind),
+                footer: h('span', { className: 'ms-mini-go' }, saved ? '已记下' : '点击记进经验库 →'),
+              })
+            }))))
       : null,
   )
 }

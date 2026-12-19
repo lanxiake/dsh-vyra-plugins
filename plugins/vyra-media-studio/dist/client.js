@@ -584,13 +584,13 @@ var STYLES = [
   /* The toolbar above the list: pick-all, count, and the one place batch
      actions live. Sticky so a user scrolling a long wall can still act on what
      they picked without scrolling back up. */
-  ".ms-toolbar {",
+  ".ms-oldtoolbar {",
   "  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0;",
   "  padding: 10px 14px; margin-bottom: 12px;",
   "  border-radius: var(--gh-radius-input); border: 1px solid var(--gh-line-soft);",
   "  background-color: var(--gh-wash);",
   "}",
-  ".ms-toolbar .ms-spacer { flex: 1 1 auto; }",
+  ".ms-oldtoolbar .ms-spacer { flex: 1 1 auto; }",
   ".ms-check {",
   "  display: inline-flex; align-items: center; gap: 6px; font-size: 13px;",
   "  color: var(--gh-ink-2); cursor: pointer; user-select: none;",
@@ -628,14 +628,14 @@ var STYLES = [
   "  display: grid; gap: 10px; min-width: 0;",
   "  grid-template-columns: minmax(0, 1fr);",
   "}",
-  ".ms-card {",
+  ".ms-oldcard {",
   "  display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer;",
   "  padding: 11px 13px; border-radius: var(--gh-radius-card);",
   "  border: 1px solid var(--gh-line); background-color: var(--gh-surface);",
   "  transition: border-color var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);",
   "}",
-  ".ms-card:hover { border-color: var(--gh-line-strong); box-shadow: var(--gh-shadow-hover); }",
-  ".ms-card:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }",
+  ".ms-oldcard:hover { border-color: var(--gh-line-strong); box-shadow: var(--gh-shadow-hover); }",
+  ".ms-oldcard:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }",
   ".ms-cardmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }",
   ".ms-cardnum { font-size: 11.5px; color: var(--gh-ink-3); }",
   ".ms-cardtitle {",
@@ -961,15 +961,179 @@ var STYLES = [
   "  font-size: 13px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase;",
   "  color: var(--gh-ink-3); margin: 6px 0 2px;",
   "}",
+  /* ── 小卡片、图标与写作氛围 ───────────────────────────────── */
+  /* 卡片默认留白收一点，标题更紧凑，列表则使用更小的卡片网格。 */
+  ".ms-card { padding: 22px 24px; }",
+  ".ms-card > h3, .ms-cardhead { margin-bottom: 14px; font-size: 18px; }",
+  ".ms-cardtitle { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }",
+  ".ms-cardtitleicon {",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  width: 27px; height: 27px; border-radius: 9px; flex: 0 0 auto;",
+  "  background-color: var(--gh-sky-soft); color: var(--gh-accent);",
+  "}",
+  '.ms-cardtitleicon[data-tone="mint"] { background-color: var(--gh-mint-soft); color: var(--gh-accent); }',
+  '.ms-cardtitleicon[data-tone="lilac"] { background-color: var(--gh-lilac-soft); color: var(--gh-accent); }',
+  '.ms-cardtitleicon[data-tone="sand"] { background-color: var(--gh-sand-soft); color: var(--gh-warn); }',
+  '.ms-cardtitleicon[data-tone="blush"] { background-color: var(--gh-blush-soft); color: var(--gh-bad); }',
+  /* 页头标题：一块带颜色的图标，和页面内容呼应。 */
+  ".ms-titleblock { display: flex; align-items: center; gap: 12px; min-width: 0; }",
+  ".ms-titleicon {",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  width: 46px; height: 46px; border-radius: 16px; flex: 0 0 auto;",
+  "  background-color: var(--gh-mint); color: var(--gh-ink-strong);",
+  "  border: 1px solid var(--gh-line); box-shadow: var(--gh-shadow);",
+  "}",
+  '.ms-titleicon[data-tone="sky"] { background-color: var(--gh-sky); }',
+  '.ms-titleicon[data-tone="lilac"] { background-color: var(--gh-lilac); }',
+  '.ms-titleicon[data-tone="sand"] { background-color: var(--gh-sand); }',
+  /* 灵感输入区：像一页摊开的稿纸。 */
+  ".ms-composehead { display: flex; align-items: center; gap: 12px; min-width: 0; }",
+  ".ms-composecopy { min-width: 0; }",
+  ".ms-composetitle { font-size: 16px; font-weight: 650; line-height: 1.35; color: var(--gh-ink-strong); }",
+  ".ms-compose-icon {",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  width: 42px; height: 42px; border-radius: 14px; flex: 0 0 auto;",
+  "  background-color: var(--gh-surface); border: 1px solid var(--gh-line);",
+  "  color: var(--gh-accent); box-shadow: var(--gh-shadow);",
+  "}",
+  /* 导航图标：每个入口一个小色块。 */
+  ".ms-nav button .ms-navicon {",
+  "  width: 28px; height: 28px; border-radius: 9px; flex: 0 0 auto;",
+  "  background-color: var(--gh-mint-soft); color: var(--gh-ink-2);",
+  "  transition: background-color var(--gh-slow) var(--gh-ease), color var(--gh-slow) var(--gh-ease);",
+  "}",
+  '.ms-nav button .ms-navicon[data-tone="sky"] { background-color: var(--gh-sky-soft); }',
+  '.ms-nav button .ms-navicon[data-tone="lilac"] { background-color: var(--gh-lilac-soft); }',
+  '.ms-nav button .ms-navicon[data-tone="sand"] { background-color: var(--gh-sand-soft); }',
+  ".ms-nav button:hover .ms-navicon { color: var(--gh-ink); }",
+  '.ms-nav button[aria-current="true"] .ms-navicon { background-color: var(--gh-surface); color: var(--gh-accent); }',
+  /* 小卡片网格：灵感、作品、参考文章、已发布列表都用这一套。 */
+  ".ms-cardgrid-sm {",
+  "  display: grid; row-gap: 28px; column-gap: 24px; min-width: 0; align-items: stretch; align-content: start;",
+  "  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));",
+  "}",
+  ".ms-cardgrid-ref {",
+  "  display: grid; row-gap: 24px; column-gap: 22px; min-width: 0; align-items: stretch; align-content: start;",
+  "  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));",
+  "}",
+  ".ms-cardgrid-sm > .ms-mini, .ms-cardgrid-ref > .ms-mini { height: 100%; }",
+  ".ms-mini {",
+  "  position: relative; display: flex; flex-direction: column; gap: 12px; min-width: 0;",
+  "  padding: 18px 20px 16px 22px; border-radius: var(--gh-radius-card);",
+  "  border: 1px solid var(--gh-line);",
+  "  background-color: color-mix(in srgb, var(--gh-surface) 94%, transparent);",
+  "  box-shadow: var(--gh-shadow); overflow-wrap: anywhere;",
+  "  transition: transform var(--gh-slow) var(--gh-ease),",
+  "    box-shadow var(--gh-slow) var(--gh-ease),",
+  "    border-color var(--gh-slow) var(--gh-ease),",
+  "    background-color var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-mini::before {",
+  '  content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 4px;',
+  "  border-radius: 999px; background-color: var(--gh-accent);",
+  "}",
+  ".ms-mini.ms-tone-mint { background-color: color-mix(in srgb, var(--gh-mint) 24%, var(--gh-surface)); border-color: var(--gh-mint); }",
+  ".ms-mini.ms-tone-sky { background-color: color-mix(in srgb, var(--gh-sky) 24%, var(--gh-surface)); border-color: var(--gh-sky); }",
+  ".ms-mini.ms-tone-lilac { background-color: color-mix(in srgb, var(--gh-lilac) 24%, var(--gh-surface)); border-color: var(--gh-lilac); }",
+  ".ms-mini.ms-tone-sand { background-color: color-mix(in srgb, var(--gh-sand) 24%, var(--gh-surface)); border-color: var(--gh-sand); }",
+  ".ms-mini.ms-tone-blush { background-color: color-mix(in srgb, var(--gh-blush) 22%, var(--gh-surface)); border-color: var(--gh-blush); }",
+  ".ms-mini.ms-tone-mint::before { background-color: var(--gh-accent); }",
+  ".ms-mini.ms-tone-sky::before { background-color: var(--gh-ok); }",
+  ".ms-mini.ms-tone-lilac::before { background-color: color-mix(in srgb, var(--gh-accent) 60%, var(--gh-lilac)); }",
+  ".ms-mini.ms-tone-sand::before { background-color: var(--gh-warn); }",
+  ".ms-mini.ms-tone-blush::before { background-color: var(--gh-bad); }",
+  ".ms-mini.ms-clickcard { cursor: pointer; }",
+  ".ms-mini.ms-clickcard:hover {",
+  "  transform: translateY(-2px); box-shadow: var(--gh-shadow-hover);",
+  "  border-color: var(--gh-line-strong);",
+  "}",
+  ".ms-mini.ms-clickcard:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }",
+  '.ms-mini[data-picked="true"] {',
+  "  border-color: var(--gh-accent);",
+  "  box-shadow: 0 0 0 2px color-mix(in srgb, var(--gh-accent) 22%, transparent);",
+  "}",
+  ".ms-minihead { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }",
+  ".ms-miniheadmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }",
+  ".ms-mini-icon {",
+  "  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 10px;",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  color: var(--gh-ink-strong); background-color: var(--gh-mint);",
+  "  border: 1px solid var(--gh-line-soft);",
+  "}",
+  ".ms-mini-icon.ms-ic-sky { background-color: var(--gh-sky); }",
+  ".ms-mini-icon.ms-ic-lilac { background-color: var(--gh-lilac); }",
+  ".ms-mini-icon.ms-ic-sand { background-color: var(--gh-sand); }",
+  ".ms-mini-icon.ms-ic-blush { background-color: var(--gh-blush); }",
+  ".ms-minititle {",
+  "  font-size: 14.5px; font-weight: 650; line-height: 1.5; color: var(--gh-ink-strong);",
+  "  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;",
+  "}",
+  ".ms-minititle a { color: inherit; text-decoration: none; }",
+  ".ms-minititle a:hover { color: var(--gh-accent); text-decoration: underline; }",
+  ".ms-minimeta {",
+  "  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0;",
+  "  font-size: 12px; color: var(--gh-ink-3);",
+  "}",
+  ".ms-minibody { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.65; color: var(--gh-ink-2); }",
+  ".ms-minibody:empty { display: none; }",
+  ".ms-minibody .ms-muted { font-size: 12.5px; }",
+  ".ms-minifoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--gh-line-soft); }",
+  ".ms-miniactions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }",
+  ".ms-miniactions .ms-btn { padding: 4px 9px; font-size: 11.5px; }",
+  ".ms-mini-go { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--gh-accent); white-space: nowrap; }",
+  ".ms-mini-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }",
+  ".ms-relatedbox {",
+  "  display: flex; flex-direction: column; gap: 4px; max-height: 104px; overflow: auto;",
+  "  padding: 8px 10px; border-radius: 10px;",
+  "  background-color: color-mix(in srgb, var(--gh-surface) 65%, transparent);",
+  "  border: 1px solid var(--gh-line-soft);",
+  "}",
+  ".ms-relateditem { font-size: 12.5px; line-height: 1.55; color: var(--gh-ink-2); }",
+  ".ms-rank { font-size: 13px; font-weight: 700; line-height: 1; }",
+  /* 统计卡：彩色小卡片，上方带图标。 */
+  ".ms-stat {",
+  "  position: relative; display: flex; flex-direction: column; height: 100%; padding: 14px 16px; border-radius: var(--gh-radius-card);",
+  "  border: 1px solid var(--gh-line); background-color: var(--gh-mint-soft);",
+  "  box-shadow: var(--gh-shadow); transition: transform var(--gh-slow) var(--gh-ease), box-shadow var(--gh-slow) var(--gh-ease);",
+  "}",
+  ".ms-stat .ms-statfoot { margin-top: auto; padding-top: 4px; }",
+  ".ms-stat:hover { transform: translateY(-2px); box-shadow: var(--gh-shadow-hover); }",
+  ".ms-stat.ms-sky { background-color: var(--gh-sky-soft); border-color: var(--gh-sky); }",
+  ".ms-stat.ms-lilac { background-color: var(--gh-lilac-soft); border-color: var(--gh-lilac); }",
+  ".ms-stat.ms-sand { background-color: var(--gh-sand-soft); border-color: var(--gh-sand); }",
+  ".ms-stat.ms-mint { border-color: var(--gh-mint); }",
+  ".ms-stat .ms-statlabel { padding-right: 36px; }",
+  ".ms-stat .ms-statvalue { font-size: 34px; }",
+  ".ms-staticon {",
+  "  position: absolute; top: 12px; right: 12px; width: 30px; height: 30px; border-radius: 9px;",
+  "  display: inline-flex; align-items: center; justify-content: center;",
+  "  background-color: var(--gh-surface); color: var(--gh-accent);",
+  "  border: 1px solid var(--gh-line-soft);",
+  "}",
+  ".ms-stat.ms-sky .ms-staticon { color: var(--gh-ok); }",
+  ".ms-stat.ms-lilac .ms-staticon { color: var(--gh-accent); }",
+  ".ms-stat.ms-sand .ms-staticon { color: var(--gh-warn); }",
+  /* 设置页运行状态：每条也是一张小卡片。 */
+  ".ms-statusline {",
+  "  display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px;",
+  "  border: 1px solid var(--gh-line-soft); background-color: var(--gh-mint-soft);",
+  "}",
+  ".ms-statusline.ms-tone-sand { background-color: var(--gh-sand-soft); border-color: var(--gh-sand); }",
+  /* 使用指引的步骤整行可点。 */
+  ".ms-guide-step { cursor: pointer; }",
+  ".ms-guide-step:focus-visible { outline: 2px solid var(--gh-accent); outline-offset: 2px; }",
+  ".ms-guide-step:hover .ms-guide-title { color: var(--gh-accent); }",
   /* ── motion preference ─────────────────────────────────────── */
   "@media (prefers-reduced-motion: reduce) {",
   "  .ms-card, .ms-btn, .ms-modal, .ms-toast, .ms-nav button, .ms-tabs button,",
-  "  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i, .ms-lead, .ms-chev {",
+  "  .ms-bar > i, .ms-table tbody tr, .ms-intro, .ms-guide-step, .ms-clouds i, .ms-lead, .ms-chev,",
+  "  .ms-mini, .ms-stat {",
   "    animation: none !important;",
   "    transition: none !important;",
   "  }",
   "  .ms-card:hover, .ms-btn:hover, .ms-btn:active, .ms-nav button:hover,",
-  "  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover, .ms-lead:hover { transform: none !important; }",
+  "  .ms-intro:hover, .ms-guide-step:hover, .ms-card.ms-flat:hover, .ms-lead:hover,",
+  "  .ms-mini.ms-clickcard:hover, .ms-stat:hover { transform: none !important; }",
   "}"
 ].join("\n");
 function CloudLayer() {
@@ -1055,6 +1219,136 @@ function Pill({ children, tone }) {
 function Dot({ tone }) {
   return (0, import_react.createElement)("span", { className: `ms-dot${tone ? ` ms-${tone}` : ""}` });
 }
+var GLYPHS = {
+  spark: [["path", { d: "M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z" }]],
+  pen: [
+    ["path", { d: "M4 20l4.2-.9L19 8.3l-3.3-3.3L4.9 15.8z" }],
+    ["path", { d: "M13.8 6.9l3.3 3.3" }]
+  ],
+  book: [
+    ["path", { d: "M5 5.2A2.2 2.2 0 017.2 3H19v16.5H7.2A2.2 2.2 0 005 21.7z" }],
+    ["path", { d: "M5 19.5a2.2 2.2 0 012.2-2.2H19" }]
+  ],
+  search: [
+    ["circle", { cx: 11, cy: 11, r: 6.5 }],
+    ["path", { d: "M16 16l4 4" }]
+  ],
+  quote: [
+    ["path", { d: "M5 10.5h4.5V7.8c0-1.6-.9-2.8-2.4-3.3" }],
+    ["path", { d: "M13.5 10.5H18V7.8c0-1.6-.9-2.8-2.4-3.3" }],
+    ["path", { d: "M5 10.5v2.3c0 3 1.5 4.8 4.5 5.5" }],
+    ["path", { d: "M13.5 10.5v2.3c0 3 1.5 4.8 4.5 5.5" }]
+  ],
+  chart: [
+    ["path", { d: "M4.5 19.5h15" }],
+    ["path", { d: "M7 16v-4" }],
+    ["path", { d: "M12 16V7" }],
+    ["path", { d: "M17 16v-6.5" }]
+  ],
+  send: [
+    ["path", { d: "M20.5 4.5L9.5 15.5" }],
+    ["path", { d: "M20.5 4.5l-6 15-3.2-5.8-5.8-3.2z" }]
+  ],
+  check: [
+    ["circle", { cx: 12, cy: 12, r: 8.5 }],
+    ["path", { d: "M8.2 12.3l2.6 2.6 5-5.2" }]
+  ],
+  ban: [
+    ["circle", { cx: 12, cy: 12, r: 8.5 }],
+    ["path", { d: "M7.5 16.5l9-9" }]
+  ],
+  bulb: [
+    ["path", { d: "M9 18h6" }],
+    ["path", { d: "M10 21h4" }],
+    ["path", { d: "M8.2 14.2a6 6 0 118.6-7.8 6 6 0 01-1.8 7.8c-.8.7-1 1.4-1 2.3h-4c0-.9-.2-1.6-1-2.3z" }]
+  ],
+  link: [
+    ["path", { d: "M10.5 13.5a4 4 0 005.7 0l2.6-2.6a4 4 0 00-5.7-5.7l-1.4 1.4" }],
+    ["path", { d: "M13.5 10.5a4 4 0 00-5.7 0l-2.6 2.6a4 4 0 005.7 5.7l1.4-1.4" }]
+  ],
+  settings: [
+    ["circle", { cx: 12, cy: 12, r: 3 }],
+    ["path", { d: "M12 3.5v2.2M12 18.3v2.2M4.8 7.8l1.9 1.1M17.3 15.1l1.9 1.1M4.8 16.2l1.9-1.1M17.3 8.9l1.9-1.1" }]
+  ],
+  clock: [
+    ["circle", { cx: 12, cy: 12, r: 8.5 }],
+    ["path", { d: "M12 7.5V12l3 2" }]
+  ]
+};
+function Glyph({ name = "spark", size = 18 }) {
+  const shapes = GLYPHS[name] ?? GLYPHS.spark;
+  return (0, import_react.createElement)("svg", {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true,
+    className: "ms-glyph"
+  }, shapes.map(([tag, props], index) => (0, import_react.createElement)(tag, { key: index, ...props })));
+}
+function CardTitle({ icon, tone, children }) {
+  return (0, import_react.createElement)(
+    "span",
+    { className: "ms-cardtitle" },
+    icon ? (0, import_react.createElement)("span", { className: "ms-cardtitleicon", "data-tone": tone, "aria-hidden": "true" }, icon) : null,
+    children
+  );
+}
+function isNestedControl(target, root) {
+  if (!target || target === root) return false;
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  const control = target.closest('button, a, input, textarea, select, label, [role="button"]');
+  return Boolean(control) && control !== root;
+}
+function MiniCard({ tone = "mint", icon, title, meta, children, footer, onClick, className, style, titleAttr, ...rest }) {
+  const interactive = typeof onClick === "function";
+  const handleClick = interactive ? (event) => {
+    if (isNestedControl(event.target, event.currentTarget)) return;
+    onClick(event);
+  } : void 0;
+  const handleKeyDown = interactive ? (event) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    onClick(event);
+  } : void 0;
+  const classes = ["ms-mini", `ms-tone-${tone}`];
+  if (interactive) classes.push("ms-clickcard");
+  if (className) classes.push(className);
+  return (0, import_react.createElement)(
+    "div",
+    {
+      className: classes.join(" "),
+      role: interactive ? "button" : void 0,
+      tabIndex: interactive ? 0 : void 0,
+      onClick: handleClick,
+      onKeyDown: handleKeyDown,
+      style,
+      title: titleAttr,
+      ...rest
+    },
+    icon || title ? (0, import_react.createElement)(
+      "div",
+      { className: "ms-minihead" },
+      icon ? (0, import_react.createElement)("span", { className: `ms-mini-icon ms-ic-${tone}`, "aria-hidden": "true" }, icon) : null,
+      (0, import_react.createElement)(
+        "div",
+        { className: "ms-miniheadmain" },
+        title ? (0, import_react.createElement)("div", {
+          className: "ms-minititle",
+          title: typeof title === "string" ? title : void 0
+        }, title) : null,
+        meta ? (0, import_react.createElement)("div", { className: "ms-minimeta" }, meta) : null
+      )
+    ) : null,
+    children ? (0, import_react.createElement)("div", { className: "ms-minibody" }, children) : null,
+    footer ? (0, import_react.createElement)("div", { className: "ms-minifoot" }, footer) : null
+  );
+}
 function Card({ title, actions, children, flush, className, style, tone }) {
   const classes = ["ms-card"];
   if (flush) classes.push("ms-flush");
@@ -1063,10 +1357,11 @@ function Card({ title, actions, children, flush, className, style, tone }) {
   const head = title || actions ? (0, import_react.createElement)("div", { className: "ms-cardhead" }, title ?? null, (0, import_react.createElement)("span", { className: "ms-spacer" }), actions ?? null) : null;
   return (0, import_react.createElement)("section", { className: classes.join(" "), style }, head, children);
 }
-function Stat({ label, value, foot, tone }) {
+function Stat({ label, value, foot, tone, icon }) {
   return (0, import_react.createElement)(
     "div",
     { className: `ms-stat${tone ? ` ms-${tone}` : ""}` },
+    icon ? (0, import_react.createElement)("span", { className: "ms-staticon", "aria-hidden": "true" }, icon) : null,
     (0, import_react.createElement)("div", { className: "ms-statlabel" }, label),
     (0, import_react.createElement)("div", { className: "ms-statvalue" }, value),
     foot ? (0, import_react.createElement)("div", { className: "ms-statfoot" }, foot) : null
@@ -1196,7 +1491,17 @@ function GuideDialog({ onClose, go }) {
         {
           key: step.label,
           className: "ms-guide-step",
-          "data-tone": step.tone
+          "data-tone": step.tone,
+          role: "button",
+          tabIndex: 0,
+          title: `\u6253\u5F00${step.label}\u9875`,
+          onClick: () => jump(step.page),
+          onKeyDown: (event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            jump(step.page);
+          }
         },
         (0, import_react2.createElement)("span", { className: "ms-guide-num" }, String(index + 1)),
         (0, import_react2.createElement)(
@@ -1206,11 +1511,7 @@ function GuideDialog({ onClose, go }) {
             "div",
             { style: { display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" } },
             (0, import_react2.createElement)("span", { className: "ms-guide-title" }, step.label),
-            (0, import_react2.createElement)("button", {
-              type: "button",
-              className: "ms-btn ms-ghost ms-small",
-              onClick: () => jump(step.page)
-            }, "\u6253\u5F00")
+            (0, import_react2.createElement)("span", { className: "ms-mini-go" }, "\u6253\u5F00 \u2192")
           ),
           (0, import_react2.createElement)("div", { className: "ms-guide-text" }, step.text)
         )
@@ -2094,10 +2395,21 @@ function InspirePage({ reload, toast, go }) {
     { className: "ms-page" },
     (0, import_react5.createElement)(
       Card,
-      { tone: "mint" },
+      { tone: "mint", className: "ms-compose-card" },
       (0, import_react5.createElement)(
         "div",
-        { className: "ms-stack", style: { gap: 10 } },
+        { className: "ms-stack", style: { gap: 12 } },
+        (0, import_react5.createElement)(
+          "div",
+          { className: "ms-composehead" },
+          (0, import_react5.createElement)("span", { className: "ms-compose-icon", "aria-hidden": "true" }, (0, import_react5.createElement)(Glyph, { name: "spark", size: 20 })),
+          (0, import_react5.createElement)(
+            "div",
+            { className: "ms-composecopy" },
+            (0, import_react5.createElement)("div", { className: "ms-composetitle" }, "\u4ECA\u5929\u60F3\u5199\u70B9\u4EC0\u4E48\uFF1F"),
+            (0, import_react5.createElement)("div", { className: "ms-muted" }, "\u4E00\u53E5\u8BDD\u5C31\u884C\uFF0C\u6309\u56DE\u8F66\u8BB0\u4E0B\uFF1B\u60F3\u67E5\u8D44\u6599\u5C31\u6253\u5F00\u65C1\u8FB9\u7684\u300C\u7ACB\u5373\u7814\u7A76\u300D")
+          )
+        ),
         (0, import_react5.createElement)(
           "div",
           { className: "ms-row", style: { gap: 8, flexWrap: "nowrap" } },
@@ -2129,7 +2441,7 @@ function InspirePage({ reload, toast, go }) {
             { variant: "ghost", small: true, onClick: () => setShowExtra(!showExtra) },
             showExtra ? "\u6536\u8D77" : "\u52A0\u94FE\u63A5\u548C\u6807\u7B7E"
           ),
-          (0, import_react5.createElement)("span", { className: "ms-muted" }, auto ? "\u8BB0\u4E0B\u540E\u4F1A\u5EFA\u4E00\u7BC7\u4F5C\u54C1\u5E76\u5F00\u59CB\u7814\u7A76" : "\u53EA\u8BB0\u4E0B\uFF0C\u60F3\u7814\u7A76\u65F6\u518D\u70B9\u300C\u53D8\u6210\u4F5C\u54C1\u300D")
+          (0, import_react5.createElement)("span", { className: "ms-muted" }, auto ? "\u8BB0\u4E0B\u540E\u4F1A\u5EFA\u4E00\u7BC7\u4F5C\u54C1\u5E76\u5F00\u59CB\u7814\u7A76" : "\u53EA\u8BB0\u4E0B\uFF0C\u60F3\u7814\u7A76\u65F6\u70B9\u5F00\u5361\u7247")
         ),
         showExtra ? (0, import_react5.createElement)(
           "div",
@@ -2180,7 +2492,7 @@ function InspirePage({ reload, toast, go }) {
     ),
     !loaded ? (0, import_react5.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react5.createElement)(Empty, { icon: "\u2726" }, filtered ? "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u7075\u611F\uFF0C\u6362\u4E2A\u5173\u952E\u8BCD\u6216\u70B9\u300C\u5168\u90E8\u300D" : "\u8FD8\u6CA1\u6709\u7075\u611F\u3002\u5728\u4E0A\u9762\u8F93\u5165\u6846\u5199\u4E00\u53E5\u60F3\u6CD5\uFF0C\u6309\u56DE\u8F66\u5C31\u8BB0\u4E0B\u4E86") : (0, import_react5.createElement)(
       "div",
-      { className: "ms-stack", style: { gap: 10 } },
+      { className: "ms-cardgrid-sm" },
       items.map((item) => (0, import_react5.createElement)(InspirationCard, {
         key: item.id,
         item,
@@ -2193,30 +2505,41 @@ function InspirePage({ reload, toast, go }) {
     )
   );
 }
+function toneOf(item) {
+  const tones = ["mint", "sky", "lilac", "sand", "blush"];
+  const seed = item.tags[0] || item.id || item.text || "";
+  let sum = 0;
+  for (let i = 0; i < seed.length; i += 1) sum = (sum + seed.charCodeAt(i)) % 997;
+  return tones[sum % tones.length];
+}
 function InspirationCard({ item, related, onWork, onOpenWork, onRelated, onRemove }) {
+  const open = item.workId ? onOpenWork : () => onWork(true);
   const actions = (0, import_react5.createElement)(
     "div",
-    { className: "ms-row", style: { gap: 6 } },
-    item.workId ? (0, import_react5.createElement)(Button, { small: true, onClick: onOpenWork }, "\u6253\u5F00\u4F5C\u54C1") : (0, import_react5.createElement)(Button, { small: true, variant: "primary", onClick: () => onWork(true) }, "\u53D8\u6210\u4F5C\u54C1\u5E76\u7814\u7A76"),
+    { className: "ms-miniactions" },
     item.workId ? null : (0, import_react5.createElement)(Button, { small: true, variant: "ghost", onClick: () => onWork(false) }, "\u53EA\u5EFA\u4F5C\u54C1"),
     (0, import_react5.createElement)(Button, { small: true, variant: "ghost", onClick: onRelated }, related ? "\u6536\u8D77\u76F8\u4F3C" : "\u627E\u76F8\u4F3C"),
     (0, import_react5.createElement)(Button, { small: true, variant: "ghost", onClick: onRemove }, "\u5220\u9664")
   );
   return (0, import_react5.createElement)(
-    Card,
-    { actions, title: (0, import_react5.createElement)("span", { className: "ms-muted" }, shortDate(item.createdAt)) },
-    (0, import_react5.createElement)("div", { style: { fontSize: 15, lineHeight: 1.7, whiteSpace: "pre-wrap" } }, item.text),
-    item.link ? (0, import_react5.createElement)(
-      "div",
-      { style: { marginTop: 6 } },
-      (0, import_react5.createElement)("a", { href: item.link, target: "_blank", rel: "noreferrer" }, item.link)
-    ) : null,
-    item.tags.length ? (0, import_react5.createElement)("div", { className: "ms-chips", style: { marginTop: 8 } }, item.tags.map((tag) => (0, import_react5.createElement)(Pill, { key: tag }, tag))) : null,
+    MiniCard,
+    {
+      tone: toneOf(item),
+      icon: (0, import_react5.createElement)(Glyph, { name: "quote", size: 17 }),
+      title: item.text,
+      meta: `${shortDate(item.createdAt)}\uFF0C${item.workId ? "\u5DF2\u5EFA\u4F5C\u54C1" : "\u672A\u5EFA\u4F5C\u54C1"}`,
+      titleAttr: item.workId ? "\u70B9\u51FB\u6253\u5F00\u4F5C\u54C1" : "\u70B9\u51FB\u53D8\u6210\u4F5C\u54C1\u5E76\u7814\u7A76",
+      onClick: open,
+      className: "ms-icard",
+      footer: [actions, (0, import_react5.createElement)("span", { key: "go", className: "ms-mini-go" }, item.workId ? "\u6253\u5F00\u4F5C\u54C1 \u2192" : "\u5F00\u59CB\u7814\u7A76 \u2192")]
+    },
+    item.link ? (0, import_react5.createElement)("a", { href: item.link, target: "_blank", rel: "noreferrer" }, item.link) : null,
+    item.tags.length ? (0, import_react5.createElement)("div", { className: "ms-chips" }, item.tags.map((tag) => (0, import_react5.createElement)(Pill, { key: tag }, tag))) : null,
     related ? (0, import_react5.createElement)(
       "div",
-      { className: "ms-stack", style: { gap: 4, marginTop: 10 } },
+      { className: "ms-relatedbox" },
       (0, import_react5.createElement)("div", { className: "ms-muted" }, related.length ? "\u76F8\u8FD1\u7684\u7075\u611F\uFF1A" : "\u6CA1\u6709\u627E\u5230\u76F8\u8FD1\u7684\u7075\u611F"),
-      related.map((other) => (0, import_react5.createElement)("div", { key: other.id, style: { color: "var(--gh-ink-2)" } }, `\u2022 ${other.text}`))
+      related.map((other) => (0, import_react5.createElement)("div", { key: other.id, className: "ms-relateditem" }, `\u2022 ${other.text}`))
     ) : null
   );
 }
@@ -2226,11 +2549,19 @@ var import_react7 = require("react");
 
 // client/pages/work-detail.js
 var import_react6 = require("react");
+function tabLabel(icon, text) {
+  return (0, import_react6.createElement)(
+    "span",
+    { style: { display: "inline-flex", alignItems: "center", gap: 6 } },
+    (0, import_react6.createElement)(Glyph, { name: icon, size: 15 }),
+    text
+  );
+}
 var TABS = [
-  { id: "refs", label: "\u53C2\u8003" },
-  { id: "plan", label: "\u5199\u4F5C\u601D\u8DEF" },
-  { id: "body", label: "\u6B63\u6587" },
-  { id: "review", label: "\u590D\u76D8" }
+  { id: "refs", label: tabLabel("book", "\u53C2\u8003") },
+  { id: "plan", label: tabLabel("bulb", "\u5199\u4F5C\u601D\u8DEF") },
+  { id: "body", label: tabLabel("pen", "\u6B63\u6587") },
+  { id: "review", label: tabLabel("chart", "\u590D\u76D8") }
 ];
 function WorkDetail({ id, initialTab, toast, reload, onBack }) {
   const [work, setWork] = (0, import_react6.useState)(null);
@@ -2363,9 +2694,9 @@ function HeaderFields({ work, onSave }) {
   );
 }
 var ORIGINS = {
-  manual: ["\u6211\u52A0\u7684", "info"],
-  search: ["\u641C\u5230\u7684", "ok"],
-  history: ["\u6211\u7684\u65E7\u4F5C", "warn"]
+  manual: { label: "\u6211\u52A0\u7684", pill: "info", tone: "lilac", icon: "link" },
+  search: { label: "\u641C\u5230\u7684", pill: "ok", tone: "mint", icon: "search" },
+  history: { label: "\u6211\u7684\u65E7\u4F5C", pill: "warn", tone: "sand", icon: "book" }
 };
 function RefsTab({ work, act, busy, running }) {
   const [url, setUrl] = (0, import_react6.useState)("");
@@ -2383,7 +2714,10 @@ function RefsTab({ work, act, busy, running }) {
     { className: "ms-stack", style: { gap: 12 } },
     research.status !== "idle" ? (0, import_react6.createElement)(
       Card,
-      { title: "\u8FD9\u6B21\u7814\u7A76", tone: research.status === "failed" ? "sand" : "sky" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "search", size: 16 }), tone: "mint" }, "\u8FD9\u6B21\u7814\u7A76"),
+        tone: research.status === "failed" ? "sand" : "sky"
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-stack", style: { gap: 6 } },
@@ -2401,7 +2735,9 @@ function RefsTab({ work, act, busy, running }) {
     ) : null,
     (0, import_react6.createElement)(
       Card,
-      { title: "\u52A0\u4E00\u7BC7\u53C2\u8003" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "link", size: 16 }), tone: "lilac" }, "\u52A0\u4E00\u7BC7\u53C2\u8003")
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-row", style: { gap: 8, flexWrap: "nowrap" } },
@@ -2418,33 +2754,39 @@ function RefsTab({ work, act, busy, running }) {
         (0, import_react6.createElement)(Button, { onClick: add, disabled: busy !== "" || !url.trim() && !title.trim() }, "\u52A0\u8FDB\u6765")
       )
     ),
-    work.references.length === 0 ? (0, import_react6.createElement)(Empty, { icon: "\u2315" }, running ? "\u6B63\u5728\u627E\u53C2\u8003\uFF0C\u627E\u5230\u4F1A\u663E\u793A\u5728\u8FD9\u91CC" : "\u8FD8\u6CA1\u6709\u53C2\u8003\u3002\u70B9\u53F3\u4E0A\u89D2\u300C\u5F00\u59CB\u7814\u7A76\u300D\u53BB\u641C\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u597D\u6587\u7AE0\u94FE\u63A5\u8D34\u8FDB\u6765") : work.references.map((reference) => (0, import_react6.createElement)(ReferenceCard, {
+    work.references.length === 0 ? (0, import_react6.createElement)(Empty, { icon: "\u2315" }, running ? "\u6B63\u5728\u627E\u53C2\u8003\uFF0C\u627E\u5230\u4F1A\u663E\u793A\u5728\u8FD9\u91CC" : "\u8FD8\u6CA1\u6709\u53C2\u8003\u3002\u70B9\u53F3\u4E0A\u89D2\u300C\u5F00\u59CB\u7814\u7A76\u300D\u53BB\u641C\uFF0C\u6216\u8005\u628A\u770B\u5230\u7684\u597D\u6587\u7AE0\u94FE\u63A5\u8D34\u8FDB\u6765") : (0, import_react6.createElement)("div", { className: "ms-cardgrid-ref" }, work.references.map((reference) => (0, import_react6.createElement)(ReferenceCard, {
       key: reference.id,
       reference,
       onRemove: () => remove(reference)
-    }))
+    })))
   );
 }
 function ReferenceCard({ reference, onRemove }) {
-  const [label, tone] = ORIGINS[reference.origin] ?? ORIGINS.search;
+  const origin = ORIGINS[reference.origin] ?? ORIGINS.search;
   const heading = reference.url ? (0, import_react6.createElement)("a", { href: reference.url, target: "_blank", rel: "noreferrer" }, reference.title) : reference.title;
+  const open = reference.url ? () => window.open(reference.url, "_blank", "noopener,noreferrer") : void 0;
   return (0, import_react6.createElement)(
-    Card,
+    MiniCard,
     {
+      tone: origin.tone,
+      icon: (0, import_react6.createElement)(Glyph, { name: origin.icon, size: 16 }),
       title: heading,
-      actions: (0, import_react6.createElement)(Button, { small: true, variant: "ghost", onClick: onRemove }, "\u79FB\u9664")
+      meta: [
+        (0, import_react6.createElement)(Pill, { key: "origin", tone: origin.pill }, origin.label),
+        reference.source ? (0, import_react6.createElement)("span", { key: "source" }, reference.source) : null
+      ],
+      titleAttr: reference.url ? "\u70B9\u51FB\u9605\u8BFB\u6587\u7AE0" : void 0,
+      onClick: open,
+      footer: [
+        (0, import_react6.createElement)(Button, { key: "remove", small: true, variant: "ghost", onClick: onRemove }, "\u79FB\u9664"),
+        reference.url ? (0, import_react6.createElement)("span", { key: "go", className: "ms-mini-go" }, "\u70B9\u51FB\u9605\u8BFB \u2192") : null
+      ]
     },
-    (0, import_react6.createElement)(
-      "div",
-      { className: "ms-row", style: { gap: 6, marginBottom: 6 } },
-      (0, import_react6.createElement)(Pill, { tone }, label),
-      reference.source ? (0, import_react6.createElement)("span", { className: "ms-muted" }, reference.source) : null
-    ),
     reference.takeaway ? (0, import_react6.createElement)("div", null, `\u53EF\u4EE5\u501F\u9274\uFF1A${reference.takeaway}`) : null,
     reference.highlight ? (0, import_react6.createElement)("div", null, `\u4EAE\u70B9\uFF1A${reference.highlight}`) : null,
     reference.excerpt ? (0, import_react6.createElement)(
       "div",
-      { className: "ms-muted", style: { marginTop: 6 } },
+      { className: "ms-muted ms-mini-text" },
       reference.excerpt.length > 160 ? `${reference.excerpt.slice(0, 160)}\u2026` : reference.excerpt
     ) : null
   );
@@ -2484,12 +2826,18 @@ ${skeleton}` : skeleton;
     empty ? (0, import_react6.createElement)(Empty, { icon: "\u25CE" }, "\u8FD8\u6CA1\u6709\u5199\u4F5C\u601D\u8DEF\u3002\u5148\u5728\u300C\u53C2\u8003\u300D\u9875\u5F00\u59CB\u7814\u7A76\uFF0C\u6216\u8005\u76F4\u63A5\u5728\u4E0B\u9762\u81EA\u5DF1\u5199") : null,
     work.research.summary ? (0, import_react6.createElement)(
       Card,
-      { title: "\u7814\u7A76\u603B\u7ED3", tone: "sky" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "quote", size: 16 }), tone: "sky" }, "\u7814\u7A76\u603B\u7ED3"),
+        tone: "sky"
+      },
       (0, import_react6.createElement)("div", { style: { lineHeight: 1.75, whiteSpace: "pre-wrap" } }, work.research.summary)
     ) : null,
     work.plan.titles.length ? (0, import_react6.createElement)(
       Card,
-      { title: "\u5907\u9009\u6807\u9898" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "spark", size: 16 }), tone: "sand" }, "\u5907\u9009\u6807\u9898"),
+        tone: "sand"
+      },
       (0, import_react6.createElement)("div", { className: "ms-chips" }, work.plan.titles.map((title) => (0, import_react6.createElement)("button", {
         key: title,
         type: "button",
@@ -2500,7 +2848,9 @@ ${skeleton}` : skeleton;
     ) : null,
     (0, import_react6.createElement)(
       Card,
-      { title: "\u7F16\u8F91\u601D\u8DEF" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "pen", size: 16 }), tone: "lilac" }, "\u7F16\u8F91\u601D\u8DEF")
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-grid two", style: { gap: 12 } },
@@ -2547,7 +2897,7 @@ function BodyTab({ work, act, busy, toast }) {
     (0, import_react6.createElement)(
       Card,
       {
-        title: "\u6B63\u6587",
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "pen", size: 16 }), tone: "lilac" }, "\u6B63\u6587"),
         actions: (0, import_react6.createElement)(
           "div",
           { className: "ms-row", style: { gap: 6 } },
@@ -2573,7 +2923,9 @@ function BodyTab({ work, act, busy, toast }) {
     ),
     (0, import_react6.createElement)(
       Card,
-      { title: "\u8BA9 AI \u6309\u4E00\u53E5\u8BDD\u6539" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "spark", size: 16 }), tone: "mint" }, "\u8BA9 AI \u6309\u4E00\u53E5\u8BDD\u6539")
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-row", style: { gap: 8, flexWrap: "nowrap" } },
@@ -2591,7 +2943,10 @@ function BodyTab({ work, act, busy, toast }) {
     ),
     (0, import_react6.createElement)(
       Card,
-      { title: "\u4EA4\u7ED9\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0", tone: "lilac" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "send", size: 16 }), tone: "lilac" }, "\u4EA4\u7ED9\u81EA\u5A92\u4F53\u5DE5\u4F5C\u53F0"),
+        tone: "lilac"
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-muted", style: { marginBottom: 10 } },
@@ -2671,7 +3026,9 @@ function ReviewTab({ work, act, busy, toast }) {
     { className: "ms-stack", style: { gap: 12 } },
     (0, import_react6.createElement)(
       Card,
-      { title: "\u53D1\u5E03\u6570\u636E\uFF08\u90FD\u53EF\u4EE5\u4E0D\u586B\uFF09" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "chart", size: 16 }), tone: "sky" }, "\u53D1\u5E03\u6570\u636E\uFF08\u90FD\u53EF\u4EE5\u4E0D\u586B\uFF09")
+      },
       (0, import_react6.createElement)(
         "div",
         { className: "ms-grid two", style: { gap: 12 } },
@@ -2715,21 +3072,31 @@ function ReviewTab({ work, act, busy, toast }) {
     ),
     suggestions ? (0, import_react6.createElement)(
       Card,
-      { title: "AI \u63D0\u70BC\u7684\u7ECF\u9A8C", tone: "sand" },
+      {
+        title: (0, import_react6.createElement)(CardTitle, { icon: (0, import_react6.createElement)(Glyph, { name: "spark", size: 16 }), tone: "sand" }, "AI \u63D0\u70BC\u7684\u7ECF\u9A8C"),
+        tone: "sand"
+      },
       ["keep", "avoid"].map((kind) => (0, import_react6.createElement)(
         "div",
-        { key: kind, className: "ms-stack", style: { gap: 6, marginBottom: 10 } },
-        (0, import_react6.createElement)("div", { style: { fontWeight: 600 } }, LESSON_KINDS[kind]),
-        suggestions[kind].length === 0 ? (0, import_react6.createElement)("div", { className: "ms-muted" }, "\u8FD9\u6B21\u6CA1\u6709") : suggestions[kind].map((text) => (0, import_react6.createElement)(
+        { key: kind, className: "ms-stack", style: { gap: 8, marginBottom: 10 } },
+        (0, import_react6.createElement)(
           "div",
-          { key: text, className: "ms-row", style: { gap: 8 } },
-          (0, import_react6.createElement)("span", { style: { flex: 1, minWidth: 0 } }, text),
-          (0, import_react6.createElement)(
-            Button,
-            { small: true, onClick: () => adopt(text, kind), disabled: adopted.includes(text) },
-            adopted.includes(text) ? "\u5DF2\u8BB0\u4E0B" : "\u8BB0\u8FDB\u7ECF\u9A8C\u5E93"
-          )
-        ))
+          { style: { fontWeight: 650, display: "inline-flex", alignItems: "center", gap: 6 } },
+          (0, import_react6.createElement)(Glyph, { name: kind === "keep" ? "check" : "ban", size: 15 }),
+          LESSON_KINDS[kind]
+        ),
+        suggestions[kind].length === 0 ? (0, import_react6.createElement)("div", { className: "ms-muted" }, "\u8FD9\u6B21\u6CA1\u6709") : suggestions[kind].map((text) => {
+          const saved = adopted.includes(text);
+          return (0, import_react6.createElement)(MiniCard, {
+            key: text,
+            tone: kind === "keep" ? "mint" : "blush",
+            icon: (0, import_react6.createElement)(Glyph, { name: kind === "keep" ? "check" : "ban", size: 16 }),
+            title: text,
+            titleAttr: saved ? "\u5DF2\u7ECF\u8BB0\u8FDB\u7ECF\u9A8C\u5E93" : "\u70B9\u51FB\u8BB0\u8FDB\u7ECF\u9A8C\u5E93",
+            onClick: saved ? void 0 : () => adopt(text, kind),
+            footer: (0, import_react6.createElement)("span", { className: "ms-mini-go" }, saved ? "\u5DF2\u8BB0\u4E0B" : "\u70B9\u51FB\u8BB0\u8FDB\u7ECF\u9A8C\u5E93 \u2192")
+          });
+        })
       ))
     ) : null
   );
@@ -2737,6 +3104,12 @@ function ReviewTab({ work, act, busy, toast }) {
 
 // client/pages/works.js
 var STAGE_FILTERS = [{ value: "all", label: "\u5168\u90E8" }, ...STAGES];
+var STAGE_STYLE = {
+  idea: ["sky", "bulb"],
+  researched: ["lilac", "search"],
+  drafting: ["sand", "pen"],
+  published: ["mint", "send"]
+};
 function WorksPage({ reload, toast, focus, onFocus }) {
   const [openId, openTab] = focus ? focus.split(":") : [null, null];
   if (openId) {
@@ -2813,32 +3186,33 @@ function WorkList({ reload, toast, onOpen }) {
     ),
     !loaded ? (0, import_react7.createElement)(Empty, null, "\u8F7D\u5165\u4E2D\u2026") : items.length === 0 ? (0, import_react7.createElement)(Empty, { icon: "\u270E" }, stage === "all" && !q.trim() ? "\u8FD8\u6CA1\u6709\u4F5C\u54C1\u3002\u53BB\u300C\u7075\u611F\u300D\u9875\u628A\u4E00\u6761\u60F3\u6CD5\u53D8\u6210\u4F5C\u54C1\uFF0C\u6216\u8005\u5728\u53F3\u4E0A\u89D2\u76F4\u63A5\u5199\u4E2A\u4E3B\u9898\u65B0\u5EFA" : "\u6CA1\u6709\u7B26\u5408\u6761\u4EF6\u7684\u4F5C\u54C1\uFF0C\u6362\u4E2A\u9636\u6BB5\u6216\u5173\u952E\u8BCD") : (0, import_react7.createElement)(
       "div",
-      { className: "ms-grid two", style: { gap: 12 } },
+      { className: "ms-cardgrid-sm" },
       items.map((item) => (0, import_react7.createElement)(WorkCard, { key: item.id, item, onOpen: () => onOpen(item.id) }))
     )
   );
 }
 function WorkCard({ item, onOpen }) {
   const metrics = metricLine(item.review?.metrics);
+  const [tone, icon] = STAGE_STYLE[item.stage] ?? STAGE_STYLE.idea;
   return (0, import_react7.createElement)(
-    Card,
+    MiniCard,
     {
+      tone,
+      icon: (0, import_react7.createElement)(Glyph, { name: icon, size: 17 }),
       title: item.title || item.topic,
-      actions: (0, import_react7.createElement)(Button, { small: true, onClick: onOpen }, "\u6253\u5F00")
+      meta: [
+        (0, import_react7.createElement)(Pill, { key: "stage", tone: item.stage === "published" ? "ok" : void 0 }, stageLabel(item.stage)),
+        (0, import_react7.createElement)(ResearchPill, { key: "research", research: item.research })
+      ],
+      titleAttr: "\u70B9\u51FB\u6253\u5F00\u4F5C\u54C1",
+      onClick: onOpen,
+      footer: [
+        (0, import_react7.createElement)("span", { key: "refs", className: "ms-muted" }, `\u53C2\u8003 ${item.references.length} \u7BC7\uFF0C${shortDate(item.updatedAt)} \u66F4\u65B0`),
+        (0, import_react7.createElement)("span", { key: "go", className: "ms-mini-go" }, "\u6253\u5F00\u4F5C\u54C1 \u2192")
+      ]
     },
-    (0, import_react7.createElement)(
-      "div",
-      { className: "ms-row", style: { gap: 6, marginBottom: 8 } },
-      (0, import_react7.createElement)(Pill, { tone: item.stage === "published" ? "ok" : void 0 }, stageLabel(item.stage)),
-      (0, import_react7.createElement)(ResearchPill, { research: item.research })
-    ),
-    item.title ? (0, import_react7.createElement)("div", { className: "ms-muted" }, `\u4E3B\u9898\uFF1A${item.topic}`) : null,
-    (0, import_react7.createElement)(
-      "div",
-      { className: "ms-muted" },
-      `\u53C2\u8003 ${item.references.length} \u7BC7\uFF0C${shortDate(item.updatedAt)} \u66F4\u65B0`
-    ),
-    metrics ? (0, import_react7.createElement)("div", { style: { marginTop: 6 } }, metrics) : null
+    item.title ? (0, import_react7.createElement)("div", { className: "ms-muted ms-mini-text" }, `\u4E3B\u9898\uFF1A${item.topic}`) : null,
+    metrics ? (0, import_react7.createElement)("div", { style: { fontWeight: 600, color: "var(--gh-ink)" } }, metrics) : null
   );
 }
 
@@ -2848,6 +3222,13 @@ var KIND_OPTIONS = [
   { value: "keep", label: "\u503C\u5F97\u4FDD\u6301" },
   { value: "avoid", label: "\u4E0B\u6B21\u907F\u5F00" }
 ];
+var TONES = ["mint", "sky", "lilac", "sand", "blush"];
+function toneFor(seed, offset = 0) {
+  const text = String(seed ?? "");
+  let sum = offset;
+  for (let i = 0; i < text.length; i += 1) sum = (sum + text.charCodeAt(i)) % 997;
+  return TONES[sum % TONES.length];
+}
 function RetroPage({ toast, go }) {
   const [data, setData] = (0, import_react8.useState)(null);
   const [lessons, setLessons] = (0, import_react8.useState)([]);
@@ -2888,14 +3269,34 @@ function RetroPage({ toast, go }) {
     { className: "ms-page" },
     (0, import_react8.createElement)(
       "div",
-      { className: "ms-grid four", style: { gap: 12, marginBottom: 16 } },
-      (0, import_react8.createElement)(Stat, { label: "\u8BB0\u4E0B\u7684\u7075\u611F", value: counts.inspirations, foot: `${counts.fresh} \u6761\u8FD8\u6CA1\u53D8\u6210\u4F5C\u54C1` }),
-      (0, import_react8.createElement)(Stat, { label: "\u4F5C\u54C1", value: counts.works, foot: `\u5199\u4F5C\u4E2D ${counts.drafting} \u7BC7` }),
-      (0, import_react8.createElement)(Stat, { label: "\u5DF2\u53D1\u5E03", value: counts.published, foot: `\u7ECF\u9A8C ${counts.lessons} \u6761` }),
+      { className: "ms-grid four", style: { gap: 12 } },
+      (0, import_react8.createElement)(Stat, {
+        label: "\u8BB0\u4E0B\u7684\u7075\u611F",
+        value: counts.inspirations,
+        foot: `${counts.fresh} \u6761\u8FD8\u6CA1\u53D8\u6210\u4F5C\u54C1`,
+        tone: "mint",
+        icon: (0, import_react8.createElement)(Glyph, { name: "spark", size: 16 })
+      }),
+      (0, import_react8.createElement)(Stat, {
+        label: "\u4F5C\u54C1",
+        value: counts.works,
+        foot: `\u5199\u4F5C\u4E2D ${counts.drafting} \u7BC7`,
+        tone: "sky",
+        icon: (0, import_react8.createElement)(Glyph, { name: "pen", size: 16 })
+      }),
+      (0, import_react8.createElement)(Stat, {
+        label: "\u5DF2\u53D1\u5E03",
+        value: counts.published,
+        foot: `\u7ECF\u9A8C ${counts.lessons} \u6761`,
+        tone: "lilac",
+        icon: (0, import_react8.createElement)(Glyph, { name: "send", size: 16 })
+      }),
       (0, import_react8.createElement)(Stat, {
         label: "\u5E73\u5747\u9605\u8BFB/\u64AD\u653E",
         value: averages.views ?? "\u6CA1\u6570\u636E",
-        foot: averages.likes === void 0 ? "\u590D\u76D8\u91CC\u586B\u4E86\u6570\u636E\u624D\u6709" : `\u5E73\u5747\u70B9\u8D5E ${averages.likes}`
+        foot: averages.likes === void 0 ? "\u590D\u76D8\u91CC\u586B\u4E86\u6570\u636E\u624D\u6709" : `\u5E73\u5747\u70B9\u8D5E ${averages.likes}`,
+        tone: "sand",
+        icon: (0, import_react8.createElement)(Glyph, { name: "chart", size: 16 })
       })
     ),
     (0, import_react8.createElement)(
@@ -2903,7 +3304,10 @@ function RetroPage({ toast, go }) {
       { className: "ms-grid two", style: { gap: 12, alignItems: "start" } },
       (0, import_react8.createElement)(
         Card,
-        { title: "\u8868\u73B0\u6700\u597D\u7684\u4F5C\u54C1", tone: "mint" },
+        {
+          title: (0, import_react8.createElement)(CardTitle, { icon: (0, import_react8.createElement)(Glyph, { name: "chart", size: 16 }), tone: "mint" }, "\u8868\u73B0\u6700\u597D\u7684\u4F5C\u54C1"),
+          tone: "mint"
+        },
         data.best.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted" }, "\u8FD8\u6CA1\u6709\u5E26\u6570\u636E\u7684\u4F5C\u54C1\u3002\u5728\u4F5C\u54C1\u7684\u300C\u590D\u76D8\u300D\u9875\u586B\u4E0A\u9605\u8BFB\u91CF\uFF0C\u8FD9\u91CC\u5C31\u4F1A\u6392\u51FA\u6765") : (0, import_react8.createElement)("div", { className: "ms-stack", style: { gap: 8 } }, data.best.map((brief, index) => (0, import_react8.createElement)(BriefRow, {
           key: brief.id,
           brief,
@@ -2913,7 +3317,10 @@ function RetroPage({ toast, go }) {
       ),
       (0, import_react8.createElement)(
         Card,
-        { title: "\u7ECF\u9A8C\u5E93", tone: "sand" },
+        {
+          title: (0, import_react8.createElement)(CardTitle, { icon: (0, import_react8.createElement)(Glyph, { name: "book", size: 16 }), tone: "sand" }, "\u7ECF\u9A8C\u5E93"),
+          tone: "sand"
+        },
         (0, import_react8.createElement)(
           "div",
           { className: "ms-stack", style: { gap: 8 } },
@@ -2928,45 +3335,55 @@ function RetroPage({ toast, go }) {
             ),
             (0, import_react8.createElement)(Button, { onClick: addLesson, disabled: !text.trim() }, "\u8BB0\u4E0B")
           ),
-          lessons.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted" }, "\u8FD8\u6CA1\u6709\u7ECF\u9A8C\u3002\u590D\u76D8\u65F6\u8BA9 AI \u63D0\u70BC\uFF0C\u6216\u8005\u5728\u4E0A\u9762\u624B\u52A8\u8BB0\u4E00\u6761") : lessons.map((lesson) => (0, import_react8.createElement)(
-            "div",
-            { key: lesson.id, className: "ms-row", style: { gap: 8, flexWrap: "nowrap" } },
-            (0, import_react8.createElement)(Pill, { tone: lesson.kind === "keep" ? "ok" : "warn" }, lesson.kind === "keep" ? "\u4FDD\u6301" : "\u907F\u5F00"),
-            (0, import_react8.createElement)("span", { style: { flex: 1, minWidth: 0 } }, lesson.text),
-            (0, import_react8.createElement)(Button, { small: true, variant: "ghost", onClick: () => removeLesson(lesson) }, "\u5220\u9664")
-          ))
+          lessons.length === 0 ? (0, import_react8.createElement)("div", { className: "ms-muted" }, "\u8FD8\u6CA1\u6709\u7ECF\u9A8C\u3002\u590D\u76D8\u65F6\u8BA9 AI \u63D0\u70BC\uFF0C\u6216\u8005\u5728\u4E0A\u9762\u624B\u52A8\u8BB0\u4E00\u6761") : lessons.map((lesson) => (0, import_react8.createElement)(MiniCard, {
+            key: lesson.id,
+            tone: lesson.kind === "keep" ? "mint" : "blush",
+            icon: (0, import_react8.createElement)(Glyph, { name: lesson.kind === "keep" ? "check" : "ban", size: 16 }),
+            title: lesson.text,
+            meta: (0, import_react8.createElement)(Pill, { tone: lesson.kind === "keep" ? "ok" : "warn" }, lesson.kind === "keep" ? "\u503C\u5F97\u4FDD\u6301" : "\u4E0B\u6B21\u907F\u5F00"),
+            footer: [
+              (0, import_react8.createElement)("span", { key: "spacer", className: "ms-spacer" }),
+              (0, import_react8.createElement)(Button, { key: "del", small: true, variant: "ghost", onClick: () => removeLesson(lesson) }, "\u5220\u9664")
+            ]
+          }))
         )
       )
     ),
     (0, import_react8.createElement)(
       Card,
-      { title: `\u5DF2\u53D1\u5E03\uFF08${data.published.length}\uFF09`, style: { marginTop: 12 } },
-      data.published.length === 0 ? (0, import_react8.createElement)(Empty, { icon: "\u25D4" }, "\u8FD8\u6CA1\u6709\u53D1\u5E03\u8FC7\u7684\u4F5C\u54C1\u3002\u4F5C\u54C1\u53D1\u51FA\u53BB\u540E\uFF0C\u5728\u5B83\u7684\u300C\u590D\u76D8\u300D\u9875\u586B\u4E0A\u6570\u636E\uFF0C\u8FD9\u91CC\u5C31\u4F1A\u51FA\u73B0") : (0, import_react8.createElement)("div", { className: "ms-stack", style: { gap: 8 } }, data.published.map((brief) => (0, import_react8.createElement)(BriefRow, {
-        key: brief.id,
-        brief,
-        onOpen: () => openReview(brief)
-      })))
+      {
+        title: (0, import_react8.createElement)(CardTitle, { icon: (0, import_react8.createElement)(Glyph, { name: "send", size: 16 }), tone: "lilac" }, `\u5DF2\u53D1\u5E03\uFF08${data.published.length}\uFF09`),
+        tone: "sky",
+        style: { marginTop: 0 }
+      },
+      data.published.length === 0 ? (0, import_react8.createElement)(Empty, { icon: "\u25D4" }, "\u8FD8\u6CA1\u6709\u53D1\u5E03\u8FC7\u7684\u4F5C\u54C1\u3002\u4F5C\u54C1\u53D1\u51FA\u53BB\u540E\uFF0C\u5728\u5B83\u7684\u300C\u590D\u76D8\u300D\u9875\u586B\u4E0A\u6570\u636E\uFF0C\u8FD9\u91CC\u5C31\u4F1A\u51FA\u73B0") : (0, import_react8.createElement)(
+        "div",
+        { className: "ms-cardgrid-sm" },
+        data.published.map((brief) => (0, import_react8.createElement)(BriefRow, {
+          key: brief.id,
+          brief,
+          onOpen: () => openReview(brief)
+        }))
+      )
     )
   );
 }
 function BriefRow({ brief, rank, onOpen }) {
   const metrics = metricLine(brief.metrics);
+  const tone = rank ? TONES[(rank - 1) % TONES.length] : toneFor(brief.id);
+  const meta = [brief.platform, shortDate(brief.publishedAt), metrics].filter(Boolean).join("\uFF0C") || "\u6CA1\u586B\u6570\u636E";
   return (0, import_react8.createElement)(
-    "div",
-    { className: "ms-row", style: { gap: 10, flexWrap: "nowrap", alignItems: "flex-start" } },
-    rank ? (0, import_react8.createElement)("span", { style: { fontWeight: 700, color: "var(--gh-ink-3)", width: 18 } }, String(rank)) : null,
-    (0, import_react8.createElement)(
-      "div",
-      { style: { flex: 1, minWidth: 0 } },
-      (0, import_react8.createElement)("div", { style: { fontWeight: 600 } }, brief.title || brief.topic),
-      (0, import_react8.createElement)(
-        "div",
-        { className: "ms-muted" },
-        [brief.platform, shortDate(brief.publishedAt), metrics].filter(Boolean).join("\uFF0C") || "\u6CA1\u586B\u6570\u636E"
-      ),
-      brief.summary ? (0, import_react8.createElement)("div", { style: { color: "var(--gh-ink-2)" } }, brief.summary) : null
-    ),
-    (0, import_react8.createElement)(Button, { small: true, variant: "ghost", onClick: onOpen }, "\u770B\u590D\u76D8")
+    MiniCard,
+    {
+      tone,
+      icon: rank ? (0, import_react8.createElement)("span", { className: "ms-rank" }, String(rank)) : (0, import_react8.createElement)(Glyph, { name: "quote", size: 17 }),
+      title: brief.title || brief.topic,
+      meta,
+      titleAttr: "\u70B9\u51FB\u770B\u8FD9\u7BC7\u7684\u590D\u76D8",
+      onClick: onOpen,
+      footer: (0, import_react8.createElement)("span", { className: "ms-mini-go" }, "\u770B\u590D\u76D8 \u2192")
+    },
+    brief.summary ? (0, import_react8.createElement)("div", { className: "ms-mini-text" }, brief.summary) : null
   );
 }
 
@@ -3052,7 +3469,10 @@ function SettingsPage({ toast }) {
     { className: "ms-page" },
     (0, import_react9.createElement)(
       Card,
-      { title: "\u5173\u4E8E\u4F60\uFF08\u90FD\u53EF\u4EE5\u4E0D\u586B\uFF09", tone: "lilac" },
+      {
+        title: (0, import_react9.createElement)(CardTitle, { icon: (0, import_react9.createElement)(Glyph, { name: "spark", size: 16 }), tone: "lilac" }, "\u5173\u4E8E\u4F60\uFF08\u90FD\u53EF\u4EE5\u4E0D\u586B\uFF09"),
+        tone: "lilac"
+      },
       (0, import_react9.createElement)(
         "div",
         { className: "ms-grid two", style: { gap: 12 } },
@@ -3065,7 +3485,10 @@ function SettingsPage({ toast }) {
     ),
     (0, import_react9.createElement)(
       Card,
-      { title: "\u7814\u7A76\u600E\u4E48\u8DD1", style: { marginTop: 12 } },
+      {
+        title: (0, import_react9.createElement)(CardTitle, { icon: (0, import_react9.createElement)(Glyph, { name: "search", size: 16 }), tone: "mint" }, "\u7814\u7A76\u600E\u4E48\u8DD1"),
+        tone: "mint"
+      },
       (0, import_react9.createElement)(
         "div",
         { className: "ms-stack", style: { gap: 14 } },
@@ -3103,7 +3526,9 @@ function SettingsPage({ toast }) {
     ),
     (0, import_react9.createElement)(
       Card,
-      { title: "\u8FD0\u884C\u72B6\u6001" },
+      {
+        title: (0, import_react9.createElement)(CardTitle, { icon: (0, import_react9.createElement)(Glyph, { name: "check", size: 16 }), tone: "sky" }, "\u8FD0\u884C\u72B6\u6001")
+      },
       status ? (0, import_react9.createElement)(
         "div",
         { className: "ms-stack", style: { gap: 10 } },
@@ -3129,8 +3554,12 @@ function SettingsPage({ toast }) {
 function StatusLine({ ok, label, detail }) {
   return (0, import_react9.createElement)(
     "div",
-    { className: "ms-row", style: { gap: 8, flexWrap: "nowrap", alignItems: "flex-start" } },
-    (0, import_react9.createElement)(Dot, { tone: ok ? "ok" : "warn" }),
+    { className: `ms-statusline${ok ? "" : " ms-tone-sand"}` },
+    (0, import_react9.createElement)(
+      "span",
+      { className: `ms-mini-icon ms-ic-${ok ? "mint" : "sand"}`, "aria-hidden": "true" },
+      (0, import_react9.createElement)(Glyph, { name: ok ? "check" : "ban", size: 16 })
+    ),
     (0, import_react9.createElement)(
       "div",
       { style: { minWidth: 0 } },
@@ -3142,16 +3571,22 @@ function StatusLine({ ok, label, detail }) {
 
 // client/app.js
 var NAV = [
-  { id: "inspire", label: "\u7075\u611F", glyph: "\u2726", count: "fresh" },
-  { id: "works", label: "\u4F5C\u54C1", glyph: "\u270E", count: "drafting" },
-  { id: "retro", label: "\u590D\u76D8", glyph: "\u25D4" },
-  { id: "settings", label: "\u8BBE\u7F6E", glyph: "\u2699" }
+  { id: "inspire", label: "\u7075\u611F", icon: "spark", tone: "mint", count: "fresh" },
+  { id: "works", label: "\u4F5C\u54C1", icon: "pen", tone: "sky", count: "drafting" },
+  { id: "retro", label: "\u590D\u76D8", icon: "chart", tone: "lilac" },
+  { id: "settings", label: "\u8BBE\u7F6E", icon: "settings", tone: "sand" }
 ];
 var TITLES = {
   inspire: ["\u7075\u611F", "\u60F3\u5230\u4EC0\u4E48\u5148\u8BB0\u4E00\u53E5\u3002\u8981\u67E5\u8D44\u6599\u7684\uFF0C\u6253\u5F00\u65C1\u8FB9\u7684\u300C\u7ACB\u5373\u7814\u7A76\u300D"],
   works: ["\u4F5C\u54C1", "\u6BCF\u7BC7\u4F5C\u54C1\u7684\u53C2\u8003\u3001\u5199\u4F5C\u601D\u8DEF\u3001\u6B63\u6587\u548C\u590D\u76D8\u90FD\u5728\u4E00\u5F20\u5361\u91CC"],
   retro: ["\u590D\u76D8", "\u53D1\u51FA\u53BB\u7684\u4F5C\u54C1\u8868\u73B0\u5982\u4F55\uFF0C\u5B66\u5230\u7684\u7ECF\u9A8C\u8BB0\u5728\u8FD9\u91CC"],
   settings: ["\u8BBE\u7F6E", "\u5199\u7ED9\u8C01\u3001\u4EC0\u4E48\u98CE\u683C\u3001\u53BB\u54EA\u91CC\u641C\uFF0C\u586B\u4E00\u6B21\u5C31\u884C"]
+};
+var PAGE_ICONS = {
+  inspire: ["spark", "mint"],
+  works: ["pen", "sky"],
+  retro: ["chart", "lilac"],
+  settings: ["settings", "sand"]
 };
 function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
   const [page, setPage] = (0, import_react10.useState)("inspire");
@@ -3182,6 +3617,7 @@ function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
     return (0, import_react10.createElement)("div", { className: "ms-page" }, (0, import_react10.createElement)(Empty, null, "\u8FD9\u4E00\u9875\u4E0D\u5B58\u5728\uFF0C\u70B9\u5DE6\u8FB9\u83DC\u5355\u6362\u4E00\u9875"));
   };
   const [title, subtitle] = TITLES[page] ?? ["\u5185\u5BB9\u51B3\u7B56", ""];
+  const [pageIcon, pageTone] = PAGE_ICONS[page] ?? ["spark", "mint"];
   return (0, import_react10.createElement)(
     "div",
     { className: "ms-root" },
@@ -3194,9 +3630,14 @@ function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
       { className: "ms-toolbar" },
       (0, import_react10.createElement)(
         "div",
-        { style: { minWidth: 0 } },
-        (0, import_react10.createElement)("h1", null, title),
-        (0, import_react10.createElement)("div", { className: "ms-sub" }, subtitle)
+        { className: "ms-titleblock", style: { minWidth: 0 } },
+        (0, import_react10.createElement)("span", { className: "ms-titleicon", "data-tone": pageTone, "aria-hidden": "true" }, (0, import_react10.createElement)(Glyph, { name: pageIcon, size: 22 })),
+        (0, import_react10.createElement)(
+          "div",
+          { style: { minWidth: 0 } },
+          (0, import_react10.createElement)("h1", null, title),
+          (0, import_react10.createElement)("div", { className: "ms-sub" }, subtitle)
+        )
       ),
       (0, import_react10.createElement)("span", { className: "ms-spacer" }),
       counts.researching ? (0, import_react10.createElement)("span", {
@@ -3226,7 +3667,7 @@ function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
             "aria-current": page === item.id ? "true" : "false",
             onClick: () => go(item.id)
           },
-          (0, import_react10.createElement)("span", { className: "ms-navicon" }, item.glyph),
+          (0, import_react10.createElement)("span", { className: "ms-navicon", "data-tone": item.tone }, (0, import_react10.createElement)(Glyph, { name: item.icon, size: 17 })),
           (0, import_react10.createElement)("span", { className: "ms-truncate" }, item.label),
           item.count && counts[item.count] ? (0, import_react10.createElement)("span", { className: "ms-navcount" }, String(counts[item.count])) : null
         )),
@@ -3241,7 +3682,7 @@ function MediaStudioApp({ SessionProvider, renderFactorySlot, sessions }) {
               "aria-current": "false",
               onClick: () => setGuideOpen(true)
             },
-            (0, import_react10.createElement)("span", { className: "ms-navicon" }, "?"),
+            (0, import_react10.createElement)("span", { className: "ms-navicon", "data-tone": "sand" }, (0, import_react10.createElement)(Glyph, { name: "book", size: 17 })),
             (0, import_react10.createElement)("span", { className: "ms-truncate" }, "\u4F7F\u7528\u6307\u5F15")
           )
         )

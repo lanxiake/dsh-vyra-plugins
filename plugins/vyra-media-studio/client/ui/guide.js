@@ -70,16 +70,22 @@ export function GuideDialog({ onClose, go }) {
       key: step.label,
       className: 'ms-guide-step',
       'data-tone': step.tone,
+      role: 'button',
+      tabIndex: 0,
+      title: `打开${step.label}页`,
+      onClick: () => jump(step.page),
+      onKeyDown: (event) => {
+        if (event.target !== event.currentTarget) return
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        event.preventDefault()
+        jump(step.page)
+      },
     },
     h('span', { className: 'ms-guide-num' }, String(index + 1)),
     h('div', { style: { flex: 1, minWidth: 0 } },
       h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' } },
         h('span', { className: 'ms-guide-title' }, step.label),
-        h('button', {
-          type: 'button',
-          className: 'ms-btn ms-ghost ms-small',
-          onClick: () => jump(step.page),
-        }, '打开'),
+        h('span', { className: 'ms-mini-go' }, '打开 →'),
       ),
       h('div', { className: 'ms-guide-text' }, step.text),
     ),
