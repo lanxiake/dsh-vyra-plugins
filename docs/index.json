@@ -323,6 +323,16 @@
       },
       "versions": [
         {
+          "version": "1.6.0",
+          "publishTimestamp": 1797653639,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "40659b5a151f9459c09dcd78a8466595d39d16bf",
+            "path": "plugins/vyra-skill-mcp-manager"
+          }
+        },
+        {
           "version": "1.5.1",
           "publishTimestamp": 1796688000,
           "source": {

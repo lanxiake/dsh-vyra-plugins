@@ -378,6 +378,16 @@ export const manifest: MarketManifest = {
       },
       icon: SKILL_MCP_ICON,
       versions: {
+        '1.6.0': {
+          // 2026-12-19：搜索/翻译面板改进与 CLI 根目录修复。
+          publishTimestamp: 1797653639,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '40659b5a151f9459c09dcd78a8466595d39d16bf',
+            path: 'plugins/vyra-skill-mcp-manager',
+          },
+        },
         '1.5.1': {
           publishTimestamp: 1796688000,
           source: {
