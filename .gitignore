@@ -52,9 +52,8 @@ docs/demo/
 .claude/
 tasks/
 
-# Whale-room 鲸屋：开发暂停，整个插件连同它的管线脚本、设计文档和截图一起移出仓库。
-# 代码留在本地磁盘上，只是不再被 Git 跟踪；要继续开发时先删掉这一段，再 git add 回来。
-plugins/dsh-whale-room/
+# Whale-room 鲸屋：恢复入库。插件目录里的本地工作产物 / 旧素材 / 参考仓库
+# 由 plugins/dsh-whale-room/.gitignore 自己排除，其余源码、测试、原型与设计文档正常跟踪。
 
 # 鲸屋专用的生成管线脚本，仓库里没有其它插件或构建流程依赖它们。
 /scripts/bleed-glb-texture.mjs

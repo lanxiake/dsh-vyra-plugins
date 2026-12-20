@@ -1,0 +1,32 @@
+# 鲸屋插件（dsh-whale-room）本地工作产物：不入库。
+# 入库范围 = package.json / index.js / client.js / cordis.patch.yml / src / test /
+#          scripts/build-client.mjs / prototype（含玻璃海场景与验证截图）/ docs / README / LICENSE / icon.svg
+
+# 参考仓库、旧版 2D/动画素材、旧版单文件玻璃海工作区、模型精修产物
+/reference/
+/assets/anim/
+/assets/chibi_motion/
+/assets/motions/
+/assets/ui/
+/glass-water/
+/dafeiyu-refine/
+/viewer/
+/iki-char/
+/skill/
+/tasks/
+
+# 构建 / 基准 / 备份临时目录
+/.anim-build/
+/.anim-backup/
+/.bench/
+/.baseline/
+/.tmp-*/
+/.tmp-*
+/whale-room-anim-*.tar
+
+# 生成管线脚本（与运行时无关），只保留插件构建脚本
+/scripts/*
+!/scripts/build-client.mjs
+
+# 本地日志
+*.log

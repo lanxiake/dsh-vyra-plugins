@@ -1,0 +1,95 @@
+# 鲸屋 3D 原型 · 开放式世界
+
+独立的浏览器原型，验证 3D 架构与「开放式场景 + 生活气息」体验。不是插件代码，不依赖 DSH。
+
+## 运行
+
+```bash
+node prototype/serve.mjs                      # http://127.0.0.1:5190/
+node prototype/scenes/glass-water/build.mjs   # 重建玻璃海场景页（改过 scenes/glass-water/src/ 之后）
+node prototype/test/island.e2e.mjs            # 晴海无人小岛 e2e：Dock / 工位折叠 / 状态道具（自己探活 / 启动服务器）
+node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（自己探活 / 启动服务器）
+```
+
+## 能验证什么
+
+| 区域 | 说明 |
+|---|---|
+| 默认场景 | **晴海无人小岛（B″ 海滩工位 · 第二轮按概念图重做）**：机位按「海平线约屏幕 35%」反解（pitch 6.85°）；上半是通透渐变天空 + 左上太阳光晕 + 蓬松白云，薄荷青→天蓝的**低多边形碎面海**（近景非索引三角面逐面顶点色 + 白浪/亮面/暗面随机 + 光带/碎光/浪花圈）；前景大片米白沙滩，左侧浅木色工位集群（遮阳伞、书桌 + 笔记本 + 台灯 + 冰饮 + 风扇、矮书架、洞洞板、动态告示牌、小推车、工具箱），左下 **A 字状态告示牌** + 四轮木推车；右侧两棵弯干羽叶椰树 + 象牙白吊床 + 绿松石泻湖（4 色小鱼 / 小虾 / 气泡与涟漪）；沙面 18 贝壳 / 4 海星 / 15 鹅卵石 / 10 礁石 / 8 多肉；远海 5 座远山剪影 + 帆船 + 鲸鱼喷水 + 海鸥群 + 跃鱼 |
+| 底部 Dock | **Apple 风格毛玻璃托盘**：12 枚圆角方形渐变「图标砖」（系统色渐变 + 白色线性 glyph + 玻璃高光，`src/icons.js`）+ 名称 + iOS 红徽标；左侧状态胶囊（绿/灰圆点 + 文案），右侧「收起工位」「展开 ▴」工具胶囊；点「展开 ▴」变成 **Launchpad 风 6 列卡片**（12 项 = 2 行，显示 `物件 · 功能` 副标题与操作提示），再点「收起 ▾」回到单排；点任一入口**立即打开面板**（角色随后走过去挥手），悬停高亮对应 3D 物件 |
+| 沙滩工位折叠 | Dock 右侧「收起工位 / 展开工位」把 10 个 `group: 'office'` 物件整体收放（缩放回弹 + 淡出，收起后只剩纯海滩背景与吊床 / 传送门）；工位收起时点 Dock 里的办公入口会自动先展开 |
+| 状态具现化 | `window.__whale.setStatus({ agents, tasks, busy })` 联动画面：**A 字告示牌**显示 `运行中/空闲`、`Agent N/M`、`任务 N 进行中`、`待办/完成`；运行中的 Agent = 泻湖里上浮巡游的小鱼（4 色，带气泡/涟漪）+「子 Agent」徽标；进行中任务 = 便签板逐张亮起的便签 + 「任务便签」徽标；全空闲时台灯调暗并收起光晕 / 笔记本**滚动代码屏幕**静止变暗 / **桌面风扇**停转 / 鲸鱼喷水变慢；Dock 左侧状态胶囊 `运行中 \| 空闲 · Agent N · 任务 M` |
+| 第二场景 | **天空之城**：云海、浮空岛+倒锥岩石、瀑布+水雾、彩虹、热气球、风车、浮空灯、飞鸟、飘落花瓣、悬浮小石岛 |
+| 第三场景 | **玻璃海 · 胖墩船长**（独立页面场景）：整页 iframe 挂载，全程序化海面/天气/昼夜/飞船/岛屿/海洋生物 + 钓鱼·撒网·登岛·喝茶·烤鱼·鸣笛；岛上的「传送门 · 玻璃海」进入，左下角「← 返回鲸屋」返回（细节见 `scenes/glass-water/README.md`） |
+| 相机 | 默认跟随大肥鱼；左键旋转 / 滚轮缩放；按 F 或右上角切自由模式后可右键平移；target 不出场景 bounds |
+| 名牌 | 默认关闭（更沉浸）；鼠标悬停 3D 物件自动显示该物件名牌；右上角「名牌：开/关」可全部显示 |
+| 画面 | 柔和低多边形 + 真实软阴影 + Bloom 发光 + 暗角/调色；渐变色海面、云、远岛剪影、石径、花草簇、芦苇、礁石；浅色毛玻璃 UI |
+| 角色 | 程序化 Q 版大肥鱼（店员装）：微笑嘴、发丝高光、小圆领/裙摆/鲸鱼口袋、袜子、卡通描边；呼吸、眨眼、尾巴摆动、走路、招手、伸懒腰、喝茶 |
+| 生活感 | 空闲时自己散步到场景里的生活点（`lifeSpots`）；环境持续动态（海/浪/云/鸟/鱼/火/灯/花/吊床/风车/花瓣…） |
+| 交互 | 点物件 / 名牌 / Dock 入口 → **面板立即打开**，角色随后走到工位招手示意（传送门类仍先渐隐再切场景） |
+| 传送门 | 岛上的圆环 → 走去 → 渐隐 → 天空之城 / 玻璃海；玻璃海左下角「← 返回鲸屋」回小岛（离开时暂停并静音，状态保留，再进接着玩） |
+
+## 物件 ↔ 功能
+
+| 物件 | 能力 id | 面板 |
+|---|---|---|
+| 工作台（电脑） | `chat` | 对话 |
+| 漂流瓶 | `sessions.new` | 新会话 |
+| 木书架 | `sessions.list` | 历史会话 |
+| 台灯 | `room.settings` | 房间设置 |
+| 工具箱 | `settings.open` | DSH 设置 |
+| 工具板 | `plugins.list` | 已装插件 |
+| 小推车 | `plugins.market` | 插件市场 |
+| 告示牌（软木板） | `tasks.list` | 任务便签 |
+| 潮池鱼缸 | `agents.list` | 子 Agent |
+| 吊床 / 云朵沙发 | `room.rest` | 休息角 |
+| 传送门圆环（左） | `switchScene` | 小岛 ↔ 天空之城 |
+| 传送门圆环（右） | `switchScene` → 适配器 | 小岛 ↔ 玻璃海 |
+
+## 目录
+
+```
+index.html            页面 + CSS（Apple 风毛玻璃顶栏 / 底部 Dock 单排与 Launchpad 多排 / 面板 / 适配器）+ importmap
+serve.mjs             本地静态服务器
+shots/                验证截图（island-beach / island-dock-expanded / island-office-folded / island-panel / island-idle / sky / glass-water-* / dsh-whale-room-* …）
+src/main.js           引擎、OrbitControls 封装、拾取、名牌开关、面板、场景切换、空闲生活调度、底部 Dock / 工位折叠 / 状态联动（点入口即时打开面板）
+src/icons.js          Apple 风 Dock 图标：48×48 圆角方形渐变「图标砖」+ 白色线性 glyph（内联 SVG，按 capability / scene key 映射）
+src/character.js      程序化 Q 版大肥鱼 + 状态机（idle/walk/wave/stretch/sip）
+src/scenes.js         场景数据（island 晴海无人小岛、sky 天空之城、glass-water 玻璃海）
+src/prefabs.js        prefab 注册表 + 场景构建（ctx.status / scale / fold / shadowSpan / dirTarget）
+src/prefabs/kit.js    共享材质缓存、part()、rnd()
+src/prefabs/room.js   渐变天穹 makeSky、传送门 portal
+src/prefabs/island.js 晴海无人小岛外壳（天空 / 太阳光晕 / 椰树 / 组装子模块）+ 交互物件 hammock（象牙白吊床）、bottle（漂流瓶）
+src/prefabs/island/terrain.js     沙岛地形高度场（大沙滩 + 右侧绿松石泻湖，高度按位置染色）
+src/prefabs/island/ocean.js       远海平面 + 近景低多边形碎面海（逐面顶点色 / 白浪 / 亮面 / 暗面）+ 碎光 + 光带 + 浪花圈
+src/prefabs/island/beach-props.js 贝壳 / 海星 / 鹅卵石 / 礁石 / 多肉 / 沙草 / 小木箱
+src/prefabs/island/critters.js    泻湖水面 + 4 色小鱼（运行中 Agent：上浮巡游 / 气泡 / 涟漪）+ 小虾
+src/prefabs/island/scenery.js     远山剪影 / 云 / 海鸥群 / 帆船 / 鲸鱼喷水（偶发；运行中更勤快）/ 跃鱼
+src/prefabs/island/extras.js      A 字状态告示牌（canvas 动态绘制 DSH 状态）/ 四轮木推车
+src/prefabs/sky.js    云海/浮岛/瀑布/彩虹/热气球/风车/浮空灯/飞鸟/花瓣
+src/prefabs/desk.js   工作台（笔记本滚动代码屏幕 + 桌面小风扇 + 台灯光晕，随运行状态联动）、工具箱（beach 双主题）
+src/prefabs/furniture.js  书架、洞洞板、便签板（进行中便签随任务数亮起）、小推车、鱼缸、休息角、拱门、羽状椰树、遮阳伞（beach 浅木配色）
+src/adapters/index.js 场景适配器注册表（独立页面场景的接入扩展点）
+src/adapters/glass-water.js  玻璃海适配器：iframe 生命周期 + postMessage 桥接 + 返回按钮
+scenes/glass-water/   独立页面场景《玻璃海》源码 + build.mjs + README（产物 index.html 被 iframe 加载）
+test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、工位折叠、状态道具、面板（Playwright + 本机 Chrome）
+test/glass-water.e2e.mjs  玻璃海场景 e2e（Playwright + 本机 Chrome）
+vendor/               Three.js r170 + OrbitControls r170 + postprocessing/shaders addons
+```
+
+## 场景分两层
+
+| 层 | 是什么 | 怎么加 |
+|---|---|---|
+| 程序化 3D 场景 | `SceneDef` 数据 → `prefabs` 建 Three.js 世界（island / sky） | `src/scenes.js` 加 SceneDef；prefab 在 `src/prefabs.js` 注册；入口用 `action: { type: 'switchScene', scene }` 的物件（通常 `prefab: 'portal'`） |
+| 独立页面场景 | 现成的整页应用 / 独立引擎（glass-water），由**适配器**用 iframe 挂进同一套 `switchScene` 流程 | `src/adapters/<id>.js` 写 `createXxxAdapter({ exit })`（`enter` / `leave` / `dispose`）→ `src/adapters/index.js` 登记 → `src/scenes.js` 加一条 `{ adapter: '<key>', theme: { accent } }` |
+
+## 已知简化
+
+- 不是插件代码，没接 DSH 宿主（host.js / overlay 复用留到正式实现）。
+- 面板是演示数据。
+- DSH 运行状态（Agent 列表 / 任务数 / busy）目前是演示数据，宿主真实接入时调 `window.__whale.setStatus({ agents, tasks, busy })` 推送即可（`agents[i]` 为 `{ name, task, state: 'running' | 'idle' }`，`tasks` 为 `{ doing, todo, done }`）。
+- companion（情绪/记忆/调度）尚未接入，原型只有空闲小动作与散步。
+- 阴影 + Bloom + 调色已开启；draw call 约 900（含阴影通道），正式版需合并静态几何。
+- 声音（海浪/风/鸟）未做，预留。
+- 玻璃海是「独立场景适配器」接入：不接 DSH 能力入口 / companion / 面板，和鲸屋引擎也不共享渲染器、相机与输入（跟随游戏自己的那套）；离开场景时 iframe 只是隐藏 + 暂停 + 静音，状态保留到本次会话结束。

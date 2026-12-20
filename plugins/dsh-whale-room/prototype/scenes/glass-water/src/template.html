@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- 移植壳：与上游 src/template.html 保持一致，只在末尾多一行宿主桥接的挂点（__BRIDGE__）。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>玻璃海 — 胖墩船长</title>
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+
+<section id="title">
+  <div class="eyebrow">材质研究 · 第 04 号</div>
+  <h1>玻璃<br><em>之海</em></h1>
+  <p>胖墩船长驾着一艘高科技两栖飞船，掠过玻璃似的海。它能浮在浪上，也能冲向天空，每一座岛都像在等它降落。</p>
+  <button id="start" type="button">启航</button>
+  <div class="tiny">拖动环顾四周 · 滚轮缩放 · 按住 W 加速 · 空格刹车 · 不操作时自动驾驶</div>
+</section>
+
+<div id="hud" class="off">
+  <div id="mood">清晨 · 微风和煦</div>
+  <div id="sky">
+    <div id="skyRow" role="group" aria-label="天气">
+      <button type="button" data-wx="auto" class="on">自动</button>
+      <button type="button" data-wx="clear">晴朗</button>
+      <button type="button" data-wx="fair">微风</button>
+      <button type="button" data-wx="overcast">阴天</button>
+      <button type="button" data-wx="rain">下雨</button>
+      <button type="button" data-wx="storm">雷暴</button>
+      <button type="button" data-wx="fog">海雾</button>
+      <button type="button" data-wx="hurricane">飓风</button>
+      <button type="button" data-wx="tornado">龙卷风</button>
+    </div>
+    <div id="skyCtl">
+      <div class="ctl"><span>天空速度</span><input id="spd" type="range" min="0.25" max="6" step="0.25" value="1" aria-label="天空速度"><span id="spdVal">1×</span></div>
+      <div class="ctl"><span>时间</span><button id="todAuto" type="button" class="on">自动</button><input id="tod" type="range" min="0.24" max="0.96" step="0.004" value="0.40" aria-label="时间"><span id="todVal">清晨</span></div>
+      <div class="ctl"><span>航速</span><input id="spdShip" type="range" min="0" max="6" step="0.25" value="2.25" aria-label="航速"><span id="shipVal">2.25</span><button id="flyBtn" type="button">飞行</button><button id="shipBtn" type="button">换飞船</button></div>
+    </div>
+  </div>
+  <div id="whisper"><span id="whisperName">胖墩船长</span><span id="whisperText"></span></div>
+  <div id="dock">
+    <div id="dockStatus">
+      <span id="driveChip" class="chip auto">自动驾驶</span>
+      <span id="chipFish" class="chip">鲜鱼 0</span>
+      <span id="chipCooked" class="chip">烤鱼 0</span>
+      <span id="chipMood" class="chip">惬意 56</span>
+    </div>
+    <div id="dockBtns">
+      <button id="btnFish" type="button"><b>Q</b><span>钓鱼</span></button>
+      <button id="btnNet" type="button"><b>Z</b><span>撒网</span></button>
+      <button id="btnLand" type="button"><b>E</b><span>登岛</span></button>
+      <button id="btnTea" type="button"><b>X</b><span>喝茶</span></button>
+      <button id="btnGrill" type="button"><b>V</b><span>烤鱼</span></button>
+      <button id="btnHorn" type="button"><b>G</b><span>鸣笛</span></button>
+    </div>
+    <div id="dockHint">按住 W 加速 · 松开回巡航 · 空格刹车/停船 · A/D 转向 · 不操作自动巡航</div>
+  </div>
+  <div id="compass" aria-hidden="true">
+    <svg viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="46" class="ring"/>
+      <circle cx="50" cy="50" r="35" class="ring2"/>
+      <g id="needle">
+        <path d="M50 20 L56.5 51 L50 46.5 L43.5 51 Z" class="north"/>
+        <path d="M50 80 L43.5 49 L50 53.5 L56.5 49 Z" class="south"/>
+      </g>
+      <circle id="orb" cx="50" cy="6" r="3.4" class="orb"/>
+      <text x="50" y="14.5" class="n">北</text>
+    </svg>
+  </div>
+</div>
+
+<div id="loading">正在展开这片海……</div>
+
+<script>/*__THREE__*/</script>
+<script>/*__GAME__*/</script>
+<script>/*__BRIDGE__*/</script>
+</body>
+</html>

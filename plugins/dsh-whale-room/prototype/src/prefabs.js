@@ -1,0 +1,158 @@
+/**
+ * prefab 注册表 + 场景构建。
+ *
+ * 每个 prefab 是 builder(def, kit) → THREE.Group。
+ * 场景 def 只引用 prefab 名字和参数；渲染层不知道具体场景是什么。
+ */
+
+import * as THREE from 'three';
+import { createKit } from './prefabs/kit.js';
+import { portal } from './prefabs/room.js';
+import { islandShell, hammock, bottle } from './prefabs/island.js';
+import { skyShell } from './prefabs/sky.js';
+import { desk, notebook, lamp, toolbox } from './prefabs/desk.js';
+import {
+  cozyBookshelf,
+  pegboard,
+  snackCart,
+  memoBoard,
+  fishTank,
+  cozyNook,
+  archway,
+  umbrella,
+} from './prefabs/furniture.js';
+
+export { createKit };
+
+export const PREFABS = {
+  'island-shell': islandShell,
+  'sky-shell': skyShell,
+  portal,
+  desk,
+  notebook,
+  lamp,
+  toolbox,
+  hammock,
+  bottle,
+  'cozy-bookshelf': cozyBookshelf,
+  pegboard,
+  'snack-cart': snackCart,
+  'memo-board': memoBoard,
+  'fish-tank': fishTank,
+  'cozy-nook': cozyNook,
+  archway,
+  umbrella,
+};
+
+/**
+ * 按场景数据构建整个世界。
+ *
+ * 返回 { def, group, objects, byId, kit, animatables }：
+ *   objects 每一项 { def, group, anchor: Vector3 }
+ *   byId    id → 对象，供拾取和交互使用
+ */
+export function buildScene(def, registries = {}) {
+  const prefabs = { ...PREFABS, ...(registries.prefabs ?? {}) };
+  const kit = createKit();
+  const group = new THREE.Group();
+  group.name = `scene:${def.id}`;
+  // 传给 builder 的运行时上下文（状态具现化用；builder 只读，不持有）
+  const ctx = { status: registries.status ?? {} };
+
+  const theme = def.theme ?? {};
+  if (theme.hemi) {
+    const [sky, ground, intensity = 1] = theme.hemi;
+    group.add(new THREE.HemisphereLight(sky, ground, intensity));
+  }
+  if (theme.dir) {
+    const [color, intensity = 1, pos = [4, 9, 6]] = theme.dir;
+    const light = new THREE.DirectionalLight(color, intensity);
+    light.position.set(pos[0], pos[1], pos[2]);
+    light.castShadow = true;
+    light.shadow.mapSize.set(2048, 2048);
+    const span = theme.shadowSpan ?? 11;
+    light.shadow.camera.near = 0.5;
+    light.shadow.camera.far = theme.shadowFar ?? 45;
+    light.shadow.camera.left = -span;
+    light.shadow.camera.right = span;
+    light.shadow.camera.top = span;
+    light.shadow.camera.bottom = -span;
+    light.shadow.bias = -0.0006;
+    light.shadow.normalBias = 0.03;
+    light.shadow.radius = 3;
+    if (theme.dirTarget) {
+      light.target.position.set(theme.dirTarget[0], theme.dirTarget[1], theme.dirTarget[2]);
+      group.add(light.target);
+    }
+    group.add(light);
+    // 冷色补光（不投影），拉出冷暖对比
+    const fill = new THREE.DirectionalLight(theme.fill ?? 0xbfe2ff, theme.fillIntensity ?? 0.45);
+    fill.position.set(-pos[0], pos[1] * 0.5, -pos[2]);
+    group.add(fill);
+  }
+  for (const [color, intensity, pos] of theme.points ?? []) {
+    const light = new THREE.PointLight(color, intensity, 26, 2);
+    light.position.set(pos[0], pos[1], pos[2]);
+    group.add(light);
+  }
+
+  const objects = [];
+  const byId = new Map();
+  const animatables = [];
+
+  if (def.shell) {
+    const builder = prefabs[def.shell.prefab];
+    if (builder) {
+      const shell = builder(def.shell, kit, ctx);
+      shell.userData.interactive = false;
+      if (typeof shell.userData.animate === 'function') animatables.push(shell.userData.animate);
+      group.add(shell);
+    }
+  }
+
+  for (const obj of def.objects ?? []) {
+    const builder = prefabs[obj.prefab];
+    let node;
+    if (builder) {
+      node = builder(obj, kit, ctx);
+    } else {
+      // 未知 prefab 降级为占位盒子，同时保留警告
+      node = new THREE.Group();
+      const warn = new THREE.Mesh(
+        new THREE.BoxGeometry(0.8, 0.8, 0.8),
+        new THREE.MeshStandardMaterial({ color: 0xff4d6d, wireframe: true }),
+      );
+      warn.position.y = 0.4;
+      node.add(warn);
+      console.warn(`[prefab] 未知 prefab "${obj.prefab}"，已用占位盒代替`);
+    }
+
+    const pos = obj.position ?? [0, 0, 0];
+    node.position.set(pos[0], pos[1], pos[2]);
+    node.rotation.y = obj.rotation ?? 0;
+    if (obj.scale) node.scale.setScalar(obj.scale);
+    node.traverse((child) => {
+      if (child.isMesh) child.userData.interactId = obj.id;
+    });
+    group.add(node);
+
+    const off = obj.labelOffset ?? [0, 2.2, 0];
+    const anchor = new THREE.Vector3(pos[0] + off[0], pos[1] + off[1], pos[2] + off[2]);
+    // fold：工位折叠进度（1 = 展开，0 = 收起），由 main.js 的动画循环驱动
+    const entry = { def: obj, group: node, anchor, fold: 1, baseScale: node.scale.x };
+    objects.push(entry);
+    byId.set(obj.id, entry);
+    if (typeof node.userData.animate === 'function') animatables.push(node.userData.animate);
+  }
+
+  // 阴影：地面/水面接收阴影；非透明、非 basic 的实体投射阴影
+  group.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const m = obj.material;
+    const opaque = m && !m.transparent && !m.isMeshBasicMaterial && !m.isShaderMaterial;
+    obj.castShadow = obj.userData.noCast ? false : opaque;
+    obj.receiveShadow = !obj.userData.noReceive;
+  });
+
+  return { def, group, objects, byId, kit, animatables };
+}
