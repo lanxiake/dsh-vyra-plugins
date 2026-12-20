@@ -593,19 +593,89 @@ h2 {
   font-size: 13px;
 }
 
-/* ── footer ─────────────────────────────────────────── */
+/* ── footer / contact ───────────────────────────────── */
 .footer {
   border-top: 1px solid var(--border);
   background: var(--bg-soft);
 }
 
 .footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 20px 20px;
+}
+
+.contact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+}
+
+.contact-info {
+  min-width: 0;
+}
+
+.contact-title {
+  margin: 0 0 12px;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.contact-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  font-size: 14px;
+}
+
+.contact-key {
+  min-width: 64px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.contact-line a {
+  word-break: break-all;
+}
+
+.contact-hint {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* 二维码必须白底才可扫，深浅主题下统一固定白底 */
+.contact-qr {
+  flex: none;
+  display: block;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  line-height: 0;
+}
+
+.contact-qr img {
+  display: block;
+  width: 112px;
+  height: 112px;
+}
+
+.contact-qr:hover {
+  border-color: var(--brand);
+}
+
+.footer-bottom {
   display: flex;
   justify-content: space-between;
   gap: 16px;
-  max-width: 1120px;
-  margin: 0 auto;
-  padding: 20px;
+  margin-top: 20px;
   color: var(--text-muted);
   font-size: 13px;
 }
@@ -935,7 +1005,15 @@ h2 {
     flex-direction: column;
   }
 
-  .footer-inner {
+  .contact {
+    flex-direction: column-reverse;
+    align-items: center;
+    text-align: center;
+    gap: 16px;
+  }
+
+  .footer-bottom {
     flex-direction: column;
+    align-items: center;
   }
 }
