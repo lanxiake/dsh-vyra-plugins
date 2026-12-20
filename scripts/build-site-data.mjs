@@ -157,7 +157,22 @@ function fromOwn(item) {
   }
 }
 
-function fromFormat1(item, sourceId) {
+/**
+ * 索引源里的 icon 可能是相对路径（如 dshopen 的 "icons/xxx.png"）。
+ * 站点数据被本站页面加载，相对路径会解析到本站域名而非源站，导致 404 破图。
+ * 这里按来源 URL 补全为绝对地址；data URI、已有的绝对 URL、空值原样保留。
+ */
+function resolveIcon(icon, sourceUrl) {
+  if (typeof icon !== 'string' || icon.trim() === '') return null
+  if (/^(data:|https?:\/\/)/i.test(icon)) return icon
+  try {
+    return new URL(icon, sourceUrl).href
+  } catch {
+    return null
+  }
+}
+
+function fromFormat1(item, sourceId, sourceUrl) {
   const name = item.package ?? item.name ?? item.id ?? ''
   const latest = latestVersion(item.versions)
   // 仓库位置各源写法不同：market 用 repo，format 1 用 repository.url，dshtui 只有 homepage
@@ -183,7 +198,7 @@ function fromFormat1(item, sourceId) {
     author: typeof item.author === 'string' ? item.author : item.author?.name ?? null,
     license: item.license ?? null,
     homepage: item.homepage ?? null,
-    icon: item.icon ?? null,
+    icon: resolveIcon(item.icon, sourceUrl),
     category: normalizeCategory(item.category ?? meta.category),
     tags: Array.isArray(item.tags)
       ? item.tags
@@ -279,7 +294,7 @@ async function loadSource(source) {
     return pluginsOf(parsed).map(fromOwn)
   }
   const parsed = JSON.parse(await fetchCached(source.url))
-  return pluginsOf(parsed).map((item) => fromFormat1(item, source.id))
+  return pluginsOf(parsed).map((item) => fromFormat1(item, source.id, source.url))
 }
 
 // ── 主流程 ──────────────────────────────────────────────────────────────────
