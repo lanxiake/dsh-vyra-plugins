@@ -89,6 +89,14 @@
   "badge": {
     "manual": "Manual install"
   },
+  "footer": {
+    "contactTitle": "Contact",
+    "email": "Email",
+    "qq": "QQ group",
+    "qqJoin": "Join group",
+    "qqHint": "Scan the code or follow the link to join — questions and feature ideas welcome.",
+    "qrAlt": "QQ group QR code"
+  },
   "common": {
     "loading": "Loading…",
     "error": "Failed to load the catalog. Run npm run build:site-data to generate site data."

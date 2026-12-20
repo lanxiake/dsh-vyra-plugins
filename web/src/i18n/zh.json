@@ -89,6 +89,14 @@
   "badge": {
     "manual": "手动安装"
   },
+  "footer": {
+    "contactTitle": "联系方式",
+    "email": "邮箱",
+    "qq": "QQ 交流群",
+    "qqJoin": "点击加入",
+    "qqHint": "扫码或点击链接加入交流群，有问题、想提功能都欢迎。",
+    "qrAlt": "QQ 交流群二维码"
+  },
   "common": {
     "loading": "加载中…",
     "error": "数据加载失败。请先运行 npm run build:site-data 生成站点数据。"
