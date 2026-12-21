@@ -1,81 +1,122 @@
-# dsh-whale-room · 鲸屋 v2
+# dsh-whale-room · 鲸屋 v3（真背景 3D 皮肤）
 
-把 DSH 主界面变成一层可以走进去的 3D 空间。插件在主界面上方挂一个满屏浮层，
-用 iframe 加载 `prototype/` 里的鲸屋 3D 原型，原型里有三个场景：
+把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
+DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
+（默认 35%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
+不碰 `layer-1/2/3`，对话框依旧不透明）。交互始终使用 DSH 原生界面与原生服务。
 
-| 场景 | 说明 | 怎么进 |
+## 两种模式
+
+| 模式 | 界面 | 保留的东西 |
 |---|---|---|
-| **午后工坊**（island） | 晴海无人小岛：动态海面、小木船、篝火、海鸥、大肥鱼 | 默认场景 |
-| **云上书房**（sky） | 云海、浮空岛、瀑布、彩虹、热气球、风车 | 岛上的传送门圆环 |
-| **玻璃海 · 胖墩船长**（glass-water） | 独立的整页 3D 游戏：驾驶、飞行、换船、天气、钓鱼、撒网、登岛、喝茶、烤鱼、鸣笛 | 岛右侧的「传送门 · 玻璃海」 |
+| **背景模式**（`skin`） | 只把 3D 当动态壁纸：DSH 原生 UI 透明化 + 右下角一个小浮钮 | 浮钮（切模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位） |
+| **沉浸模式**（`immersive`，默认） | 同一背景 + 底部 Dock + 右上角时钟待办 HUD + 右下角浮钮；原生侧栏自动收起 | Dock 原生菜单排在前、鲸屋自有项排在后；鼠标离开底部自动收起，移到底部自动滑出，可展开成多排（6 列）；WASD 散步、点击非菜单区域角色走过去 |
 
-点浮层顶部中间的「✕ 退出鲸屋」回到 DSH 原生界面；退出后右下角会出现「进入鲸屋」浮标，
-点一下重新进入。配置 `enabled: false` 时完全不渲染。
+沉浸模式下的底部 Dock（12 项，左 8 个调 **真实 DSH 原生功能**，右 4 个是鲸屋自有场景项）：
 
-界面要点（v0.2 原型）：
+| # | 文案 | 调用 |
+|---|---|---|
+| 1 | 对话 | `layout.selectPanel(null)` + 聚焦原生 composer 输入框 |
+| 2 | 新会话 | `uiWorkspace.startSession()`（回退：原生按钮 / `session.new` 快捷键） |
+| 3 | 历史会话 | 展开 DSH 原生侧栏 |
+| 4 | 任务便签 | `layout.selectPanel('schedules')`（自动化任务面板） |
+| 5 | 子 Agent | 切回对话 + 点会话头部的子智能体目录按钮 |
+| 6 | 已装插件 | `pluginNavigation.openList()` |
+| 7 | 插件市场 | `openList()` 后切到「发现」标签页 |
+| 8 | 设置 | `shortcuts.registry.invoke('settings.open', { modal: null })`（回退：原生设置按钮） |
+| 9 | 房间设置 | 打开右下角「房间设置」面板（沉浸/背景模式、三场景、界面不透明度、背景蒙版、暂停动画、收起沙滩工位） |
+| 10 | 休息角 | 角色走向吊床休息一阵（抑制自动散步） |
+| 11 | 天空之城 | 背景切到 `sky` 场景 |
+| 12 | 玻璃海 | 背景切到 `glass-water` 场景（嵌入模式自动启航、隐藏标题/HUD、静音） |
 
-- **界面统一 DSH 原生 + 透明底 35%**：交互与配色统一走 DSH 原生语言（按钮 8px 圆角、10px 卡片、无位移/无弹跳、hover 走 DSH hover 色），不再有「沉浸玻璃」切换；菜单与功能图标仍按底部 Dock 排列（单排 / Launchpad 式多排展开）。顶栏、Dock、右上角浮窗、3D 名牌、弹窗的底色共用同一个透明度变量 `--ui-alpha`，**默认 35% 透明底 + 背景模糊**；弹窗头部滑块可调 10%–100%，记在 `localStorage['whale.uiAlpha']`。主题颜色由宿主 `client.js` 通过 `postMessage` 下发 DSH 主题 token 实时跟随（亮/暗/强调色）。
-- **右上角透明浮窗（HUD）**：时间显示在界面右上角（HH:MM + 秒 + 日期星期 + 今日进度条），今日待办也显示在右上角（`state.status.todos`，点击行切换完成/待办，与 Dock 徽标、3D 道具联动）；浮窗提供「日历 / 管理」入口分别打开日历弹窗、待办弹窗，点时间打开时钟弹窗（大时钟 + 世界时钟）。不再在 3D 沙滩上摆时钟 / 日历 / 待办立牌。
-- **DSH 原生风视图**：对话是 DSH 风大窗（左侧会话栏 + 消息流 + composer + 文件卡片）；点文件卡片打开带文件侧栏、行号与轻量高亮的文档预览。3D 游戏退为整页背景。
-- **WASD 移动人物**：按住 W/A/S/D 控制大肥鱼按相机相对方向行走（W 远离相机、D 向屏幕右侧；斜向速度归一化），行走时切 `Chibi_Walk` 并转向；松开回 `Chibi_Idle`；手动移动会抢占点击地面的寻路；在输入框打字 / 打开弹窗 / 适配器场景里不触发。
-- **角色模型单一来源**：`prototype/shared/character/manifest.js` 统一声明 `modelPath` / 动作 / 表情 / 弹簧骨配置；主原型角色与玻璃海船长都从这里取模型与资源，换模型只需改 manifest 一处。
+右上角 HUD：时钟（HH:MM + 秒 + 日期星期 + 今日进度条）+ 今日待办（点击切换状态，联动 Dock 徽标与背景 3D 道具）。
+所有偏好（模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位 / Dock 展开 / 待办）双层持久化：
+`localStorage['whale.room.prefs.v3']` + Host `$DSH_HOME/dsh-whale-room-prefs.json`（自定义协议下 localStorage 不可靠时仍可恢复）。
+
+三个场景：
+
+| 场景 | 说明 |
+|---|---|
+| **晴海无人小岛**（island） | 默认。晴海小岛 + 沙滩工位 + 吊床 + 传送门，角色为真实 GLB 模型（11 段动画） |
+| **云上书房**（sky） | 云海、浮空岛、飞艇、飞鸟 |
+| **玻璃海 · 胖墩船长**（glass-water） | 整页 3D 游戏作为背景：嵌入模式下自动启航并静音 |
+
+## 架构
+
+```
+DSH 桌面客户端
+ ├─ Host 插件（index.js，Cordis）
+ │   ├─ webserver/index-inject → style（runtime/whale-room.css）+ body script（boot.js 引导）
+ │   ├─ 静态路由：prefix /plugins/dsh-whale-room/prototype（3D 原型 + GLB，白名单/防穿越/准入闸门）
+ │   │            prefix /plugins/dsh-whale-room/runtime  （宿主层 ES Modules）
+ │   └─ 精确路由：/config（enabled）、/prefs（GET/POST 合并/DELETE，落盘 $DSH_HOME）
+ ├─ Bundle Client（client.js，由 src/client/index.js 生成）
+ │   └─ 只做一件事：window.__DSH_WHALE_ROOM_BRIDGE__（v1）— 把 DSH 懒加载服务包成原生动作
+ └─ 页面运行时（runtime/，宿主注入）
+     ├─ entries/main.js   编排：store → bridge → UI → backdrop → interactions
+     ├─ constants.js      模式/场景/Dock 契约/默认待办与偏好
+     ├─ state.js          偏好归一化 + store（双层持久化、debounce 写回 Host）
+     ├─ bridge.js         等待并调用原生功能桥（事件 + 轮询，8s 超时）
+     ├─ backdrop.js       #whale-backdrop 背景层（iframe ?embed=1&mode=&scene=）+ #whale-veil；消息队列与同步
+     ├─ dock.js           Apple 风 Dock：底部热区呼出 / 离开收起 / 多排展开 / 徽标
+     ├─ hud.js            右上角时钟 + 今日待办
+     ├─ knob.js           右下角小浮钮 + 房间设置面板
+     ├─ interactions.js   沉浸模式键鼠转发（WASD / 点击；输入框、原生侧栏、浮窗、模态一律不抢）
+     └─ ui.js             极简 DOM helper / 图标加载（动态 import 原型 icons.js，单一图标来源）
+prototype/               纯浏览器 3D 原型（可独立开发预览；?embed=1 时隐藏自身 UI 并接入 embed.js 消息桥）
+```
+
+关键约定：
+
+- **背景 iframe 永不接收指针事件**（`pointer-events:none`）；沉浸模式的键盘 / 点击由宿主层 `interactions.js`
+  监听后 `postMessage` 转发给原型（`click / key / keys-clear / prop / rest / office / status / pause / scene / mode / reset-camera`），
+  原型回报 `ready / scene`。这样 DSH 原生交互永远不会被背景抢走。
+- 原型独立打开（不带 `?embed=1`）时保留旧的开发用 UI，既有 `island.e2e` / `glass-water.e2e` 不受影响。
+- z-index 规划：背景 `-1`；宿主浮窗 870–901；DSH 原生弹窗（100 / 1000 / 1100）始终在最上层，
+  原生模态打开时 `interactions.js` 和 Dock 都不会抢焦点。
+- 注入方式与 `dsh-video-skin` 一致（`webserver/index-inject`），桌面壳只在启动时收集一次注入表：
+  **改完插件后必须完全重启 DSH 客户端**才会生效。
 
 ## 安装（本地 link）
 
-插件以 `link:` 方式装进 DSH profile（例如 `~/.dsh/profiles/desktop`）：
-
-1. `package.json` 的 `dependencies` 加一条：
-
-   ```json
-   "dsh-whale-room": "link:E:/my-project/dsh-vyra-plugins/plugins/dsh-whale-room"
-   ```
-
-2. `package.json` 的 `dsh.profile.bundles` 加上 `"dsh-whale-room"`（= 启用）
+1. profile（例如 `~/.dsh/profiles/desktop`）的 `package.json` `dependencies` 加：
+   `"dsh-whale-room": "link:E:/my-project/dsh-vyra-plugins/plugins/dsh-whale-room"`
+2. `dsh.profile.bundles` 加上 `"dsh-whale-room"`（= 启用）
 3. 在 profile 目录执行 `pnpm install`
-4. 重启 DSH 客户端
-
-## 工作方式
-
-```
-DSH Web 界面
- └─ shell.overlay 插槽（client.js）
-     ├─ 满屏 iframe → /plugins/dsh-whale-room/prototype/index.html   ← 鲸屋 3D 原型
-     │                 └─ 原型内部：island / sky / glass-water（玻璃海再套一层 iframe）
-     └─ 「✕ 退出鲸屋」/「进入鲸屋」浮标
-```
-
-| 半片 | 文件 | 职责 |
-|---|---|---|
-| Host | `index.js` | 用 webServer 挂两条路由：prefix `/plugins/dsh-whale-room/prototype`（**不带尾斜杠**，DSH 的 prefix 匹配是 `pathname === prefix \|\| pathname.startsWith(prefix + '/')`；静态服务 `prototype/`，含扩展名白名单、目录穿越防护、准入闸门）和 exact `/plugins/dsh-whale-room/config`（只读配置） |
-| Client | `client.js`（由 `src/client/index.js` 生成） | 注册 `shell.overlay` 条目：加载配置 → 渲染满屏 iframe + 退出按钮 / 重新进入浮标；读取宿主 DSH 主题 token（`THEME_TOKEN_MAP` + `body[data-ds-dark-theme]`）并在 iframe ready / 主题变化时经 `postMessage({source:'whale-host',type:'theme'})` 下发；卸载时移除注入的样式与监听 |
-| 场景本体 | `prototype/` | 不依赖 DSH 的纯浏览器 3D 原型，可单独用 `node prototype/serve.mjs` 跑 |
+4. 完全重启 DSH 客户端
 
 ## 目录
 
 ```
-package.json          DSH 插件清单（dsh.bundle / dsh.client / files 白名单）
-cordis.patch.yml      插件行：id whale-room, name dsh-whale-room, config.enabled
-index.js              Host half：prototype 静态路由 + /config
-client.js             Bundle Client（生成物，勿手改）
-src/client/index.js   Client 源码：shell.overlay 浮层
-scripts/build-client.mjs  生成 / 校验 client.js
-prototype/            鲸屋 3D 原型（island / sky / glass-water 三场景，详见 prototype/README.md）
-docs/                 需求与设计记录
-glass-water/          12-19 的旧版模块化玻璃海源码，保留不动（不参与运行）
+index.js                 Host half：注入行 / 静态路由（prototype + runtime）/ config + prefs
+client.js                Bundle Client（生成物，勿手改）
+src/client/index.js      Client 源码：window.__DSH_WHALE_ROOM_BRIDGE__ 原生功能桥
+scripts/build-client.mjs 生成 / 校验 client.js
+runtime/                 宿主层运行时（CSS + boot + 模块化 ES Modules，见上）
+prototype/               鲸屋 3D 原型（island / sky / glass-water，详见 prototype/README.md）
+docs/                    需求与设计记录
+test/
+  plugin.test.mjs        Host 路由 / 注入行 / prefs 校验 + Client 桥（假 DOM 单元测试）
+  mock-dsh.e2e.mjs       模拟 DSH 页面集成 e2e（0~12 节：真背景、双模式、Dock 原生动作、HUD、浮钮、转发、持久化、玻璃海嵌入）
+  dsh-desktop.e2e.mjs    真实 DSH 桌面客户端真机 e2e（经 CDP 9222）
+glass-water/             12-19 的旧版模块化玻璃海源码，保留不动（不参与运行）
 ```
 
-## 开发
+## 开发与测试
 
 ```bash
 node scripts/build-client.mjs                  # 改过 src/client/index.js 后重新生成 client.js
 node scripts/build-client.mjs --check          # 校验 client.js 与源码同步
-node --test test/plugin.test.mjs               # 纯逻辑自检（Host 路由 / Client 浮层状态机）
+node --test test/plugin.test.mjs               # 纯逻辑自检（12 项）
+node test/mock-dsh.e2e.mjs                     # 模拟 DSH 集成 e2e（55 项；无 GPU 环境加 --swiftshader）
+node test/mock-dsh.e2e.mjs --swiftshader
 node prototype/serve.mjs                       # 独立预览原型 http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs    # 改过玻璃海源码后重建场景页
-node prototype/test/glass-water.e2e.mjs        # 玻璃海场景 e2e（Playwright + 本机 Chrome）
+node prototype/test/island.e2e.mjs             # 原型（独立模式）晴海小岛 e2e（58 项）
+node prototype/test/glass-water.e2e.mjs        # 原型（独立模式）玻璃海 e2e（18 项）
 ```
 
-真机 e2e（在已安装并启用的 DSH 桌面客户端里跑，覆盖启动→island→玻璃海→启航→退出→重进）：
+真机 e2e（在已安装并启用的 DSH 桌面客户端里跑，覆盖背景层 / 原生桥 / 双模式 / Dock / HUD / 浮钮）：
 
 ```bash
 # 让 DSH 带远程调试端口启动（平时不要带）
@@ -85,15 +126,16 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
   node test/dsh-desktop.e2e.mjs
 ```
 
-截图输出到 `prototype/shots/dsh-whale-room-*.png`。
+截图输出到 `prototype/shots/`：`mock-dsh-immersive-dock.png`、`mock-dsh-knob-panel.png`、`mock-dsh-skin.png`、
+`mock-dsh-immersive.png`（模拟 DSH）；`dsh-whale-room-immersive.png`、`dsh-whale-room-skin.png`（真机）。
 
 ## 已知简化
 
-- **角色模型署名与许可**：`prototype/assets/character/whale_chibi_anim.glb`（10.8MB，Chibi 骨骼角色，由本仓库自有 Blender 管线从 Q 版大肥鱼建模工程导出）沿用 **CC BY-NC-SA 4.0** 约定（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；HOST 静态白名单已允许 `.glb`。
-- 退出鲸屋会卸载 iframe，再进入时原型从头开始（场景内切换传送门时状态仍然保留）。
-- 原型的面板仍是演示数据；尚未接 companion（情绪 / 记忆 / 调度）。
-- 玻璃海是独立场景适配器：不接 DSH 能力入口，也不和鲸屋引擎共享渲染器、相机与输入。
-- Esc：焦点在 DSH 父文档上时退出鲸屋；焦点在 iframe 里时 Esc 归原型自己（切跟随 / 自由视角、关面板）。
+- **角色模型署名与许可**：`prototype/assets/character/whale_chibi_anim.glb`（10.8MB，Chibi 骨骼角色，由本仓库自有 Blender 管线从 Q 版大肥鱼建模工程导出）沿用 **CC BY-NC-SA 4.0** 约定（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；Host 静态白名单已允许 `.glb`。
+- 右上角 HUD 的「今日待办」是本插件自己的清单，暂不联动 DSH 的会话 / 自动化任务数据；点 Dock「任务便签」打开的才是 DSH 原生自动化任务面板。
+- Dock 的「子 Agent」依靠会话头部的子智能体目录按钮（`aria-haspopup="dialog"` 的计数按钮）；如果某版本 DSH 改了这个 DOM，会回退提示 toast，不影响其余功能。
+- 玻璃海在嵌入模式下自动启航并静音：只作动态壁纸，不接受前景交互。
+- 宿主层运行时依赖 DSH 客户端懒加载服务名（`layout / uiWorkspace / pluginNavigation / shortcuts`）；服务缺失时桥接动作返回 `{ ok:false, reason }`，浮窗只 toast 提示不崩。
 
 ## 交流群
 

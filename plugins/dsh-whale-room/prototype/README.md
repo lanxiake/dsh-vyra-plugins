@@ -83,13 +83,25 @@ src/prefabs/sky.js    云海/浮岛/瀑布/彩虹/热气球/风车/浮空灯/飞
 src/prefabs/desk.js   工作台（笔记本滚动代码屏幕 + 桌面小风扇 + 台灯光晕，随运行状态联动）、工具箱（beach 双主题）
 src/prefabs/furniture.js  书架、洞洞板、便签板（进行中便签随任务数亮起）、小推车、鱼缸、休息角、拱门、羽状椰树、遮阳伞（beach 浅木配色）
 src/adapters/index.js 场景适配器注册表（独立页面场景的接入扩展点）
-src/adapters/glass-water.js  玻璃海适配器：iframe 生命周期 + postMessage 桥接 + 返回按钮
+src/adapters/glass-water.js  玻璃海适配器：iframe 生命周期 + postMessage 桥接 + 返回按钮（背景嵌入模式自动启航 / 静音 / 隐藏标题与 HUD）
+src/embed.js         嵌入桥：?embed=1 时隐藏原型自身 UI，与宿主 postMessage 双向同步（场景 / 状态 / 暂停 / 点击 / WASD / 道具 / 休息）
 scenes/glass-water/   独立页面场景《玻璃海》源码 + build.mjs + README（产物 index.html 被 iframe 加载）
 test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、真实 GLB 角色就位与点角色挥手、右上角 HUD 浮窗（时间/待办）、工位折叠、居中弹窗与 35% 透明底、DSH 原生视图/主题跟随、WASD 移动、状态道具（58 checks）
 test/glass-water.e2e.mjs  玻璃海场景 e2e（Playwright + 本机 Chrome）
 vendor/               Three.js r170 + OrbitControls / EffectComposer / GLTFLoader / BufferGeometryUtils（r170 addons）
 assets/character/     真实角色模型 whale_chibi_anim.glb（10.8MB）+ NOTICE.md 署名/来源/许可说明 + CC BY-NC-SA 4.0 许可全文
 ```
+
+## 嵌入模式（作为 DSH 背景 iframe，`?embed=1`）
+
+v0.3 起原型被插件运行时作为真背景加载：`index.html?embed=1&mode=immersive|skin&scene=island|sky|glass-water`。
+
+- `src/embed.js` 管理嵌入桥：给 `<html>`/`<body>` 打 `data-embed="<mode>"`，隐藏原型自己的顶栏 / 名牌 / HUD / Dock / 弹窗 / toast / 适配器返回按钮（`index.html` 里的 `html[data-embed]` 规则），不渲染名牌与原型 Dock；
+- 宿主 → 原型 `postMessage({ source: 'whale-host', type, ... })`：`mode` / `scene` / `status` / `pause` / `office` / `click{x,y}` / `key{code,down}` / `keys-clear` / `prop{id}` / `rest` / `reset-camera`；
+- 原型 → 宿主 `{ source: 'whale-frame', type: 'ready' | 'scene', scene }`；
+- 嵌入模式下画面不直接接收指针事件：点击由宿主转发坐标（点角色挥手、点道具走过去挥手、点沙滩走过去），WASD 由宿主转发按键；
+- 玻璃海适配器收到 `background: true` 时隐藏标题 / HUD、调用 `__gw.start()` 自动启航并静音；`window.__whale.embedState()` / `embedActive` 供测试读取。
+- 独立打开（不带 `?embed=1`）行为完全不变，既有的 `island.e2e` / `glass-water.e2e` 测的就是独立模式。
 
 ## 场景分两层
 

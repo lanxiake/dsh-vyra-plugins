@@ -500,6 +500,18 @@
     box-shadow: 0 10px 26px rgba(0, 0, 0, .16); transition: opacity .18s, transform .18s;
   }
   #toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  /* ---------- 嵌入模式（作为 DSH 背景 iframe，?embed=1）：原型自己的 UI 全部隐藏，只留 3D 画面 ---------- */
+  html[data-embed] .topbar,
+  html[data-embed] #labels,
+  html[data-embed] .hud,
+  html[data-embed] .dock,
+  html[data-embed] #panel-mask,
+  html[data-embed] #panel,
+  html[data-embed] #toast,
+  html[data-embed] .adapter-exit,
+  html[data-embed] .fade { display: none !important; }
+  html[data-embed] #scene { cursor: default; }
 </style>
 <script type="importmap">
 { "imports": { "three": "./vendor/three.module.js" } }

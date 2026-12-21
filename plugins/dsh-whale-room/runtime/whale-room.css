@@ -1,0 +1,765 @@
+/*
+ * dsh-whale-room — 宿主层注入样式（v3：真背景双模式）
+ *
+ * 由 Host 通过 `webserver/index-inject` 以 style 行注入到 DSH 页面。
+ * 参考 dsh-video-skin 的边界：只覆盖「画布」与「左侧栏」两个 token 的透明度，
+ * 不碰 `--dsw-alias-bg-layer-1/2/3`——对话框 / 设置页 / 菜单保持原生不透明，避免透字。
+ *
+ * 分层：
+ *   ① html[data-whale-room]           页面透明化 + token 覆盖 + 背景层 / 蒙版
+ *   ② #whale-room-ui                  宿主层浮窗容器（pointer-events:none，子元素各自 auto）
+ *      · #whale-dock                   沉浸模式底部 Dock（Apple 风、自动收起、可展开多排）
+ *      · #whale-hud                    沉浸模式右上角时钟 + 今日待办
+ *      · #whale-knob / #whale-panel    右下角小浮钮 + 房间设置面板（背景/场景/透明度/蒙版/暂停）
+ *      · #whale-toast                  轻量提示
+ */
+
+html[data-whale-room="on"],
+html[data-whale-room="on"] body {
+  background-color: transparent !important;
+}
+
+/* 浅色：画布 / 侧栏用中性白调半透明；透明度由运行时写入 --whale-surface-alpha / --whale-sidebar-alpha */
+html[data-whale-room="on"] body {
+  --dsw-alias-bg-base: rgba(255, 255, 255, var(--whale-surface-alpha, 0.35)) !important;
+  --dsw-specific-sidebar-fill: rgba(249, 250, 251, var(--whale-sidebar-alpha, 0.5)) !important;
+}
+
+/* 深色：与 dsh-video-skin 相同的 21,21,23 / 27,27,28 基色 */
+html[data-whale-room="on"] body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: rgba(21, 21, 23, var(--whale-surface-alpha, 0.35)) !important;
+  --dsw-specific-sidebar-fill: rgba(27, 27, 28, var(--whale-sidebar-alpha, 0.5)) !important;
+}
+
+/* ---------- ① 背景层 ---------- */
+
+#whale-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(180deg, #cfeaf8 0%, #eaf5f4 55%, #f7edd9 100%);
+  contain: strict;
+}
+
+#whale-backdrop-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  pointer-events: none;
+  background: transparent;
+}
+
+#whale-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: #0b1220;
+  opacity: var(--whale-veil-alpha, 0.06);
+  transition: opacity 0.18s ease;
+}
+
+/* 页面还没挂载运行时（刚注入、DOM 未就绪）时先藏住我们的浮窗容器 */
+#whale-room-ui {
+  position: fixed;
+  inset: 0;
+  z-index: auto;
+  pointer-events: none;
+  font-family: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--dsw-alias-label-primary, #1d1d1f);
+  -webkit-font-smoothing: antialiased;
+
+  --whale-glass-bg: rgba(255, 255, 255, 0.58);
+  --whale-glass-bg-strong: rgba(255, 255, 255, 0.74);
+  --whale-glass-border: rgba(255, 255, 255, 0.62);
+  --whale-glass-hairline: rgba(15, 23, 42, 0.1);
+  --whale-glass-shadow: 0 16px 44px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --whale-text: var(--dsw-alias-label-primary, #1d1d1f);
+  --whale-text-2: var(--dsw-alias-label-secondary, #545a63);
+  --whale-text-3: var(--dsw-alias-label-tertiary, #7a828d);
+  --whale-accent: var(--dsw-alias-brand-primary-new-colorprimary-new-color, #0a84ff);
+  --whale-hover: var(--dsw-alias-interactive-bg-hover, rgba(15, 23, 42, 0.08));
+  --whale-track: rgba(15, 23, 42, 0.14);
+  --whale-on-accent: var(--dsw-alias-label-on-color, #ffffff);
+  --whale-success: var(--dsw-alias-state-success-primary, #34c759);
+  --whale-warn: var(--dsw-alias-state-warn-primary, #ff9f0a);
+  --whale-danger: var(--dsw-alias-state-error-primary, #ff3b30);
+  --whale-item-ink-shadow: 0 1px 2px rgba(255, 255, 255, 0.5);
+}
+
+body[data-ds-dark-theme] #whale-room-ui {
+  --whale-glass-bg: rgba(30, 30, 34, 0.58);
+  --whale-glass-bg-strong: rgba(34, 34, 38, 0.8);
+  --whale-glass-border: rgba(255, 255, 255, 0.14);
+  --whale-glass-hairline: rgba(255, 255, 255, 0.1);
+  --whale-glass-shadow: 0 16px 44px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --whale-track: rgba(255, 255, 255, 0.2);
+  --whale-item-ink-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+#whale-room-ui *,
+#whale-room-ui *::before,
+#whale-room-ui *::after {
+  box-sizing: border-box;
+}
+
+/* 背景模式（skin）只留右下角小浮钮；沉浸模式（immersive）按需显示 Dock / HUD */
+html[data-whale-room-mode="skin"] #whale-dock,
+html[data-whale-room-mode="skin"] #whale-hud,
+html[data-whale-room-mode="skin"] #whale-toast {
+  display: none !important;
+}
+
+/* ---------- 通用玻璃面板 ---------- */
+
+.whale-glass {
+  background: var(--whale-glass-bg);
+  border: 1px solid var(--whale-glass-border);
+  box-shadow: var(--whale-glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  -webkit-backdrop-filter: blur(26px) saturate(1.65);
+  backdrop-filter: blur(26px) saturate(1.65);
+}
+
+body[data-ds-dark-theme] .whale-glass {
+  box-shadow: var(--whale-glass-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- ② 沉浸模式：底部 Dock ---------- */
+
+#whale-dock {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  z-index: 880;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(calc(100% + 28px));
+  opacity: 0;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+#whale-dock[data-show="true"] {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+}
+
+.whale-dock-panel {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px 7px;
+  border-radius: 24px;
+}
+
+#whale-dock[data-show="true"] .whale-dock-panel {
+  pointer-events: auto;
+}
+
+.whale-dock-items {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.whale-dock[data-expanded="true"] .whale-dock-items {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+  gap: 6px 2px;
+}
+
+.whale-dock-sep {
+  width: 1px;
+  height: 34px;
+  margin: 8px 5px 12px;
+  align-self: center;
+  background: var(--whale-glass-hairline);
+}
+
+.whale-dock[data-expanded="true"] .whale-dock-sep {
+  grid-column: 1 / -1;
+  width: auto;
+  height: 1px;
+  margin: 2px 6px;
+}
+
+.whale-dock-item {
+  position: relative;
+  width: 56px;
+  padding: 5px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--whale-text);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whale-dock-item:hover,
+.whale-dock-item:focus-visible {
+  background: var(--whale-hover);
+  transform: translateY(-3px);
+  outline: none;
+}
+
+.whale-dock-item:active {
+  transform: translateY(-1px) scale(0.96);
+}
+
+.whale-dock-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: block;
+  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.22), 0 1px 2px rgba(15, 23, 42, 0.14);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease;
+}
+
+.whale-dock-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.whale-dock-item:hover .whale-dock-ico {
+  transform: scale(1.08);
+  box-shadow: 0 9px 18px rgba(15, 23, 42, 0.28), 0 2px 4px rgba(15, 23, 42, 0.16);
+}
+
+.whale-dock-name {
+  font-size: 10.5px;
+  font-weight: 560;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  text-shadow: var(--whale-item-ink-shadow);
+}
+
+.whale-dock-badge {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--whale-danger);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(255, 59, 48, 0.4);
+}
+
+.whale-dock-badge[hidden] {
+  display: none;
+}
+
+.whale-dock-tools {
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+  margin-left: 2px;
+  border-left: 1px solid var(--whale-glass-hairline);
+}
+
+.whale-dock-toggle {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--whale-text-2);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.whale-dock-toggle:hover {
+  background: var(--whale-hover);
+  color: var(--whale-text);
+}
+
+.whale-dock-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.22s ease;
+}
+
+.whale-dock[data-expanded="true"] .whale-dock-toggle svg {
+  transform: rotate(180deg);
+}
+
+/* ---------- ② 沉浸模式：右上角 HUD（时钟 + 今日待办） ---------- */
+
+#whale-hud {
+  position: fixed;
+  top: 62px;
+  right: 12px;
+  z-index: 870;
+  width: 212px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.whale-hud-card {
+  border-radius: 16px;
+  padding: 10px 12px 11px;
+  pointer-events: auto;
+}
+
+.whale-hud-clock-main {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+}
+
+.whale-hud-time {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--whale-item-ink-shadow);
+}
+
+.whale-hud-sec {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--whale-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.whale-hud-date {
+  margin-top: 5px;
+  font-size: 11px;
+  font-weight: 540;
+  color: var(--whale-text-2);
+  letter-spacing: 0.02em;
+}
+
+.whale-hud-progress {
+  margin-top: 8px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--whale-track);
+  overflow: hidden;
+}
+
+.whale-hud-progress > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: var(--whale-accent);
+  transition: width 0.5s linear;
+}
+
+.whale-hud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.whale-hud-head b {
+  font-size: 12px;
+  font-weight: 620;
+  letter-spacing: 0.01em;
+}
+
+.whale-hud-counts {
+  font-size: 10px;
+  font-weight: 540;
+  color: var(--whale-text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.whale-hud-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 148px;
+  overflow: auto;
+  margin: 0 -4px;
+  padding: 0 4px;
+  scrollbar-width: thin;
+}
+
+.whale-hud-empty {
+  margin: 2px 0 1px;
+  font-size: 11px;
+  color: var(--whale-text-3);
+}
+
+.whale-hud-todo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--whale-text);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.whale-hud-todo:hover {
+  background: var(--whale-hover);
+}
+
+.whale-hud-check {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid var(--whale-text-3);
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  line-height: 1;
+  color: #fff;
+}
+
+.whale-hud-todo[data-state="done"] .whale-hud-check {
+  border-color: var(--whale-success);
+  background: var(--whale-success);
+}
+
+.whale-hud-todo[data-state="doing"] .whale-hud-check {
+  border-color: var(--whale-accent);
+  box-shadow: inset 0 0 0 3px transparent;
+  background: radial-gradient(circle, var(--whale-accent) 0 3.5px, transparent 4px);
+}
+
+.whale-hud-todo-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whale-hud-todo[data-state="done"] .whale-hud-todo-text {
+  color: var(--whale-text-3);
+  text-decoration: line-through;
+}
+
+.whale-hud-tag {
+  flex: none;
+  font-size: 9px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--whale-glass-hairline);
+  color: var(--whale-text-3);
+}
+
+.whale-hud-todo[data-state="doing"] .whale-hud-tag {
+  color: var(--whale-accent);
+  border-color: color-mix(in srgb, var(--whale-accent) 45%, transparent);
+}
+
+.whale-hud-todo[data-state="done"] .whale-hud-tag {
+  color: var(--whale-success);
+  border-color: color-mix(in srgb, var(--whale-success) 45%, transparent);
+}
+
+/* ---------- ② 右下角小浮钮 + 房间设置面板 ---------- */
+
+#whale-knob {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 900;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--whale-glass-border);
+  display: grid;
+  place-items: center;
+  color: var(--whale-text);
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease;
+}
+
+#whale-knob:hover {
+  transform: translateY(-2px) scale(1.04);
+}
+
+#whale-knob:active {
+  transform: scale(0.95);
+}
+
+#whale-knob[aria-expanded="true"] {
+  background: var(--whale-glass-bg-strong);
+  color: var(--whale-accent);
+}
+
+#whale-knob svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+}
+
+#whale-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 66px;
+  z-index: 901;
+  width: 262px;
+  border-radius: 18px;
+  padding: 13px 14px 14px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+  transform-origin: right bottom;
+  animation: whale-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#whale-panel[hidden] {
+  display: none;
+}
+
+@keyframes whale-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.whale-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.whale-panel-head b {
+  font-size: 13px;
+  font-weight: 640;
+  letter-spacing: 0.01em;
+}
+
+.whale-panel-close {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--whale-text-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.whale-panel-close:hover {
+  background: var(--whale-hover);
+  color: var(--whale-text);
+}
+
+.whale-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.whale-row-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 560;
+  color: var(--whale-text-2);
+}
+
+.whale-row-label output {
+  font-variant-numeric: tabular-nums;
+  color: var(--whale-text);
+  font-weight: 600;
+}
+
+.whale-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--whale-track);
+}
+
+.whale-seg button {
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--whale-text-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 560;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.whale-seg button[aria-pressed="true"] {
+  background: var(--whale-glass-bg-strong);
+  color: var(--whale-text);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
+}
+
+.whale-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.whale-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--whale-track);
+}
+
+.whale-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+  border: 0.5px solid rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+}
+
+.whale-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 11.5px;
+  font-weight: 540;
+}
+
+.whale-switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--whale-track);
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+
+.whale-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.3);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whale-switch[aria-checked="true"] {
+  background: var(--whale-accent);
+}
+
+.whale-switch[aria-checked="true"]::after {
+  transform: translateX(14px);
+}
+
+.whale-panel-foot {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--whale-glass-hairline);
+  font-size: 10px;
+  line-height: 1.45;
+  color: var(--whale-text-3);
+}
+
+/* ---------- 轻量提示 ---------- */
+
+#whale-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 112px;
+  z-index: 889;
+  max-width: 70vw;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(30, 30, 34, 0.78);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 540;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+#whale-toast[data-show="true"] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #whale-dock,
+  .whale-dock-item,
+  .whale-dock-ico,
+  #whale-knob,
+  #whale-panel,
+  #whale-toast {
+    transition: none !important;
+    animation: none !important;
+  }
+}

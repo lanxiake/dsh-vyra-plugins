@@ -1,10 +1,10 @@
-# dsh-whale-room: 鲸屋 — 沉浸式 3D 场景（午后工坊 / 云上书房 / 玻璃海）。
+# dsh-whale-room: 鲸屋 — 真背景 3D 皮肤（晴海小岛 / 云上书房 / 玻璃海）。
 #
-# 启用后在 DSH 主界面之上挂一层满屏浮层，用 iframe 加载鲸屋 3D 原型：
-#   · 原型里三个场景：午后工坊（island）/ 云上书房（sky）/ 玻璃海（glass-water）
-#   · 午后工坊右侧的「传送门」进入《玻璃海 · 胖墩船长》
-# 点「退出鲸屋」回到原生界面；同一会话右下角「进入鲸屋」可再进。
-# 关掉（enabled: false）就完全回到原生界面，不留任何残留。
+# v3 起工作方式与 dsh-video-skin 一致：不再盖一层满屏浮层，而是
+#   · 把 3D 原型作为真正的页面背景（#whale-backdrop，z-index:-1，pointer-events:none）；
+#   · DSH 原生菜单 / 历史会话 / 对话面板 / 设置弹窗 / 文件预览全部保持原样，只把画布与侧栏 token 透明化（默认 35%）；
+#   · 两种模式：背景模式（skin，只留右下角浮钮）/ 沉浸模式（immersive，底部 Dock + 右上角时钟待办 HUD + 右下角浮钮）。
+# 关掉（enabled: false）就不注入、不渲染，完全回到原生界面，不留任何残留。
 - insert:
     - id: whale-room
       name: dsh-whale-room

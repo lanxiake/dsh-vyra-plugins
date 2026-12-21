@@ -1,13 +1,15 @@
 /**
  * dsh-whale-room 纯逻辑自检（不启动 DSH、不开浏览器）：
- *   · Host half：静态路由 / 配置路由 / 目录穿越与闸门
- *   · Client bundle：__ModuleLoader__ 注册、shell.overlay 条目、退出/重进/禁用
+ *   · Host half：静态路由（prototype / runtime）/ 配置路由 / 注入行 / 偏好落盘 / 目录穿越与闸门
+ *   · Client bundle：v3 原生功能桥（window.__DSH_WHALE_ROOM_BRIDGE__）各动作与回退
  *
  * 运行：node --test test/plugin.test.mjs
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
@@ -29,12 +31,17 @@ function mockRes() {
   }
 }
 
-async function get(urlStr, { method = 'GET', connection = ADMITTED } = {}) {
+async function get(urlStr, { method = 'GET', connection = ADMITTED, handler = t.handlePrototype, base = '/plugins/dsh-whale-room/prototype' } = {}) {
   const res = mockRes()
   const url = new URL(urlStr, 'http://dsh.local')
-  await t.handlePrototype({ method, url: url.pathname + url.search, headers: {} }, res, url, connection)
+  await handler({ method, url: url.pathname + url.search, headers: {} }, res, url, connection)
   return res
 }
+
+const getRuntime = (urlStr, opts = {}) =>
+  get(urlStr, { ...opts, handler: t.handleRuntime, base: '/plugins/dsh-whale-room/runtime' })
+
+/* ============================================================ Host：静态资源 */
 
 test('host: serves prototype page, modules and the glass-water scene', async () => {
   let res = await get('/plugins/dsh-whale-room/prototype/')
@@ -44,6 +51,10 @@ test('host: serves prototype page, modules and the glass-water scene', async () 
   assert.match(String(res.body), /\.\/src\/main\.js/)
 
   res = await get('/plugins/dsh-whale-room/prototype/src/main.js')
+  assert.equal(res.status, 200)
+  assert.match(res.headers['content-type'], /text\/javascript/)
+
+  res = await get('/plugins/dsh-whale-room/prototype/src/embed.js')
   assert.equal(res.status, 200)
   assert.match(res.headers['content-type'], /text\/javascript/)
 
@@ -67,6 +78,33 @@ test('host: serves prototype page, modules and the glass-water scene', async () 
   assert.match(res.headers['content-type'], /text\/javascript/)
 })
 
+test('host: serves runtime modules (boot / css / entries / dock / hud / knob)', async () => {
+  for (const rel of [
+    'whale-room.css',
+    'boot.js',
+    'constants.js',
+    'state.js',
+    'bridge.js',
+    'backdrop.js',
+    'ui.js',
+    'dock.js',
+    'hud.js',
+    'knob.js',
+    'interactions.js',
+    'entries/main.js',
+  ]) {
+    const res = await getRuntime(`/plugins/dsh-whale-room/runtime/${rel}`)
+    assert.equal(res.status, 200, `runtime/${rel}`)
+    assert.match(res.headers['content-type'], rel.endsWith('.css') ? /text\/css/ : /text\/javascript/, rel)
+    assert.ok(res.body.length > 100, rel)
+  }
+  assert.equal((await getRuntime('/plugins/dsh-whale-room/runtime/../index.js')).status, 404)
+  assert.equal((await getRuntime('/plugins/dsh-whale-room/runtime/notes.txt')).status, 404)
+  assert.equal((await getRuntime('/plugins/dsh-whale-room/runtime/entries/main.js', { method: 'POST' })).status, 405)
+  assert.equal((await getRuntime('/plugins/dsh-whale-room/runtime/entries/main.js', { connection: DENIED })).status, 401)
+  assert.equal((await getRuntime('/plugins/dsh-whale-room/runtime/entries/main.js', { connection: null })).status, 403)
+})
+
 test('host: HEAD returns headers without a body', async () => {
   const res = await get('/plugins/dsh-whale-room/prototype/index.html', { method: 'HEAD' })
   assert.equal(res.status, 200)
@@ -85,6 +123,9 @@ test('host: prototype route matches under DSH webServer prefix semantics', async
   assert.equal(t.toPrototypeRelative('/plugins/dsh-whale-room/prototype/'), 'index.html')
   assert.equal(t.toPrototypeRelative('/plugins/dsh-whale-room/prototype/index.html'), 'index.html')
   assert.equal(t.toPrototypeRelative('/plugins/dsh-whale-room/prototype-sibling/index.html'), null)
+  assert.equal(t.toRuntimeRelative('/plugins/dsh-whale-room/runtime'), 'index.html')
+  assert.equal(t.toRuntimeRelative('/plugins/dsh-whale-room/runtime/entries/main.js'), 'entries/main.js')
+  assert.equal(t.toRuntimeRelative('/plugins/dsh-whale-room/runtime-x/main.js'), null)
 
   const res = await get('/plugins/dsh-whale-room/prototype')
   assert.equal(res.status, 200)
@@ -103,6 +144,8 @@ test('host: rejects traversal, whitelist misses, wrong methods and unadmitted re
   assert.equal((await get('/plugins/dsh-whale-room/prototype/', { connection: null })).status, 403)
 })
 
+/* ============================================================ Host：配置 / 注入行 / 路由注册 */
+
 test('host: config route and normalizeConfig', () => {
   const res = mockRes()
   t.handleConfig({ method: 'GET', headers: {} }, res, ADMITTED)
@@ -113,15 +156,44 @@ test('host: config route and normalizeConfig', () => {
   t.handleConfig({ method: 'POST', headers: {} }, post, ADMITTED)
   assert.equal(post.status, 405)
 
+  const denied = mockRes()
+  t.handleConfig({ method: 'GET', headers: {} }, denied, null)
+  assert.equal(denied.status, 403)
+
   assert.equal(t.normalizeConfig(undefined).enabled, true)
   assert.equal(t.normalizeConfig({ enabled: false }).enabled, false)
   assert.equal(t.normalizeConfig({ enabled: 'nope' }).enabled, true)
 })
 
-test('host: apply registers config + prototype routes', () => {
+test('host: buildInjectionRows emits style + boot script with runtime/prototype/prefs urls', () => {
+  const rows = t.buildInjectionRows()
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].kind, 'style')
+  assert.ok(rows[0].text.includes('#whale-backdrop'))
+  assert.ok(rows[0].text.includes('#whale-dock'))
+  assert.ok(rows[0].text.includes('#whale-hud'))
+  assert.ok(rows[0].text.includes('#whale-knob'))
+  assert.ok(rows[0].text.includes('--dsw-alias-bg-base'))
+  assert.ok(!/--dsw-alias-bg-layer-1\s*:/.test(rows[0].text), 'must not touch layer-1 token (dialogs stay opaque)')
+  assert.ok(!/--dsw-alias-bg-layer-2\s*:/.test(rows[0].text), 'must not touch layer-2 token (dialogs stay opaque)')
+
+  assert.equal(rows[1].kind, 'script')
+  assert.equal(rows[1].placement, 'body')
+  assert.ok(rows[1].text.includes(`globalThis.${t.BOOTSTRAP_GLOBAL}=`))
+  assert.ok(rows[1].text.includes('/plugins/dsh-whale-room/runtime'))
+  assert.ok(rows[1].text.includes('/plugins/dsh-whale-room/prototype/index.html'))
+  assert.ok(rows[1].text.includes('/plugins/dsh-whale-room/prefs'))
+  assert.ok(rows[1].text.includes('"defaultMode":"immersive"'))
+  assert.ok(rows[1].text.includes('__WHALE_ROOM_BOOTED__'))
+  assert.ok(!rows[1].text.includes('script-src'), 'never push kind script-src')
+})
+
+test('host: apply registers config + prefs + prototype + runtime routes and index-inject hook', () => {
   const routes = []
+  const hooks = new Map()
   const ctx = {
     effect: (fn) => fn(),
+    on: (name, fn) => hooks.set(name, fn),
     inject: (_deps, cb) => cb({
       webServer: { register: (route) => { routes.push(route); return () => {} } },
       connection: ADMITTED,
@@ -130,120 +202,464 @@ test('host: apply registers config + prototype routes', () => {
   }
   const resolved = host.apply(ctx, { enabled: true })
   assert.equal(resolved.enabled, true)
-  assert.deepEqual(routes.map((r) => r.path), [t.CONFIG_PATH, t.PROTOTYPE_PREFIX])
+  assert.deepEqual(routes.map((r) => r.path), [t.CONFIG_PATH, t.PREFS_PATH, t.PROTOTYPE_PREFIX, t.RUNTIME_PREFIX])
+  assert.deepEqual(routes.map((r) => r.kind), ['exact', 'exact', 'prefix', 'prefix'])
+
+  const table = []
+  hooks.get('webserver/index-inject')(table)
+  assert.equal(table.length, 2)
+  assert.equal(table[0].kind, 'style')
+  assert.equal(table[1].kind, 'script')
+
+  // enabled=false：不注入任何行
+  host.apply({
+    effect: (fn) => fn(),
+    on: (name, fn) => hooks.set(name, fn),
+    inject: () => {},
+  }, { enabled: false })
+  const empty = []
+  hooks.get('webserver/index-inject')(empty)
+  assert.equal(empty.length, 0)
 })
 
-/* ------------------------- client bundle ------------------------- */
+/* ============================================================ Host：偏好持久化 */
+
+test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)', async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'whale-room-prefs-'))
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = tmp
+  try {
+    assert.equal(t.prefsFilePath(), path.join(tmp, 'dsh-whale-room-prefs.json'))
+
+    async function callPrefs(method, body) {
+      const res = mockRes()
+      let finish
+      const done = new Promise((resolve) => { finish = resolve })
+      const originalEnd = res.end.bind(res)
+      res.end = (payload) => { originalEnd(payload); finish() }
+      const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))])
+      req.method = method
+      req.headers = {}
+      t.handlePrefs(req, res, ADMITTED)
+      await done
+      return res
+    }
+
+    let res = await callPrefs('GET')
+    assert.equal(res.status, 200)
+    assert.deepEqual(JSON.parse(res.body.toString()), { ok: true, prefs: {} })
+
+    res = await callPrefs('POST', {
+      mode: 'skin',
+      scene: 'glass-water',
+      surfaceAlpha: 0.35,
+      veil: 0.06,
+      paused: false,
+      officeOpen: false,
+      dockExpanded: true,
+      todos: [{ text: '写发布说明', state: 'doing' }, { text: '', state: 'todo' }, { text: '非法状态', state: 'weird' }],
+      unknown: 'ignored',
+    })
+    assert.equal(res.status, 200)
+    const saved = JSON.parse(res.body.toString())
+    assert.equal(saved.ok, true)
+    assert.deepEqual(saved.prefs, {
+      mode: 'skin',
+      scene: 'glass-water',
+      surfaceAlpha: 0.35,
+      veil: 0.06,
+      paused: false,
+      officeOpen: false,
+      dockExpanded: true,
+      todos: [{ text: '写发布说明', state: 'doing' }, { text: '非法状态', state: 'todo' }],
+    })
+
+    // 合并写：只提交一个字段不会抹掉其他字段；越界数值被夹紧
+    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope' })
+    assert.equal(res.status, 200)
+    const merged = JSON.parse(res.body.toString()).prefs
+    assert.equal(merged.mode, 'skin')
+    assert.equal(merged.surfaceAlpha, 1)
+    assert.equal(merged.veil, 0)
+    assert.equal(merged.scene, 'glass-water')
+
+    res = await callPrefs('GET')
+    assert.deepEqual(JSON.parse(res.body.toString()).prefs.surfaceAlpha, 1)
+
+    // 没有任何合法字段 → 400；非法 JSON → 400
+    res = await callPrefs('POST', { foo: 1 })
+    assert.equal(res.status, 400)
+    res = await callPrefs('POST', '{not json')
+    assert.equal(res.status, 400)
+
+    // 方法白名单 / 闸门
+    res = await callPrefs('PUT')
+    assert.equal(res.status, 405)
+    const denied = mockRes()
+    t.handlePrefs({ method: 'GET', headers: {} }, denied, DENIED)
+    assert.equal(denied.status, 401)
+
+    res = await callPrefs('DELETE')
+    assert.equal(res.status, 200)
+    assert.deepEqual(JSON.parse(res.body.toString()), { ok: true, prefs: {} })
+    res = await callPrefs('GET')
+    assert.deepEqual(JSON.parse(res.body.toString()).prefs, {})
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+    rmSync(tmp, { recursive: true, force: true })
+  }
+})
+
+/* ============================================================ Client bundle（v3：原生功能桥） */
+
+/** 超轻量假 DOM：只需支持桥里用到的选择器（标签 / #id / [attr] / [attr="v"] / [attr*="v"] / 后代）。 */
+class FakeElement {
+  constructor(tag = 'div', attrs = {}, options = {}) {
+    this.tagName = String(tag).toUpperCase()
+    this.attrs = { ...attrs }
+    this.id = this.attrs.id || ''
+    this.textContent = options.text || ''
+    this.visible = options.visible !== false
+    this.children = []
+    this.parentElement = null
+    this.clickCount = 0
+    this.focused = false
+    this.onclick = options.onclick || null
+  }
+  getAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name) ? String(this.attrs[name]) : null
+  }
+  getClientRects() {
+    return this.visible ? [{ width: 10, height: 10 }] : []
+  }
+  focus() { this.focused = true }
+  click() {
+    this.clickCount += 1
+    this.dispatch('click')
+  }
+  dispatch(type) {
+    let node = this
+    while (node) {
+      if (typeof node['on' + type] === 'function') node['on' + type]({ target: this, stopPropagation() {} })
+      node = node.parentElement
+    }
+  }
+  append(child) {
+    child.parentElement = this
+    this.children.push(child)
+    return child
+  }
+  closest(selector) {
+    let node = this
+    while (node) {
+      if (matchesSelectorList(node, selector)) return node
+      node = node.parentElement
+    }
+    return null
+  }
+}
+
+function splitTopLevel(selector, separator) {
+  const out = []
+  let current = ''
+  let depth = 0
+  let quote = null
+  for (const ch of selector) {
+    if (quote) {
+      current += ch
+      if (ch === quote) quote = null
+      continue
+    }
+    if (ch === '"' || ch === "'") { quote = ch; current += ch; continue }
+    if (ch === '[') depth += 1
+    if (ch === ']') depth -= 1
+    if (depth === 0 && ch === separator) { out.push(current.trim()); current = ''; continue }
+    current += ch
+  }
+  if (current.trim()) out.push(current.trim())
+  return out.filter(Boolean)
+}
+
+function matchSimple(el, simple) {
+  let rest = simple.trim()
+  const tagMatch = rest.match(/^[a-zA-Z][\w-]*/)
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false
+    rest = rest.slice(tagMatch[0].length)
+  }
+  const idMatch = rest.match(/#([\w-]+)/)
+  if (idMatch) {
+    if (el.id !== idMatch[1]) return false
+    rest = rest.replace(idMatch[0], '')
+  }
+  const attrRe = /\[([\w-]+)(?:(\*|\^|\$)?=(?:"([^"]*)"|'([^']*)'|([^\]]*?))(?:\s+i)?)?\]/g
+  let m
+  while ((m = attrRe.exec(rest))) {
+    const name = m[1]
+    const op = m[2]
+    const expected = m[3] ?? m[4] ?? m[5]
+    const actual = el.getAttribute(name)
+    if (expected === undefined) {
+      if (actual === null) return false
+      continue
+    }
+    if (actual === null) return false
+    const flagI = /\s+i\]$/.test(m[0])
+    const a = flagI ? actual.toLowerCase() : actual
+    const b = flagI ? expected.toLowerCase() : expected
+    if (op === '*') { if (!a.includes(b)) return false }
+    else if (op === '^') { if (!a.startsWith(b)) return false }
+    else if (op === '$') { if (!a.endsWith(b)) return false }
+    else if (a !== b) return false
+  }
+  return true
+}
+
+function matchesComplex(el, selector) {
+  const parts = splitTopLevel(selector, ' ')
+  if (parts.length === 1) return matchSimple(el, parts[0])
+  if (!matchSimple(el, parts[parts.length - 1])) return false
+  let index = parts.length - 2
+  let node = el.parentElement
+  while (index >= 0 && node) {
+    if (matchSimple(node, parts[index])) index -= 1
+    node = node.parentElement
+  }
+  return index < 0
+}
+
+function matchesSelectorList(el, selector) {
+  return splitTopLevel(selector, ',').some((part) => matchesComplex(el, part))
+}
 
 function loadClient() {
   const src = readFileSync(path.join(ROOT, 'client.js'), 'utf8')
   let registered = null
-  const appended = []
+  const roots = []
+  const events = []
+  const document = {
+    body: null,
+    querySelectorAll(selector) {
+      const out = []
+      const visit = (node) => {
+        if (matchesSelectorList(node, selector)) out.push(node)
+        for (const child of node.children) visit(child)
+      }
+      for (const root of roots) visit(root)
+      return out
+    },
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] || null
+    },
+  }
   const sandbox = {
     console,
-    URL,
-    fetch: async () => ({ ok: true, json: async () => ({ enabled: true }) }),
+    Element: FakeElement,
+    CustomEvent: class CustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail } },
+    document,
     setTimeout,
     clearTimeout,
-    document: {
-      getElementById: () => null,
-      createElement: () => ({ setAttribute() {}, textContent: '', id: '' }),
-      head: { appendChild: (el) => appended.push(el) },
-    },
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    fetch: async () => ({ ok: true, json: async () => ({ enabled: true }) }),
     window: {
       __ModuleLoader__: { load: (entry) => { registered = entry } },
       addEventListener: () => {},
       removeEventListener: () => {},
+      dispatchEvent: (event) => { events.push(event); return true },
     },
   }
+  sandbox.globalThis = sandbox
   vm.createContext(sandbox)
   vm.runInNewContext(src, sandbox, { filename: 'client.js' })
 
-  // 带状态的迷你 React：按 hook 调用顺序存槽位
-  const hookSlots = []
-  let cursor = 0
-  const React = {
-    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    useState(init) {
-      const i = cursor++
-      if (!(i in hookSlots)) hookSlots[i] = typeof init === 'function' ? init() : init
-      return [hookSlots[i], (next) => { hookSlots[i] = typeof next === 'function' ? next(hookSlots[i]) : next }]
-    },
-    useEffect: (fn) => { try { fn() } catch { /* ignore */ } },
-    useRef: (init) => ({ current: init }),
+  const exportsObj = registered.factory(() => { throw new Error('v3 client bridge must not require any module') })
+  return {
+    registered,
+    exportsObj,
+    document,
+    events,
+    sandbox,
+    add(child) { roots.push(child); return child },
+    make(tag, attrs, options) { return new FakeElement(tag, attrs, options) },
   }
-
-  const exportsObj = registered.factory((name) => {
-    if (name === 'react') return React
-    throw new Error('unexpected require: ' + name)
-  })
-
-  let slot = null
-  let registration = null
-  exportsObj.apply({
-    effect: (fn) => fn(),
-    slots: {
-      inject: (name, fn) => { slot = name; return fn() },
-      register: (desc, comp) => { registration = { desc, comp }; return () => {} },
-    },
-  })
-
-  return { registered, exportsObj, appended, slot, registration, render: () => { cursor = 0; return registration.comp().type() } }
 }
 
-test('client: registers as dsh-whale-room on shell.overlay', () => {
+test('client bundle: registers as dsh-whale-room and exposes native bridge (no React slots)', () => {
   const c = loadClient()
   assert.equal(c.registered.id, 'dsh-whale-room')
-  assert.deepEqual([...c.exportsObj.inject], ['slots'])
-  assert.equal(c.slot, 'shell.overlay')
-  assert.equal(c.registration.desc.name, 'shell.overlay')
-  assert.equal(c.registration.desc.id, 'whale-room')
-  assert.equal(c.registration.desc.order, 900)
-  assert.equal(c.appended.length, 1)
-  assert.equal(c.appended[0].id, 'dsh-whale-room-style')
-})
+  assert.deepEqual([...c.exportsObj.inject], [])
 
-test('client: host theme bridge (DSH design tokens → whale iframe)', () => {
-  const c = loadClient()
-  const t = c.exportsObj.__test
-  assert.equal(t.THEME_MSG_SOURCE, 'whale-host')
-  assert.equal(t.FRAME_MSG_SOURCE, 'whale-frame')
-  // token 映射覆盖原型 --dsh-* 需要的核心字段（与 prototype/src/ui/theme.js 对齐）
-  for (const key of ['bgBase', 'bgLayer1', 'bgModulePlatform', 'bgDocumentPreview', 'sidebarFill', 'labelPrimary', 'labelSecondary', 'labelTertiary', 'accent', 'borderL2', 'bubble']) {
-    assert.ok(t.THEME_TOKEN_MAP[key], `missing theme token: ${key}`)
+  const bridge = c.exportsObj.apply({ effect: () => () => {} })
+  assert.equal(bridge.version, 1)
+  assert.equal(bridge.pluginId, 'dsh-whale-room')
+  assert.equal(c.sandbox.__DSH_WHALE_ROOM_BRIDGE__, bridge)
+  assert.equal(c.events.at(-1).type, 'whale-room:bridge-ready')
+  for (const action of ['chat', 'newSession', 'tasks', 'subagents', 'plugins', 'pluginMarket', 'settings', 'getSidebarCollapsed', 'toggleSidebar', 'setSidebarOpen', 'openSidebar']) {
+    assert.equal(typeof bridge.actions[action], 'function', `missing action: ${action}`)
   }
-  assert.equal(t.THEME_TOKEN_MAP.accent, '--dsw-alias-brand-primary-new-colorprimary-new-color')
-  assert.equal(t.THEME_TOKEN_MAP.sidebarFill, '--dsw-specific-sidebar-fill')
-  // 宿主环境不可用时 readHostTheme 返回兜底结构而不抛错
-  const theme = t.readHostTheme()
-  assert.equal(typeof theme.dark, 'boolean')
-  assert.equal(typeof theme.tokens, 'object')
+  assert.equal(c.exportsObj.__test.BRIDGE_GLOBAL, '__DSH_WHALE_ROOM_BRIDGE__')
+  assert.equal(c.exportsObj.__test.BRIDGE_READY_EVENT, 'whale-room:bridge-ready')
 })
 
-test('client: overlay → exit → launcher → re-enter; enabled=false renders nothing', () => {
+test('client bridge: native actions call DSH services and DOM fallbacks', async () => {
   const c = loadClient()
+  const calls = []
+  const sandbox = c.sandbox
 
-  let el = c.render()
-  assert.equal(el.type, 'div')
-  assert.equal(el.props.className, 'dsh-whale-room-root')
-  const iframe = el.children.find((x) => x.type === 'iframe')
-  const exitBtn = el.children.find((x) => x.type === 'button')
-  assert.equal(iframe.props.src, '/plugins/dsh-whale-room/prototype/index.html')
-  assert.equal(exitBtn.props.className, 'dsh-whale-room-exit')
+  // 主视图 + 输入框
+  const composer = c.make('div', { 'data-composer-input': '', contenteditable: 'true' }, { text: '' })
+  const frame = c.add(c.make('div', { class: 'mP3x-q_frame' }))
+  frame.append(composer)
 
-  exitBtn.props.onClick()
-  el = c.render()
-  assert.equal(el.type, 'button')
-  assert.equal(el.props.className, 'dsh-whale-room-launcher')
+  // 侧栏（展开态，可切换）
+  const sidebarCol = frame.append(c.make('div', { class: 'mP3x-q_sidebarCol' }))
+  const settingsBtn = sidebarCol.append(c.make('button', { 'aria-haspopup': 'dialog', 'aria-label': '设置' }))
+  const sidebarRoot = c.add(c.make('div', { 'data-slot': 'sidebar.settings' }))
+  sidebarRoot.append(settingsBtn)
 
-  el.props.onClick()
-  el = c.render()
-  assert.equal(el.type, 'div')
-  assert.ok(el.children.some((x) => x.type === 'iframe'))
+  // 会话头部：子智能体触发按钮
+  const header = frame.append(c.make('div', { 'data-slot': 'conversation.session.header.actions' }))
+  const subagentBtn = header.append(c.make('button', { 'aria-haspopup': 'dialog', 'aria-label': '2 个子智能体' }))
 
-  c.exportsObj.__test.setConfigForTest({ enabled: false })
-  assert.equal(c.render(), null)
+  // 插件页两个 tab：已安装 / 发现
+  const installedTab = frame.append(c.make('button', { role: 'tab', id: 'plugins-tab-installed', 'aria-controls': 'plugins-panel-installed' }, { text: '已安装' }))
+  const discoverTab = frame.append(c.make('button', { role: 'tab', id: 'plugins-tab-discover', 'aria-controls': 'plugins-panel-discover' }, { text: '发现' }))
 
-  c.exportsObj.__test.setConfigForTest({ enabled: true })
-  assert.equal(c.render().type, 'div')
+  // 隐藏的 tab 不应被点
+  const hiddenTab = c.add(c.make('button', { role: 'tab' }, { text: '发现', visible: false }))
+
+  const ctx = {
+    get(name) {
+      if (name === 'layout') {
+        return {
+          selectPanel(id) { calls.push(['layout.selectPanel', id]) },
+          toggleSidebar() { calls.push(['layout.toggleSidebar']) },
+        }
+      }
+      if (name === 'uiWorkspace') return { startSession: async () => { calls.push(['uiWorkspace.startSession']) } }
+      if (name === 'pluginNavigation') return { openList: () => { calls.push(['pluginNavigation.openList']) } }
+      if (name === 'shortcuts') {
+        return {
+          registry: {
+            commands: new Map([['settings.open', {}], ['session.new', {}]]),
+            invoke(id, payload) { calls.push(['shortcuts.invoke', id, payload]) },
+          },
+        }
+      }
+      return null
+    },
+  }
+  const bridge = c.exportsObj.__test.createBridge(ctx)
+
+  // chat → selectPanel(null) + 聚焦输入框
+  let res = await bridge.actions.chat()
+  assert.equal(res.ok, true)
+  assert.equal(res.focused, true)
+  assert.equal(composer.focused, true)
+  assert.deepEqual(calls.at(-1), ['layout.selectPanel', null])
+
+  // newSession → uiWorkspace.startSession
+  res = await bridge.actions.newSession()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'uiWorkspace')
+  assert.deepEqual(calls.at(-1), ['uiWorkspace.startSession'])
+
+  // tasks → selectPanel('schedules')
+  res = bridge.actions.tasks()
+  assert.equal(res.ok, true)
+  assert.deepEqual(calls.at(-1), ['layout.selectPanel', 'schedules'])
+
+  // plugins → pluginNavigation.openList
+  res = bridge.actions.plugins()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'pluginNavigation')
+  assert.deepEqual(calls.at(-1), ['pluginNavigation.openList'])
+
+  // pluginMarket → openList 后点「发现」tab
+  res = await bridge.actions.pluginMarket()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'tab')
+  assert.equal(discoverTab.clickCount, 1)
+  assert.equal(installedTab.clickCount, 0)
+  assert.equal(hiddenTab.clickCount, 0)
+
+  // settings → shortcuts.registry.invoke('settings.open')
+  res = bridge.actions.settings()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'shortcut')
+  const settingsCall = calls.at(-1)
+  assert.equal(settingsCall[0], 'shortcuts.invoke')
+  assert.equal(settingsCall[1], 'settings.open')
+  assert.equal(settingsCall[2].modal, null)
+
+  // subagents → selectPanel(null) 后点会话头部子智能体按钮
+  res = await bridge.actions.subagents()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'dom')
+  assert.equal(subagentBtn.clickCount, 1)
+  assert.deepEqual(calls.at(-1), ['layout.selectPanel', null])
+
+  // 侧栏：展开态 null? → false；toggleSidebar 走 layout
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  res = bridge.actions.getSidebarCollapsed()
+  assert.deepEqual(plain(res), { ok: true, collapsed: false })
+  res = bridge.actions.openSidebar()
+  assert.equal(res.ok, true)
+  calls.length = 0
+  res = bridge.actions.setSidebarOpen(true)
+  assert.deepEqual(plain(res), { ok: true, changed: false })
+  assert.equal(calls.length, 0)
+
+  // 无 shortcuts / 无 uiWorkspace 时的 DOM 回退
+  const fallbackCtx = { get: () => null }
+  const fallback = c.exportsObj.__test.createBridge(fallbackCtx)
+  res = fallback.actions.settings()
+  assert.equal(res.ok, true)
+  assert.equal(res.via, 'dom')
+  assert.equal(settingsBtn.clickCount, 1)
+
+  // 没有 uiWorkspace / 新会话按钮时，用 session.new 快捷键
+  const shortcutOnly = c.exportsObj.__test.createBridge({
+    get: (name) => (name === 'shortcuts' ? ctx.get('shortcuts') : null),
+  })
+  const before = calls.length
+  res = await shortcutOnly.actions.newSession()
+  assert.equal(res.ok, true)
+  assert.equal(calls[before][0], 'shortcuts.invoke')
+  assert.equal(calls[before][1], 'session.new')
+})
+
+test('client bridge: sidebar collapsed dom state + unavailable services degrade gracefully', async () => {
+  const c = loadClient()
+  const frame = c.add(c.make('div', { class: '_frame', 'data-sidebar-collapsed': '' }))
+  frame.append(c.make('div', { class: '_sidebarCol' }))
+  const toggles = []
+  const bridge = c.exportsObj.__test.createBridge({
+    get: (name) => (name === 'layout' ? { toggleSidebar: () => toggles.push('toggle') } : null),
+  })
+  const plain = (value) => JSON.parse(JSON.stringify(value))
+  assert.deepEqual(plain(bridge.actions.getSidebarCollapsed()), { ok: true, collapsed: true })
+  let res = bridge.actions.openSidebar()
+  assert.equal(res.ok, true)
+  assert.deepEqual(toggles, ['toggle'])
+  // 已经展开时 setSidebarOpen(true) 不触发 toggle
+  const c2 = loadClient()
+  frame.parentElement = null
+  c2.add(frame)
+  const bridge2 = c2.exportsObj.__test.createBridge({ get: () => null })
+  assert.equal(bridge2.actions.getSidebarCollapsed().collapsed, true)
+  // 无任何侧栏 DOM 信号 → null（运行时轮询等 DSH 挂载）
+  const c3 = loadClient()
+  const bridge3 = c3.exportsObj.__test.createBridge({ get: () => null })
+  assert.deepEqual(plain(bridge3.actions.getSidebarCollapsed()), { ok: true, collapsed: null })
+  assert.equal(bridge3.actions.tasks().ok, false)
+  assert.equal(bridge3.actions.tasks().reason, 'layout-missing')
+  assert.equal(bridge3.actions.settings().ok, false)
+  res = await bridge3.actions.newSession()
+  assert.equal(res.ok, false)
+  res = await bridge3.actions.chat()
+  assert.equal(res.ok, false)
 })

@@ -1,0 +1,197 @@
+/**
+ * 宿主层偏好存储：模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位 / Dock 展开 / 待办。
+ *
+ * 双层持久化：
+ *   ① localStorage（同步、首屏即用；桌面自定义协议下可能不可用，失败静默回退内存）；
+ *   ② Host `/plugins/dsh-whale-room/prefs`（异步读，debounce 写；跨重启稳定，同 dsh-video-skin 落盘思路）。
+ */
+import {
+  DEFAULT_AGENTS,
+  DEFAULT_PREFS,
+  DEFAULT_TASKS,
+  DEFAULT_TODOS,
+  MODES,
+  PREFS_STORAGE_KEY,
+  SCENE_IDS,
+} from './constants.js'
+
+const TODO_STATES = new Set(['doing', 'todo', 'done'])
+const SAVE_DEBOUNCE_MS = 350
+
+const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
+const round2 = (n) => Math.round(n * 100) / 100
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+
+function normalizeTodos(list) {
+  if (!Array.isArray(list)) return DEFAULT_TODOS.map((t) => ({ ...t }))
+  return list.slice(0, 20).flatMap((item) => {
+    if (!isObject(item)) return []
+    const text = String(item.text ?? '').trim().slice(0, 80)
+    if (!text) return []
+    return [{ text, state: TODO_STATES.has(item.state) ? item.state : 'todo' }]
+  })
+}
+
+/** 归一化完整偏好（非法字段回退 base）。 */
+export function normalizePrefs(raw, base = DEFAULT_PREFS) {
+  const input = isObject(raw) ? raw : {}
+  const pick = (key) => (Object.hasOwn(input, key) ? input[key] : base[key])
+  const mode = pick('mode')
+  const scene = pick('scene')
+  const alpha = pick('surfaceAlpha')
+  const veil = pick('veil')
+  return {
+    mode: MODES.includes(mode) ? mode : base.mode,
+    scene: SCENE_IDS.has(scene) ? scene : base.scene,
+    surfaceAlpha: round2(clamp(typeof alpha === 'number' && Number.isFinite(alpha) ? alpha : base.surfaceAlpha, 0.05, 1)),
+    veil: round2(clamp(typeof veil === 'number' && Number.isFinite(veil) ? veil : base.veil, 0, 0.6)),
+    paused: typeof pick('paused') === 'boolean' ? pick('paused') : base.paused,
+    officeOpen: typeof pick('officeOpen') === 'boolean' ? pick('officeOpen') : base.officeOpen,
+    dockExpanded: typeof pick('dockExpanded') === 'boolean' ? pick('dockExpanded') : base.dockExpanded,
+    todos: Object.hasOwn(input, 'todos') ? normalizeTodos(input.todos) : normalizeTodos(base.todos),
+  }
+}
+
+/** 把偏好里的 todos 与默认 Agent/任务合成原型 `setStatus` 需要的结构。 */
+export function prefsToStatus(prefs) {
+  const todos = prefs.todos ?? DEFAULT_TODOS
+  const doing = todos.filter((t) => t.state === 'doing').length
+  const todo = todos.filter((t) => t.state === 'todo').length
+  const done = todos.filter((t) => t.state === 'done').length
+  const running = DEFAULT_AGENTS.filter((a) => a.state === 'running').length
+  return {
+    busy: running > 0 || doing > 0,
+    agents: DEFAULT_AGENTS.map((a) => ({ ...a })),
+    tasks: { ...DEFAULT_TASKS, doing, todo, done },
+    todos: todos.map((t) => ({ ...t })),
+  }
+}
+
+function readLocal() {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeLocal(prefs) {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs))
+  } catch {
+    /* 自定义协议 / 隐私模式禁用 Web Storage 时忽略 */
+  }
+}
+
+/**
+ * @param {{ boot?: { defaultMode?: string, prefsUrl?: string } }} options
+ */
+export function createStore({ boot = {} } = {}) {
+  const base = { ...DEFAULT_PREFS, mode: boot.defaultMode || DEFAULT_PREFS.mode }
+  let state = normalizePrefs(readLocal(), base)
+  const listeners = new Set()
+  let saveTimer = 0
+  let dirty = false
+  let saving = Promise.resolve()
+
+  const notify = (meta) => {
+    for (const listener of listeners) {
+      try {
+        listener(state, meta)
+      } catch (error) {
+        console.warn('[dsh-whale-room] store listener failed:', error)
+      }
+    }
+  }
+
+  const postPrefs = (payload, { keepalive = false } = {}) => {
+    if (!boot.prefsUrl || typeof fetch !== 'function') return Promise.resolve(false)
+    try {
+      return fetch(boot.prefsUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        cache: 'no-store',
+        keepalive,
+      })
+        .then((res) => res.ok)
+        .catch(() => false)
+    } catch {
+      return Promise.resolve(false)
+    }
+  }
+
+  const scheduleSave = () => {
+    dirty = true
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => {
+      saveTimer = 0
+      const payload = state
+      dirty = false
+      saving = saving.then(() => postPrefs(payload)).catch(() => false)
+    }, SAVE_DEBOUNCE_MS)
+  }
+
+  return {
+    get: () => state,
+
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+
+    /** 合并并归一化；meta.source 仅作信息标记，不参与持久化判断。 */
+    patch(partial, meta = {}) {
+      const next = normalizePrefs({ ...state, ...partial }, base)
+      const changed = JSON.stringify(next) !== JSON.stringify(state)
+      state = next
+      if (!changed) return state
+      writeLocal(state)
+      if (meta.persist !== false) scheduleSave()
+      notify(meta)
+      return state
+    },
+
+    /** 首屏后向 Host 拉一次落盘偏好；文件里有的字段覆盖本地。 */
+    async loadRemote() {
+      if (!boot.prefsUrl || typeof fetch !== 'function') return state
+      try {
+        const res = await fetch(boot.prefsUrl, { cache: 'no-store' })
+        if (!res.ok) return state
+        const data = await res.json()
+        const remote = isObject(data?.prefs) ? data.prefs : null
+        if (!remote || Object.keys(remote).length === 0) return state
+        return this.patch(remote, { source: 'remote', persist: false })
+      } catch {
+        return state
+      }
+    },
+
+    /** 立刻把未落盘的改动写回去（测试 / 页面隐藏时用）。 */
+    async flush() {
+      if (saveTimer) {
+        clearTimeout(saveTimer)
+        saveTimer = 0
+      }
+      if (!dirty) return saving
+      dirty = false
+      saving = saving.then(() => postPrefs(state)).catch(() => false)
+      return saving
+    },
+
+    /** pagehide 兜底：keepalive 发送最后一次改动。 */
+    flushOnPageHide() {
+      if (!dirty) return
+      dirty = false
+      if (saveTimer) clearTimeout(saveTimer)
+      saveTimer = 0
+      void postPrefs(state, { keepalive: true })
+    },
+
+    dispose() {
+      if (saveTimer) clearTimeout(saveTimer)
+      listeners.clear()
+    },
+  }
+}

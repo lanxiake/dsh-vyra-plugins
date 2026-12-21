@@ -1,0 +1,209 @@
+/**
+ * 沉浸模式底部 Dock（宿主层渲染，Apple 风玻璃条）。
+ *
+ * 行为：
+ *   · 默认收起在屏幕下方；鼠标移到屏幕底部（或 Dock 上）自动滑出，离开向下收起；
+ *   · 菜单顺序固定：DSH 原生菜单在前，鲸屋自有菜单在后（中间分隔线）；
+ *   · 右侧小按钮可切换「单排 / 多排（6 列网格）」展开态（写入偏好持久化）；
+ *   · 点击菜单项调用 `onSelect(item, event)`，由入口统一分发。
+ */
+import { DOCK_ITEMS } from './constants.js'
+import { el, iconHtml } from './ui.js'
+
+const REVEAL_EDGE_PX = 72
+const HIDE_DELAY_MS = 140
+
+const CHEVRON_ICON =
+  '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+  'stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.8 8 5.3l4.5 4.5"/></svg>'
+
+export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {}) {
+  const itemsEl = el('div', { class: 'whale-dock-items' })
+  const buttons = new Map()
+  const badges = new Map()
+
+  let lastKind = null
+  for (const item of DOCK_ITEMS) {
+    const kind = item.native ? 'native' : 'own'
+    if (lastKind !== null && kind !== lastKind) {
+      itemsEl.appendChild(el('span', { class: 'whale-dock-sep', role: 'separator' }))
+    }
+    lastKind = kind
+
+    const badge = el('i', { class: 'whale-dock-badge', hidden: true })
+    const button = el(
+      'button',
+      {
+        type: 'button',
+        class: 'whale-dock-item',
+        title: item.label,
+        'aria-label': item.label,
+        'data-id': item.id,
+        'data-kind': kind,
+        'data-action': item.action,
+        onClick: (event) => onSelect?.(item, event),
+      },
+      [
+        el('span', { class: 'whale-dock-ico', html: iconHtml(icons, item.icon) }),
+        el('span', { class: 'whale-dock-name', text: item.label }),
+        badge,
+      ],
+    )
+    buttons.set(item.id, button)
+    badges.set(item.id, badge)
+    itemsEl.appendChild(button)
+  }
+
+  const toggleBtn = el('button', {
+    type: 'button',
+    class: 'whale-dock-toggle',
+    'aria-label': '展开多排菜单',
+    'aria-expanded': 'false',
+    title: '展开 / 收起菜单',
+    html: CHEVRON_ICON,
+    onClick: () => onToggleExpand?.(),
+  })
+  const panel = el('div', { class: 'whale-glass whale-dock-panel' }, [itemsEl, el('div', { class: 'whale-dock-tools' }, [toggleBtn])])
+  const root = el('div', { id: 'whale-dock', class: 'whale-dock', 'data-show': 'false', 'aria-hidden': 'true' }, [panel])
+
+  let expanded = !!prefs?.dockExpanded
+  let mode = prefs?.mode ?? 'immersive'
+  let overDock = false
+  let nearBottom = false
+  let focused = false
+  let visible = false
+  let hideTimer = 0
+
+  const applyExpanded = () => {
+    root.dataset.expanded = expanded ? 'true' : 'false'
+    toggleBtn.setAttribute('aria-expanded', String(expanded))
+    toggleBtn.setAttribute('aria-label', expanded ? '收起为单排' : '展开多排菜单')
+    toggleBtn.title = expanded ? '收起为单排' : '展开为多排'
+  }
+
+  const applyVisible = (next) => {
+    if (visible === next) return
+    visible = next
+    root.dataset.show = next ? 'true' : 'false'
+    root.setAttribute('aria-hidden', next ? 'false' : 'true')
+  }
+
+  const recompute = (immediate = false) => {
+    if (hideTimer) {
+      clearTimeout(hideTimer)
+      hideTimer = 0
+    }
+    const shouldShow = mode === 'immersive' && (overDock || nearBottom || focused)
+    if (shouldShow) {
+      applyVisible(true)
+      return
+    }
+    if (immediate) {
+      applyVisible(false)
+      return
+    }
+    hideTimer = setTimeout(() => {
+      hideTimer = 0
+      if (!overDock && !nearBottom && !focused) applyVisible(false)
+    }, HIDE_DELAY_MS)
+  }
+
+  const onPointerMove = (event) => {
+    if (mode !== 'immersive') {
+      nearBottom = false
+      recompute(true)
+      return
+    }
+    const next = event.clientY >= window.innerHeight - REVEAL_EDGE_PX
+    if (next !== nearBottom) {
+      nearBottom = next
+      recompute()
+    }
+  }
+  const onPointerLeaveWindow = () => {
+    if (!overDock && !focused) {
+      nearBottom = false
+      recompute()
+    }
+  }
+  const onEnter = () => {
+    overDock = true
+    recompute(true)
+  }
+  const onLeave = () => {
+    overDock = false
+    recompute()
+  }
+  const onFocusIn = (event) => {
+    // 只有键盘聚焦（:focus-visible）才保持显示；鼠标点完按钮的残留焦点不应阻止鼠标离开后收起
+    const target = event.target
+    focused = !!(target && typeof target.matches === 'function' && target.matches(':focus-visible'))
+    if (focused) recompute(true)
+  }
+  const onFocusOut = (event) => {
+    if (root.contains(event.relatedTarget)) return
+    focused = false
+    recompute()
+  }
+
+  root.addEventListener('pointerenter', onEnter)
+  root.addEventListener('pointerleave', onLeave)
+  root.addEventListener('focusin', onFocusIn)
+  root.addEventListener('focusout', onFocusOut)
+  window.addEventListener('pointermove', onPointerMove, { passive: true })
+  document.addEventListener('mouseleave', onPointerLeaveWindow)
+
+  applyExpanded()
+  applyVisible(false)
+
+  return {
+    el: root,
+
+    refresh(nextPrefs) {
+      mode = nextPrefs.mode
+      if (nextPrefs.dockExpanded !== expanded) {
+        expanded = !!nextPrefs.dockExpanded
+        applyExpanded()
+      }
+      if (mode !== 'immersive') {
+        overDock = false
+        focused = false
+        nearBottom = false
+      }
+      recompute(true)
+    },
+
+    /** 徽标：fishtank 显示运行中 Agent 数，memo 显示进行中任务数。 */
+    setBadges({ agentsRunning = 0, tasksDoing = 0 } = {}) {
+      const set = (id, value) => {
+        const badge = badges.get(id)
+        if (!badge) return
+        if (value > 0) {
+          badge.textContent = String(value)
+          badge.hidden = false
+        } else {
+          badge.hidden = true
+        }
+      }
+      set('fishtank', agentsRunning)
+      set('memo', tasksDoing)
+    },
+
+    /** 测试 / 调试：强制显示或收起。 */
+    forceVisible(next) {
+      overDock = false
+      nearBottom = false
+      focused = false
+      recompute(true)
+      if (next) applyVisible(true)
+      else applyVisible(false)
+    },
+
+    dispose() {
+      if (hideTimer) clearTimeout(hideTimer)
+      window.removeEventListener('pointermove', onPointerMove)
+      document.removeEventListener('mouseleave', onPointerLeaveWindow)
+      root.remove()
+    },
+  }
+}

@@ -29,6 +29,7 @@ import { createPanel } from './ui/panel.js';
 import { createPanelContent } from './ui/panel-content.js';
 import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-views.js';
 import { createHud } from './ui/hud.js';
+import { createEmbedBridge } from './embed.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -82,6 +83,9 @@ const dockToggle = document.getElementById('dock-toggle');
 const officeBtn = document.getElementById('office-btn');
 const dockDotEl = document.getElementById('dock-dot');
 const dockStatusText = document.getElementById('dock-status-text');
+
+// 嵌入桥：作为 DSH 背景 iframe（?embed=1）运行时激活，独立打开时保持旧 dev UI 不变
+const embed = createEmbedBridge();
 
 /* ============================================================ Three 基础 */
 
@@ -164,7 +168,7 @@ const dockEls = new Map(); // id → Dock 按钮
 // 适配器场景（独立页面 / 外部引擎）的实例，key 与 SceneDef.adapter 对应
 const adapters = {};
 for (const [key, create] of Object.entries(ADAPTERS)) {
-  adapters[key] = create({ exit: () => exitAdapterScene() });
+  adapters[key] = create({ exit: () => exitAdapterScene(), background: embed.active });
 }
 
 function activeAdapter() {
@@ -230,6 +234,7 @@ function disposeWorld() {
 function buildLabels() {
   labelLayer.innerHTML = '';
   labelEls.clear();
+  if (embed.active) return; // 背景模式不渲染原型自己的名牌
   for (const entry of world.objects) {
     const def = entry.def;
     if (!def.label) continue;
@@ -279,6 +284,7 @@ function dockIconOf(def) {
 function buildDock() {
   dockItemsEl.innerHTML = '';
   dockEls.clear();
+  if (embed.active) return; // 背景模式用宿主层 Dock，原型自己的 Dock 不渲染（CSS 也隐藏）
   if (!world) return;
   let lastKind = null;
   for (const entry of world.objects) {
@@ -484,6 +490,7 @@ async function switchScene(id) {
   await wait(100);
   fadeEl.classList.remove('on');
   state.switching = false;
+  if (embed.active) embed.send('scene', { scene: id });
 }
 
 /* ============================================================ 名牌投影 */
@@ -617,6 +624,97 @@ function handleClickAt() {
   character.walkTo({ x: ground.x, z: ground.z });
 }
 
+/* ============================================================ 嵌入模式（宿主通过 postMessage 驱动） */
+
+const embedMoveKeys = new Set();
+let embedPaused = false;
+let embedRestUntil = 0;
+
+/** 角色走向道具并挥手（不开原型面板；真实功能由宿主 Dock 调用 DSH 原生界面） */
+function embedFocusProp(id, options = {}) {
+  const entry = world?.byId.get(id);
+  if (!entry) return;
+  lastUserActionAt = clock.elapsedTime;
+  const def = entry.def;
+  if (def.action?.type === 'switchScene') {
+    if (options.allowScene) switchScene(def.action.scene);
+    return;
+  }
+  const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+  character.walkTo(stand, () => character.wave(0.9));
+}
+
+/** 宿主转发来的点击（背景 iframe 不接收指针）：坐标为 iframe 视口 CSS 像素 */
+function embedClick(x, y) {
+  if (!world || state.switching) return;
+  const nx = Number(x);
+  const ny = Number(y);
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+  lastUserActionAt = clock.elapsedTime;
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  pointer.x = (nx / w) * 2 - 1;
+  pointer.y = -(ny / h) * 2 + 1;
+  if (pickCharacter()) {
+    character.wave(0.95);
+    return;
+  }
+  const hit = pickInteractable();
+  if (hit) {
+    embedFocusProp(hit.id);
+    return;
+  }
+  const ground = pickGround();
+  if (!ground) return;
+  const b = world.def.bounds;
+  if (ground.x < b.minX || ground.x > b.maxX || ground.z < b.minZ || ground.z > b.maxZ) return;
+  character.walkTo({ x: ground.x, z: ground.z });
+}
+
+function embedKey(code, down) {
+  if (!MOVE_CODES.has(code)) return;
+  if (down) {
+    if (world && !activeAdapter() && !embedPaused) {
+      embedMoveKeys.add(code);
+      lastUserActionAt = clock.elapsedTime;
+    }
+  } else {
+    embedMoveKeys.delete(code);
+  }
+}
+
+/** 休息：走向吊床并待一阵子（抑制空闲自动散步） */
+function embedRest() {
+  lastUserActionAt = clock.elapsedTime;
+  embedRestUntil = clock.elapsedTime + 28;
+  const entry = world?.byId.get('hammock');
+  if (!entry) {
+    character.stop();
+    return;
+  }
+  const def = entry.def;
+  const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+  character.walkTo(stand, () => character.wave(0.7));
+}
+
+function setupEmbedBridge() {
+  if (!embed.active) return;
+  embed.on('scene', (msg) => {
+    if (typeof msg.scene === 'string' && msg.scene !== state.sceneId) void switchScene(msg.scene);
+  });
+  embed.on('status', (msg) => {
+    if (msg.status && typeof msg.status === 'object') setStatus(msg.status);
+  });
+  embed.on('pause', (msg) => { embedPaused = !!msg.paused; });
+  embed.on('office', (msg) => setOffice(msg.open !== false));
+  embed.on('click', (msg) => embedClick(msg.x, msg.y));
+  embed.on('key', (msg) => embedKey(msg.code, msg.down));
+  embed.on('keys-clear', () => embedMoveKeys.clear());
+  embed.on('prop', (msg) => embedFocusProp(msg.id));
+  embed.on('rest', () => embedRest());
+  embed.on('reset-camera', () => resetCamera());
+}
+
 let drag = null;
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -683,7 +781,7 @@ if (labelsBtn) {
 }
 setShowLabels(false);
 
-resetBtn.addEventListener('click', () => {
+function resetCamera() {
   const def = SCENES[state.sceneId];
   if (!def) return;
   camera.position.set(...def.camera.position);
@@ -691,7 +789,9 @@ resetBtn.addEventListener('click', () => {
   if (state.mode === 'follow') {
     controls.target.set(character.root.position.x, 1.15, character.root.position.z);
   }
-});
+}
+
+resetBtn.addEventListener('click', resetCamera);
 
 /* ---------- WASD 人物移动（相机相对方向） ---------- */
 
@@ -700,6 +800,7 @@ const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
 
 function clearMoveKeys() {
   moveKeys.clear();
+  embedMoveKeys.clear();
   character.setMoveInput(0, 0);
 }
 
@@ -734,12 +835,13 @@ const _kd = new THREE.Vector3();
 
 /** 每帧把按住的 WASD 换算成世界 XZ 方向（W = 屏幕上方 / 远离相机，D = 屏幕右侧），交给角色驱动 */
 function updateKeyboardMove() {
-  if (!world || state.panelOpen || activeAdapter()) {
+  if (!world || state.panelOpen || activeAdapter() || (embed.active && embedPaused)) {
     character.setMoveInput(0, 0);
     return;
   }
-  const fwd = (moveKeys.has('KeyW') ? 1 : 0) - (moveKeys.has('KeyS') ? 1 : 0);
-  const strafe = (moveKeys.has('KeyD') ? 1 : 0) - (moveKeys.has('KeyA') ? 1 : 0);
+  const keys = embed.active ? embedMoveKeys : moveKeys;
+  const fwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+  const strafe = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   if (!fwd && !strafe) {
     character.setMoveInput(0, 0);
     return;
@@ -867,6 +969,7 @@ let lastUserActionAt = 0;
 // 空闲时随机挑一个生活点散步
 function tryIdleLife() {
   if (!world || state.panelOpen || state.switching || character.mode !== 'idle') return false;
+  if (embed.active && clock.elapsedTime < embedRestUntil) return false;
   const spots = world.def.lifeSpots;
   if (!spots?.length) return false;
   const cur = character.root.position;
@@ -900,6 +1003,7 @@ window.addEventListener('resize', resize);
 
 function animate() {
   requestAnimationFrame(animate);
+  if (embed.active && embedPaused) return; // 宿主「暂停动画」：停在当前帧，不空转渲染
   const dt = Math.min(0.05, clock.getDelta());
   const time = clock.elapsedTime;
 
@@ -938,8 +1042,15 @@ function animate() {
 
 resize();
 setMode('follow');
-mountScene('island');
-document.body.dataset.ready = 'true';
+setupEmbedBridge();
+const initialSceneId = embed.active ? embed.initialScene : 'island';
+mountScene(initialSceneId).then(() => {
+  document.body.dataset.ready = 'true';
+  if (embed.active) {
+    embed.send('scene', { scene: state.sceneId });
+    embed.send('ready');
+  }
+});
 animate();
 
 // 给测试/调试用
@@ -970,4 +1081,12 @@ window.__whale = {
   openFile: panelActions.openFile,
   setNativeTheme: (t) => theme.setHostTheme(t),
   setPanelAlpha: (v, opts) => panel.setAlpha(v, opts),
+  // 嵌入模式（宿主背景 iframe）调试
+  embedActive: embed.active,
+  embedBridge: embed,
+  embedState: () => ({
+    paused: embedPaused,
+    keys: [...embedMoveKeys],
+    restUntil: embedRestUntil,
+  }),
 };

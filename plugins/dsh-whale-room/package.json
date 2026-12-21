@@ -1,8 +1,8 @@
 {
   "name": "dsh-whale-room",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Immersive 3D whale room: a walkable DSH overlay with three procedural scenes — Workshop Island, Sky Study and Glass Water (胖墩船长). · 鲸屋 v2：把 DSH 主界面变成可以走进去的 3D 空间（午后工坊 / 云上书房 / 玻璃海）。",
+  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent, 3D scenes run behind it at z-index:-1, two modes (skin / immersive with bottom Dock, clock+todo HUD and room-settings knob). Three scenes: island / sky / glass-water. · 鲸屋 v3：真背景 3D 皮肤，DSH 原生界面透明化保留，双模式（背景 / 沉浸）与底部 Dock、右上角时钟待办、右下角房间设置浮钮。",
   "license": "MIT",
   "author": "lanxiake",
   "icon": "./icon.svg",
@@ -38,6 +38,7 @@
     "index.js",
     "client.js",
     "src",
+    "runtime",
     "scripts/build-client.mjs",
     "cordis.patch.yml",
     "prototype",
@@ -60,6 +61,7 @@
     "build:client": "node scripts/build-client.mjs",
     "check:client": "node scripts/build-client.mjs --check",
     "test": "node scripts/build-client.mjs --check && node --test test/*.test.mjs",
+    "test:mock": "node test/mock-dsh.e2e.mjs",
     "test:desktop": "node test/dsh-desktop.e2e.mjs"
   }
 }

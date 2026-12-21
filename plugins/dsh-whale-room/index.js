@@ -1,24 +1,35 @@
 /**
- * dsh-whale-room — Host half（v2：沉浸式鲸屋 + 玻璃海场景）。
+ * dsh-whale-room — Host half（v3：真背景双模式 + 沉浸模式）。
  *
- * 只做两件事：
- *   1. 把 `prototype/` 目录（鲸屋 3D 原型：island / sky / glass-water 三个场景）
- *      挂到 webServer 的 `/plugins/dsh-whale-room/prototype/` 前缀下，
- *      供 client 的 iframe 加载；
- *   2. 暴露只读配置 `/plugins/dsh-whale-room/config`（`enabled`）。
+ * 做四件事：
+ *   1. `webserver/index-inject`：向 DSH 页面注入背景层样式 + 运行时引导脚本
+ *      （类似 dsh-video-skin：游戏作为 `z-index:-1` 的固定背景，DSH 原生 UI 保留）；
+ *   2. 把 `prototype/` 目录（鲸屋 3D 原型：island / sky / glass-water 三个场景）
+ *      挂到 webServer 的 `/plugins/dsh-whale-room/prototype/` 前缀下；
+ *   3. 把 `runtime/` 目录（宿主层 ES modules：背景、Dock、HUD、小浮钮、交互转发）
+ *      挂到 `/plugins/dsh-whale-room/runtime/` 前缀下；
+ *   4. 暴露只读配置 `/plugins/dsh-whale-room/config` 与偏好持久化
+ *      `/plugins/dsh-whale-room/prefs`（模式 / 场景 / 不透明度 / 蒙版 / 待办）。
  *
- * 为什么必须走 Host：Bundle client 是一个 `window.__ModuleLoader__.load`
- * 工厂，只拿到 `require`，拿不到任何能读插件目录的能力。所以 ES module、
- * 贴图、场景页面只能由 Host 挂一条静态路由。
+ * 为什么背景层走 Host 注入而不是 Bundle client 渲染：
+ *   · 参考 dsh-video-skin：桌面壳与 dsh web 都在页面加载阶段按顺序应用注入行，
+ *     背景 iframe 与透明化样式能先于界面挂载，不闪白；
+ *   · Bundle client 只保留极薄的「原生功能桥」（见 src/client/index.js），
+ *     把 DSH 原生服务（layout / uiWorkspace / pluginNavigation / shortcuts）
+ *     暴露给运行时，宿主层不依赖 React 与 DSH 内部模块加载顺序。
  *
- * 安全边界（沿袭 v1，照抄 dsh-boot-duel）：
- *   · 只服务 `prototype/` 目录内的文件，路径里不允许出现 `..`
- *   · 扩展名白名单：页面、脚本、样式、图片、字体，其他一律 404
- *   · 先过 `connection.requestRejection`，Host 拒绝就跟着拒绝（服务缺失也拒绝）
- *   · 服务失败时不"放行"——宁可 404 也不能让闸门形同虚设
+ * 安全边界（沿袭 v1，照抄 dsh-boot-duel / dsh-video-skin）：
+ *   · `inject` 为空数组、不 import 任何 DSH 包：桌面壳只在宿主启动时收集一次
+ *     `webserver/index-inject`，对象级 inject 会推迟 apply 导致注入行永远进不了表；
+ *   · 注入行只推 `kind:'style' | 'script'`，绝不推 `kind:'script-src'`；
+ *   · 只服务 `prototype/` 与 `runtime/` 目录内的文件，路径里不允许出现 `..`；
+ *   · 扩展名白名单：页面、脚本、样式、图片、字体，其他一律 404；
+ *   · 先过 `connection.requestRejection`，Host 拒绝就跟着拒绝（服务缺失也拒绝）。
  */
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -31,8 +42,21 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url))
 // `pathname === prefix || pathname.startsWith(prefix + '/')`，
 // 注册成 `.../prototype/` 会让 `.../prototype/index.html` 永远匹配不上（404）。
 const PROTOTYPE_PREFIX = '/plugins/dsh-whale-room/prototype'
+const RUNTIME_PREFIX = '/plugins/dsh-whale-room/runtime'
 const CONFIG_PATH = '/plugins/dsh-whale-room/config'
+const PREFS_PATH = '/plugins/dsh-whale-room/prefs'
 const PROTOTYPE_DIR = path.join(ROOT, 'prototype')
+const RUNTIME_DIR = path.join(ROOT, 'runtime')
+
+/** 页面启动配置：注入脚本会读取这个全局（结构同 dsh-video-skin 的 __DSH_VIDEO_SKIN__）。 */
+const BOOTSTRAP_GLOBAL = '__DSH_WHALE_ROOM_BOOT__'
+const DEFAULT_MODE = 'immersive'
+const PREF_MODES = new Set(['immersive', 'skin'])
+const PREF_SCENES = new Set(['island', 'sky', 'glass-water'])
+const PREF_TODO_STATES = new Set(['doing', 'todo', 'done'])
+const PREFS_BODY_LIMIT = 64 * 1024
+const PREF_TODO_LIMIT = 20
+const PREF_TODO_TEXT_LIMIT = 80
 
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
@@ -137,6 +161,151 @@ function rejectUnadmitted(connection, req, res) {
   }
 }
 
+/* ------------------------- 运行时文件与注入行 ------------------------- */
+
+function readRuntimeFile(name) {
+  const target = path.join(RUNTIME_DIR, name)
+  if (!target.startsWith(RUNTIME_DIR + path.sep)) throw new Error(`bad runtime file: ${name}`)
+  return readFileSync(target, 'utf8')
+}
+
+/** 序列化进内联 <script> 的 JSON：转义 `<` 与行分隔符，避免提前闭合标签。 */
+function toInlineJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
+/**
+ * 生成 `webserver/index-inject` 的两行：style 在前、script 在后（渲染器按数组顺序应用）。
+ * 绝不推 `kind:'script-src'`：桌面壳加载失败会打掉 `__DSH_BOOT_READY__`。
+ */
+export function buildInjectionRows() {
+  const css = readRuntimeFile('whale-room.css')
+  const boot = readRuntimeFile('boot.js')
+  const bootConfig = {
+    enabled: resolved.enabled,
+    defaultMode: DEFAULT_MODE,
+    runtimeUrl: RUNTIME_PREFIX,
+    prototypeUrl: `${PROTOTYPE_PREFIX}/index.html`,
+    configUrl: CONFIG_PATH,
+    prefsUrl: PREFS_PATH,
+  }
+  return [
+    { kind: 'style', text: css },
+    {
+      kind: 'script',
+      placement: 'body',
+      text: `globalThis.${BOOTSTRAP_GLOBAL}=${toInlineJson(bootConfig)};\n${boot}`,
+    },
+  ]
+}
+
+/* ------------------------- 偏好持久化（模式 / 场景 / 不透明度 / 待办） ------------------------- */
+
+/** 与 dsh-video-skin 同理：桌面壳是自定义协议，不押注 localStorage 可用性，落盘到 $DSH_HOME。 */
+export function prefsFilePath() {
+  const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  return path.join(home, 'dsh-whale-room-prefs.json')
+}
+
+/** 只保留合法字段并夹到安全区间——写盘端点不把校验外包给调用方。 */
+export function sanitizePrefs(raw) {
+  const input = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null
+  if (input === null) return {}
+  const out = {}
+  if (PREF_MODES.has(input.mode)) out.mode = input.mode
+  if (PREF_SCENES.has(input.scene)) out.scene = input.scene
+  if (typeof input.surfaceAlpha === 'number' && Number.isFinite(input.surfaceAlpha)) {
+    out.surfaceAlpha = Math.round(Math.min(1, Math.max(0.05, input.surfaceAlpha)) * 100) / 100
+  }
+  if (typeof input.veil === 'number' && Number.isFinite(input.veil)) {
+    out.veil = Math.round(Math.min(0.6, Math.max(0, input.veil)) * 100) / 100
+  }
+  for (const key of ['paused', 'officeOpen', 'dockExpanded']) {
+    if (typeof input[key] === 'boolean') out[key] = input[key]
+  }
+  if (Array.isArray(input.todos)) {
+    out.todos = input.todos.slice(0, PREF_TODO_LIMIT).flatMap((item) => {
+      if (!item || typeof item !== 'object') return []
+      const text = String(item.text ?? '').trim().slice(0, PREF_TODO_TEXT_LIMIT)
+      if (!text) return []
+      return [{ text, state: PREF_TODO_STATES.has(item.state) ? item.state : 'todo' }]
+    })
+  }
+  return out
+}
+
+function readPrefsFile() {
+  try {
+    return sanitizePrefs(JSON.parse(readFileSync(prefsFilePath(), 'utf8')))
+  } catch {
+    return {}
+  }
+}
+
+function writePrefsFile(prefs) {
+  const target = prefsFilePath()
+  mkdirSync(path.dirname(target), { recursive: true })
+  const temp = `${target}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(prefs, null, 2)}\n`, 'utf8')
+  renameSync(temp, target)
+}
+
+function replyJson(res, status, body, method = 'GET') {
+  const text = JSON.stringify(body)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(text),
+    'cache-control': 'no-store',
+  })
+  res.end(method === 'HEAD' ? undefined : text)
+}
+
+/** 读有上限的 JSON 请求体；超限 / 非法 JSON 直接回错，不无限缓冲。 */
+function readJsonBody(req, res, limit, onDone) {
+  const chunks = []
+  let size = 0
+  let settled = false
+  const fail = (status, error) => {
+    if (settled) return
+    settled = true
+    replyJson(res, status, { ok: false, error })
+  }
+  req.on('data', (chunk) => {
+    if (settled) return
+    size += chunk.length
+    if (size > limit) {
+      fail(413, 'body too large')
+      req.destroy?.()
+      return
+    }
+    chunks.push(chunk)
+  })
+  req.on('error', () => fail(400, 'request stream failed'))
+  req.on('end', () => {
+    if (settled) return
+    settled = true
+    if (chunks.length === 0) {
+      onDone({})
+      return
+    }
+    let parsed
+    try {
+      parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    } catch (error) {
+      replyJson(res, 400, { ok: false, error: `invalid JSON: ${String(error?.message ?? error)}` })
+      return
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      replyJson(res, 400, { ok: false, error: 'JSON body must be an object' })
+      return
+    }
+    onDone(parsed)
+  })
+}
+
 /* ------------------------- 路由处理 ------------------------- */
 
 function handleConfig(req, res, connection = null) {
@@ -155,23 +324,23 @@ function handleConfig(req, res, connection = null) {
 }
 
 /**
- * 把 URL 路径规范化成 `prototype/` 下的相对路径。
+ * 把 URL 路径规范化成某个静态目录前缀下的相对路径。
  * 返回 null 表示这个请求不合法，调用方直接 404。
  */
-function toPrototypeRelative(pathname) {
+export function toRelative(prefix, pathname) {
   let path_ = String(pathname ?? '')
-  // 前缀本身（/plugins/dsh-whale-room/prototype）等价于目录根 → index.html
-  if (path_ === PROTOTYPE_PREFIX) return 'index.html'
+  // 前缀本身（.../prototype）等价于目录根 → index.html
+  if (path_ === prefix) return 'index.html'
   // 不在 `prefix/` 下的路径（例如 `../` 被 URL 规范化后跑出前缀）直接拒绝，
   // 不能截出错位的相对路径继续往下走。
-  if (!path_.startsWith(PROTOTYPE_PREFIX + '/')) return null
+  if (!path_.startsWith(prefix + '/')) return null
   let rel
   try {
-    rel = decodeURIComponent(path_.slice(PROTOTYPE_PREFIX.length + 1))
+    rel = decodeURIComponent(path_.slice(prefix.length + 1))
   } catch {
     return null
   }
-  // 目录默认页：/prototype/ 或 /prototype/xxx/ → index.html
+  // 目录默认页：/xxx/ 或 /xxx/dir/ → index.html
   if (rel === '' || rel.endsWith('/')) rel += 'index.html'
   // 目录穿越 / 绝对路径 / 反斜杠 / 隐藏文件
   if (rel.includes('..') || rel.includes('\0') || rel.startsWith('/') || rel.startsWith('\\') || rel.startsWith('.')) {
@@ -180,20 +349,30 @@ function toPrototypeRelative(pathname) {
   return rel
 }
 
+/** 把 URL 路径规范化成 `prototype/` 下的相对路径。 */
+export function toPrototypeRelative(pathname) {
+  return toRelative(PROTOTYPE_PREFIX, pathname)
+}
+
+/** 把 URL 路径规范化成 `runtime/` 下的相对路径。 */
+export function toRuntimeRelative(pathname) {
+  return toRelative(RUNTIME_PREFIX, pathname)
+}
+
 /**
- * 服务 `prototype/` 下的静态文件（原型页面、ES module、three.js、场景页面）。
+ * 服务某个静态目录（原型页面 / 运行时模块）下的文件。
  *
  * 全部 `no-store`：插件以 `link:` 方式装进 profile 时，改完原型文件刷新即可生效，
  * 不能被浏览器缓存住旧版本。
  */
-async function handlePrototype(req, res, url, connection = null) {
+async function handleStatic(dir, prefix, req, res, url, connection = null) {
   if (rejectUnadmitted(connection, req, res)) return
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { allow: 'GET, HEAD' }).end()
     return
   }
 
-  const rel = toPrototypeRelative(url?.pathname)
+  const rel = toRelative(prefix, url?.pathname)
   if (rel === null) { res.writeHead(404).end(); return }
 
   const ext = path.extname(rel).toLowerCase()
@@ -202,9 +381,9 @@ async function handlePrototype(req, res, url, connection = null) {
     return
   }
 
-  const file = path.join(PROTOTYPE_DIR, rel)
-  // 双保险：解析后的路径必须仍在 prototype/ 下
-  if (!file.startsWith(PROTOTYPE_DIR + path.sep)) {
+  const file = path.join(dir, rel)
+  // 双保险：解析后的路径必须仍在目标目录下
+  if (!file.startsWith(dir + path.sep)) {
     res.writeHead(404).end()
     return
   }
@@ -226,11 +405,79 @@ async function handlePrototype(req, res, url, connection = null) {
   }
 }
 
+/** 服务 `prototype/` 下的静态文件（原型页面、ES module、three.js、场景页面）。 */
+function handlePrototype(req, res, url, connection = null) {
+  return handleStatic(PROTOTYPE_DIR, PROTOTYPE_PREFIX, req, res, url, connection)
+}
+
+/** 服务 `runtime/` 下的宿主层 ES modules（被注入的 boot.js 以 `<script type="module">` 加载）。 */
+function handleRuntime(req, res, url, connection = null) {
+  return handleStatic(RUNTIME_DIR, RUNTIME_PREFIX, req, res, url, connection)
+}
+
+/** 偏好持久化路由：GET 读 / POST 合并写 / DELETE 清空。 */
+function handlePrefs(req, res, connection = null) {
+  if (rejectUnadmitted(connection, req, res)) return
+  const method = String(req.method ?? 'GET').toUpperCase()
+  if (method === 'GET' || method === 'HEAD') {
+    replyJson(res, 200, { ok: true, prefs: readPrefsFile() }, method)
+    return
+  }
+  if (method === 'DELETE') {
+    try {
+      rmSync(prefsFilePath(), { force: true })
+    } catch (error) {
+      replyJson(res, 500, { ok: false, error: `delete failed: ${String(error?.message ?? error)}` })
+      return
+    }
+    replyJson(res, 200, { ok: true, prefs: {} })
+    return
+  }
+  if (method !== 'POST') {
+    res.writeHead(405, { allow: 'GET, HEAD, POST, DELETE' }).end()
+    return
+  }
+  readJsonBody(req, res, PREFS_BODY_LIMIT, (body) => {
+    const patch = sanitizePrefs(body)
+    if (Object.keys(patch).length === 0) {
+      replyJson(res, 400, { ok: false, error: 'no valid preference fields' })
+      return
+    }
+    const merged = { ...readPrefsFile(), ...patch }
+    try {
+      writePrefsFile(merged)
+    } catch (error) {
+      replyJson(res, 500, { ok: false, error: `persist failed: ${String(error?.message ?? error)}` })
+      return
+    }
+    replyJson(res, 200, { ok: true, prefs: merged })
+  })
+}
+
 /* ------------------------- 挂载 ------------------------- */
 
 export function apply(ctx, config) {
   resolved = normalizeConfig(config)
 
+  // ① 注入行：必须同步注册、不依赖任何服务就绪（桌面壳只在宿主启动时收集一次）。
+  //    enabled=false 时不推任何行，页面完全保持原生外观。
+  try {
+    if (typeof ctx?.on === 'function') {
+      ctx.on('webserver/index-inject', (table) => {
+        if (!Array.isArray(table) || !resolved.enabled) return
+        try {
+          table.push(...buildInjectionRows())
+        } catch (error) {
+          // 注入失败只是没有背景层，绝不能让索引渲染失败。
+          console.warn('[dsh-whale-room] index injection skipped:', String((error && error.message) || error))
+        }
+      })
+    }
+  } catch (error) {
+    console.warn('[dsh-whale-room] index-inject hook unavailable:', String((error && error.message) || error))
+  }
+
+  // ② 路由：webServer / connection 是可选能力，晚到就晚接，不阻塞 apply。
   try {
     ctx.inject(['webServer', 'connection'], (scope) => {
       const webServer = resolveWebServer(scope)
@@ -250,12 +497,31 @@ export function apply(ctx, config) {
 
       effect(
         () => webServer.register({
+          kind: 'exact',
+          path: PREFS_PATH,
+          handler: (req, res) => handlePrefs(req, res, connection),
+        }),
+        'dsh-whale-room: prefs route',
+      )
+
+      effect(
+        () => webServer.register({
           kind: 'prefix',
           path: PROTOTYPE_PREFIX,
           handler: (req, res) =>
             handlePrototype(req, res, new URL(req.url || '/', 'http://dsh.local'), connection),
         }),
         'dsh-whale-room: prototype route',
+      )
+
+      effect(
+        () => webServer.register({
+          kind: 'prefix',
+          path: RUNTIME_PREFIX,
+          handler: (req, res) =>
+            handleRuntime(req, res, new URL(req.url || '/', 'http://dsh.local'), connection),
+        }),
+        'dsh-whale-room: runtime route',
       )
     })
   } catch (error) {
@@ -274,11 +540,23 @@ export async function config() {
 
 export const __test = {
   PROTOTYPE_PREFIX,
+  RUNTIME_PREFIX,
   CONFIG_PATH,
+  PREFS_PATH,
   PROTOTYPE_DIR,
+  RUNTIME_DIR,
+  BOOTSTRAP_GLOBAL,
+  DEFAULT_MODE,
+  toRelative,
   toPrototypeRelative,
+  toRuntimeRelative,
   handleConfig,
   handlePrototype,
+  handleRuntime,
+  handlePrefs,
+  buildInjectionRows,
+  sanitizePrefs,
+  prefsFilePath,
   resolveWebServer,
   normalizeConfig,
 }

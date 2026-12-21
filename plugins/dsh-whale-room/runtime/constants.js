@@ -1,0 +1,73 @@
+/**
+ * 宿主层运行时共用常量：消息源、模式、场景、默认偏好、Dock 菜单定义。
+ *
+ * 菜单顺序遵循「DSH 原有菜单在前，鲸屋自己的在后」：
+ *   原生（8）：对话 / 新会话 / 历史会话 / 任务便签 / 子 Agent / 已装插件 / 插件市场 / 设置
+ *   自有（4）：房间设置 / 休息角 / 天空之城 / 玻璃海
+ */
+
+export const HOST_SOURCE = 'whale-host'
+export const FRAME_SOURCE = 'whale-frame'
+
+export const MODES = Object.freeze(['immersive', 'skin'])
+
+export const SCENE_OPTIONS = Object.freeze([
+  { id: 'island', label: '晴海小岛' },
+  { id: 'sky', label: '云上书房' },
+  { id: 'glass-water', label: '玻璃海' },
+])
+
+export const SCENE_IDS = new Set(SCENE_OPTIONS.map((s) => s.id))
+
+/** 默认待办（与旧原型 state.status.todos 一致；之后可在 HUD 里勾选并落盘） */
+export const DEFAULT_TODOS = Object.freeze([
+  { text: '重构鲸屋 3D 场景', state: 'doing' },
+  { text: '写 3D 原型需求', state: 'todo' },
+  { text: '更新 0.3.0 发布说明', state: 'done' },
+  { text: '整理插件市场索引', state: 'todo' },
+].map((t) => Object.freeze({ ...t })))
+
+/** Agent / 任务演示状态（后续可接真实 DSH 会话状态，结构保持不变） */
+export const DEFAULT_AGENTS = Object.freeze([
+  Object.freeze({ name: '小鲸', task: '写代码', state: 'running' }),
+  Object.freeze({ name: '小泡', task: '查资料', state: 'running' }),
+  Object.freeze({ name: '小尾', task: '跑测试', state: 'idle' }),
+])
+export const DEFAULT_TASKS = Object.freeze({ doing: 1, todo: 2, done: 1 })
+
+export const DEFAULT_PREFS = Object.freeze({
+  mode: 'immersive',
+  scene: 'island',
+  surfaceAlpha: 0.35,
+  veil: 0.06,
+  paused: false,
+  officeOpen: true,
+  dockExpanded: false,
+  todos: DEFAULT_TODOS,
+})
+
+/**
+ * 底部 Dock 菜单。
+ *   action: 宿主层动作名（见 entries/main.js 的 runAction）
+ *   icon:   prototype/src/icons.js 的 DOCK_ICONS key
+ *   propId: 点击后让原型里的大肥鱼走向哪个道具（纯氛围，不阻塞原生功能）
+ */
+export const DOCK_ITEMS = Object.freeze([
+  /* ---------- DSH 原生菜单（前） ---------- */
+  { id: 'desk', label: '对话', icon: 'chat', action: 'chat', propId: 'desk', native: true },
+  { id: 'bottle', label: '新会话', icon: 'sessions.new', action: 'newSession', propId: 'bottle', native: true },
+  { id: 'bookshelf', label: '历史会话', icon: 'sessions.list', action: 'sidebar', propId: 'bookshelf', native: true },
+  { id: 'memo', label: '任务便签', icon: 'tasks.list', action: 'tasks', propId: 'memo', native: true },
+  { id: 'fishtank', label: '子 Agent', icon: 'agents.list', action: 'subagents', propId: 'fishtank', native: true },
+  { id: 'pegboard', label: '已装插件', icon: 'plugins.list', action: 'plugins', propId: 'pegboard', native: true },
+  { id: 'cart', label: '插件市场', icon: 'plugins.market', action: 'pluginMarket', propId: 'cart', native: true },
+  { id: 'toolbox', label: '设置', icon: 'settings.open', action: 'settings', propId: 'toolbox', native: true },
+  /* ---------- 鲸屋自有（后） ---------- */
+  { id: 'lamp', label: '房间设置', icon: 'room.settings', action: 'roomSettings', propId: 'lamp', native: false },
+  { id: 'hammock', label: '休息角', icon: 'room.rest', action: 'rest', propId: 'hammock', native: false },
+  { id: 'portal', label: '天空之城', icon: 'scene:sky', action: 'scene', scene: 'sky', propId: 'portal', native: false },
+  { id: 'portal-sea', label: '玻璃海', icon: 'scene:glass-water', action: 'scene', scene: 'glass-water', propId: 'portal-sea', native: false },
+])
+
+export const PREFS_STORAGE_KEY = 'whale.room.prefs.v3'
+export const SWITCH_DEBOUNCE_MS = 280

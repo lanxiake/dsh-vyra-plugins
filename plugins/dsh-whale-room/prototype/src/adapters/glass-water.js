@@ -22,7 +22,7 @@ const READY_TIMEOUT = 8000; // 超时也放行：页面自带「正在展开这�
 /**
  * @param {{ exit?: () => void }} hooks exit：点「返回鲸屋」时触发（由 main.js 注入）
  */
-export function createGlassWaterAdapter({ exit } = {}) {
+export function createGlassWaterAdapter({ exit, background = false } = {}) {
   let frame = null;
   let exitBtn = null;
   let ready = false;
@@ -63,6 +63,31 @@ export function createGlassWaterAdapter({ exit } = {}) {
     document.body.appendChild(exitBtn);
   }
 
+  /**
+   * 作为 DSH 背景（embed）时：隐藏标题页 / HUD，自动启航并静音，
+   * 让玻璃海只作为会呼吸动的动态壁纸，不抢前景交互。
+   */
+  function startAsBackground() {
+    const win = frame?.contentWindow;
+    const doc = frame?.contentDocument;
+    if (!win || !doc) return;
+    try {
+      if (!doc.getElementById('whale-embed-style')) {
+        const style = doc.createElement('style');
+        style.id = 'whale-embed-style';
+        style.textContent = '#title,#hud,#loading{display:none!important}';
+        doc.head.appendChild(style);
+      }
+      const gw = win.__gw;
+      if (!gw) return;
+      if (gw.S?.phase !== 'play') gw.start?.();
+      const sound = gw.Sound;
+      if (sound?.ctx && sound?.master) sound.master.gain.setTargetAtTime(0, sound.ctx.currentTime, 0.02);
+    } catch (error) {
+      console.warn('[glass-water] background start failed:', error);
+    }
+  }
+
   function waitReady() {
     if (ready) return Promise.resolve();
     return new Promise((resolve) => {
@@ -82,6 +107,7 @@ export function createGlassWaterAdapter({ exit } = {}) {
       exitBtn.hidden = false;
       post('glass-water:resume');
       await waitReady();
+      if (background) startAsBackground();
     },
 
     /** 离开场景：暂停 + 静音 + 隐藏，保留游戏状态 */
