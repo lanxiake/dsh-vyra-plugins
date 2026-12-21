@@ -12,8 +12,35 @@ import { el, iconHtml } from './ui.js'
 
 const REVEAL_EDGE_PX = 72
 const HIDE_DELAY_MS = 140
-// 指针停在原生输入区（如底部 composer）上方时不呼出 Dock，避免展开后的 Dock 盖住输入框
-const INPUT_ZONE_SELECTOR = '[data-composer-seat], [data-composer-input], [contenteditable="true"], [contenteditable=""], textarea, input'
+// 指针停在原生可交互控件上时不呼出 Dock，避免展开后的 Dock 盖住输入 / 按钮。
+// 注意：不能直接用 [data-composer-seat]——真实 DSH 里它铺满底部整列（高度约 130px），
+// 会把整个底部热区都判成输入区，导致 Dock 永远呼不出来；composer 的实际卡片范围由 composerZones() 按几何识别。
+const INPUT_ZONE_SELECTOR = '[data-composer-input], [contenteditable="true"], [contenteditable=""], textarea, input, select, button, a[href], [role="button"]'
+const COMPOSER_INPUT_SELECTORS = ['[data-composer-input]', '[contenteditable="true"]', '[contenteditable=""]', 'textarea']
+const COMPOSER_ZONE_MAX_HEIGHT = 260
+const COMPOSER_ZONE_BOTTOM_GAP = 8
+
+/** composer 真实卡片区域（输入框向上找到的、不贴屏幕底的最外层祖先）；用于避让输入框/工具条但不吞掉底部边缘热区。 */
+function composerZones() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return []
+  let input = null
+  for (const selector of COMPOSER_INPUT_SELECTORS) {
+    input = document.querySelector(selector)
+    if (input) break
+  }
+  if (!input || typeof input.getBoundingClientRect !== 'function' || input.closest?.('#whale-room-ui')) return []
+  const limitBottom = window.innerHeight - COMPOSER_ZONE_BOTTOM_GAP
+  let zone = null
+  let node = input
+  while (node && node !== document.body && node !== document.documentElement) {
+    const rect = node.getBoundingClientRect()
+    if (!rect || rect.height <= 0) break
+    if (rect.height > COMPOSER_ZONE_MAX_HEIGHT || rect.bottom > limitBottom) break
+    zone = rect
+    node = node.parentElement
+  }
+  return zone ? [zone] : []
+}
 
 const CHEVRON_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -110,15 +137,26 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     }, HIDE_DELAY_MS)
   }
 
+  const isOverInput = (event) => {
+    const target = event.target
+    if (root.contains(target)) return false
+    if (target instanceof Element && target.closest(INPUT_ZONE_SELECTOR)) return true
+    const x = event.clientX
+    const y = event.clientY
+    for (const rect of composerZones()) {
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true
+    }
+    return false
+  }
   const onPointerMove = (event) => {
     if (mode !== 'immersive') {
       nearBottom = false
       recompute(true)
       return
     }
-    const overInput =
-      event.target instanceof Element && !!event.target.closest(INPUT_ZONE_SELECTOR) && !root.contains(event.target)
-    const next = !overInput && event.clientY >= window.innerHeight - REVEAL_EDGE_PX
+    const inRevealEdge = event.clientY >= window.innerHeight - REVEAL_EDGE_PX
+    const overInput = inRevealEdge ? isOverInput(event) : false
+    const next = inRevealEdge && !overInput
     if (next !== nearBottom) {
       nearBottom = next
       recompute()

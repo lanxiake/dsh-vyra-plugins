@@ -1,4 +1,4 @@
-# dsh-whale-room · 鲸屋 v0.4（真背景 3D 皮肤）
+# dsh-whale-room · 鲸屋 v0.4.1（真背景 3D 皮肤）
 
 把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
 DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
@@ -116,8 +116,8 @@ glass-water/             12-19 的旧版模块化玻璃海源码，保留不动�
 ```bash
 node scripts/build-client.mjs                  # 改过 src/client/index.js 后重新生成 client.js
 node scripts/build-client.mjs --check          # 校验 client.js 与源码同步
-node --test test/plugin.test.mjs               # 纯逻辑自检（13 项）
-node test/mock-dsh.e2e.mjs                     # 模拟 DSH 集成 e2e（77 项；无 GPU 环境加 --swiftshader）
+node --test test/plugin.test.mjs               # 纯逻辑自检（14 项）
+node test/mock-dsh.e2e.mjs                     # 模拟 DSH 集成 e2e（78 项；无 GPU 环境加 --swiftshader）
 node test/mock-dsh.e2e.mjs --swiftshader
 node prototype/serve.mjs                       # 独立预览原型 http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs    # 改过玻璃海源码后重建场景页
@@ -125,7 +125,7 @@ node prototype/test/island.e2e.mjs             # 原型（独立模式）晴海�
 node prototype/test/glass-water.e2e.mjs        # 原型（独立模式）玻璃海 e2e（18 项）
 ```
 
-真机 e2e（在已安装并启用的 DSH 桌面客户端里跑，覆盖背景层 / 原生桥 / 双模式 / Dock / HUD / 浮钮）：
+真机 e2e（在已安装并启用的 DSH 桌面客户端里跑，覆盖背景层 / 原生桥 / 双模式 / 顶层浮窗 / HUD 胶囊 / Dock 原生开关 / 隐去界面 / 镜头跟随与回位 / 路由边界；56 项，已在 DSH 桌面 0.2.2-rc.5 实测通过）：
 
 ```bash
 # 让 DSH 带远程调试端口启动（平时不要带）
@@ -136,7 +136,7 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
 ```
 
 截图输出到 `prototype/shots/`：`mock-dsh-immersive-dock.png`、`mock-dsh-knob-panel.png`、`mock-dsh-skin.png`、
-`mock-dsh-immersive.png`（模拟 DSH）；`dsh-whale-room-immersive.png`、`dsh-whale-room-skin.png`（真机）。
+`mock-dsh-immersive.png`（模拟 DSH）；`dsh-whale-room-immersive.png`、`dsh-whale-room-hud.png`、`dsh-whale-room-skin.png`（真机）。
 
 ## 已知简化
 
@@ -144,6 +144,8 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
 - 右上角 HUD 的「今日待办」是本插件自己的清单，暂不联动 DSH 的会话 / 自动化任务数据；点 Dock「任务便签」打开的才是 DSH 原生自动化任务面板。
 - Dock 的「子 Agent」依靠会话头部的子智能体目录按钮（`aria-haspopup="dialog"` 的计数按钮）；如果某版本 DSH 改了这个 DOM，会回退提示 toast，不影响其余功能。
 - Dock 面板项二次点击关闭依赖桥接的 `getOverlayState / closePanel / closeRightbar`（优先 DSH `layout` 服务，右栏状态回退 DOM `data-rightbar-collapsed`）；真机若某版本 DOM 变化，关闭动作会回退为 toast 提示。
+- Dock 的 composer 避让按**实际输入卡片**的几何范围判断（从 `[data-composer-input]` 向上找到不贴屏幕底的最外层祖先），不直接用 `[data-composer-seat]`：真实 DSH 里 composer seat 铺满底部整列（约 130px 高），直接命中会导致整个底部热区失效、Dock 呼不出来。现在是「指针在 composer 卡片上不弹，移到输入框下方 / 两侧底部边缘即滑出」，鼠标停在卡片上仍可正常输入。
+- 侧栏收起状态兼容多版本 DSH：`[data-sidebar-collapsed]`、frame 内联 `--dsh-windows-sidebar-width: 0px`、以及按钮 `aria-label`（打开/收起侧边栏）三路信号（真实 DSH 0.2.2 可通过 `layout.toggleSidebar` 切换并在 frame 上同步 `data-sidebar-collapsed`）。
 - 隐去工作界面通过把 `.mP3x-q_frame`（`[class*="_frame"]`）设为 `opacity:0; pointer-events:none` 实现；不卸载原生界面，返回时原状态（含未关闭的弹窗）仍在。
 - HUD 胶囊在指针移到屏幕右下区域时可能被 Dock 遮挡属于预期（Dock 在最上层）；鼠标移离底部后 Dock 收起即可看到 HUD。
 - 玻璃海在嵌入模式下自动启航并静音：只作动态壁纸，不接受前景交互。

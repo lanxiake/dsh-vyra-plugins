@@ -729,3 +729,23 @@ test('client bridge: overlay state + closePanel / closeRightbar toggle native pa
   frame.attrs['data-rightbar-collapsed'] = ''
   assert.equal(plain(bridge.actions.getOverlayState()).rightbarOpen, false)
 })
+
+test('client bridge: sidebar collapsed detection for new DSH (frame width var / toggle aria-label)', () => {
+  // 新版真实 DSH：frame 不直接带 data-sidebar-collapsed，而是内联 --dsh-windows-sidebar-width: 0px / 280px
+  const c = loadClient()
+  const frame = c.add(c.make('div', { class: 'mP3x-q_frame' }))
+  frame.style = { getPropertyValue: (name) => (name === '--dsh-windows-sidebar-width' ? '0px' : '') }
+  const bridge = c.exportsObj.__test.createBridge({ get: () => null })
+  assert.equal(bridge.actions.getSidebarCollapsed().collapsed, true)
+  frame.style = { getPropertyValue: (name) => (name === '--dsh-windows-sidebar-width' ? '280px' : '') }
+  assert.equal(bridge.actions.getSidebarCollapsed().collapsed, false)
+
+  // 无内联宽度变量时，用 toggle 按钮 aria-label 判断（打开侧边栏 = 已收起 / 收起侧边栏 = 已展开）
+  const c2 = loadClient()
+  c2.add(c2.make('div', { class: 'mP3x-q_sidebarCol' }))
+  const toggle = c2.add(c2.make('button', { 'data-sidebar-toggle': '', 'aria-label': '打开侧边栏' }))
+  const bridge2 = c2.exportsObj.__test.createBridge({ get: () => null })
+  assert.equal(bridge2.actions.getSidebarCollapsed().collapsed, true)
+  toggle.attrs['aria-label'] = '收起侧边栏'
+  assert.equal(bridge2.actions.getSidebarCollapsed().collapsed, false)
+})

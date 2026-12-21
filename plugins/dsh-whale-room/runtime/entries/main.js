@@ -104,7 +104,7 @@ async function start() {
     const run = async () => {
       const mode = store.get().mode
       if (mode === 'immersive') {
-        for (let attempt = 0; attempt < 24 && !destroyed; attempt++) {
+        for (let attempt = 0; attempt < 60 && !destroyed; attempt++) {
           if (epoch !== sidebarEpoch || store.get().mode !== 'immersive') return
           const res = await bridge.call('getSidebarCollapsed')
           if (epoch !== sidebarEpoch || store.get().mode !== 'immersive') return

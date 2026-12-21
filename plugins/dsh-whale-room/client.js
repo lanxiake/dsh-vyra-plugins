@@ -116,9 +116,33 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------ 侧栏 */
 
-    /** true=已收起，false=展开中，null=侧栏 DOM 尚未挂载（等布局渲染完再判断） */
+    /**
+     * true=已收起，false=展开中，null=侧栏 DOM 尚未挂载（等布局渲染完再判断）。
+     * 兼容多版本 DSH：
+     *   1) 旧版/新版在 frame 上带 [data-sidebar-collapsed]；
+     *   2) 新版真实 DSH（0.2.2）用 frame 内联变量 `--dsh-windows-sidebar-width: 0px`，按钮 aria-label 变「打开侧边栏」；
+     *   3) 兜底：toggle 按钮文案 / frame grid 第一列 0px。
+     */
     function isSidebarCollapsed() {
       if (document.querySelector('[data-sidebar-collapsed]')) return true
+      const frame = document.querySelector('[class*="_frame"]')
+      const widthVar = frame?.style?.getPropertyValue?.('--dsh-windows-sidebar-width')
+      if (widthVar != null && String(widthVar).trim() !== '') {
+        const px = parseFloat(widthVar)
+        if (Number.isFinite(px)) return px <= 0
+      }
+      const toggle = document.querySelector('[data-sidebar-toggle]')
+      const label = toggle?.getAttribute?.('aria-label') || ''
+      if (label && /(侧边栏|sidebar)/i.test(label)) {
+        if (/(打开|展开|open|show|expand)/i.test(label)) return true
+        if (/(收起|关闭|collapse|hide|close)/i.test(label)) return false
+      }
+      if (frame && typeof getComputedStyle === 'function') {
+        try {
+          const firstTrack = (getComputedStyle(frame).gridTemplateColumns || '').trim().split(/\s+/)[0]
+          if (firstTrack && /^0(px)?$/.test(firstTrack)) return true
+        } catch { /* ignore */ }
+      }
       if (document.querySelector('[class*="_sidebarCol"], [data-sidebar-toggle], [data-sidebar-opener], [data-slot="sidebar.settings"]')) {
         return false
       }
