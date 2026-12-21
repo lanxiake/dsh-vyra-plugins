@@ -6,11 +6,11 @@
  * iframe 没就绪前的消息先入队，收到 `ready` 后按顺序补发。
  */
 import { FRAME_SOURCE, HOST_SOURCE, SCENE_IDS } from './constants.js'
-import { prefsToStatus } from './state.js'
+import { effectiveCameraMode, prefsToStatus } from './state.js'
 
 const DEFAULT_PROTOTYPE_URL = '/plugins/dsh-whale-room/prototype/index.html'
 
-export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameScene } = {}) {
+export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameScene, onFrameCamera } = {}) {
   const prototypeUrl = boot.prototypeUrl || DEFAULT_PROTOTYPE_URL
   const mode = initialPrefs?.mode ?? 'immersive'
   const scene = SCENE_IDS.has(initialPrefs?.scene) ? initialPrefs.scene : 'island'
@@ -38,6 +38,7 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
   let disposed = false
   let lastSentScene = scene
   let lastSentPaused = null
+  let lastSentCamera = null
   let lastStatusKey = ''
   const queue = []
 
@@ -81,6 +82,12 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       if (data.scene === lastSentScene) return
       lastSentScene = data.scene
       onFrameScene?.(data.scene)
+      return
+    }
+    if (data.type === 'camera' && (data.mode === 'fixed' || data.mode === 'follow')) {
+      // 记住原型当前镜头，避免把同值再回发造成回声
+      lastSentCamera = data.mode
+      onFrameCamera?.(data)
     }
   }
 
@@ -128,6 +135,14 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       sendStatus(prefs)
     },
 
+    /** 镜头：固定机位 / 跟随人物（自动跟随作为瞬态由宿主合成后下发）。 */
+    syncCamera(prefs, { force = false } = {}) {
+      const mode = effectiveCameraMode(prefs)
+      if (!force && mode === lastSentCamera) return
+      lastSentCamera = mode
+      post('camera', { mode })
+    },
+
     click(x, y) {
       post('click', { x, y })
     },
@@ -159,6 +174,7 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       this.syncOffice(prefs)
       lastSentPaused = null
       this.syncPause(prefs)
+      this.syncCamera(prefs, { force: true })
       sendStatus(prefs)
       lastSentScene = prefs.scene
       post('scene', { scene: prefs.scene })

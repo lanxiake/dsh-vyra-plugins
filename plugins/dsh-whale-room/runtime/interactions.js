@@ -49,6 +49,8 @@ export function isTypingTarget(target) {
 
 /** 是否有 DSH 原生（或任意非我们自己的）模态 / 浮层打开；打开时不转发点击与 WASD。 */
 export function hasOpenModal() {
+  // 隐去工作界面时原生 UI（含未关闭的模态）整体隐藏，不应阻挡场景交互
+  if (document.documentElement.dataset.whaleSceneOnly === 'on') return false
   const nodes = document.querySelectorAll('[aria-modal="true"], [role="dialog"]')
   for (const node of nodes) {
     if (!(node instanceof HTMLElement)) continue

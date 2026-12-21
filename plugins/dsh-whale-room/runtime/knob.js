@@ -4,8 +4,9 @@
  * 面板里可以切换：
  *   · 模式：背景模式（skin，纯 DSH 原生 UI + 透明化）/ 沉浸模式（immersive，Dock + HUD）
  *   · 场景：晴海小岛 / 云上书房 / 玻璃海
- *   · 界面不透明度（默认 35%）与背景蒙版（默认 6%）
- *   · 暂停动画 / 收起沙滩工位 / 重置镜头
+ *   · 界面不透明度（默认 15%）与背景蒙版（默认 6%）
+ *   · 镜头：固定机位（默认）/ 跟随人物（操作人物后自动跟随，直到手动切回）
+ *   · 开关：暂停动画 / 收起沙滩工位 / 显示右上角 HUD / 隐去工作界面
  */
 import { MODES, SCENE_OPTIONS } from './constants.js'
 import { el } from './ui.js'
@@ -68,16 +69,36 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     }),
   )
 
+  /* ---------- 镜头 ---------- */
+  const CAMERA_LABELS = { fixed: '固定机位', follow: '跟随人物' }
+  const cameraButtons = new Map()
+  const cameraSeg = el(
+    'div',
+    { class: 'whale-seg', role: 'group', 'aria-label': '镜头模式' },
+    ['fixed', 'follow'].map((mode) => {
+      const btn = el('button', {
+        type: 'button',
+        'data-camera': mode,
+        'aria-pressed': 'false',
+        text: CAMERA_LABELS[mode],
+        onClick: () => handlers.onCamera?.(mode),
+      })
+      cameraButtons.set(mode, btn)
+      return btn
+    }),
+  )
+  const cameraHint = el('span', { class: 'whale-row-hint', text: '操作人物后自动跟随，直到手动切回' })
+
   /* ---------- 滑块 ---------- */
-  const alphaOut = el('output', { text: '35%' })
+  const alphaOut = el('output', { text: '15%' })
   const alphaInput = el('input', {
     type: 'range',
     class: 'whale-range',
     'aria-label': '界面不透明度',
-    min: '10',
+    min: '5',
     max: '100',
     step: '1',
-    value: '35',
+    value: '15',
     onInput: (event) => handlers.onAlpha?.(Number(event.target.value) / 100),
   })
 
@@ -110,6 +131,22 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     'aria-checked': 'true',
     onClick: () => handlers.onOffice?.(officeSwitch.getAttribute('aria-checked') !== 'true'),
   })
+  const hudSwitch = el('button', {
+    type: 'button',
+    class: 'whale-switch',
+    role: 'switch',
+    'aria-label': '显示右上角 HUD',
+    'aria-checked': 'true',
+    onClick: () => handlers.onHudVisible?.(hudSwitch.getAttribute('aria-checked') !== 'true'),
+  })
+  const sceneOnlySwitch = el('button', {
+    type: 'button',
+    class: 'whale-switch',
+    role: 'switch',
+    'aria-label': '隐去工作界面',
+    'aria-checked': 'false',
+    onClick: () => handlers.onSceneOnly?.(sceneOnlySwitch.getAttribute('aria-checked') !== 'true'),
+  })
 
   const closeBtn = el('button', {
     type: 'button',
@@ -127,6 +164,11 @@ export function createKnob({ prefs, handlers = {} } = {}) {
       el('div', { class: 'whale-row' }, [el('div', { class: 'whale-row-label' }, [el('span', { text: '界面模式' })]), modeSeg]),
       el('div', { class: 'whale-row' }, [el('div', { class: 'whale-row-label' }, [el('span', { text: '场景' })]), sceneSeg]),
       el('div', { class: 'whale-row' }, [
+        el('div', { class: 'whale-row-label' }, [el('span', { text: '镜头' })]),
+        cameraSeg,
+        cameraHint,
+      ]),
+      el('div', { class: 'whale-row' }, [
         el('div', { class: 'whale-row-label' }, [el('span', { text: '界面不透明度' }), alphaOut]),
         alphaInput,
       ]),
@@ -137,9 +179,11 @@ export function createKnob({ prefs, handlers = {} } = {}) {
       el('div', { class: 'whale-row' }, [
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '暂停动画' }), pauseSwitch]),
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '收起沙滩工位' }), officeSwitch]),
+        el('div', { class: 'whale-toggle-row' }, [el('span', { text: '显示右上角 HUD' }), hudSwitch]),
+        el('div', { class: 'whale-toggle-row' }, [el('span', { text: '隐去工作界面' }), sceneOnlySwitch]),
       ]),
       el('div', { class: 'whale-panel-foot' }, [
-        el('span', { text: '沉浸模式：WASD 散步 · 点击场景走动 · 鼠标移到屏幕底部呼出 Dock' }),
+        el('span', { text: '沉浸模式：WASD 散步 · 点击场景走到对应位置 · 操作人物后镜头自动跟随，直到手动切回' }),
       ]),
     ],
   )
@@ -176,6 +220,11 @@ export function createKnob({ prefs, handlers = {} } = {}) {
   function refresh(next) {
     for (const [mode, btn] of modeButtons) btn.setAttribute('aria-pressed', String(next.mode === mode))
     for (const [id, btn] of sceneButtons) btn.setAttribute('aria-pressed', String(next.scene === id))
+    const effectiveCamera = next.cameraAutoFollow ? 'follow' : next.cameraMode
+    for (const [id, btn] of cameraButtons) btn.setAttribute('aria-pressed', String(effectiveCamera === id))
+    cameraHint.textContent = next.cameraAutoFollow
+      ? '自动跟随中 · 点「固定机位」切回'
+      : '操作人物后自动跟随，直到手动切回'
     const alphaPct = Math.round(next.surfaceAlpha * 100)
     if (document.activeElement !== alphaInput) alphaInput.value = String(alphaPct)
     alphaOut.textContent = `${alphaPct}%`
@@ -184,6 +233,8 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     veilOut.textContent = `${veilPct}%`
     pauseSwitch.setAttribute('aria-checked', String(!!next.paused))
     officeSwitch.setAttribute('aria-checked', String(next.officeOpen !== false))
+    hudSwitch.setAttribute('aria-checked', String(next.hudVisible !== false))
+    sceneOnlySwitch.setAttribute('aria-checked', String(!!next.sceneOnly))
   }
 
   refresh(prefs)

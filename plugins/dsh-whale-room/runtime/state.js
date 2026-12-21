@@ -6,6 +6,7 @@
  *   ② Host `/plugins/dsh-whale-room/prefs`（异步读，debounce 写；跨重启稳定，同 dsh-video-skin 落盘思路）。
  */
 import {
+  CAMERA_MODES,
   DEFAULT_AGENTS,
   DEFAULT_PREFS,
   DEFAULT_TASKS,
@@ -14,6 +15,26 @@ import {
   PREFS_STORAGE_KEY,
   SCENE_IDS,
 } from './constants.js'
+
+/** 落盘字段白名单：瞬态字段（cameraAutoFollow / sceneOnly）不写入 localStorage / Host。 */
+const PERSIST_KEYS = [
+  'mode',
+  'scene',
+  'surfaceAlpha',
+  'veil',
+  'paused',
+  'officeOpen',
+  'dockExpanded',
+  'hudVisible',
+  'cameraMode',
+  'todos',
+]
+
+export function serializePrefs(state) {
+  const out = {}
+  for (const key of PERSIST_KEYS) out[key] = state[key]
+  return out
+}
 
 const TODO_STATES = new Set(['doing', 'todo', 'done'])
 const SAVE_DEBOUNCE_MS = 350
@@ -40,6 +61,7 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
   const scene = pick('scene')
   const alpha = pick('surfaceAlpha')
   const veil = pick('veil')
+  const cameraMode = pick('cameraMode')
   return {
     mode: MODES.includes(mode) ? mode : base.mode,
     scene: SCENE_IDS.has(scene) ? scene : base.scene,
@@ -48,8 +70,17 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
     paused: typeof pick('paused') === 'boolean' ? pick('paused') : base.paused,
     officeOpen: typeof pick('officeOpen') === 'boolean' ? pick('officeOpen') : base.officeOpen,
     dockExpanded: typeof pick('dockExpanded') === 'boolean' ? pick('dockExpanded') : base.dockExpanded,
+    hudVisible: typeof pick('hudVisible') === 'boolean' ? pick('hudVisible') : (base.hudVisible ?? true),
+    cameraMode: CAMERA_MODES.includes(cameraMode) ? cameraMode : (base.cameraMode ?? 'fixed'),
+    cameraAutoFollow: typeof pick('cameraAutoFollow') === 'boolean' ? pick('cameraAutoFollow') : (base.cameraAutoFollow ?? false),
+    sceneOnly: typeof pick('sceneOnly') === 'boolean' ? pick('sceneOnly') : (base.sceneOnly ?? false),
     todos: Object.hasOwn(input, 'todos') ? normalizeTodos(input.todos) : normalizeTodos(base.todos),
   }
+}
+
+/** 当前生效的镜头模式：自动跟随优先，否则取用户手动设置。 */
+export function effectiveCameraMode(prefs) {
+  return prefs.cameraAutoFollow ? 'follow' : prefs.cameraMode
 }
 
 /** 把偏好里的 todos 与默认 Agent/任务合成原型 `setStatus` 需要的结构。 */
@@ -122,12 +153,11 @@ export function createStore({ boot = {} } = {}) {
     }
   }
 
-  const scheduleSave = () => {
+  const scheduleSave = (payload) => {
     dirty = true
     if (saveTimer) clearTimeout(saveTimer)
     saveTimer = setTimeout(() => {
       saveTimer = 0
-      const payload = state
       dirty = false
       saving = saving.then(() => postPrefs(payload)).catch(() => false)
     }, SAVE_DEBOUNCE_MS)
@@ -141,14 +171,17 @@ export function createStore({ boot = {} } = {}) {
       return () => listeners.delete(listener)
     },
 
-    /** 合并并归一化；meta.source 仅作信息标记，不参与持久化判断。 */
+    /** 合并并归一化；meta.persist=false 表示仅瞬态变更（不写本地 / 不提交 Host）。 */
     patch(partial, meta = {}) {
       const next = normalizePrefs({ ...state, ...partial }, base)
       const changed = JSON.stringify(next) !== JSON.stringify(state)
       state = next
       if (!changed) return state
-      writeLocal(state)
-      if (meta.persist !== false) scheduleSave()
+      if (meta.persist !== false) {
+        const payload = serializePrefs(state)
+        writeLocal(payload)
+        scheduleSave(payload)
+      }
       notify(meta)
       return state
     },
@@ -176,7 +209,8 @@ export function createStore({ boot = {} } = {}) {
       }
       if (!dirty) return saving
       dirty = false
-      saving = saving.then(() => postPrefs(state)).catch(() => false)
+      const payload = serializePrefs(state)
+      saving = saving.then(() => postPrefs(payload)).catch(() => false)
       return saving
     },
 
@@ -186,7 +220,7 @@ export function createStore({ boot = {} } = {}) {
       dirty = false
       if (saveTimer) clearTimeout(saveTimer)
       saveTimer = 0
-      void postPrefs(state, { keepalive: true })
+      void postPrefs(serializePrefs(state), { keepalive: true })
     },
 
     dispose() {

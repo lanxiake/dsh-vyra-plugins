@@ -96,6 +96,8 @@ const MOCK_INDEX = `<!doctype html>
   [data-composer-input] { min-height: 42px; outline: none; }
   .mock-panel { position: absolute; inset: 60px 20px 110px 20px; border-radius: 16px; background: rgba(255,255,255,.92); border: 1px solid rgba(0,0,0,.1); padding: 22px; display: none; }
   .mock-panel[data-open="true"] { display: block; }
+  .mP3x-q_rightbarCol { display: none; }
+  .mP3x-q_frame:not([data-rightbar-collapsed]) .mP3x-q_rightbarCol { display: block; position: absolute; top: 0; right: 0; bottom: 0; width: 280px; box-sizing: border-box; padding: 16px; background: rgba(255,255,255,.92); border-left: 1px solid rgba(0,0,0,.1); }
   #mock-tabs { display: flex; gap: 8px; margin: 12px 0; }
   #mock-tabs[hidden] { display: none; }
   [role="tab"] { padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(0,0,0,.14); background: #fff; }
@@ -104,7 +106,7 @@ const MOCK_INDEX = `<!doctype html>
 <style id="whale-injected-style">${cssText}</style>
 </head>
 <body>
-<div class="mP3x-q_frame" data-platform="win32">
+<div class="mP3x-q_frame" data-platform="win32" data-rightbar-collapsed>
   <aside class="mP3x-q_sidebarCol">
     <button class="wtg9ga_newSession" type="button" data-sidebar-toggle aria-label="折叠侧栏">☰ 侧栏</button>
     <button type="button" data-nav="chat">对话</button>
@@ -133,10 +135,11 @@ const MOCK_INDEX = `<!doctype html>
       <div id="mock-panel-tab">installed</div>
     </div>
   </main>
+  <aside class="mP3x-q_rightbarCol" data-rightbar-col><div id="dsh-rightbar-body">右栏</div></aside>
 </div>
 <div id="dsh-dialog-host"></div>
 <script>
-  window.__MOCK_DSH__ = { calls: [], sessions: 0, panel: null, pluginsTab: 'installed' };
+  window.__MOCK_DSH__ = { calls: [], sessions: 0, panel: null, pluginsTab: 'installed', rightbarOpen: false };
   (function () {
     const mock = window.__MOCK_DSH__;
     const frame = document.querySelector('.mP3x-q_frame');
@@ -163,8 +166,18 @@ const MOCK_INDEX = `<!doctype html>
       host.innerHTML = '<div role="dialog" aria-modal="true" data-mock-dialog="' + kind + '" style="position:fixed;inset:12% 22%;background:#fff;border:1px solid #ccc;padding:20px;z-index:1100">' + kind + ' dialog<button id="dsh-dialog-close" type="button">close</button></div>';
       document.getElementById('dsh-dialog-close').onclick = () => { host.innerHTML = ''; };
     };
+    const mainEl = document.getElementById('dsh-main');
+    mock.openRightbar = (track) => {
+      frame.removeAttribute('data-rightbar-collapsed');
+      mock.rightbarOpen = true;
+      document.getElementById('dsh-rightbar-body').textContent = '右栏：' + track;
+    };
+    mock.closeRightbar = () => {
+      frame.setAttribute('data-rightbar-collapsed', '');
+      mock.rightbarOpen = false;
+    };
     document.querySelector('[data-slot="sidebar.settings"] button').addEventListener('click', () => mock.openDialog('settings-dom'));
-    document.getElementById('dsh-subagents').addEventListener('click', () => mock.openDialog('subagents'));
+    document.getElementById('dsh-subagents').addEventListener('click', () => mock.openRightbar('subagents'));
     document.querySelectorAll('#mock-tabs [role="tab"]').forEach((tab) => {
       tab.addEventListener('click', () => {
         mock.pluginsTab = tab.id.includes('discover') ? 'discover' : 'installed';
@@ -174,15 +187,17 @@ const MOCK_INDEX = `<!doctype html>
     window.__DSH_BUNDLE_CTX__ = {
       get(name) {
         if (name === 'layout') return {
+          panelInfo: { getSnapshot: () => ({ activePanelId: mock.panel }) },
           selectPanel(id) {
             mock.calls.push(['selectPanel', id]);
             mock.panel = id;
-            if (id === null) { panel.dataset.open = 'false'; tabs.hidden = true; }
-            else if (id === 'plugins') { panel.dataset.open = 'true'; title.textContent = '插件'; tabs.hidden = false; tabOut.textContent = mock.pluginsTab; }
-            else if (id === 'schedules') { panel.dataset.open = 'true'; title.textContent = '自动化任务'; tabs.hidden = true; }
+            if (id === null) { mainEl.removeAttribute('data-global-panel'); panel.dataset.open = 'false'; tabs.hidden = true; }
+            else if (id === 'plugins') { mainEl.setAttribute('data-global-panel', ''); panel.dataset.open = 'true'; title.textContent = '插件'; tabs.hidden = false; tabOut.textContent = mock.pluginsTab; }
+            else if (id === 'schedules') { mainEl.setAttribute('data-global-panel', ''); panel.dataset.open = 'true'; title.textContent = '自动化任务'; tabs.hidden = true; }
             document.getElementById('dsh-log').textContent = 'panel:' + id;
           },
           toggleSidebar() { mock.calls.push(['toggleSidebar']); frame.toggleAttribute('data-sidebar-collapsed'); },
+          closeRightbar() { mock.calls.push(['closeRightbar']); mock.closeRightbar(); },
         };
         if (name === 'uiWorkspace') return { startSession: () => { mock.calls.push(['startSession']); return mock.startSession(); } };
         if (name === 'pluginNavigation') return { openList: () => { mock.calls.push(['openList']); window.__DSH_BUNDLE_CTX__.get('layout').selectPanel('plugins'); } };
@@ -319,16 +334,33 @@ try {
       bridge: !!window.__DSH_WHALE_ROOM_BRIDGE__ && window.__DSH_WHALE_ROOM_BRIDGE__.version,
       oldOverlay: !!document.querySelector('.dsh-whale-room-root, .dsh-whale-room-exit, .dsh-whale-room-launcher'),
       uiRootPE: getComputedStyle(document.querySelector('#whale-room-ui')).pointerEvents,
+      uiRootZ: getComputedStyle(document.querySelector('#whale-room-ui')).zIndex,
+      uiRootLast: document.body.lastElementChild === document.querySelector('#whale-room-ui'),
+      glassBg: getComputedStyle(document.querySelector('#whale-dock .whale-dock-panel')).backgroundColor,
+      sceneOnlyAttr: document.documentElement.dataset.whaleSceneOnly,
+      hudAttr: document.documentElement.dataset.whaleHud,
     }
   })
   check('背景层挂在 body 首位（z-index:-1, fixed, pointer-events:none）', base.backdropFirst && base.position === 'fixed' && base.zIndex === '-1', JSON.stringify({ z: base.zIndex, pos: base.position }))
   check('背景 iframe 不接收指针事件，src 带 embed=1&mode=immersive&scene=island', base.iframePE === 'none' && /embed=1/.test(base.iframeSrc) && /mode=immersive/.test(base.iframeSrc) && /scene=island/.test(base.iframeSrc), base.iframeSrc)
-  check('html[data-whale-room="on"] + 模式 immersive + 默认不透明度 0.35', base.htmlOn === 'on' && base.mode === 'immersive' && base.alphaVar === '0.35', JSON.stringify({ on: base.htmlOn, mode: base.mode, alpha: base.alphaVar }))
-  check('DSH 原生画布透明化 rgba(255,255,255,0.35)（侧栏 0.5）', base.frameBg === 'rgba(255, 255, 255, 0.35)' && base.sidebarBg === 'rgba(249, 250, 251, 0.5)', JSON.stringify({ frameBg: base.frameBg, sidebarBg: base.sidebarBg }))
+  check('html[data-whale-room="on"] + 模式 immersive + 默认不透明度 0.15', base.htmlOn === 'on' && base.mode === 'immersive' && base.alphaVar === '0.15', JSON.stringify({ on: base.htmlOn, mode: base.mode, alpha: base.alphaVar }))
+  check('默认透明底联动：画布 0.15 / 侧栏 0.25 / 宿主玻璃 0.35', base.frameBg === 'rgba(255, 255, 255, 0.15)' && base.sidebarBg === 'rgba(249, 250, 251, 0.25)' && base.glassBg === 'rgba(255, 255, 255, 0.35)', JSON.stringify({ frameBg: base.frameBg, sidebarBg: base.sidebarBg, glassBg: base.glassBg }))
   check('layer-1 等浮起表面保持不透明（不改 token）', base.layer1 === '#ffffff', base.layer1)
   check('DSH 原生 DOM 保留、无旧全屏浮层', base.nativeKept && !base.oldOverlay)
   check('原生功能桥就绪（version 1）', base.bridge === 1, String(base.bridge))
   check('宿主浮窗容器 pointer-events:none', base.uiRootPE === 'none', base.uiRootPE)
+  check('#whale-room-ui 提到最外层（超大 z-index，body 末尾）', base.uiRootZ === '2147483000' && base.uiRootLast, JSON.stringify({ z: base.uiRootZ, last: base.uiRootLast }))
+  check('默认 HUD / 隐去界面状态字段：hud on / sceneOnly off', base.hudAttr === 'on' && base.sceneOnlyAttr === 'off', JSON.stringify({ hud: base.hudAttr, sceneOnly: base.sceneOnlyAttr }))
+  const camDefault = await frameEval((w) => ({
+    camera: w.__whale.embedState().camera,
+    dataset: w.document.body.dataset.camera,
+    camPos: w.__whale.camera.position.toArray(),
+    defPos: w.__whale.SCENES.island.camera.position,
+    hostPref: window.__WHALE_ROOM__.store.get().cameraMode,
+    auto: window.__WHALE_ROOM__.store.get().cameraAutoFollow,
+  }))
+  const camNear = camDefault.camPos.every((v, i) => Math.abs(v - camDefault.defPos[i]) < 0.25)
+  check('嵌入模式默认固定机位（不跟随，落在场景默认构图）', camDefault.camera === 'fixed' && camDefault.dataset === 'fixed' && camNear && camDefault.hostPref === 'fixed' && camDefault.auto === false, JSON.stringify(camDefault))
 
   /* ---------- 2. 沉浸模式：侧栏自动收起 ---------- */
   await page.waitForFunction(() => document.querySelector('.mP3x-q_frame').hasAttribute('data-sidebar-collapsed'), null, { timeout: 8000 })
@@ -348,8 +380,8 @@ try {
   const dockItems = await whaleRoom(() =>
     [...document.querySelectorAll('#whale-dock .whale-dock-item')].map((b) => ({ id: b.dataset.id, kind: b.dataset.kind, action: b.dataset.action, label: b.getAttribute('aria-label') })),
   )
-  check('Dock 共 12 项：原生 8 项在前、自有 4 项在后', dockItems.length === 12 && dockItems.slice(0, 8).every((i) => i.kind === 'native') && dockItems.slice(8).every((i) => i.kind === 'own'), dockItems.map((i) => `${i.label}(${i.kind})`).join(' '))
-  check('Dock 原生菜单顺序与契约一致', dockItems.map((i) => i.id).join(',') === 'desk,bottle,bookshelf,memo,fishtank,pegboard,cart,toolbox,lamp,hammock,portal,portal-sea', dockItems.map((i) => i.id).join(','))
+  check('Dock 共 13 项：原生 8 项在前、自有 5 项在后', dockItems.length === 13 && dockItems.slice(0, 8).every((i) => i.kind === 'native') && dockItems.slice(8).every((i) => i.kind === 'own'), dockItems.map((i) => `${i.label}(${i.kind})`).join(' '))
+  check('Dock 菜单顺序与契约一致（末尾新增「隐去界面」）', dockItems.map((i) => i.id).join(',') === 'desk,bottle,bookshelf,memo,fishtank,pegboard,cart,toolbox,lamp,hammock,portal,portal-sea,focus', dockItems.map((i) => i.id).join(','))
   check('Dock 图标来自原型 icons.js（真 SVG，不是 fallback）', await whaleRoom(() => {
     const svg = document.querySelector('#whale-dock .whale-dock-item[data-id="desk"] svg')
     return !!svg && !!svg.querySelector('linearGradient') && !document.querySelector('#whale-dock .whale-dock-item[data-id="desk"] svg rect[fill^="hsl"]')
@@ -405,11 +437,22 @@ try {
   const afterTasks = await whaleRoom(() => ({ panel: window.__MOCK_DSH__.panel, title: document.querySelector('#mock-panel-title').textContent, open: document.querySelector('#mock-panel').dataset.open }))
   check('Dock「任务便签」→ 打开自动化任务面板（schedules）', afterTasks.panel === 'schedules' && afterTasks.title === '自动化任务' && afterTasks.open === 'true', JSON.stringify(afterTasks))
 
+  // 再次点击「任务便签」→ 关闭已打开的全局面板（回到对话主视图）
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="memo"]')
+  await page.waitForFunction(() => window.__MOCK_DSH__.panel === null, null, { timeout: 3000 })
+  const afterTasksClose = await whaleRoom(() => ({ panel: window.__MOCK_DSH__.panel, open: document.querySelector('#mock-panel').dataset.open, toast: document.querySelector('#whale-toast').textContent }))
+  check('Dock 面板项再次点击 → 关闭原生全局面板', afterTasksClose.panel === null && afterTasksClose.open === 'false' && afterTasksClose.toast.includes('已关闭'), JSON.stringify(afterTasksClose))
+
+  // 子 Agent：第一次打开右栏，再次点击关闭右栏
   await showDock()
   await page.click('#whale-dock .whale-dock-item[data-id="fishtank"]')
-  await page.waitForFunction(() => !!document.querySelector('[data-mock-dialog="subagents"]'), null, { timeout: 3000 })
-  check('Dock「子 Agent」→ 切回对话并打开会话头部子智能体面板', true)
-  await page.click('#dsh-dialog-close')
+  await page.waitForFunction(() => window.__MOCK_DSH__.rightbarOpen === true && !document.querySelector('.mP3x-q_frame').hasAttribute('data-rightbar-collapsed'), null, { timeout: 3000 })
+  check('Dock「子 Agent」→ 切回对话并打开右栏子智能体面板', true)
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="fishtank"]')
+  await page.waitForFunction(() => window.__MOCK_DSH__.rightbarOpen === false && document.querySelector('.mP3x-q_frame').hasAttribute('data-rightbar-collapsed'), null, { timeout: 3000 })
+  check('Dock「子 Agent」再次点击 → 关闭右栏（closeRightbar）', true)
 
   await showDock()
   await page.click('#whale-dock .whale-dock-item[data-id="pegboard"]')
@@ -422,12 +465,22 @@ try {
   await page.waitForFunction(() => window.__MOCK_DSH__.pluginsTab === 'discover', null, { timeout: 3000 })
   const afterMarket = await whaleRoom(() => ({ tab: window.__MOCK_DSH__.pluginsTab, out: document.querySelector('#mock-panel-tab').textContent }))
   check('Dock「插件市场」→ 切到「发现」tab', afterMarket.tab === 'discover' && afterMarket.out === 'discover', JSON.stringify(afterMarket))
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="cart"]')
+  await page.waitForFunction(() => window.__MOCK_DSH__.panel === null, null, { timeout: 3000 })
+  check('Dock「插件市场」再次点击 → 关闭原生全局面板', true)
 
   await showDock()
   await page.click('#whale-dock .whale-dock-item[data-id="toolbox"]')
   await page.waitForFunction(() => !!document.querySelector('[data-mock-dialog="settings"]'), null, { timeout: 3000 })
   check('Dock「设置」→ shortcuts.registry.invoke("settings.open") 弹原生设置', true)
-  // 原生模态打开时：Dock 被遮挡（z-index < 原生模态 1100），关闭后继续
+  // 原生模态打开时：宿主浮窗在最外层（z-index 高于原生模态 1100），不再被遮挡
+  const layered = await whaleRoom(() => ({
+    uiZ: Number(getComputedStyle(document.querySelector('#whale-room-ui')).zIndex),
+    dialogZ: Number(getComputedStyle(document.querySelector('[data-mock-dialog="settings"]')).zIndex),
+    dockShow: document.querySelector('#whale-dock').dataset.show,
+  }))
+  check('原生模态打开时宿主浮窗仍在最外层（z-index 高于模态）', layered.uiZ > layered.dialogZ && layered.dockShow === 'true', JSON.stringify(layered))
   await page.click('#dsh-dialog-close')
 
   /* ---------- 5. 房间设置浮钮 + 休息角 + 场景切换 ---------- */
@@ -452,18 +505,39 @@ try {
   await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.state.sceneId === 'sky' && !document.querySelector('#whale-backdrop-frame').contentWindow.__whale.state.switching, null, { timeout: 8000 })
   check('Dock「天空之城」→ 背景切到 sky 场景', true)
 
-  /* ---------- 6. HUD：时钟 + 待办联动 ---------- */
-  await sleep(600)
+  /* ---------- 6. HUD：默认折叠胶囊 + 悬停/固定展开 + 待办联动 ---------- */
+  await sleep(400)
+  const hudCollapsed = await whaleRoom(() => {
+    const root = document.querySelector('#whale-hud')
+    const cap = root.querySelector('.whale-hud-capsule')
+    const rect = cap.getBoundingClientRect()
+    return {
+      display: getComputedStyle(root).display,
+      expanded: root.dataset.expanded,
+      panelHidden: root.querySelector('#whale-hud-panel').hidden,
+      capDisplay: getComputedStyle(cap).display,
+      capW: rect.width,
+      capH: rect.height,
+      time: cap.querySelector('.whale-hud-time').textContent,
+      badge: root.querySelector('.whale-hud-badge').textContent,
+    }
+  })
+  check('HUD 默认折叠为小胶囊（时间 + 未完成待办数，不挡原生按钮）', hudCollapsed.display !== 'none' && hudCollapsed.expanded === 'false' && hudCollapsed.panelHidden === true && hudCollapsed.capDisplay !== 'none' && hudCollapsed.capW < 140 && hudCollapsed.capH <= 34 && /^\d{2}:\d{2}$/.test(hudCollapsed.time) && hudCollapsed.badge === '3', JSON.stringify(hudCollapsed))
+
+  // 鼠标移入胶囊 → 自动展开
+  await page.hover('#whale-hud .whale-hud-capsule')
+  await page.waitForFunction(() => document.querySelector('#whale-hud').dataset.expanded === 'true' && !document.querySelector('#whale-hud-panel').hidden, null, { timeout: 2000 })
+  await sleep(150)
   const hud = await whaleRoom(() => {
     const root = document.querySelector('#whale-hud')
-    const time = root.querySelector('.whale-hud-time').textContent
+    const time = root.querySelector('.whale-hud-time-lg').textContent
     const sec = root.querySelector('.whale-hud-sec').textContent
     const date = root.querySelector('.whale-hud-date').textContent
     const todos = [...root.querySelectorAll('.whale-hud-todo')].map((b) => ({ text: b.querySelector('.whale-hud-todo-text').textContent, state: b.dataset.state }))
-    return { display: getComputedStyle(root).display, time, sec, date, todos, counts: root.querySelector('.whale-hud-counts').textContent }
+    return { time, sec, date, todos, counts: root.querySelector('.whale-hud-counts').textContent }
   })
-  check('沉浸模式 HUD 显示时钟（HH:MM + 秒 + 日期）', hud.display !== 'none' && /^\d{2}:\d{2}$/.test(hud.time) && /^\d{2}$/.test(hud.sec) && /月/.test(hud.date), JSON.stringify({ time: hud.time, sec: hud.sec, date: hud.date }))
-  check('HUD 展示今日待办（4 项）', hud.todos.length === 4 && hud.todos[0].state === 'doing' && hud.counts.includes('1 进行中'), JSON.stringify(hud.todos))
+  check('HUD 悬停展开：显示时钟（HH:MM + 秒 + 日期）', /^\d{2}:\d{2}$/.test(hud.time) && /^\d{2}$/.test(hud.sec) && /月/.test(hud.date), JSON.stringify({ time: hud.time, sec: hud.sec, date: hud.date }))
+  check('HUD 展开后展示今日待办（4 项）', hud.todos.length === 4 && hud.todos[0].state === 'doing' && hud.counts.includes('1 进行中'), JSON.stringify(hud.todos))
 
   const deadline = Date.now() + 2000
   let secChanged = false
@@ -474,16 +548,36 @@ try {
   }
   check('HUD 时钟随时间走动', secChanged)
 
+  // 鼠标移开且未固定 → 自动收起
+  await page.mouse.move(620, 360)
+  await page.waitForFunction(() => document.querySelector('#whale-hud').dataset.expanded === 'false', null, { timeout: 2000 })
+  check('鼠标移开 → HUD 自动收起回胶囊', true)
+
+  // 移入展开后点一下胶囊 → 固定展开；再移开也不收起
+  await page.hover('#whale-hud .whale-hud-capsule')
+  await page.waitForFunction(() => document.querySelector('#whale-hud').dataset.expanded === 'true', null, { timeout: 2000 })
+  await page.click('#whale-hud .whale-hud-capsule')
+  await page.mouse.move(620, 360)
+  await sleep(380)
+  const hudPinned = await whaleRoom(() => ({ expanded: document.querySelector('#whale-hud').dataset.expanded, hidden: document.querySelector('#whale-hud-panel').hidden }))
+  check('点胶囊固定展开后，鼠标移开仍保持展开', hudPinned.expanded === 'true' && hudPinned.hidden === false, JSON.stringify(hudPinned))
+
   // 点第一条待办（doing → done）
   await page.click('#whale-hud .whale-hud-todo[data-index="0"]')
   await page.waitForFunction(() => document.querySelector('#whale-hud .whale-hud-todo[data-index="0"]').dataset.state === 'done', null, { timeout: 3000 })
   await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.state.status.todos[0].state === 'done', null, { timeout: 4000 })
   const afterTodo = await whaleRoom(() => ({
     counts: document.querySelector('.whale-hud-counts').textContent,
+    badge: document.querySelector('.whale-hud-badge').textContent,
     badgeHidden: document.querySelector('#whale-dock .whale-dock-item[data-id="memo"] .whale-dock-badge').hidden,
     stored: window.__WHALE_ROOM__.store.get().todos[0],
   }))
-  check('勾选待办 → HUD 计数 / Dock 徽标 / 背景道具状态同步', afterTodo.counts.includes('0 进行中') && afterTodo.counts.includes('2 完成') && afterTodo.badgeHidden === true && afterTodo.stored.state === 'done', JSON.stringify(afterTodo))
+  check('勾选待办 → HUD 计数 / 胶囊徽标 / Dock 徽标 / 背景道具状态同步', afterTodo.counts.includes('0 进行中') && afterTodo.counts.includes('2 完成') && afterTodo.badge === '2' && afterTodo.badgeHidden === true && afterTodo.stored.state === 'done', JSON.stringify(afterTodo))
+
+  // 再点胶囊 → 收起
+  await page.click('#whale-hud .whale-hud-capsule')
+  await page.waitForFunction(() => document.querySelector('#whale-hud').dataset.expanded === 'false', null, { timeout: 2000 })
+  check('固定展开后再次点击胶囊 → 收起为胶囊', true)
 
   /* ---------- 7. 右下角浮钮：不透明度 / 蒙版 / 暂停 / 工位 / 场景 ---------- */
   await page.click('#whale-knob')
@@ -505,11 +599,20 @@ try {
     veil: window.__WHALE_ROOM__.store.get().veil,
     frameBg: getComputedStyle(document.querySelector('.mP3x-q_frame')).backgroundColor,
     sidebarBg: getComputedStyle(document.querySelector('.mP3x-q_sidebarCol')).backgroundColor,
+    glassBg: getComputedStyle(document.querySelector('#whale-panel')).backgroundColor,
     veilOpacity: getComputedStyle(document.querySelector('#whale-veil')).opacity,
     alphaOut: document.querySelector('#whale-panel output').textContent,
   }))
-  check('滑块调不透明度 60% → token 实时生效（画布 0.6 / 侧栏 0.75）', afterRanges.alpha === 0.6 && afterRanges.frameBg === 'rgba(255, 255, 255, 0.6)' && afterRanges.sidebarBg === 'rgba(249, 250, 251, 0.75)' && afterRanges.alphaOut === '60%', JSON.stringify(afterRanges))
+  check('滑块调不透明度 60% → token 实时生效（画布 0.6 / 侧栏 0.7 / 宿主玻璃 0.8）', afterRanges.alpha === 0.6 && afterRanges.frameBg === 'rgba(255, 255, 255, 0.6)' && afterRanges.sidebarBg === 'rgba(249, 250, 251, 0.7)' && afterRanges.glassBg === 'rgba(255, 255, 255, 0.8)' && afterRanges.alphaOut === '60%', JSON.stringify(afterRanges))
   check('滑块调背景蒙版 20% → #whale-veil 透明度 0.2', afterRanges.veil === 0.2 && afterRanges.veilOpacity === '0.2', JSON.stringify({ veil: afterRanges.veil, opacity: afterRanges.veilOpacity }))
+
+  // HUD 显示 / 隐藏开关
+  await page.click('#whale-panel .whale-switch[aria-label="显示右上角 HUD"]')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleHud === 'off' && getComputedStyle(document.querySelector('#whale-hud')).display === 'none', null, { timeout: 2000 })
+  check('房间设置「显示右上角 HUD」关闭 → HUD 隐藏', true)
+  await page.click('#whale-panel .whale-switch[aria-label="显示右上角 HUD"]')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleHud === 'on' && getComputedStyle(document.querySelector('#whale-hud')).display !== 'none', null, { timeout: 2000 })
+  check('再次开启 → HUD 恢复显示', true)
 
   // 暂停动画
   await page.click('#whale-panel .whale-switch[aria-label="暂停动画"]')
@@ -574,20 +677,83 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => document.querySelector('#whale-panel').hidden, null, { timeout: 2000 })
 
+  /* ---------- 8.5 隐去工作界面（纯净观景）：Dock 第 13 项 + 返回胶囊 ---------- */
+  await showDock()
+  const focusIdle = await whaleRoom(() => document.querySelector('#whale-dock .whale-dock-item[data-id="focus"]').getAttribute('aria-label'))
+  check('Dock 自有项「隐去界面」默认文案正确', focusIdle === '隐去界面', focusIdle)
+  await page.click('#whale-dock .whale-dock-item[data-id="focus"]')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleSceneOnly === 'on', null, { timeout: 3000 })
+  await sleep(250)
+  const sceneOnlyState = await whaleRoom(() => {
+    const exit = document.querySelector('#whale-scene-exit')
+    const rect = exit.getBoundingClientRect()
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    return {
+      store: window.__WHALE_ROOM__.store.get().sceneOnly,
+      attr: document.documentElement.dataset.whaleSceneOnly,
+      frameOpacity: getComputedStyle(document.querySelector('.mP3x-q_frame')).opacity,
+      framePE: getComputedStyle(document.querySelector('.mP3x-q_frame')).pointerEvents,
+      exitDisplay: getComputedStyle(exit).display,
+      exitOnTop: hit ? hit.closest('#whale-scene-exit') !== null : false,
+      focusLabel: document.querySelector('#whale-dock .whale-dock-item[data-id="focus"]').getAttribute('aria-label'),
+      isLastChild: document.body.lastElementChild === document.querySelector('#whale-room-ui'),
+    }
+  })
+  check('「隐去界面」→ 原生界面透明隐藏、顶部出现返回胶囊、Dock 项变为「返回界面」', sceneOnlyState.store === true && sceneOnlyState.attr === 'on' && sceneOnlyState.frameOpacity === '0' && sceneOnlyState.framePE === 'none' && sceneOnlyState.exitDisplay === 'flex' && sceneOnlyState.exitOnTop && sceneOnlyState.focusLabel === '返回界面' && sceneOnlyState.isLastChild, JSON.stringify(sceneOnlyState))
+
+  // 点顶部胶囊 → 返回工作界面
+  await page.click('#whale-scene-exit')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleSceneOnly === 'off', null, { timeout: 3000 })
+  await sleep(150)
+  const backFromSceneOnly = await whaleRoom(() => ({
+    store: window.__WHALE_ROOM__.store.get().sceneOnly,
+    frameOpacity: getComputedStyle(document.querySelector('.mP3x-q_frame')).opacity,
+    exitDisplay: getComputedStyle(document.querySelector('#whale-scene-exit')).display,
+    focusLabel: document.querySelector('#whale-dock .whale-dock-item[data-id="focus"]').getAttribute('aria-label'),
+  }))
+  check('点「返回工作界面」胶囊 → 原生界面恢复、胶囊隐藏', backFromSceneOnly.store === false && backFromSceneOnly.frameOpacity === '1' && backFromSceneOnly.exitDisplay === 'none' && backFromSceneOnly.focusLabel === '隐去界面', JSON.stringify(backFromSceneOnly))
+
+  // 再次隐去界面后，点 Dock 原生菜单「对话」→ 自动恢复界面并执行原生功能
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="focus"]')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleSceneOnly === 'on', null, { timeout: 3000 })
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="desk"]')
+  await page.waitForFunction(() => document.documentElement.dataset.whaleSceneOnly === 'off' && window.__MOCK_DSH__.panel === null, null, { timeout: 4000 })
+  check('隐去界面时点 Dock 原生菜单 → 自动恢复工作界面并执行原生动作', true)
+
   /* ---------- 9. 交互转发：WASD、输入框守卫、点击场景 ---------- */
+  // 上一步点「对话」聚焦了原生输入框；先失焦并把鼠标移离 Dock，避免把 W 打进输入框 / Dock 停在底部
+  await page.evaluate(() => document.activeElement?.blur())
+  await page.mouse.move(720, 360)
+  await page.waitForFunction(() => document.querySelector('#whale-dock').dataset.show === 'false', null, { timeout: 3000 })
   // 等角色稳定
   await frameEval((w) => { w.__whale.character.stop(); w.__whale.character.root.position.set(0, 0, 4); })
   await sleep(300)
   const posBefore = await frameEval((w) => ({ x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z }))
+  const camBefore = await frameEval((w) => w.__whale.camera.position.toArray())
   await page.keyboard.down('w')
   await sleep(800)
-  const duringW = await frameEval((w) => ({ keys: w.__whale.embedState().keys, x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z }))
+  const duringW = await frameEval((w) => ({
+    keys: w.__whale.embedState().keys,
+    x: w.__whale.character.root.position.x,
+    z: w.__whale.character.root.position.z,
+    camera: w.__whale.embedState().camera,
+    dataset: w.document.body.dataset.camera,
+    cam: w.__whale.camera.position.toArray(),
+  }))
   await page.keyboard.up('w')
   await sleep(150)
   const afterW = await frameEval((w) => w.__whale.embedState().keys)
   const walkDist = Math.hypot(duringW.x - posBefore.x, duringW.z - posBefore.z)
+  const camMoved = Math.hypot(...duringW.cam.map((v, i) => v - camBefore[i]))
   check('沉浸模式 WASD → 父页面转发按键，角色移动', duringW.keys.includes('KeyW') && walkDist > 0.15, JSON.stringify({ keys: duringW.keys, dist: +walkDist.toFixed(2) }))
   check('WASD 松开 → 转发 keys-clear 清理按键', afterW.length === 0, JSON.stringify(afterW))
+  check('固定机位下操作人物 → 自动切换跟随镜头，相机跟着人物移动', duringW.camera === 'follow' && duringW.dataset === 'follow' && camMoved > 0.08, JSON.stringify({ camera: duringW.camera, camMoved: +camMoved.toFixed(2) }))
+  const autoState1 = await whaleRoom(() => ({ auto: window.__WHALE_ROOM__.store.get().cameraAutoFollow, mode: window.__WHALE_ROOM__.store.get().cameraMode, knobHint: document.querySelector('#whale-panel .whale-row-hint')?.textContent ?? '' }))
+  await sleep(1000)
+  const autoState2 = await frameEval((w) => ({ camera: w.__whale.embedState().camera, auto: window.__WHALE_ROOM__.store.get().cameraAutoFollow }))
+  check('操作后持续跟随（不会自动回固定），直到手动切回', autoState1.auto === true && autoState1.mode === 'fixed' && autoState2.camera === 'follow' && autoState2.auto === true, JSON.stringify({ autoState1, autoState2 }))
 
   // 输入框里打字不触发
   await page.click('[data-composer-input]')
@@ -652,6 +818,22 @@ try {
   /* ---------- 10. 切到背景模式（skin） ---------- */
   await page.click('#whale-knob')
   await page.waitForFunction(() => !document.querySelector('#whale-panel').hidden, null, { timeout: 2000 })
+  // 手动切回固定机位：清除自动跟随并平滑回到场景默认构图
+  await page.click('#whale-panel [data-camera="fixed"]')
+  await page.waitForFunction(() => {
+    const p = window.__WHALE_ROOM__.store.get()
+    return p.cameraAutoFollow === false && p.cameraMode === 'fixed'
+  }, null, { timeout: 2000 })
+  await sleep(1100)
+  const camFixedBack = await frameEval((w) => ({
+    camera: w.__whale.embedState().camera,
+    dataset: w.document.body.dataset.camera,
+    pos: w.__whale.camera.position.toArray(),
+    def: w.__whale.SCENES[w.__whale.state.sceneId].camera.position,
+  }))
+  const camBackNear = camFixedBack.pos.every((v, i) => Math.abs(v - camFixedBack.def[i]) < 0.35)
+  check('房间设置「固定机位」→ 手动切回固定并平滑回到场景默认构图', camFixedBack.camera === 'fixed' && camFixedBack.dataset === 'fixed' && camBackNear, JSON.stringify(camFixedBack))
+
   await page.click('#whale-panel [data-mode="skin"]')
   await page.waitForFunction(() => document.documentElement.dataset.whaleRoomMode === 'skin', null, { timeout: 3000 })
   await sleep(250)
@@ -698,26 +880,39 @@ try {
   const persisted = existsSync(prefsFile) ? JSON.parse(readFileSync(prefsFile, 'utf8')) : {}
   check(
     '偏好落盘到 $DSH_HOME/dsh-whale-room-prefs.json',
-    persisted.mode === 'immersive' && persisted.scene === 'island' && persisted.surfaceAlpha === 0.6 && persisted.veil === 0.2 && persisted.paused === false && persisted.officeOpen === true && persisted.dockExpanded === true && persisted.todos?.[0]?.state === 'done',
+    persisted.mode === 'immersive' && persisted.scene === 'island' && persisted.surfaceAlpha === 0.6 && persisted.veil === 0.2 && persisted.paused === false && persisted.officeOpen === true && persisted.dockExpanded === true && persisted.hudVisible === true && persisted.cameraMode === 'fixed' && persisted.todos?.[0]?.state === 'done' && persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined,
     JSON.stringify(persisted),
   )
+  check('瞬态字段（sceneOnly / cameraAutoFollow）不落盘', persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined, JSON.stringify({ sceneOnly: persisted.sceneOnly, cameraAutoFollow: persisted.cameraAutoFollow }))
   const prefsRoute = await page.evaluate(async () => (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json())
   check('GET /plugins/dsh-whale-room/prefs 返回同一份偏好', prefsRoute.ok === true && prefsRoute.prefs.surfaceAlpha === 0.6 && prefsRoute.prefs.scene === 'island')
 
   await page.evaluate(() => { try { localStorage.clear() } catch {} })
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForFunction(() => window.__WHALE_ROOM__ && window.__WHALE_ROOM__.store.get().surfaceAlpha === 0.6 && window.__WHALE_ROOM__.store.get().veil === 0.2, null, { timeout: 15000 })
-  await page.waitForFunction(() => document.querySelectorAll('#whale-dock .whale-dock-item').length === 12, null, { timeout: 8000 })
+  await page.waitForFunction(() => document.querySelectorAll('#whale-dock .whale-dock-item').length === 13, null, { timeout: 8000 })
+  await page.waitForFunction(() => {
+    const f = document.querySelector('#whale-backdrop-frame')
+    return f?.contentDocument?.body?.dataset?.ready === 'true' && f.contentWindow.__whale?.embedState
+  }, null, { timeout: 60000 })
+  await sleep(300)
+  const reloaded = await frameEval((w) => ({
+    camera: w.__whale.embedState().camera,
+    dataset: w.document.body.dataset.camera,
+  }))
+  const reloadHost = await whaleRoom(() => ({ hud: document.documentElement.dataset.whaleHud, sceneOnly: window.__WHALE_ROOM__.store.get().sceneOnly, auto: window.__WHALE_ROOM__.store.get().cameraAutoFollow }))
+  check('刷新后：镜头回到固定机位、HUD 默认折叠、瞬态状态清零', reloaded.camera === 'fixed' && reloaded.dataset === 'fixed' && reloadHost.hud === 'on' && reloadHost.sceneOnly === false && reloadHost.auto === false, JSON.stringify({ reloaded, reloadHost }))
   const restored = await whaleRoom(() => {
     const p = window.__WHALE_ROOM__.store.get()
     return {
-      mode: p.mode, scene: p.scene, surfaceAlpha: p.surfaceAlpha, veil: p.veil, dockExpanded: p.dockExpanded, todo0: p.todos[0].state,
+      mode: p.mode, scene: p.scene, surfaceAlpha: p.surfaceAlpha, veil: p.veil, dockExpanded: p.dockExpanded, hudVisible: p.hudVisible, cameraMode: p.cameraMode, todo0: p.todos[0].state,
       dockExpandedDom: document.querySelector('#whale-dock').dataset.expanded,
       hudCounts: document.querySelector('.whale-hud-counts').textContent,
+      hudExpanded: document.querySelector('#whale-hud').dataset.expanded,
       frameBg: getComputedStyle(document.querySelector('.mP3x-q_frame')).backgroundColor,
     }
   })
-  check('清空 localStorage 刷新后：从 Host /prefs 恢复模式/透明度/蒙版/待办/Dock 展开', restored.mode === 'immersive' && restored.scene === 'island' && restored.surfaceAlpha === 0.6 && restored.veil === 0.2 && restored.dockExpanded === true && restored.todo0 === 'done' && restored.dockExpandedDom === 'true' && restored.hudCounts.includes('2 完成') && restored.frameBg === 'rgba(255, 255, 255, 0.6)', JSON.stringify(restored))
+  check('清空 localStorage 刷新后：从 Host /prefs 恢复模式/透明度/蒙版/待办/Dock 展开/镜头/HUD 偏好', restored.mode === 'immersive' && restored.scene === 'island' && restored.surfaceAlpha === 0.6 && restored.veil === 0.2 && restored.dockExpanded === true && restored.hudVisible === true && restored.cameraMode === 'fixed' && restored.todo0 === 'done' && restored.dockExpandedDom === 'true' && restored.hudCounts.includes('2 完成') && restored.hudExpanded === 'false' && restored.frameBg === 'rgba(255, 255, 255, 0.6)', JSON.stringify(restored))
 
   await page.waitForFunction(() => {
     const f = document.querySelector('#whale-backdrop-frame')

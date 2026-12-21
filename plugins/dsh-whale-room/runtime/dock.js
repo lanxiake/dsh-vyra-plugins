@@ -12,6 +12,8 @@ import { el, iconHtml } from './ui.js'
 
 const REVEAL_EDGE_PX = 72
 const HIDE_DELAY_MS = 140
+// 指针停在原生输入区（如底部 composer）上方时不呼出 Dock，避免展开后的 Dock 盖住输入框
+const INPUT_ZONE_SELECTOR = '[data-composer-seat], [data-composer-input], [contenteditable="true"], [contenteditable=""], textarea, input'
 
 const CHEVRON_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" ' +
@@ -114,7 +116,9 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
       recompute(true)
       return
     }
-    const next = event.clientY >= window.innerHeight - REVEAL_EDGE_PX
+    const overInput =
+      event.target instanceof Element && !!event.target.closest(INPUT_ZONE_SELECTOR) && !root.contains(event.target)
+    const next = !overInput && event.clientY >= window.innerHeight - REVEAL_EDGE_PX
     if (next !== nearBottom) {
       nearBottom = next
       recompute()
@@ -161,6 +165,16 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
 
     refresh(nextPrefs) {
       mode = nextPrefs.mode
+      const focusBtn = buttons.get('focus')
+      if (focusBtn) {
+        const hidden = !!nextPrefs.sceneOnly
+        const label = hidden ? '返回界面' : '隐去界面'
+        focusBtn.title = label
+        focusBtn.setAttribute('aria-label', label)
+        focusBtn.dataset.active = hidden ? 'true' : 'false'
+        const name = focusBtn.querySelector('.whale-dock-name')
+        if (name) name.textContent = label
+      }
       if (nextPrefs.dockExpanded !== expanded) {
         expanded = !!nextPrefs.dockExpanded
         applyExpanded()

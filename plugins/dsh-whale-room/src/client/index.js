@@ -149,6 +149,77 @@ window.__ModuleLoader__.load({
       return toggleSidebar(ctx)
     }
 
+    /* ------------------------------------------------------------ 原生浮层（全局面板 / 右栏） */
+
+    /** 当前全局面板 id（对话主视图为 null）；layout 服务不可用时回退 DOM `data-global-panel`。 */
+    function readActivePanel(ctx) {
+      const layout = getService(ctx, 'layout')
+      try {
+        const snap = layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === 'function'
+          ? layout.panelInfo.getSnapshot()
+          : null
+        if (snap && Object.hasOwn(snap, 'activePanelId')) return snap.activePanelId ?? null
+      } catch { /* 回退 DOM */ }
+      return document.querySelector('[class*="_mainPanel"][data-global-panel]') ? true : null
+    }
+
+    /** 右栏是否展开：frame 未带 data-rightbar-collapsed 且右栏列有宽度。 */
+    function isRightbarOpen() {
+      const frame = document.querySelector('[class*="_frame"]')
+      if (!frame) return false
+      if (frame.hasAttribute('data-rightbar-collapsed')) return false
+      const col = frame.querySelector('[data-rightbar-col], [class*="_rightbarCol"]')
+      if (!col) return false
+      if (typeof col.getBoundingClientRect === 'function') {
+        const rect = col.getBoundingClientRect()
+        if (rect && rect.width === 0) return false
+      }
+      return true
+    }
+
+    function closePanel(ctx) {
+      const layout = getService(ctx, 'layout')
+      if (!layout || typeof layout.selectPanel !== 'function') return { ok: false, reason: 'layout-missing' }
+      try {
+        layout.selectPanel(null)
+        return { ok: true, via: 'layout', closed: 'panel' }
+      } catch (error) {
+        return { ok: false, reason: String(error?.message ?? error) }
+      }
+    }
+
+    function closeRightbar(ctx) {
+      const layout = getService(ctx, 'layout')
+      if (layout && typeof layout.closeRightbar === 'function') {
+        try {
+          layout.closeRightbar()
+          return { ok: true, via: 'layout', closed: 'rightbar' }
+        } catch (error) {
+          console.warn('[dsh-whale-room] layout.closeRightbar failed:', error)
+        }
+      }
+      const button = firstVisible([
+        '[class*="_rightbarCol"] button[aria-label*="关闭"]',
+        '[class*="_rightbarCol"] button[aria-label*="Close" i]',
+      ])
+      if (button) {
+        button.click()
+        return { ok: true, via: 'dom', closed: 'rightbar' }
+      }
+      return { ok: false, reason: 'rightbar-control-missing' }
+    }
+
+    function getOverlayState(ctx) {
+      const panel = readActivePanel(ctx)
+      return {
+        ok: true,
+        panel: typeof panel === 'string' ? panel : panel ? 'global' : null,
+        hasPanel: panel !== null && panel !== undefined && panel !== false,
+        rightbarOpen: isRightbarOpen(),
+        sidebarCollapsed: isSidebarCollapsed(),
+      }
+    }
+
     /* ------------------------------------------------------------ 快捷键 */
 
     /** 通过 shortcuts 服务的注册表直接触发命令（如 settings.open / session.new）。 */
@@ -299,6 +370,9 @@ window.__ModuleLoader__.load({
         toggleSidebar: () => toggleSidebar(ctx),
         setSidebarOpen: (open) => setSidebarOpen(ctx, !!open),
         openSidebar: () => setSidebarOpen(ctx, true),
+        closePanel: () => closePanel(ctx),
+        closeRightbar: () => closeRightbar(ctx),
+        getOverlayState: () => getOverlayState(ctx),
         chat: () => chat(ctx),
         newSession: () => newSession(ctx),
         tasks: () => openTasks(ctx),
@@ -352,6 +426,8 @@ window.__ModuleLoader__.load({
       NEW_SESSION_SELECTORS,
       getService,
       isSidebarCollapsed,
+      readActivePanel,
+      isRightbarOpen,
       findDiscoverTab,
       findSubagentTrigger,
       createBridge,

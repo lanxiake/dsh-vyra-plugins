@@ -461,7 +461,22 @@ async function mountScene(id) {
 
   camera.position.set(...def.camera.position);
   controls.target.set(...def.camera.target);
-  controls.enablePan = state.mode === 'orbit';
+  if (embed.active) {
+    // 嵌入模式默认固定机位：相机钉在场景默认构图，不随人物走路晃动
+    if (embedCameraMode === 'follow') {
+      const dx = camera.position.x - controls.target.x;
+      const dy = camera.position.y - controls.target.y;
+      const dz = camera.position.z - controls.target.z;
+      controls.target.set(character.root.position.x, 1.15, character.root.position.z);
+      camera.position.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
+    }
+    state.mode = embedCameraMode === 'follow' ? 'follow' : 'orbit';
+    controls.enablePan = false;
+    cameraTween = null;
+    document.body.dataset.camera = embedCameraMode;
+  } else {
+    controls.enablePan = state.mode === 'orbit';
+  }
 
   buildLabels();
   buildDock();
@@ -630,6 +645,53 @@ const embedMoveKeys = new Set();
 let embedPaused = false;
 let embedRestUntil = 0;
 
+/* ---------- 嵌入模式镜头：默认固定机位；用户操作人物后自动跟随并持续，直到宿主手动切回 ---------- */
+
+let embedCameraMode = 'fixed'; // fixed | follow（宿主下发的生效镜头）
+let cameraTween = null; // 切回固定机位时的平滑回位
+
+function startFixedCameraTween() {
+  if (!world) return;
+  const def = SCENES[state.sceneId];
+  if (!def?.camera) return;
+  cameraTween = {
+    t: 0,
+    dur: 0.85,
+    fromPos: camera.position.clone(),
+    toPos: new THREE.Vector3(...def.camera.position),
+    fromTarget: controls.target.clone(),
+    toTarget: new THREE.Vector3(...def.camera.target),
+  };
+}
+
+/** 宿主下发镜头（手动切换 / 首次同步）：fixed 平滑回到场景固定机位，follow 持续跟随人物 */
+function setEmbedCamera(mode) {
+  if (mode !== 'fixed' && mode !== 'follow') return;
+  if (!embed.active) return;
+  const prev = embedCameraMode;
+  embedCameraMode = mode;
+  document.body.dataset.camera = mode;
+  cameraTween = null;
+  controls.enablePan = false;
+  if (mode === 'follow') {
+    state.mode = 'follow';
+  } else {
+    state.mode = 'orbit';
+    if (prev === 'follow') startFixedCameraTween();
+  }
+}
+
+/** 用户在场景里操作人物（WASD / 点击场景 / 点角色 / 休息角）→ 自动切跟随并回报宿主（瞬态，不落盘） */
+function embedUserInteract() {
+  if (!embed.active || embedCameraMode === 'follow') return;
+  embedCameraMode = 'follow';
+  document.body.dataset.camera = 'follow';
+  state.mode = 'follow';
+  controls.enablePan = false;
+  cameraTween = null;
+  embed.send('camera', { mode: 'follow', auto: true });
+}
+
 /** 角色走向道具并挥手（不开原型面板；真实功能由宿主 Dock 调用 DSH 原生界面） */
 function embedFocusProp(id, options = {}) {
   const entry = world?.byId.get(id);
@@ -651,6 +713,7 @@ function embedClick(x, y) {
   const ny = Number(y);
   if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
   lastUserActionAt = clock.elapsedTime;
+  embedUserInteract();
   const w = window.innerWidth || 1;
   const h = window.innerHeight || 1;
   pointer.x = (nx / w) * 2 - 1;
@@ -675,6 +738,7 @@ function embedKey(code, down) {
   if (!MOVE_CODES.has(code)) return;
   if (down) {
     if (world && !activeAdapter() && !embedPaused) {
+      embedUserInteract();
       embedMoveKeys.add(code);
       lastUserActionAt = clock.elapsedTime;
     }
@@ -687,6 +751,7 @@ function embedKey(code, down) {
 function embedRest() {
   lastUserActionAt = clock.elapsedTime;
   embedRestUntil = clock.elapsedTime + 28;
+  embedUserInteract();
   const entry = world?.byId.get('hammock');
   if (!entry) {
     character.stop();
@@ -713,6 +778,7 @@ function setupEmbedBridge() {
   embed.on('prop', (msg) => embedFocusProp(msg.id));
   embed.on('rest', () => embedRest());
   embed.on('reset-camera', () => resetCamera());
+  embed.on('camera', (msg) => setEmbedCamera(msg.mode));
 }
 
 let drag = null;
@@ -782,8 +848,9 @@ if (labelsBtn) {
 setShowLabels(false);
 
 function resetCamera() {
+  cameraTween = null;
   const def = SCENES[state.sceneId];
-  if (!def) return;
+  if (!def || !def.camera) return;
   camera.position.set(...def.camera.position);
   controls.target.set(...def.camera.target);
   if (state.mode === 'follow') {
@@ -1022,7 +1089,13 @@ function animate() {
       if (time - lastUserActionAt > 6) tryIdleLife();
     }
 
-    if (state.mode === 'follow') {
+    if (cameraTween) {
+      cameraTween.t = Math.min(1, cameraTween.t + dt / cameraTween.dur);
+      const e = cameraTween.t * cameraTween.t * (3 - 2 * cameraTween.t);
+      camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, e);
+      controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, e);
+      if (cameraTween.t >= 1) cameraTween = null;
+    } else if (state.mode === 'follow') {
       _prevTarget.copy(controls.target);
       _desired.set(character.root.position.x, 1.15, character.root.position.z);
       const k = 1 - Math.exp(-dt * 4.5);
@@ -1041,7 +1114,13 @@ function animate() {
 /* ============================================================ 启动 */
 
 resize();
-setMode('follow');
+if (embed.active) {
+  controls.enabled = false; // 背景 iframe 不接收指针，相机完全由镜头状态机驱动
+  state.mode = 'orbit';
+  document.body.dataset.camera = embedCameraMode;
+} else {
+  setMode('follow');
+}
 setupEmbedBridge();
 const initialSceneId = embed.active ? embed.initialScene : 'island';
 mountScene(initialSceneId).then(() => {
@@ -1088,5 +1167,8 @@ window.__whale = {
     paused: embedPaused,
     keys: [...embedMoveKeys],
     restUntil: embedRestUntil,
+    camera: embedCameraMode,
   }),
+  setEmbedCamera,
+  getEmbedCameraMode: () => embedCameraMode,
 };

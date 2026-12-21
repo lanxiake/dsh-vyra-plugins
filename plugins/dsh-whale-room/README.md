@@ -1,37 +1,46 @@
-# dsh-whale-room · 鲸屋 v3（真背景 3D 皮肤）
+# dsh-whale-room · 鲸屋 v0.4（真背景 3D 皮肤）
 
 把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
 DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
-（默认 35%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
-不碰 `layer-1/2/3`，对话框依旧不透明）。交互始终使用 DSH 原生界面与原生服务。
+（默认 15%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
+不碰 `layer-1/2/3`，对话框依旧不透明；侧栏 / 宿主浮窗玻璃底用 `+0.10 / +0.20 / +0.30` 联动）。交互始终使用 DSH 原生界面与原生服务。
 
 ## 两种模式
 
 | 模式 | 界面 | 保留的东西 |
 |---|---|---|
-| **背景模式**（`skin`） | 只把 3D 当动态壁纸：DSH 原生 UI 透明化 + 右下角一个小浮钮 | 浮钮（切模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位） |
-| **沉浸模式**（`immersive`，默认） | 同一背景 + 底部 Dock + 右上角时钟待办 HUD + 右下角浮钮；原生侧栏自动收起 | Dock 原生菜单排在前、鲸屋自有项排在后；鼠标离开底部自动收起，移到底部自动滑出，可展开成多排（6 列）；WASD 散步、点击非菜单区域角色走过去 |
+| **背景模式**（`skin`） | 只把 3D 当动态壁纸：DSH 原生 UI 透明化 + 右下角一个小浮钮 | 浮钮（切模式 / 场景 / 镜头 / 不透明度 / 蒙版 / 暂停 / 工位 / HUD / 隐去界面） |
+| **沉浸模式**（`immersive`，默认） | 同一背景 + 底部 Dock + 右上角折叠胶囊 HUD + 右下角浮钮；原生侧栏自动收起 | Dock 原生菜单排在前、鲸屋自有项排在后；鼠标离开底部自动收起，移到底部自动滑出，可展开成多排（6 列）；WASD 散步、点击非菜单区域角色走过去；默认固定机位，操作人物后自动跟随并持续直到手动切回 |
 
-沉浸模式下的底部 Dock（12 项，左 8 个调 **真实 DSH 原生功能**，右 4 个是鲸屋自有场景项）：
+### v0.4 沉浸体验要点
+
+- **宿主浮窗最外层**：`#whale-room-ui` 使用 `z-index: 2147483000`，Dock / HUD / 浮钮 / toast / 返回胶囊不会被原生 composer、面板或模态遮挡。
+- **HUD 默认折叠为胶囊**：右上角只占一小枚（时间 + 未完成待办数）；鼠标移入自动展开，移开自动收起；点击胶囊固定展开，再点 / 点外部 / Esc 收起；房间设置里可整体隐藏（`hudVisible`）。
+- **原生窗口可关闭**：Dock 的「任务便签 / 已装插件 / 插件市场 / 子 Agent」再次点击会调用原生 `closePanel` / `closeRightbar` 关闭；其他菜单照常调用真实功能。
+- **隐去工作界面（纯净观景）**：Dock 第 13 项「隐去界面 / 返回界面」（房间设置也有开关）把 DSH 原生界面整层隐藏，只留 3D 场景 + 浮窗；顶部出现「返回工作界面」胶囊，或直接点 Dock 任一原生菜单自动恢复。
+- **镜头**：嵌入模式默认**固定机位**（不随人物走路晃动）；当用户操作人物（WASD / 点沙滩 / 点角色或道具 / 休息角）时自动切为跟随，并**持续跟随直到手动切回固定**（房间设置「镜头：固定机位 / 跟随人物」，手动偏好持久化；自动跟随是瞬态不落盘）。
+
+沉浸模式下的底部 Dock（13 项，左 8 个调 **真实 DSH 原生功能**，后 5 个是鲸屋自有项）：
 
 | # | 文案 | 调用 |
 |---|---|---|
 | 1 | 对话 | `layout.selectPanel(null)` + 聚焦原生 composer 输入框 |
 | 2 | 新会话 | `uiWorkspace.startSession()`（回退：原生按钮 / `session.new` 快捷键） |
 | 3 | 历史会话 | 展开 DSH 原生侧栏 |
-| 4 | 任务便签 | `layout.selectPanel('schedules')`（自动化任务面板） |
-| 5 | 子 Agent | 切回对话 + 点会话头部的子智能体目录按钮 |
-| 6 | 已装插件 | `pluginNavigation.openList()` |
-| 7 | 插件市场 | `openList()` 后切到「发现」标签页 |
+| 4 | 任务便签 | `layout.selectPanel('schedules')`（自动化任务面板）；再次点击 `closePanel` 关闭 |
+| 5 | 子 Agent | 切回对话 + 点会话头部的子智能体目录按钮（打开右栏）；再次点击 `closeRightbar` 关闭 |
+| 6 | 已装插件 | `pluginNavigation.openList()`；再次点击关闭 |
+| 7 | 插件市场 | `openList()` 后切到「发现」标签页；再次点击关闭 |
 | 8 | 设置 | `shortcuts.registry.invoke('settings.open', { modal: null })`（回退：原生设置按钮） |
-| 9 | 房间设置 | 打开右下角「房间设置」面板（沉浸/背景模式、三场景、界面不透明度、背景蒙版、暂停动画、收起沙滩工位） |
-| 10 | 休息角 | 角色走向吊床休息一阵（抑制自动散步） |
+| 9 | 房间设置 | 打开右下角「房间设置」面板（沉浸/背景模式、三场景、镜头、界面不透明度、背景蒙版、暂停动画、收起沙滩工位、显示右上角 HUD、隐去工作界面） |
+| 10 | 休息角 | 角色走向吊床休息一阵（抑制自动散步；会触发镜头自动跟随） |
 | 11 | 天空之城 | 背景切到 `sky` 场景 |
 | 12 | 玻璃海 | 背景切到 `glass-water` 场景（嵌入模式自动启航、隐藏标题/HUD、静音） |
+| 13 | 隐去界面 / 返回界面 | 切换「纯净观景」：隐藏 DSH 原生界面只留场景与宿主浮窗（瞬态，不落盘） |
 
-右上角 HUD：时钟（HH:MM + 秒 + 日期星期 + 今日进度条）+ 今日待办（点击切换状态，联动 Dock 徽标与背景 3D 道具）。
-所有偏好（模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位 / Dock 展开 / 待办）双层持久化：
-`localStorage['whale.room.prefs.v3']` + Host `$DSH_HOME/dsh-whale-room-prefs.json`（自定义协议下 localStorage 不可靠时仍可恢复）。
+右上角 HUD：默认折叠胶囊（HH:MM + 未完成待办数）；悬停/点击展开后显示时钟（秒 + 日期星期 + 今日进度条）+ 今日待办（点击切换状态，联动 Dock 徽标与背景 3D 道具）。
+所有持久化偏好（模式 / 场景 / 不透明度 / 蒙版 / 暂停 / 工位 / Dock 展开 / HUD 显示 / 镜头 / 待办）双层持久化：
+`localStorage['whale.room.prefs.v3']` + Host `$DSH_HOME/dsh-whale-room-prefs.json`（自定义协议下 localStorage 不可靠时仍可恢复）；`sceneOnly` 与自动跟随 `cameraAutoFollow` 为瞬态不落盘。
 
 三个场景：
 
@@ -58,9 +67,9 @@ DSH 桌面客户端
      ├─ state.js          偏好归一化 + store（双层持久化、debounce 写回 Host）
      ├─ bridge.js         等待并调用原生功能桥（事件 + 轮询，8s 超时）
      ├─ backdrop.js       #whale-backdrop 背景层（iframe ?embed=1&mode=&scene=）+ #whale-veil；消息队列与同步
-     ├─ dock.js           Apple 风 Dock：底部热区呼出 / 离开收起 / 多排展开 / 徽标
-     ├─ hud.js            右上角时钟 + 今日待办
-     ├─ knob.js           右下角小浮钮 + 房间设置面板
+     ├─ dock.js           Apple 风 Dock：底部热区呼出 / 离开收起 / 多排展开 / 徽标 / 输入区避让
+     ├─ hud.js            右上角折叠胶囊 + 展开面板（时钟 + 今日待办）
+     ├─ knob.js           右下角小浮钮 + 房间设置面板（模式/场景/镜头/透明度/HUD/隐去界面）
      ├─ interactions.js   沉浸模式键鼠转发（WASD / 点击；输入框、原生侧栏、浮窗、模态一律不抢）
      └─ ui.js             极简 DOM helper / 图标加载（动态 import 原型 icons.js，单一图标来源）
 prototype/               纯浏览器 3D 原型（可独立开发预览；?embed=1 时隐藏自身 UI 并接入 embed.js 消息桥）
@@ -68,12 +77,12 @@ prototype/               纯浏览器 3D 原型（可独立开发预览；?embed
 
 关键约定：
 
-- **背景 iframe 永不接收指针事件**（`pointer-events:none`）；沉浸模式的键盘 / 点击由宿主层 `interactions.js`
-  监听后 `postMessage` 转发给原型（`click / key / keys-clear / prop / rest / office / status / pause / scene / mode / reset-camera`），
-  原型回报 `ready / scene`。这样 DSH 原生交互永远不会被背景抢走。
+- 背景 iframe 永不接收指针事件（`pointer-events:none`）；沉浸模式的键盘 / 点击由宿主层 `interactions.js`
+  监听后 `postMessage` 转发给原型（`click / key / keys-clear / prop / rest / office / status / pause / scene / mode / camera / reset-camera`），
+  原型回报 `ready / scene / camera`（`auto:true` 表示用户操作触发自动跟随）。这样 DSH 原生交互永远不会被背景抢走。
 - 原型独立打开（不带 `?embed=1`）时保留旧的开发用 UI，既有 `island.e2e` / `glass-water.e2e` 不受影响。
-- z-index 规划：背景 `-1`；宿主浮窗 870–901；DSH 原生弹窗（100 / 1000 / 1100）始终在最上层，
-  原生模态打开时 `interactions.js` 和 Dock 都不会抢焦点。
+- z-index 规划：背景 `-1`；宿主浮窗容器 `#whale-room-ui` 为 `2147483000`（最外层，内部 Dock 880 / HUD 870 / 浮钮 900–901 / toast 889 / 返回胶囊 890），
+  不被 DSH 原生 composer、面板、模态（100 / 1000 / 1100）遮挡；原生模态打开时 `interactions.js` 仍不转发点击与 WASD（隐去界面时除外）。
 - 注入方式与 `dsh-video-skin` 一致（`webserver/index-inject`），桌面壳只在启动时收集一次注入表：
   **改完插件后必须完全重启 DSH 客户端**才会生效。
 
@@ -97,7 +106,7 @@ prototype/               鲸屋 3D 原型（island / sky / glass-water，详见 
 docs/                    需求与设计记录
 test/
   plugin.test.mjs        Host 路由 / 注入行 / prefs 校验 + Client 桥（假 DOM 单元测试）
-  mock-dsh.e2e.mjs       模拟 DSH 页面集成 e2e（0~12 节：真背景、双模式、Dock 原生动作、HUD、浮钮、转发、持久化、玻璃海嵌入）
+  mock-dsh.e2e.mjs       模拟 DSH 页面集成 e2e（真背景、双模式、Dock 原生动作与关闭、HUD 胶囊、隐去界面、镜头、浮钮、转发、持久化、玻璃海嵌入）
   dsh-desktop.e2e.mjs    真实 DSH 桌面客户端真机 e2e（经 CDP 9222）
 glass-water/             12-19 的旧版模块化玻璃海源码，保留不动（不参与运行）
 ```
@@ -107,8 +116,8 @@ glass-water/             12-19 的旧版模块化玻璃海源码，保留不动�
 ```bash
 node scripts/build-client.mjs                  # 改过 src/client/index.js 后重新生成 client.js
 node scripts/build-client.mjs --check          # 校验 client.js 与源码同步
-node --test test/plugin.test.mjs               # 纯逻辑自检（12 项）
-node test/mock-dsh.e2e.mjs                     # 模拟 DSH 集成 e2e（55 项；无 GPU 环境加 --swiftshader）
+node --test test/plugin.test.mjs               # 纯逻辑自检（13 项）
+node test/mock-dsh.e2e.mjs                     # 模拟 DSH 集成 e2e（77 项；无 GPU 环境加 --swiftshader）
 node test/mock-dsh.e2e.mjs --swiftshader
 node prototype/serve.mjs                       # 独立预览原型 http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs    # 改过玻璃海源码后重建场景页
@@ -134,6 +143,9 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
 - **角色模型署名与许可**：`prototype/assets/character/whale_chibi_anim.glb`（10.8MB，Chibi 骨骼角色，由本仓库自有 Blender 管线从 Q 版大肥鱼建模工程导出）沿用 **CC BY-NC-SA 4.0** 约定（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；Host 静态白名单已允许 `.glb`。
 - 右上角 HUD 的「今日待办」是本插件自己的清单，暂不联动 DSH 的会话 / 自动化任务数据；点 Dock「任务便签」打开的才是 DSH 原生自动化任务面板。
 - Dock 的「子 Agent」依靠会话头部的子智能体目录按钮（`aria-haspopup="dialog"` 的计数按钮）；如果某版本 DSH 改了这个 DOM，会回退提示 toast，不影响其余功能。
+- Dock 面板项二次点击关闭依赖桥接的 `getOverlayState / closePanel / closeRightbar`（优先 DSH `layout` 服务，右栏状态回退 DOM `data-rightbar-collapsed`）；真机若某版本 DOM 变化，关闭动作会回退为 toast 提示。
+- 隐去工作界面通过把 `.mP3x-q_frame`（`[class*="_frame"]`）设为 `opacity:0; pointer-events:none` 实现；不卸载原生界面，返回时原状态（含未关闭的弹窗）仍在。
+- HUD 胶囊在指针移到屏幕右下区域时可能被 Dock 遮挡属于预期（Dock 在最上层）；鼠标移离底部后 Dock 收起即可看到 HUD。
 - 玻璃海在嵌入模式下自动启航并静音：只作动态壁纸，不接受前景交互。
 - 宿主层运行时依赖 DSH 客户端懒加载服务名（`layout / uiWorkspace / pluginNavigation / shortcuts`）；服务缺失时桥接动作返回 `{ ok:false, reason }`，浮窗只 toast 提示不崩。
 

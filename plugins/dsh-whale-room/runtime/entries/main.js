@@ -44,10 +44,16 @@ async function start() {
   /* ---------- 视觉偏好写入 CSS 变量 ---------- */
 
   const applyVisualPrefs = (prefs) => {
+    const alpha = prefs.surfaceAlpha
+    const round2 = (n) => Math.round(n * 100) / 100
     html.setAttribute('data-whale-room', 'on')
     html.dataset.whaleRoomMode = prefs.mode
-    html.style.setProperty('--whale-surface-alpha', String(prefs.surfaceAlpha))
-    html.style.setProperty('--whale-sidebar-alpha', String(Math.min(1, Math.round((prefs.surfaceAlpha + 0.15) * 100) / 100)))
+    html.dataset.whaleHud = prefs.hudVisible === false ? 'off' : 'on'
+    html.dataset.whaleSceneOnly = prefs.sceneOnly ? 'on' : 'off'
+    html.style.setProperty('--whale-surface-alpha', String(alpha))
+    html.style.setProperty('--whale-sidebar-alpha', String(Math.min(1, round2(alpha + 0.1))))
+    html.style.setProperty('--whale-glass-alpha', String(Math.min(1, round2(alpha + 0.2))))
+    html.style.setProperty('--whale-glass-strong-alpha', String(Math.min(1, round2(alpha + 0.3))))
     html.style.setProperty('--whale-veil-alpha', String(prefs.veil))
   }
 
@@ -56,6 +62,28 @@ async function start() {
   const uiRoot = el('div', { id: 'whale-room-ui' })
   const toastNode = el('div', { id: 'whale-toast', role: 'status', 'aria-live': 'polite' })
   const toast = createToast(toastNode)
+  const sceneExitBtn = el(
+    'button',
+    {
+      type: 'button',
+      id: 'whale-scene-exit',
+      class: 'whale-glass',
+      title: '返回工作界面',
+      'aria-label': '返回工作界面',
+      onClick: () => setSceneOnly(false),
+    },
+    [
+      el('span', {
+        class: 'whale-scene-exit-ico',
+        'aria-hidden': 'true',
+        html:
+          '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M2.4 10c2.1-3.4 4.6-5 7.6-5s5.5 1.6 7.6 5c-2.1 3.4-4.6 5-7.6 5s-5.5-1.6-7.6-5z"/>' +
+          '<circle cx="10" cy="10" r="2.1"/></svg>',
+      }),
+      el('span', { text: '返回工作界面' }),
+    ],
+  )
 
   let hud = null
   let dock = null
@@ -119,12 +147,72 @@ async function start() {
     backdrop?.prop(item.propId)
   }
 
+  /** 原生「面板类」菜单项：再次点击可关闭已打开的全局面板 / 右栏。 */
+  const PANEL_TOGGLE_ITEMS = new Set(['memo', 'fishtank', 'pegboard', 'cart'])
+  let lastNativeId = null
+
+  const setSceneOnly = (enabled, { silent = false } = {}) => {
+    const next = !!enabled
+    if (store.get().sceneOnly === next) return
+    if (next) {
+      knob.close()
+      lastNativeId = null
+      const active = document.activeElement
+      if (active instanceof HTMLElement && !uiRoot.contains(active)) active.blur()
+    }
+    store.patch({ sceneOnly: next }, { persist: false })
+    if (silent) return
+    if (next) toast.show('已隐去工作界面 · 点顶部胶囊或 Dock「返回界面」恢复', 2400)
+    else toast.show('已返回工作界面', 1400)
+  }
+
+  const setCameraMode = (mode) => {
+    if (mode !== 'fixed' && mode !== 'follow') return
+    store.patch({ cameraMode: mode, cameraAutoFollow: false })
+    toast.show(mode === 'follow' ? '镜头：跟随人物' : '镜头：固定机位')
+  }
+
+  const closeNativeOverlay = async (item, state) => {
+    if (!state?.ok) return null
+    if (item.id === 'fishtank') {
+      if (lastNativeId !== 'fishtank' || !state.rightbarOpen) return null
+      const res = await bridge.call('closeRightbar')
+      if (res?.ok) {
+        lastNativeId = null
+        toast.show('已关闭：子 Agent')
+        return res
+      }
+      return null
+    }
+    if (!PANEL_TOGGLE_ITEMS.has(item.id)) return null
+    if (lastNativeId !== item.id || !state.hasPanel) return null
+    const res = await bridge.call('closePanel')
+    if (res?.ok) {
+      lastNativeId = null
+      toast.show(`已关闭：${item.label}`)
+      return res
+    }
+    return null
+  }
+
   const runNative = async (item) => {
+    if (store.get().sceneOnly) setSceneOnly(false, { silent: true })
+    if (PANEL_TOGGLE_ITEMS.has(item.id)) {
+      const state = await bridge.call('getOverlayState')
+      const closed = await closeNativeOverlay(item, state)
+      if (closed) return closed
+    }
     const pending = bridge.call(item.action === 'sidebar' ? 'openSidebar' : item.action)
     focusProp(item)
     const result = await pending
     if (item.action === 'sidebar' && result?.ok) collapsedByUs = false
-    if (result?.ok === false) toast.show(`${item.label}：当前 DSH 版本暂时不可用`)
+    if (result?.ok === false) {
+      toast.show(`${item.label}：当前 DSH 版本暂时不可用`)
+    } else if (PANEL_TOGGLE_ITEMS.has(item.id)) {
+      lastNativeId = item.id
+    } else if (item.id === 'desk') {
+      lastNativeId = null
+    }
     return result
   }
 
@@ -161,6 +249,10 @@ async function start() {
       setScene(item.scene)
       return
     }
+    if (item.action === 'sceneOnly') {
+      setSceneOnly(!store.get().sceneOnly)
+      return
+    }
     void runNative(item)
   }
 
@@ -182,10 +274,13 @@ async function start() {
       onVeil: (value) => store.patch({ veil: value }),
       onPause: (paused) => store.patch({ paused }),
       onOffice: (open) => store.patch({ officeOpen: open }),
+      onCamera: setCameraMode,
+      onHudVisible: (visible) => store.patch({ hudVisible: !!visible }),
+      onSceneOnly: (enabled) => setSceneOnly(enabled),
     },
   })
 
-  uiRoot.append(hud.el, dock.el, knob.el, toastNode)
+  uiRoot.append(sceneExitBtn, hud.el, dock.el, knob.el, toastNode)
   document.body.appendChild(uiRoot)
 
   /* ---------- 背景层 ---------- */
@@ -206,12 +301,19 @@ async function start() {
     onFrameScene: (scene) => {
       if (store.get().scene !== scene) store.patch({ scene })
     },
+    onFrameCamera: (msg) => {
+      // 原型里用户操作人物（WASD / 点场景 / 点角色）后自动进入跟随：记成瞬态，不覆盖手动偏好
+      if (msg?.mode === 'follow' && msg.auto && !store.get().cameraAutoFollow) {
+        if (store.get().cameraMode === 'follow') return
+        store.patch({ cameraAutoFollow: true }, { persist: false })
+      }
+    },
   })
 
   /* ---------- 交互转发 ---------- */
 
   interactions = setupInteractions({
-    isActive: () => store.get().mode === 'immersive',
+    isActive: () => store.get().mode === 'immersive' || store.get().sceneOnly,
     backdrop,
   })
 
@@ -249,6 +351,9 @@ async function start() {
       scheduleSidebarSync()
     }
     if (next.scene !== prev.scene) backdrop.syncScene(next.scene)
+    if (next.cameraMode !== prev.cameraMode || next.cameraAutoFollow !== prev.cameraAutoFollow) {
+      backdrop.syncCamera(next)
+    }
     if (next.officeOpen !== prev.officeOpen) backdrop.syncOffice(next)
     if (next.paused !== prev.paused) backdrop.syncPause(next)
     if (JSON.stringify(next.todos) !== JSON.stringify(prev.todos)) {
@@ -280,6 +385,7 @@ async function start() {
       backdrop.syncScene(prefs.scene)
       backdrop.syncOffice(prefs)
       backdrop.syncPause(prefs)
+      backdrop.syncCamera(prefs)
       backdrop.syncStatus(prefs)
       if (prefs.mode !== html.dataset.whaleRoomMode) scheduleSidebarSync()
     }
@@ -295,6 +401,8 @@ async function start() {
     toast,
     setMode,
     setScene,
+    setSceneOnly,
+    setCameraMode,
     handleDockSelect,
     SCENE_OPTIONS,
     DOCK_ITEMS: DOCK_ITEMS.map((item) => item.id),
@@ -317,6 +425,8 @@ async function start() {
       store.dispose()
       html.removeAttribute('data-whale-room')
       delete html.dataset.whaleRoomMode
+      delete html.dataset.whaleHud
+      delete html.dataset.whaleSceneOnly
       delete globalThis.__WHALE_ROOM__
     },
   }

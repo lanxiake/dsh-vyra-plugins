@@ -97,8 +97,9 @@ assets/character/     真实角色模型 whale_chibi_anim.glb（10.8MB）+ NOTIC
 v0.3 起原型被插件运行时作为真背景加载：`index.html?embed=1&mode=immersive|skin&scene=island|sky|glass-water`。
 
 - `src/embed.js` 管理嵌入桥：给 `<html>`/`<body>` 打 `data-embed="<mode>"`，隐藏原型自己的顶栏 / 名牌 / HUD / Dock / 弹窗 / toast / 适配器返回按钮（`index.html` 里的 `html[data-embed]` 规则），不渲染名牌与原型 Dock；
-- 宿主 → 原型 `postMessage({ source: 'whale-host', type, ... })`：`mode` / `scene` / `status` / `pause` / `office` / `click{x,y}` / `key{code,down}` / `keys-clear` / `prop{id}` / `rest` / `reset-camera`；
-- 原型 → 宿主 `{ source: 'whale-frame', type: 'ready' | 'scene', scene }`；
+- 宿主 → 原型 `postMessage({ source: 'whale-host', type, ... })`：`mode` / `scene` / `status` / `pause` / `office` / `click{x,y}` / `key{code,down}` / `keys-clear` / `prop{id}` / `rest` / `camera{mode:'fixed'|'follow'}` / `reset-camera`；
+- 原型 → 宿主 `{ source: 'whale-frame', type: 'ready' | 'scene' | 'camera', scene?, mode?, auto? }`；
+- 嵌入模式镜头状态机（`main.js`）：默认 `fixed` 固定机位（相机钉在场景默认构图，不随人物晃动）；用户操作人物（WASD / 点击场景 / 点角色或道具 / 休息角）时自动切 `follow` 并回报 `camera{mode:'follow', auto:true}`，之后一直跟随直到宿主下发 `camera{mode:'fixed'}` 手动切回（切换时 0.85s 平滑回位）；`window.__whale.embedState().camera` 可读当前镜头；
 - 嵌入模式下画面不直接接收指针事件：点击由宿主转发坐标（点角色挥手、点道具走过去挥手、点沙滩走过去），WASD 由宿主转发按键；
 - 玻璃海适配器收到 `background: true` 时隐藏标题 / HUD、调用 `__gw.start()` 自动启航并静音；`window.__whale.embedState()` / `embedActive` 供测试读取。
 - 独立打开（不带 `?embed=1`）行为完全不变，既有的 `island.e2e` / `glass-water.e2e` 测的就是独立模式。

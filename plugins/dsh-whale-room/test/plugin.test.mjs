@@ -257,6 +257,8 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       paused: false,
       officeOpen: false,
       dockExpanded: true,
+      hudVisible: false,
+      cameraMode: 'follow',
       todos: [{ text: '写发布说明', state: 'doing' }, { text: '', state: 'todo' }, { text: '非法状态', state: 'weird' }],
       unknown: 'ignored',
     })
@@ -271,14 +273,18 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       paused: false,
       officeOpen: false,
       dockExpanded: true,
+      hudVisible: false,
+      cameraMode: 'follow',
       todos: [{ text: '写发布说明', state: 'doing' }, { text: '非法状态', state: 'todo' }],
     })
 
-    // 合并写：只提交一个字段不会抹掉其他字段；越界数值被夹紧
-    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope' })
+    // 合并写：只提交一个字段不会抹掉其他字段；越界数值被夹紧；非法镜头值被忽略
+    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope', cameraMode: 'nope' })
     assert.equal(res.status, 200)
     const merged = JSON.parse(res.body.toString()).prefs
     assert.equal(merged.mode, 'skin')
+    assert.equal(merged.cameraMode, 'follow')
+    assert.equal(merged.hudVisible, false)
     assert.equal(merged.surfaceAlpha, 1)
     assert.equal(merged.veil, 0)
     assert.equal(merged.scene, 'glass-water')
@@ -330,6 +336,9 @@ class FakeElement {
   getAttribute(name) {
     return Object.prototype.hasOwnProperty.call(this.attrs, name) ? String(this.attrs[name]) : null
   }
+  hasAttribute(name) {
+    return Object.prototype.hasOwnProperty.call(this.attrs, name)
+  }
   getClientRects() {
     return this.visible ? [{ width: 10, height: 10 }] : []
   }
@@ -349,6 +358,17 @@ class FakeElement {
     child.parentElement = this
     this.children.push(child)
     return child
+  }
+  querySelector(selector) {
+    const visit = (node) => {
+      for (const child of node.children) {
+        if (matchesSelectorList(child, selector)) return child
+        const found = visit(child)
+        if (found) return found
+      }
+      return null
+    }
+    return visit(this)
   }
   closest(selector) {
     let node = this
@@ -497,7 +517,7 @@ test('client bundle: registers as dsh-whale-room and exposes native bridge (no R
   assert.equal(bridge.pluginId, 'dsh-whale-room')
   assert.equal(c.sandbox.__DSH_WHALE_ROOM_BRIDGE__, bridge)
   assert.equal(c.events.at(-1).type, 'whale-room:bridge-ready')
-  for (const action of ['chat', 'newSession', 'tasks', 'subagents', 'plugins', 'pluginMarket', 'settings', 'getSidebarCollapsed', 'toggleSidebar', 'setSidebarOpen', 'openSidebar']) {
+  for (const action of ['chat', 'newSession', 'tasks', 'subagents', 'plugins', 'pluginMarket', 'settings', 'getSidebarCollapsed', 'toggleSidebar', 'setSidebarOpen', 'openSidebar', 'closePanel', 'closeRightbar', 'getOverlayState']) {
     assert.equal(typeof bridge.actions[action], 'function', `missing action: ${action}`)
   }
   assert.equal(c.exportsObj.__test.BRIDGE_GLOBAL, '__DSH_WHALE_ROOM_BRIDGE__')
@@ -662,4 +682,50 @@ test('client bridge: sidebar collapsed dom state + unavailable services degrade 
   assert.equal(res.ok, false)
   res = await bridge3.actions.chat()
   assert.equal(res.ok, false)
+  assert.equal(bridge3.actions.closePanel().ok, false)
+  assert.equal(bridge3.actions.closePanel().reason, 'layout-missing')
+  assert.equal(bridge3.actions.closeRightbar().ok, false)
+})
+
+test('client bridge: overlay state + closePanel / closeRightbar toggle native panel & rightbar', async () => {
+  const c = loadClient()
+  const calls = []
+  const state = { activePanelId: 'schedules' }
+  const frame = c.add(c.make('div', { class: 'mP3x-q_frame' }))
+  frame.append(c.make('div', { class: 'mP3x-q_rightbarCol', 'data-rightbar-col': '' }))
+  const bridge = c.exportsObj.__test.createBridge({
+    get: (name) => {
+      if (name !== 'layout') return null
+      return {
+        panelInfo: { getSnapshot: () => ({ activePanelId: state.activePanelId }) },
+        selectPanel(id) {
+          calls.push(['layout.selectPanel', id])
+          state.activePanelId = id
+        },
+        closeRightbar() { calls.push(['layout.closeRightbar']) },
+      }
+    },
+  })
+  const plain = (v) => JSON.parse(JSON.stringify(v))
+
+  // 全局面板打开 + 右栏展开
+  let res = plain(bridge.actions.getOverlayState())
+  assert.equal(res.ok, true)
+  assert.equal(res.panel, 'schedules')
+  assert.equal(res.hasPanel, true)
+  assert.equal(res.rightbarOpen, true)
+
+  res = plain(bridge.actions.closePanel())
+  assert.equal(res.ok, true)
+  assert.deepEqual(calls.at(-1), ['layout.selectPanel', null])
+  assert.equal(plain(bridge.actions.getOverlayState()).hasPanel, false)
+  assert.equal(plain(bridge.actions.getOverlayState()).panel, null)
+
+  res = plain(bridge.actions.closeRightbar())
+  assert.equal(res.ok, true)
+  assert.deepEqual(calls.at(-1), ['layout.closeRightbar'])
+
+  // frame 带 data-rightbar-collapsed → 右栏视为收起
+  frame.attrs['data-rightbar-collapsed'] = ''
+  assert.equal(plain(bridge.actions.getOverlayState()).rightbarOpen, false)
 })

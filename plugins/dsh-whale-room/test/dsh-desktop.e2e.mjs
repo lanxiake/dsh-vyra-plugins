@@ -7,11 +7,12 @@
  * 验证点（真实 DSH 客户端）：
  *   1. 注入生效：html[data-whale-room="on"]、无旧满屏浮层；#whale-backdrop 在 body 首位（fixed z-index:-1）
  *   1b. 背景 iframe 指向 Host 的 prototype?embed=1&mode=...&scene=...，原型就绪并加载真实 GLB 角色（11 段动画）
- *   1c. DSH 原生界面保留（composer / 侧栏 / 会话头）；画布 token 透明化（默认 0.35）；layer-1 等 Dialog token 未动
- *   2. 沉浸模式：原生侧栏自动收起；Dock 默认隐藏，鼠标移到底部滑出；12 项菜单（原生 8 + 自有 4）；可展开多排
- *   3. Dock 原生功能真实生效：历史会话展开侧栏、设置弹原生 Settings 对话框（Esc 关闭）、对话回到主视图
- *   4. 右上角 HUD（时钟），右下角浮钮打开「房间设置」面板
+ *   1c. DSH 原生界面保留（composer / 侧栏 / 会话头）；画布 token 透明化（默认 0.15）；layer-1 等 Dialog token 未动
+ *   2. 沉浸模式：原生侧栏自动收起；Dock 默认隐藏，鼠标移到底部滑出；13 项菜单（原生 8 + 自有 5）；可展开多排
+ *   3. Dock 原生功能真实生效：历史会话展开侧栏、设置弹原生 Settings 对话框（Esc 关闭）、对话回到主视图、面板项再次点击关闭
+ *   4. 右上角 HUD 默认折叠胶囊（时间），右下角浮钮打开「房间设置」面板（含镜头 / HUD / 隐去界面）
  *   5. 切到背景模式（skin）：Dock/HUD 隐藏、只留浮钮、侧栏恢复展开；切回沉浸模式侧栏重新收起
+ *   6. 嵌入模式默认固定机位；隐去界面（Dock 第 13 项）可隐藏原生 UI 并用顶部胶囊返回
  *   6. Host 路由边界：config / prefs / prototype / runtime / GLB / 目录穿越 / 白名单外扩展名
  *   7. 全程无 whale-room 相关控制台错误
  */
@@ -85,7 +86,15 @@ const state = () =>
       dockDisplay: dock ? getComputedStyle(dock).display : null,
       dockItems: [...document.querySelectorAll('#whale-dock .whale-dock-item')].map((b) => `${b.dataset.id}:${b.dataset.kind}`),
       hudDisplay: hud ? getComputedStyle(hud).display : null,
+      hudExpanded: hud?.dataset.expanded ?? null,
+      hudCapsuleDisplay: hud?.querySelector('.whale-hud-capsule') ? getComputedStyle(hud.querySelector('.whale-hud-capsule')).display : null,
       hudTime: hud?.querySelector('.whale-hud-time')?.textContent ?? null,
+      uiRootZ: document.querySelector('#whale-room-ui') ? getComputedStyle(document.querySelector('#whale-room-ui')).zIndex : null,
+      camera: win?.__whale?.embedState ? win.__whale.embedState().camera : null,
+      cameraDataset: doc?.body?.dataset?.camera ?? null,
+      sceneOnlyAttr: document.documentElement.dataset.whaleSceneOnly ?? null,
+      frameOpacity: center ? getComputedStyle(center.closest('[class*="_frame"]') || center).opacity : null,
+      exitDisplay: document.querySelector('#whale-scene-exit') ? getComputedStyle(document.querySelector('#whale-scene-exit')).display : null,
       knobDisplay: knob ? getComputedStyle(knob).display : null,
       bridge: globalThis.__DSH_WHALE_ROOM_BRIDGE__?.version ?? null,
       sidebarCollapsed: !!document.querySelector('[data-sidebar-collapsed]'),
@@ -125,9 +134,11 @@ try {
   check('原型在背景 iframe 内就绪（island，embedActive）', first.ready === 'true' && first.embedActive === true && first.sceneId === 'island', JSON.stringify({ ready: first.ready, embed: first.embedActive, scene: first.sceneId }))
   check('DSH 原生界面保留', first.nativeKept === true)
   check('原生功能桥就绪（client.js 已加载，version 1）', first.bridge >= 1, String(first.bridge))
-  check('默认沉浸模式 + 默认不透明度 0.35', first.mode === 'immersive' && first.alphaVar === '0.35', JSON.stringify({ mode: first.mode, alpha: first.alphaVar }))
-  check('画布 token 已透明化（body --dsw-alias-bg-base 含 0.35 透明度）', /0\.35\s*\)/.test(first.baseToken || ''), `${first.baseToken} | center=${first.centerBg}`)
-  check('layer-1 token 未改动（对话框保持原生不透明）', !/0\.35\s*\)/.test(first.layer1Token || ''), first.layer1Token)
+  check('默认沉浸模式 + 默认不透明度 0.15', first.mode === 'immersive' && first.alphaVar === '0.15', JSON.stringify({ mode: first.mode, alpha: first.alphaVar }))
+  check('画布 token 已透明化（body --dsw-alias-bg-base 含 0.15 透明度）', /0\.15\s*\)/.test(first.baseToken || ''), `${first.baseToken} | center=${first.centerBg}`)
+  check('layer-1 token 未改动（对话框保持原生不透明）', !/0\.15\s*\)/.test(first.layer1Token || ''), first.layer1Token)
+  check('宿主浮窗容器在最外层（z-index 2147483000）', first.uiRootZ === '2147483000', String(first.uiRootZ))
+  check('嵌入模式默认固定机位', first.camera === 'fixed' && first.cameraDataset === 'fixed', JSON.stringify({ camera: first.camera, dataset: first.cameraDataset }))
 
   // 真实 GLB 角色（10.8MB）经 DSH Host 下发
   let charReady = first
@@ -154,7 +165,7 @@ try {
 
   const shown = await showDock()
   check('鼠标移到屏幕底部 → Dock 自动滑出', shown.dockShow === 'true')
-  check('Dock 12 项：原生 8 项在前、自有 4 项在后', shown.dockItems.join(',') === 'desk:native,bottle:native,bookshelf:native,memo:native,fishtank:native,pegboard:native,cart:native,toolbox:native,lamp:own,hammock:own,portal:own,portal-sea:own', shown.dockItems.join(' '))
+  check('Dock 13 项：原生 8 项在前、自有 5 项在后', shown.dockItems.join(',') === 'desk:native,bottle:native,bookshelf:native,memo:native,fishtank:native,pegboard:native,cart:native,toolbox:native,lamp:own,hammock:own,portal:own,portal-sea:own,focus:own', shown.dockItems.join(' '))
   check('浮钮可见', shown.knobDisplay !== 'none' && shown.knobDisplay !== '', String(shown.knobDisplay))
   await sleep(300)
   await page.screenshot({ path: path.join(SHOTS, 'dsh-whale-room-immersive.png') })
@@ -198,19 +209,42 @@ try {
   await page.keyboard.press('Escape')
   await sleep(300)
 
-  /* ---------- 4. HUD / 房间设置面板 ---------- */
+  /* ---------- 4. HUD（默认折叠胶囊）/ 房间设置面板 ---------- */
+  await page.mouse.move(600, 300)
+  await sleep(250)
   const hudState = await state()
-  check('右上角 HUD 显示时钟（HH:MM）', hudState.hudDisplay !== 'none' && /^\d{2}:\d{2}$/.test(hudState.hudTime || ''), JSON.stringify({ display: hudState.hudDisplay, time: hudState.hudTime }))
+  check('右上角 HUD 默认折叠为小胶囊（显示 HH:MM）', hudState.hudDisplay !== 'none' && hudState.hudExpanded === 'false' && hudState.hudCapsuleDisplay !== 'none' && /^\d{2}:\d{2}$/.test(hudState.hudTime || ''), JSON.stringify({ display: hudState.hudDisplay, expanded: hudState.hudExpanded, time: hudState.hudTime }))
 
   await page.click('#whale-knob')
   await sleep(250)
   const panelOpen = await page.evaluate(() => {
     const panel = document.querySelector('#whale-panel')
-    return { open: !!panel && !panel.hidden, scenes: [...document.querySelectorAll('#whale-panel [data-scene]')].map((b) => b.dataset.scene), modes: [...document.querySelectorAll('#whale-panel [data-mode]')].map((b) => b.dataset.mode) }
+    return {
+      open: !!panel && !panel.hidden,
+      scenes: [...document.querySelectorAll('#whale-panel [data-scene]')].map((b) => b.dataset.scene),
+      modes: [...document.querySelectorAll('#whale-panel [data-mode]')].map((b) => b.dataset.mode),
+      cameras: [...document.querySelectorAll('#whale-panel [data-camera]')].map((b) => b.dataset.camera),
+      switches: [...document.querySelectorAll('#whale-panel .whale-switch')].map((b) => b.getAttribute('aria-label')),
+    }
   })
-  check('右下角浮钮打开「房间设置」面板（双模式 / 三场景切换）', panelOpen.open && panelOpen.scenes.join(',') === 'island,sky,glass-water' && panelOpen.modes.join(',') === 'immersive,skin', JSON.stringify(panelOpen))
+  check('右下角浮钮打开「房间设置」面板（双模式 / 三场景 / 镜头 / HUD / 隐去界面）', panelOpen.open && panelOpen.scenes.join(',') === 'island,sky,glass-water' && panelOpen.modes.join(',') === 'immersive,skin' && panelOpen.cameras.join(',') === 'fixed,follow' && panelOpen.switches.includes('显示右上角 HUD') && panelOpen.switches.includes('隐去工作界面'), JSON.stringify(panelOpen))
+
+  /* ---------- 4.5 隐去工作界面（Dock 第 13 项）→ 顶部胶囊返回 ---------- */
+  await page.keyboard.press('Escape')
+  await sleep(150)
+  await showDock()
+  await page.click('#whale-dock .whale-dock-item[data-id="focus"]')
+  await sleep(350)
+  const sceneOnly = await state()
+  check('「隐去界面」→ 原生界面隐藏、顶部返回胶囊出现', sceneOnly.sceneOnlyAttr === 'on' && sceneOnly.frameOpacity === '0' && sceneOnly.exitDisplay !== 'none', JSON.stringify({ attr: sceneOnly.sceneOnlyAttr, opacity: sceneOnly.frameOpacity, exit: sceneOnly.exitDisplay }))
+  await page.click('#whale-scene-exit')
+  await sleep(250)
+  const sceneOnlyBack = await state()
+  check('点「返回工作界面」胶囊 → 原生界面恢复', sceneOnlyBack.sceneOnlyAttr === 'off' && sceneOnlyBack.frameOpacity === '1' && sceneOnlyBack.exitDisplay === 'none', JSON.stringify({ attr: sceneOnlyBack.sceneOnlyAttr, opacity: sceneOnlyBack.frameOpacity, exit: sceneOnlyBack.exitDisplay }))
 
   /* ---------- 5. 背景模式（skin）↔ 沉浸模式（immersive） ---------- */
+  await page.click('#whale-knob')
+  await sleep(200)
   await page.click('#whale-panel [data-mode="skin"]')
   await sleep(500)
   const skin = await state()

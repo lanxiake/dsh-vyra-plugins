@@ -53,6 +53,7 @@ const BOOTSTRAP_GLOBAL = '__DSH_WHALE_ROOM_BOOT__'
 const DEFAULT_MODE = 'immersive'
 const PREF_MODES = new Set(['immersive', 'skin'])
 const PREF_SCENES = new Set(['island', 'sky', 'glass-water'])
+const PREF_CAMERA_MODES = new Set(['fixed', 'follow'])
 const PREF_TODO_STATES = new Set(['doing', 'todo', 'done'])
 const PREFS_BODY_LIMIT = 64 * 1024
 const PREF_TODO_LIMIT = 20
@@ -223,7 +224,8 @@ export function sanitizePrefs(raw) {
   if (typeof input.veil === 'number' && Number.isFinite(input.veil)) {
     out.veil = Math.round(Math.min(0.6, Math.max(0, input.veil)) * 100) / 100
   }
-  for (const key of ['paused', 'officeOpen', 'dockExpanded']) {
+  if (PREF_CAMERA_MODES.has(input.cameraMode)) out.cameraMode = input.cameraMode
+  for (const key of ['paused', 'officeOpen', 'dockExpanded', 'hudVisible']) {
     if (typeof input[key] === 'boolean') out[key] = input[key]
   }
   if (Array.isArray(input.todos)) {
