@@ -24,7 +24,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（自己探�
 | 相机 | 默认跟随大肥鱼；左键旋转 / 滚轮缩放；按 F 或右上角切自由模式后可右键平移；target 不出场景 bounds |
 | 名牌 | 默认关闭（更沉浸）；鼠标悬停 3D 物件自动显示该物件名牌；右上角「名牌：开/关」可全部显示 |
 | 画面 | 柔和低多边形 + 真实软阴影 + Bloom 发光 + 暗角/调色；渐变色海面、云、远岛剪影、石径、花草簇、芦苇、礁石；浅色毛玻璃 UI |
-| 角色 | **真实 3D 骨骼角色**（大肥鱼 GLB，`assets/character/dafeiyu.glb`，138 网格 / 9 蒙皮 / 16 段 10s 循环动画）：`GLTFLoader` + `AnimationMixer` 驱动——待机 `idle`（隔 12~24s 随机穿插 `look/listen/pet/play/water/fish/paint/write/swing` 小动作）、行走 `walk`（按 4.2 rad/s 步频播放，位移由状态机推进）、挥手 `contact`；加载状态写入 `body[data-character=loading\|ready\|error]`；许可 CC BY-NC-SA 4.0（署名见 `assets/character/NOTICE.md`） |
+| 角色 | **真实 3D 骨骼角色**（大肥鱼 · 鲸鱼女仆 Chibi 版，`assets/character/whale_chibi_anim.glb`，10.8MB，23 网格 / 92 骨 / 11 段 Chibi·Video 动作 / 8 个表情形态键目标）：`GLTFLoader` + `AnimationMixer` 驱动，`src/character/` 分层（`chibi-rig.js` 装配驱动 + `spring-bones.js` 弹簧骨物理 43 关节 + `face-expression.js` 动作表情时间轴与自动眨眼 + `toon-materials.js` 5 级卡通渐变材质）——待机 `Chibi_Idle`（隔 10~20s 随机穿插 `Chibi_Shy / Chibi_Clap / Chibi_Happy_Bounce / Chibi_Twirl / Chibi_Bow` 小动作）、行走 `Chibi_Walk`（2.6 倍速小碎步，位移由状态机推进，2.2 单位/秒）、挥手 `Chibi_Wave`；按蒙皮包围盒缩放到身高 2.15 并居中贴地；加载状态写入 `body[data-character=loading\|ready\|error]`；署名与来源见 `assets/character/NOTICE.md` |
 | 生活感 | 空闲时自己散步到场景里的生活点（`lifeSpots`）；环境持续动态（海/浪/云/鸟/鱼/火/灯/花/吊床/风车/花瓣…） |
 | 交互 | 点物件 / 名牌 / Dock 入口 → **面板立即打开**，角色随后走到工位招手示意（传送门类仍先渐隐再切场景） |
 | 传送门 | 岛上的圆环 → 走去 → 渐隐 → 天空之城 / 玻璃海；玻璃海左下角「← 返回鲸屋」回小岛（离开时暂停并静音，状态保留，再进接着玩） |
@@ -54,7 +54,11 @@ serve.mjs             本地静态服务器
 shots/                验证截图（island-beach / island-dock-expanded / island-office-folded / island-panel / island-idle / sky / glass-water-* / dsh-whale-room-* …）
 src/main.js           引擎、OrbitControls 封装、拾取、名牌开关、面板、场景切换、空闲生活调度、底部 Dock / 工位折叠 / 状态联动（点入口即时打开面板）
 src/icons.js          Apple 风 Dock 图标：48×48 圆角方形渐变「图标砖」+ 白色线性 glyph（内联 SVG，按 capability / scene key 映射）
-src/character.js      大肥鱼角色：GLTFLoader 加载真实 GLB + AnimationMixer 动画状态机（idle/walk/wave + 待机小动作）；不可见胶囊拾取代理免去 474k 面 raycast；对 main.js 暴露 root/inner/update/walkTo/wave/stop/reset/setLookPoint/mode/state/ready/animations
+src/character.js      大肥鱼角色行为状态机（idle/walk/wave + 待机小动作表）：GLTFLoader 加载 GLB、不可见胶囊拾取代理；对 main.js 暴露 root/inner/update/walkTo/wave/stop/reset/setLookPoint/mode/state/ready/animations/stats/rig
+src/character/chibi-rig.js      角色模型装配层：卡通材质 → 蒙皮包围盒量高贴地（2.15）→ AnimationMixer（11 段动作，循环/一次性表 + finished 回调）→ 每帧 动画→骨骼矩阵→弹簧骨→表情
+src/character/spring-bones.js   弹簧骨物理（头发/裙摆/尾巴/呆毛/耳朵 43 关节 + 7 个球形碰撞体；移植自 viewer/spring_bones.js）
+src/character/face-expression.js  表情形态键控制器（眼皮/嘴/眉 8 目标 + 动作表情时间轴 + 自动眨眼；移植自 viewer/face_expression.js）
+src/character/toon-materials.js 5 级卡通渐变 MeshToonMaterial 替换 + 阴影/视锥/raycast 统一设置（来源 viewer/chibi.html buildToonSwap）
 src/scenes.js         场景数据（island 晴海无人小岛、sky 天空之城、glass-water 玻璃海）
 src/prefabs.js        prefab 注册表 + 场景构建（ctx.status / scale / fold / shadowSpan / dirTarget）
 src/prefabs/kit.js    共享材质缓存、part()、rnd()
@@ -75,7 +79,7 @@ scenes/glass-water/   独立页面场景《玻璃海》源码 + build.mjs + READ
 test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、真实 GLB 角色就位与点角色挥手、工位折叠、状态道具、面板（Playwright + 本机 Chrome）
 test/glass-water.e2e.mjs  玻璃海场景 e2e（Playwright + 本机 Chrome）
 vendor/               Three.js r170 + OrbitControls / EffectComposer / GLTFLoader / BufferGeometryUtils（r170 addons）
-assets/character/     真实角色模型 dafeiyu.glb（23.6MB）+ CC BY-NC-SA 4.0 许可全文 + NOTICE.md 署名说明
+assets/character/     真实角色模型 whale_chibi_anim.glb（10.8MB）+ NOTICE.md 署名/来源/许可说明 + CC BY-NC-SA 4.0 许可全文
 ```
 
 ## 场景分两层
@@ -91,7 +95,7 @@ assets/character/     真实角色模型 dafeiyu.glb（23.6MB）+ CC BY-NC-SA 4.
 - 面板是演示数据。
 - DSH 运行状态（Agent 列表 / 任务数 / busy）目前是演示数据，宿主真实接入时调 `window.__whale.setStatus({ agents, tasks, busy })` 推送即可（`agents[i]` 为 `{ name, task, state: 'running' | 'idle' }`，`tasks` 为 `{ doing, todo, done }`）。
 - companion（情绪/记忆/调度）尚未接入，原型只有空闲小动作与散步。
-- 阴影 + Bloom + 调色已开启；实测主渲染通道（含阴影 pass）island 无角色 1935 calls / 7.7 万三角形，接入真实角色后 2211 calls / 102.6 万三角形（角色 +276 calls、474k×2 三角形），本机 GPU 帧率约 46~50fps（无角色 60fps）；正式版需合并静态几何 / 降面角色。
-- 角色模型为第三方资产：CC BY-NC-SA 4.0，**仅限非商业用途**，署名与来源见 `assets/character/NOTICE.md`。
+- 阴影 + Bloom + 调色已开启；实测每帧渲染（主通道 + 阴影 pass + 后处理合成）island 无角色 1945 calls / 7.6 万三角形，接入真实角色后 1990 calls / 39.5 万三角形（角色 +45 calls、约 +16 万×2 三角形）；本机 GPU 帧率约 53fps（无角色 57.5fps）。
+- 角色模型：外形沿用 CC BY-NC-SA 4.0 约定（**仅限非商业用途**），模型由本仓库自有 Blender 管线导出，署名、来源与许可见 `assets/character/NOTICE.md`。
 - 声音（海浪/风/鸟）未做，预留。
 - 玻璃海是「独立场景适配器」接入：不接 DSH 能力入口 / companion / 面板，和鲸屋引擎也不共享渲染器、相机与输入（跟随游戏自己的那套）；离开场景时 iframe 只是隐藏 + 暂停 + 静音，状态保留到本次会话结束。

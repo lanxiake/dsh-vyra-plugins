@@ -128,7 +128,7 @@
 
 | 验证 | 结果 |
 |---|---|
-| `node prototype/test/island.e2e.mjs` | 29/29：首屏 island + 真实 GLB 角色就位（138 网格 / 16 段动画 / 待机 idle）→ 悬停角色 cursor=pointer → 点角色立即开「大肥鱼 · 对话」并挥手 `contact`；Dock 12 项 / 单排→2 行→单排、工位收起（10 件隐藏）→ 点 Dock 自动展开 → 面板 183ms 即开（`< 2.5s`）→ Esc、setStatus 徽标 / 状态文案 / 台灯(1→0.283) / 屏幕(0.62→0.182) 联动、无控制台错误 |
+| `node prototype/test/island.e2e.mjs` | 29/29：首屏 island + 真实 GLB 角色就位（Chibi 23 网格 / 11 段动画 / 43 弹簧骨关节 / 8 表情目标 / 待机 `Chibi_Idle`）→ 悬停角色 cursor=pointer → 点角色立即开「大肥鱼 · 对话」并挥手 `Chibi_Wave`；Dock 12 项 / 单排→2 行→单排、工位收起（10 件隐藏）→ 点 Dock 自动展开 → 面板 239ms 即开（`< 2.5s`）→ Esc、setStatus 徽标 / 状态文案 / 台灯(1→0.284) / 屏幕(0.62→0.182) 联动、无控制台错误 |
 | `node prototype/test/glass-water.e2e.mjs` | 18/18：首屏 island → 点玻璃海传送门名牌 → 启航 → 返回 → 再进 → island↔sky |
 | 真机 `test/dsh-desktop.e2e.mjs`（DSH 客户端 9222） | 23/23：满屏层 / iframe 就绪 / 玻璃海 / 退出鲸屋回原生界面 / 浮标重进 / 路由边界 |
 | 真机真实鼠标点击（Win32） | 退出按钮（screen 1720,315）→ `hasRoot:false / hasLauncher:true`；浮标（screen 2291,1070）→ `hasRoot:true` |
@@ -138,40 +138,49 @@
 
 ## 8. 真实 3D 角色接入（替换程序化大肥鱼）
 
-用开源真实 3D 角色模型替换 `src/character.js` 里程序化拼装的 Q 版大肥鱼，对外接口保持完全兼容（`root / inner / update / walkTo / wave / stop / reset / setLookPoint / mode / state`），场景、Dock、e2e 无需改动。
+用真实 3D 骨骼角色替换 `src/character.js` 里程序化拼装的 Q 版大肥鱼，对外接口保持完全兼容（`root / inner / update / walkTo / wave / stop / reset / setLookPoint / mode / state`，另加 `ready / animations / model / stats / rig`），场景、Dock、e2e 无需改动。
+
+> 演进：第一版接入上游 `dafeiyu.glb`（24.8MB / 16 段 10s 循环动作 / 474k 三角形）；现已替换为本地「Q 版大肥鱼」建模管线导出的 **`whale_chibi_anim.glb`**（二头身 · 鲸鱼女仆，10.8MB / 11 段 Chibi·Video 动作 / 159k 三角形，带弹簧骨物理与表情形态键），并与插件内查看页 `viewer/chibi.html` 的观感保持一致；性能开销降到上一版的约 1/6（+45 draw calls、+31.8 万三角形）。
 
 ### 8.1 资产与许可
 
 | 项 | 说明 |
 |---|---|
-| 模型 | `prototype/assets/character/dafeiyu.glb`（23.6MB，蓝鲸女仆装）：138 网格 / 9 蒙皮（尾部）/ 61 材质 / 12 内嵌贴图 / 474,538 三角形；实测 bbox `[-0.78,-0.05,-0.66]~[1.08,2.04,0.56]`，**正面朝 +Z**（与场景朝向约定一致），脚底 y≈-0.05 |
-| 动画 | 16 段 10s 循环剪辑：`idle / walk / read / sleep / paint / write / water / swing / fish / pet / play / look / listen / contact / bench / bench-read`；已烘焙循环（末 16 帧回起点），道具显隐用 `scale=0` 轨道 |
-| 来源 / 许可 | 上游 `PekolandBBQ/Deepseek-Dafeiyu-Chibi-3D-Model`（refine）；**CC BY-NC-SA 4.0**（署名 上善无形 / ZipZipPipe / merzlin，非商业，演绎同许可）→ 见 `prototype/assets/character/NOTICE.md` 与 `LICENSE-CC-BY-NC-SA-4.0.txt` |
-| 加载依赖 | `prototype/vendor/addons/loaders/GLTFLoader.js` + `utils/BufferGeometryUtils.js`（three r170 官方 addons，importmap 不变）；`serve.mjs` 与 `index.js` 的 MIME / 白名单加 `.glb: model/gltf-binary` |
+| 模型 | `prototype/assets/character/whale_chibi_anim.glb`（11,303,052 字节 ≈ 10.8MB）：23 个网格对象（20 个 glTF mesh 拆分，全部带贴图）/ 92 根骨骼 / 159,138 三角形 / 6 张贴图（约 3.7MB）/ 8 个形态键目标；无 glTF 扩展依赖，根节点 `WhaleRig`，**正面朝 +Z**（与场景朝向约定一致） |
+| 动画（11 段） | `Chibi_Idle` 3.97s（待机）/ `Chibi_Walk` 0.87s（原地小碎步，无根位移）/ `Chibi_Wave` 2.27s（挥手）/ `Chibi_Bow` 2.80s（女仆鞠躬，一次性）/ `Chibi_Shy` 3.17s（害羞扭捏）/ `Chibi_Twirl` 2.10s（原地转圈，一次性）/ `Chibi_Clap` 1.07s（拍手）/ `Chibi_Happy_Bounce` 2.47s（开心蹦跳）/ `Video_Wave`、`Video_Happy_Bounce`、`Video_Bow`（视频重定向，各 3.33s，当前场景不使用） |
+| 弹簧骨 | 43 个关节：`Hair0..5_1..3`（18）/ `Skirt0..7_1..2`（16）/ `Tail01..05`（5）/ `Ahoge_1..2`（2）/ `Ear_L/R`（2）+ 7 个球形碰撞体（Head / Spine02 / Hip / 双腿大腿小腿），配置 `WHALE_SPRING_CONFIG`（Blender 骨架 rest 坐标） |
+| 表情 | 8 个形态键目标（左右眼皮 ×2 双面、嘴部补片 ×2 双面、左右眉毛）：语义表情 `blink / smile_eyes / mouth_close / brow_up / brow_sad / brow_angry` → 形态键权重；每条动作有表情时间轴（如 `Chibi_Bow` 0.7s 起笑眼、`Chibi_Shy` 垂眉闭嘴、`Chibi_Walk` 闭嘴），叠加 2.2~5.5s 自动眨眼 + 20% 连眨 |
+| 来源 / 许可 | 本地「Q 版大肥鱼」建模工程 `3D模型/whale_chibi_anim.glb`，由插件 `scripts/` 的 Blender 管线（`chibi_anim.py` 姿势库关键帧 + IK、`video_motion_fit.py` 视频重定向、`game_face_rig.py` 表情形态键）导出；外形沿用 **CC BY-NC-SA 4.0**（署名 上善无形 / ZipZipPipe / merzlin，非商业，演绎同许可）→ `prototype/assets/character/NOTICE.md` 与 `LICENSE-CC-BY-NC-SA-4.0.txt`；对应查看页 `viewer/chibi.html`（未入库） |
+| 加载依赖 | `prototype/vendor/addons/loaders/GLTFLoader.js` + `utils/BufferGeometryUtils.js`（three r170 官方 addons，importmap 不变）；`serve.mjs` 与 `index.js` 的 MIME / 白名单 `".glb": model/gltf-binary` |
 
-### 8.2 映射与实现（`prototype/src/character.js`）
+### 8.2 分层与实现（`prototype/src/character.js` + `prototype/src/character/`）
 
-| 旧程序化行为 | 新 GLB 实现 |
+| 层 | 文件 | 职责 |
+|---|---|---|
+| 行为状态机 | `src/character.js` | `idle / walk / wave` 模式切换、位移与朝向、到达判定、bounds clamp、`body[data-character]` / `body[data-walking]`；不可见胶囊拾取代理 `hitProxy`（r0.70 × h2.15，`visible=false` 仍可被 Raycaster 命中，真实网格 `raycast=()=>{}`） |
+| 模型装配 | `src/character/chibi-rig.js` | `createChibiRig(gltf, { parent, height })`：toon 化 → 按蒙皮包围盒缩放到 2.15 高并居中贴地 → `AnimationMixer`（`CLIP_SPECS` 标循环/一次性，`LoopOnce + clampWhenFinished`，`finished` 事件回调 `onFinished`）→ `createSpringSystem` + `createFaceController`；每帧 `update(dt)` 顺序与 `chibi.html` 一致：`mixer.update → model.updateMatrixWorld(true) → spring.update → face.setExpression(clipExpressionAt) → face.update`；`reset()` 停掉全部动作 → 待机第一帧 → 弹簧骨归位 → 表情瞬切 |
+| 弹簧骨 | `src/character/spring-bones.js` | 移植自 `viewer/spring_bones.js`（Verlet 尾端积分 + drag/stiffness/gravity + 球形碰撞 + maxAngle 限位 + 大 dt 子步），`WHALE_SPRING_CONFIG` 原样保留 |
+| 表情 | `src/character/face-expression.js` | 移植自 `viewer/face_expression.js`（`EXPRESSION_KEYS`、`expressionWeights`、`CLIP_EXPRESSIONS`、`MANUAL_PRESETS`、`createFaceController`、`clipExpressionAt`） |
+| 卡通材质 | `src/character/toon-materials.js` | `applyToonMaterials(model)`：5 级柔和渐变 `DataTexture`（120/165/205/235/255）→ `MeshToonMaterial`（保留 map/color/side，anisotropy 4），隐藏 `/icosphere/i` 辅助球，统一 `castShadow=true / receiveShadow=false / frustumCulled=false / raycast=()=>{}` |
+
+| 行为 | 实现 |
 |---|---|
-| 待机呼吸 / 眨眼 / 尾巴摆动 | `idle` 剪辑循环 |
-| idle 随机伸懒腰 / 喝茶（1.5s） | 连续 idle 8~16s 后随机穿插 `look / listen / pet / play / water / fish / paint / write / swing` 小动作 2.6~4.4s（`idleT` 累计计时，切场景 `reset()` 归零；`sleep / bench / bench-read` 为躺/坐姿不用于站立） |
-| 走路 + 四肢摆动 | `walk` 剪辑，按 `walkSpeed/2.6` 设 timeScale（步频 4.2 rad/s，与原项目 `stride = t*4.2` 一致）；位移、朝向、到达判定、bounds clamp、`body[data-walking]` 原逻辑不变 |
-| 抬手挥手 | `contact` 剪辑（举手 + 闭眼笑），持续 `waveDur` 后 crossfade 回 idle 并回调 `onDone` |
-| 卡通描边 / 眼睛高光 etc. | 模型自带材质（带贴图材质 emissive 0.74，ACES 下色彩正常不过曝），`castShadow=true`、`receiveShadow=false`（避免自发光卡通脸发脏） |
-| 角色尺寸（≈2.24） | `root.scale=1.08`（2.04×1.08≈2.20 + 呆毛，实测场景 bbox 高 2.33）；`model.position.y=0.05` 贴地 |
-| 逐三角形 raycast | `root` 内挂不可见胶囊拾取代理 `hitProxy`（r0.62×h2.16，`visible=false` 仍可被 Raycaster 命中），真实网格 `raycast=()=>{}`；悬停/点击判定 `main.js` 不改 |
-| — | 加载状态 `document.body.dataset.character = 'loading' \| 'ready' \| 'error'`；`character.ready` Promise；加载失败 `console.error` 并标 `error` |
-| — | `reset()`（切场景）`mixer.stopAllAction()` 后 idle 从头播放，避免残留淡出动作/坐姿 |
+| 待机 | `Chibi_Idle` 循环；连续 idle 10~20s 后随机穿插小动作（`IDLE_FIDGETS` 表）：`Chibi_Shy`（截 2.6~3.2s）、`Chibi_Clap`（1.8~2.6s）、`Chibi_Happy_Bounce`（2.2~3.2s）按计时收尾；`Chibi_Twirl`、`Chibi_Bow` 为一次性动作（`once: true`），由 mixer `finished` 事件触发 `endFidget()` 回待机 |
+| 行走 | `Chibi_Walk` 是 0.87s/周期的原地小碎步（实测单步幅约 0.13 世界单位），位移仍按 `state.walkSpeed = 2.2` 单位/秒推进；播放倍率 `WALK_CLIP_TIME_SCALE = 2.6`（≈0.33s/周期、约 3 步/秒，读起来像轻快小跑）；速度变化只更新 `timeScale` 不重启动作；走路时头发/裙摆/尾巴靠弹簧骨自然甩动 |
+| 挥手 | `Chibi_Wave` 循环，持续 `waveDur` 后 crossfade 回待机并回调 `onDone`（点角色立即开面板 + 挥手 0.95s；走到工位后 `wave(1.0)`） |
+| 尺寸 | `CHARACTER_HEIGHT = 2.15`（实测世界 bbox 高 2.15、宽 1.84、深 1.28，脚底 y=0，root 1:1 不缩放）；原模型 raw 高约 1.06、脚底 y≈-0.07，由 `fitToHeight` 自动缩放居中 |
+| 加载状态 | `document.body.dataset.character = 'loading' \| 'ready' \| 'error'`；`character.ready` Promise；加载失败 `console.error` 并标 `error`；模型未就绪时的 `walkTo / wave / reset` 记为 `pending`，加载完成时对齐 |
+| 诊断 | `character.animations`（11 个动作名）、`character.stats`（`{ meshes: 23, bones: 92, springJoints: 43, faceTargets: 8, animations: 11, height: 2.15 }`）、`character.rig`（模型层对象） |
 
-性能：角色 +276 draw calls、+474k×2 三角形（主通道 + 阴影 pass），本机 GPU 帧率约 46~50fps（无角色 60fps）；仅蒙皮网格 `frustumCulled=false`，其余网格保持视锥裁剪。
+性能：角色 +45 draw calls、每帧 +约 31.8 万三角形（159k × 主通道 + 阴影 pass），约为旧 `dafeiyu.glb`（+276 calls、+94.9 万三角形）的 1/6；本机 GPU 帧率约 53fps（无角色 57.5fps）；23 个网格统一关闭视锥裁剪（蒙皮/表情网格包围球不可靠，开销可忽略）。GLB 经 localhost 加载约 2.3s（11MB）。
 
 ### 8.3 验证
 
 | 验证 | 结果 |
 |---|---|
-| `node prototype/test/island.e2e.mjs` | 29/29（新增：角色就位 138 网格 / 16 动画、待机 idle、悬停 pointer、点角色 → 对话面板 + `contact` 挥手） |
+| `node prototype/test/island.e2e.mjs` | 29/29（角色就位：`meshes=23 anim=11 spring=43 face=8`、待机 `Chibi_Idle`、悬停 pointer、点角色 → 对话面板 + `Chibi_Wave` 挥手） |
 | `node prototype/test/glass-water.e2e.mjs` | 18/18（island→玻璃海→返回→再进→island↔sky，角色常驻 scene 跨场景不重建） |
-| `npm test`（插件单测） | 8/8（新增 `.glb` 路由 200 + `model/gltf-binary` + `glTF` 魔数校验、`GLTFLoader.js` 200） |
-| 浏览器交互核验（本机 Chrome GPU） | 点角色开面板+挥手、点地面 `walk→idle`、点 Dock 立即开面板+走近挥手、切 sky/island `reset()` 后 clip 回到 idle、悬停 pointer、全程无 console 错误；GLB 加载约 2.0s（localhost 24.8MB），页面就绪约 2.3s |
-| 真机 `test/dsh-desktop.e2e.mjs`（DSH 客户端 9222，1280×820） | 29/29：新增「真机加载真实 GLB 角色（16 段动画）+ 待机 idle」「GLB 路由 200 `model/gltf-binary` 24,768,508 字节」「GLTFLoader.js 200」「退出重进后角色仍正常加载」；截图 `dsh-whale-room-island.png` 已更新 |
-| 真机性能备注 | 24.8MB GLB 经 `dsh-app://` 协议传输约 7~11s（重载 DSH 后实测：页面就绪 14.6s → 角色就绪 25.3s；退出重进 0.7s → 7.6s），页面先建场景、角色就绪后自然出现；Host 静态路由统一 `no-store`（实测 DSH 协议层也不缓存） |
+| `npm test`（插件单测） | 8/8（`.glb` 路由 200 + `model/gltf-binary` + `glTF` 魔数、`GLTFLoader.js` 200） |
+| 浏览器交互核验（本机 Chrome GPU） | 待机 / 挥手 / 鞠躬（闭眼笑形态键生效）/ 转圈 / 拍手 / 害羞 / 蹦跳 / 走路连拍逐帧核对；9 轮强制触发 idle 小动作（含 `Chibi_Twirl` 约 1.9s、`Chibi_Bow` 约 2.7s 一次性动作）全部自动回 `Chibi_Idle`；`wave(0.7)` 结束回 `idle`；切 sky/island 正常；全程无 console 错误 |
+| 真机 `test/dsh-desktop.e2e.mjs`（DSH 客户端 9222，1280×820） | 29/29：「真机 DSH 中真实 GLB 角色加载完成（11 段动画）」+ 待机列表、GLB 路由 200 `model/gltf-binary`（11,303,052 字节）、GLTFLoader.js 200、退出重进后角色仍正常加载；截图 `dsh-whale-room-island.png` 已更新 |
+| 真机性能备注 | 10.8MB GLB 经 `dsh-app://` 协议传输约 3~6s（页面先建场景，角色就绪后自然出现）；Host 静态路由统一 `no-store` |
