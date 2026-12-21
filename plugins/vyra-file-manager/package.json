@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node --test test.mjs test-client.mjs test-timeline-real.mjs test-cordis.mjs test-drag.mjs"
+    "test": "node --test test.mjs test-client.mjs test-timeline-real.mjs test-cordis.mjs test-drag.mjs test-office.mjs"
   },
   "dsh": {
     "bundle": {
