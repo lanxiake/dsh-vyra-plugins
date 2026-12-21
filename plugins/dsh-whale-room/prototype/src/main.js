@@ -28,6 +28,7 @@ import { createThemeController } from './ui/theme.js';
 import { createPanel } from './ui/panel.js';
 import { createPanelContent } from './ui/panel-content.js';
 import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-views.js';
+import { createHud } from './ui/hud.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -72,7 +73,6 @@ const canvas = document.getElementById('scene');
 const labelLayer = document.getElementById('labels');
 const fadeEl = document.getElementById('fade');
 const modeBtn = document.getElementById('mode-btn');
-const nativeBtn = document.getElementById('native-btn');
 const resetBtn = document.getElementById('reset-btn');
 const sceneNameEl = document.getElementById('scene-name');
 const toastEl = document.getElementById('toast');
@@ -145,7 +145,7 @@ const state = {
       { name: '小尾', task: '跑测试', state: 'idle' },
     ],
     tasks: { doing: 1, todo: 2, done: 1 },
-    // 今日待办清单（待办白板道具 / 待办弹窗联动；state: doing | todo | done）
+    // 今日待办清单（右上角浮窗 HUD / 待办弹窗联动；state: doing | todo | done）
     todos: [
       { text: '重构鲸屋 3D 场景', state: 'doing' },
       { text: '写 3D 原型需求', state: 'todo' },
@@ -180,25 +180,14 @@ function exitAdapterScene() {
 const GREETING = {
   from: 'her',
   text: '有什么需要帮忙的吗？我在鲸屋里等你。',
-  file: { id: 'scenes', name: 'scenes.js', meta: '场景定义 · 16 行 · JavaScript' },
+  file: { id: 'scenes', name: 'scenes.js', meta: '场景定义 · 21 行 · JavaScript' },
 };
 const chatMessages = [GREETING];
 
-/* ============================================================ 界面主题（DSH 原生模式） */
+/* ============================================================ 界面主题（DSH 原生 + 宿主 token 跟随） */
 
-const theme = createThemeController({
-  onChange: (t) => {
-    nativeBtn.setAttribute('aria-pressed', t.native ? 'true' : 'false');
-    nativeBtn.textContent = t.native ? '界面：DSH 原生' : '界面：沉浸玻璃';
-    nativeBtn.title = t.native
-      ? '当前：DSH 原生界面（游戏作为桌面背景，主题跟随 DSH 客户端）'
-      : '当前：沉浸玻璃界面（Apple 风格毛玻璃）；点击切回 DSH 原生';
-  },
-});
-nativeBtn.addEventListener('click', () => {
-  const on = theme.toggleNativeMode();
-  showToast(on ? '界面：DSH 原生 · 游戏作为桌面背景' : '界面：沉浸玻璃', 1600);
-});
+// 界面交互统一走 DSH 原生语言（不再提供「沉浸玻璃」切换），这里只负责把宿主主题 token 写进 CSS 变量
+const theme = createThemeController();
 
 /* ============================================================ 工具 */
 
@@ -485,6 +474,7 @@ async function switchScene(id) {
   if (state.switching || !SCENES[id] || id === state.sceneId) return;
   const def = SCENES[id];
   state.switching = true;
+  clearMoveKeys();
   if (def.adapter) state.returnSceneId = state.sceneId; // 记住来处，适配器的「返回」回到这里
   closePanel();
   fadeEl.classList.add('on');
@@ -703,17 +693,68 @@ resetBtn.addEventListener('click', () => {
   }
 });
 
+/* ---------- WASD 人物移动（相机相对方向） ---------- */
+
+const moveKeys = new Set();
+const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
+
+function clearMoveKeys() {
+  moveKeys.clear();
+  character.setMoveInput(0, 0);
+}
+
+function isTypingTarget(t) {
+  return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+}
+
 window.addEventListener('keydown', (e) => {
   // 正在输入框 / 文本域里打字时不触发全局快捷键
-  const t = e.target;
-  const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  const typing = isTypingTarget(e.target);
   if (e.key === 'Escape') {
     if (state.panelOpen) closePanel();
     else if (!typing) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
     return;
   }
   if (!typing && (e.key === 'f' || e.key === 'F')) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (MOVE_CODES.has(e.code) && !state.panelOpen && world && !activeAdapter()) {
+    moveKeys.add(e.code);
+    lastUserActionAt = clock.elapsedTime;
+  }
 });
+
+window.addEventListener('keyup', (e) => {
+  if (MOVE_CODES.has(e.code)) moveKeys.delete(e.code);
+});
+window.addEventListener('blur', clearMoveKeys);
+
+const _kf = new THREE.Vector3();
+const _kr = new THREE.Vector3();
+const _kd = new THREE.Vector3();
+
+/** 每帧把按住的 WASD 换算成世界 XZ 方向（W = 屏幕上方 / 远离相机，D = 屏幕右侧），交给角色驱动 */
+function updateKeyboardMove() {
+  if (!world || state.panelOpen || activeAdapter()) {
+    character.setMoveInput(0, 0);
+    return;
+  }
+  const fwd = (moveKeys.has('KeyW') ? 1 : 0) - (moveKeys.has('KeyS') ? 1 : 0);
+  const strafe = (moveKeys.has('KeyD') ? 1 : 0) - (moveKeys.has('KeyA') ? 1 : 0);
+  if (!fwd && !strafe) {
+    character.setMoveInput(0, 0);
+    return;
+  }
+  camera.getWorldDirection(_kf);
+  _kf.y = 0;
+  if (_kf.lengthSq() < 1e-6) return;
+  _kf.normalize();
+  _kr.crossVectors(_kf, camera.up).normalize(); // forward × up = 屏幕右侧
+  _kd.set(0, 0, 0).addScaledVector(_kf, fwd).addScaledVector(_kr, strafe);
+  if (_kd.lengthSq() < 1e-6) return;
+  _kd.normalize();
+  character.setMoveInput(_kd.x, _kd.z);
+  lastUserActionAt = clock.elapsedTime;
+}
 
 /* ============================================================ 面板（居中弹窗） */
 
@@ -759,6 +800,9 @@ panel = createPanel({
   onOpen: () => { state.panelOpen = true; },
   onClose: () => { state.panelOpen = false; },
 });
+
+// 右上角透明浮窗：时间 + 今日待办 + 日历 / 时钟 / 待办面板入口（与 state.status 实时联动）
+const hud = createHud({ state, actions: panelActions });
 
 /**
  * 打开物件对应的居中弹窗（立即打开，不等角色走过去）。
@@ -865,6 +909,7 @@ function animate() {
   if (world) {
     updateFolds(dt);
     for (const fn of world.animatables) fn(time);
+    updateKeyboardMove();
     character.update(dt, time, world.def.bounds);
 
     // 空闲时自己散步到生活点（不控制时自由活动）
@@ -915,15 +960,14 @@ window.__whale = {
   switchScene,
   tryIdleLife,
   SCENES,
-  // 界面 / 弹窗控制（测试 & 宿主联调用）
+  // 界面 / 弹窗 / 浮窗控制（测试 & 宿主联调用）
   theme,
   panel,
+  hud,
   openPanel,
   closePanel,
   openCapability: panelActions.openCapability,
   openFile: panelActions.openFile,
-  setNativeMode: (on) => theme.setNativeMode(on),
-  toggleNativeMode: () => theme.toggleNativeMode(),
   setNativeTheme: (t) => theme.setHostTheme(t),
   setPanelAlpha: (v, opts) => panel.setAlpha(v, opts),
 };

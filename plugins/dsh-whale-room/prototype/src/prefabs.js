@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { createKit } from './prefabs/kit.js';
 import { portal } from './prefabs/room.js';
 import { islandShell, hammock, bottle } from './prefabs/island.js';
-import { createClockPost, createCalendarBoard, createTodoBoard } from './prefabs/island/status-props.js';
 import { skyShell } from './prefabs/sky.js';
 import { desk, notebook, lamp, toolbox } from './prefabs/desk.js';
 import {
@@ -43,10 +42,6 @@ export const PREFABS = {
   'cozy-nook': cozyNook,
   archway,
   umbrella,
-  // 常驻状态面板（时钟 / 日历 / 待办）：只进画面与名牌，不占 Dock（场景里 dock: false）
-  'desk-clock': (_def, kit) => createClockPost(kit),
-  'desk-calendar': (_def, kit) => createCalendarBoard(kit),
-  'todo-board': (_def, kit, ctx) => createTodoBoard(kit, ctx?.status ?? {}),
 };
 
 /**

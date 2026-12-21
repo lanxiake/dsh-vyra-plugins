@@ -16,15 +16,17 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（自己探�
 | 区域 | 说明 |
 |---|---|
 | 默认场景 | **晴海无人小岛（B″ 海滩工位 · 第二轮按概念图重做）**：机位按「海平线约屏幕 35%」反解（pitch 6.85°）；上半是通透渐变天空 + 左上太阳光晕 + 蓬松白云，薄荷青→天蓝的**低多边形碎面海**（近景非索引三角面逐面顶点色 + 白浪/亮面/暗面随机 + 光带/碎光/浪花圈）；前景大片米白沙滩，左侧浅木色工位集群（遮阳伞、书桌 + 笔记本 + 台灯 + 冰饮 + 风扇、矮书架、洞洞板、动态告示牌、小推车、工具箱），左下 **A 字状态告示牌** + 四轮木推车；右侧两棵弯干羽叶椰树 + 象牙白吊床 + 绿松石泻湖（4 色小鱼 / 小虾 / 气泡与涟漪）；沙面 18 贝壳 / 4 海星 / 15 鹅卵石 / 10 礁石 / 8 多肉；远海 5 座远山剪影 + 帆船 + 鲸鱼喷水 + 海鸥群 + 跃鱼 |
-| 底部 Dock | **Apple 风格毛玻璃托盘**：12 枚圆角方形渐变「图标砖」（系统色渐变 + 白色线性 glyph + 玻璃高光，`src/icons.js`）+ 名称 + iOS 红徽标；左侧状态胶囊（绿/灰圆点 + 文案），右侧「收起工位」「展开 ▴」工具胶囊；点「展开 ▴」变成 **Launchpad 风 6 列卡片**（12 项 = 2 行，显示 `物件 · 功能` 副标题与操作提示），再点「收起 ▾」回到单排；点任一入口**立即打开面板**（不等角色走过去，角色随后走过去挥手），悬停高亮对应 3D 物件 |
-| 居中弹窗 | 点 Dock / 物件 / 名牌打开的菜单、设置、对话、文件预览都是**屏幕居中的模态弹窗**（`src/ui/panel.js`，带 `#panel-mask` 遮罩，Esc / 点遮罩关闭）；头部有**透明度滑块**（30%–100%，改 `--panel-alpha` 并持久化到 `localStorage['whale.panelAlpha']`） |
-| DSH 原生视图 | 对话为 DSH 风大窗（`src/ui/native-views.js`：左侧会话侧栏 + 消息流 + composer + 文件卡片，可发消息 / 切会话）；文件卡片打开 DSH 风文件预览（文件侧栏 + 行号 + 轻量 JS 高亮）。整个 3D 游戏只作背景 |
-| DSH 原生模式 | 顶栏「界面：DSH 原生 / 沉浸玻璃」按钮切换（`src/ui/theme.js`）；原生模式下所有控件换用 DSH token（`--dsh-*`、8/10/14px 圆角、无位移动效），并监听宿主 `postMessage({source:'whale-host',type:'theme',theme})` 实时跟随 DSH 主题（亮/暗/强调色），无宿主时回退到内置亮/暗调色板 |
-| 沙滩工位折叠 | Dock 右侧「收起工位 / 展开工位」把 13 个 `group: 'office'` 物件整体收放（缩放回弹 + 淡出，收起后只剩纯海滩背景与吊床 / 传送门）；工位收起时点 Dock 里的办公入口会自动先展开 |
-| 状态具现化 | `window.__whale.setStatus({ agents, tasks, busy, todos })` 联动画面：**A 字告示牌**显示 `运行中/空闲`、`Agent N/M`、`任务 N 进行中`、`待办/完成`；运行中的 Agent = 泻湖里上浮巡游的小鱼（4 色，带气泡/涟漪）+「子 Agent」徽标；进行中任务 = 便签板逐张亮起的便签 + 「任务便签」徽标；**时钟立牌 / 台历挂架 / 待办白板**三块 canvas 动态状态面板常驻沙滩（不占 Dock，点开看大时钟 + 世界时钟、月历 + 今日高亮 + 日程点、待办清单 + 进行中/待办/完成统计，待办可点击切换与新增）；全空闲时台灯调暗并收起光晕 / 笔记本**滚动代码屏幕**静止变暗 / **桌面风扇**停转 / 鲸鱼喷水变慢；Dock 左侧状态胶囊 `运行中 \| 空闲 · Agent N · 任务 M` |
+| 底部 Dock | 图标保持当前排列：12 枚圆角方形渐变「图标砖」（`src/icons.js`）+ 名称 + 徽标；左侧状态胶囊，右侧「收起工位」「展开 ▴」；点「展开 ▴」变成 6 列多排卡片（12 项 = 2 行，显示 `物件 · 功能` 副标题与操作提示），再点「收起 ▾」回到单排；点任一入口**立即打开面板**（不等角色走过去）；壳层为 DSH 原生透明底（`--ui-alpha` 默认 35% + 背景模糊，14px 圆角、8/10px 按钮/卡片、hover 走 DSH hover 色、无位移） |
+| 界面透明底 | 顶栏 / Dock / 右上角浮窗 / 3D 名牌 / 居中弹窗的底色统一为 `color-mix(in srgb, var(--dsh-bg-base) calc(var(--ui-alpha) * 100%), transparent)` + 背景模糊；**默认 `--ui-alpha: .35`（35%）**；弹窗头部滑块可调 10%–100%，写 `--ui-alpha` 并持久化 `localStorage['whale.uiAlpha']`（所有壳层一起变） |
+| 右上角浮窗（HUD） | 贴在界面右上角的透明浮窗（`src/ui/hud.js`）：**时间卡**（HH:MM + 秒 + 日期星期 + 今日进度条；点时间开时钟弹窗，点「日历」开日历弹窗）+ **今日待办卡**（`state.status.todos` 清单 + `N 进行中 · M 待办 · K 完成`；点击行切换 完成/待办 并联动 Dock 徽标 / 3D 道具；点「管理」开待办弹窗）。3D 场景不再摆时钟 / 日历 / 待办立牌 |
+| 居中弹窗 | 点 Dock / 物件 / 名牌打开的菜单、设置、对话、文件预览都是**屏幕居中的模态弹窗**（`src/ui/panel.js`，DSH 弹窗语言：14px 圆角、遮罩 `#panel-mask`，Esc / 点遮罩关闭）；头部带**界面透明度滑块**（默认 35%） |
+| DSH 原生视图 | 界面交互统一为 DSH 原生语言（`src/ui/theme.js` 注入 `--dsh-*`，**不再有原生 / 沉浸玻璃切换**；宿主 `postMessage` 实时跟随 DSH 亮/暗/强调色，无宿主回退内置调色板）。对话为 DSH 风大窗（`src/ui/native-views.js`：左侧会话侧栏 + 消息流 + composer + 文件卡片，可发消息 / 切会话）；文件卡片打开 DSH 风文件预览（文件侧栏 + 行号 + 轻量 JS 高亮）。整个 3D 游戏只作背景 |
+| 沙滩工位折叠 | Dock 右侧「收起工位 / 展开工位」把 10 个 `group: 'office'` 物件整体收放（缩放回弹 + 淡出，收起后只剩纯海滩背景与吊床 / 传送门）；工位收起时点 Dock 里的办公入口会自动先展开 |
+| 状态具现化 | `window.__whale.setStatus({ agents, tasks, busy, todos })` 联动画面：**A 字告示牌**显示 `运行中/空闲`、`Agent N/M`、`任务 N 进行中`、`待办/完成`；运行中的 Agent = 泻湖里上浮巡游的小鱼（4 色，带气泡/涟漪）+「子 Agent」徽标；进行中任务 = 便签板逐张亮起的便签 + 「任务便签」徽标；时间 / 待办改由右上角透明浮窗实时展示（时钟 + 日历 + 待办弹窗可从浮窗打开）；全空闲时台灯调暗并收起光晕 / 笔记本**滚动代码屏幕**静止变暗 / **桌面风扇**停转 / 鲸鱼喷水变慢；Dock 左侧状态胶囊 `运行中 \| 空闲 · Agent N · 任务 M` |
 | 第二场景 | **天空之城**：云海、浮空岛+倒锥岩石、瀑布+水雾、彩虹、热气球、风车、浮空灯、飞鸟、飘落花瓣、悬浮小石岛 |
 | 第三场景 | **玻璃海 · 胖墩船长**（独立页面场景）：整页 iframe 挂载，全程序化海面/天气/昼夜/飞船/岛屿/海洋生物 + 钓鱼·撒网·登岛·喝茶·烤鱼·鸣笛；岛上的「传送门 · 玻璃海」进入，左下角「← 返回鲸屋」返回（细节见 `scenes/glass-water/README.md`） |
-| 相机 | 默认跟随大肥鱼；左键旋转 / 滚轮缩放；按 F 或右上角切自由模式后可右键平移；target 不出场景 bounds |
+| 相机 | 默认跟随大肥鱼；左键旋转 / 滚轮缩放；按 F 或顶栏切自由模式后可右键平移；target 不出场景 bounds |
+| WASD 移动 | 按住 **W / A / S / D** 控制大肥鱼按**相机相对方向**行走（W = 屏幕上方 / 远离相机，D = 屏幕右侧；斜向速度归一化）；行走时 `Chibi_Walk` + 转向，松开回 `Chibi_Idle`；手动移动会抢占点击地面的寻路；在输入框 / 文本域打字、弹窗打开、适配器场景里不触发 |
 | 名牌 | 默认关闭（更沉浸）；鼠标悬停 3D 物件自动显示该物件名牌；右上角「名牌：开/关」可全部显示 |
 | 画面 | 柔和低多边形 + 真实软阴影 + Bloom 发光 + 暗角/调色；渐变色海面、云、远岛剪影、石径、花草簇、芦苇、礁石；浅色毛玻璃 UI |
 | 角色 | **真实 3D 骨骼角色**（大肥鱼 · 鲸鱼女仆 Chibi 版，模型路径统一声明在 `shared/character/manifest.js`，默认 `assets/character/whale_chibi_anim.glb`，10.8MB，23 网格 / 92 骨 / 11 段 Chibi·Video 动作 / 8 个表情形态键目标；换模型只改 manifest 一处，主原型与玻璃海船长同步生效）：`GLTFLoader` + `AnimationMixer` 驱动，`shared/character/` 分层（`chibi-rig.js` 装配驱动 + `spring-bones.js` 弹簧骨物理 43 关节 + `face-expression.js` 动作表情时间轴与自动眨眼 + `toon-materials.js` 5 级卡通渐变材质）——待机 `Chibi_Idle`（隔 10~20s 随机穿插 `Chibi_Shy / Chibi_Clap / Chibi_Happy_Bounce / Chibi_Twirl / Chibi_Bow` 小动作）、行走 `Chibi_Walk`（2.6 倍速小碎步，位移由状态机推进，2.2 单位/秒）、挥手 `Chibi_Wave`；按蒙皮包围盒缩放到身高 2.15 并居中贴地；加载状态写入 `body[data-character=loading\|ready\|error]`；署名与来源见 `assets/character/NOTICE.md` |
@@ -52,17 +54,18 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（自己探�
 ## 目录
 
 ```
-index.html            页面 + CSS（Apple 风毛玻璃顶栏 / 底部 Dock 单排与 Launchpad 多排 / 居中模态弹窗 + 遮罩 + 透明度滑块 / DSH 原生风组件与原生模式重皮 / 适配器）+ importmap
+index.html            页面 + CSS（DSH 原生语言 + 统一透明底 --ui-alpha 默认 35% / 顶栏 / 底部 Dock 单排与多排 / 右上角 HUD 透明浮窗 / 居中模态弹窗 + 遮罩 + 透明度滑块 / DSH 原生风组件 / 适配器）+ importmap
 serve.mjs             本地静态服务器
-shots/                验证截图（island-beach / island-dock-expanded / island-office-folded / island-panel / island-panel-alpha / island-file-preview / island-todos-panel / island-idle / sky / glass-water-* / dsh-whale-room-* …）
-src/main.js           引擎、OrbitControls 封装、拾取、名牌开关、面板接线（居中弹窗 + DSH 原生视图）、原生模式按钮与主题桥接、场景切换、空闲生活调度、底部 Dock / 工位折叠 / 状态联动（点入口即时打开面板）
+shots/                验证截图（island-beach / island-hud / island-dock-expanded / island-office-folded / island-panel / island-panel-alpha / island-file-preview / island-todos-panel / island-idle / sky / glass-water-* / dsh-whale-room-* …）
+src/main.js           引擎、OrbitControls 封装、拾取、名牌开关、面板接线（居中弹窗 + DSH 原生视图）、主题桥接、场景切换、空闲生活调度、WASD 输入、底部 Dock / 工位折叠 / 状态联动（点入口即时打开面板）
 src/icons.js          Apple 风 Dock 图标：48×48 圆角方形渐变「图标砖」+ 白色线性 glyph（内联 SVG，按 capability / scene key 映射）
-src/ui/panel.js       居中模态弹窗控制器（show / close / setAlpha / isOpen；#panel-mask 遮罩、--panel-alpha 透明度与本地持久化）
-src/ui/panel-content.js 各 capability 的弹窗内容（房间设置 / 会话 / 插件 / 任务 / Agent / 休息角等）+ 时钟 / 日历 / 待办三种状态弹窗
+src/ui/hud.js         右上角透明浮窗（时间 + 今日待办 + 日历 / 时钟 / 待办弹窗入口；监听 whale:status 刷新待办）
+src/ui/panel.js       居中模态弹窗控制器（show / close / setAlpha / isOpen；#panel-mask 遮罩、--ui-alpha 界面透明度默认 0.35 与本地持久化 whale.uiAlpha）
+src/ui/panel-content.js 各 capability 的弹窗内容（房间设置 / 会话 / 插件 / 任务 / Agent / 休息角等）+ 时钟 / 日历 / 待办三种弹窗
 src/ui/native-views.js DSH 原生风视图：对话大窗（侧栏会话 + 消息流 + composer + 文件卡片）、文件预览（文件侧栏 + 行号 + 轻量高亮）、FILE_SAMPLES
-src/ui/theme.js       DSH 原生模式与主题跟随：DSH_TOKEN_VARS 映射 --dsh-*、内置亮/暗回退调色板、宿主 postMessage 监听与 ready 通知
+src/ui/theme.js       主题跟随：DSH_TOKEN_VARS 映射 --dsh-*、内置亮/暗回退调色板、宿主 postMessage 监听与 ready 通知（界面统一 DSH 原生，无模式切换）
 shared/character/     共享角色套件（单一来源）：manifest.js 声明 modelPath / 动作 / 表情 / 弹簧骨；index.js 导出 createWhaleCharacterKit；主原型与玻璃海共用
-src/character.js      大肥鱼角色行为状态机（idle/walk/wave + 待机小动作表）：经 shared/character 加载 GLB、不可见胶囊拾取代理；对 main.js 暴露 root/inner/update/walkTo/wave/stop/reset/setLookPoint/mode/state/ready/animations/stats/rig
+src/character.js      大肥鱼角色行为状态机（idle/walk/wave + 待机小动作表 + WASD 手动移动 setMoveInput）：经 shared/character 加载 GLB、不可见胶囊拾取代理；对 main.js 暴露 root/inner/update/walkTo/setMoveInput/wave/stop/reset/setLookPoint/mode/state/ready/animations/stats/rig
 src/character/        主原型的角色分层模块（chibi-rig / spring-bones / face-expression / toon-materials；与 shared/character 同源）
 src/scenes.js         场景数据（island 晴海无人小岛、sky 天空之城、glass-water 玻璃海）
 src/prefabs.js        prefab 注册表 + 场景构建（ctx.status / scale / fold / shadowSpan / dirTarget）
@@ -75,14 +78,14 @@ src/prefabs/island/beach-props.js 贝壳 / 海星 / 鹅卵石 / 礁石 / 多肉 
 src/prefabs/island/critters.js    泻湖水面 + 4 色小鱼（运行中 Agent：上浮巡游 / 气泡 / 涟漪）+ 小虾
 src/prefabs/island/scenery.js     远山剪影 / 云 / 海鸥群 / 帆船 / 鲸鱼喷水（偶发；运行中更勤快）/ 跃鱼
 src/prefabs/island/extras.js      A 字状态告示牌（canvas 动态绘制 DSH 状态）/ 四轮木推车
-src/prefabs/island/status-props.js 常驻状态道具（canvas 动态贴图 + 木质立牌）：时钟立牌（实时时间 + 一天进度条）、台历挂架（当月 42 格 + 今日高亮 + 日程点）、待办白板（state.status.todos + 完成进度）
+src/prefabs/island/status-props.js 已废弃占位（原 3 块时钟 / 日历 / 待办立牌已移除，改由 src/ui/hud.js 右上角浮窗承担；文件无引用）
 src/prefabs/sky.js    云海/浮岛/瀑布/彩虹/热气球/风车/浮空灯/飞鸟/花瓣
 src/prefabs/desk.js   工作台（笔记本滚动代码屏幕 + 桌面小风扇 + 台灯光晕，随运行状态联动）、工具箱（beach 双主题）
 src/prefabs/furniture.js  书架、洞洞板、便签板（进行中便签随任务数亮起）、小推车、鱼缸、休息角、拱门、羽状椰树、遮阳伞（beach 浅木配色）
 src/adapters/index.js 场景适配器注册表（独立页面场景的接入扩展点）
 src/adapters/glass-water.js  玻璃海适配器：iframe 生命周期 + postMessage 桥接 + 返回按钮
 scenes/glass-water/   独立页面场景《玻璃海》源码 + build.mjs + README（产物 index.html 被 iframe 加载）
-test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、真实 GLB 角色就位与点角色挥手、工位折叠、状态道具、面板（Playwright + 本机 Chrome）
+test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、真实 GLB 角色就位与点角色挥手、右上角 HUD 浮窗（时间/待办）、工位折叠、居中弹窗与 35% 透明底、DSH 原生视图/主题跟随、WASD 移动、状态道具（58 checks）
 test/glass-water.e2e.mjs  玻璃海场景 e2e（Playwright + 本机 Chrome）
 vendor/               Three.js r170 + OrbitControls / EffectComposer / GLTFLoader / BufferGeometryUtils（r170 addons）
 assets/character/     真实角色模型 whale_chibi_anim.glb（10.8MB）+ NOTICE.md 署名/来源/许可说明 + CC BY-NC-SA 4.0 许可全文

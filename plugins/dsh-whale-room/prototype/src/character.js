@@ -85,6 +85,9 @@ export function createCharacter() {
     phase: 0, // 走路累计相位（保留字段，兼容旧接口）
     time: 0,
     clip: '', // 当前动作名（与 model 层当前动作一致）
+    // 手动移动（WASD）：世界 XZ 方向的单位向量，由 main.js 按相机方向换算后写入
+    moveInput: { x: 0, z: 0 },
+    manual: false, // 当前是否由 WASD 驱动行走（区别于点击地面的 walkTo）
   };
 
   /* ---------- 模型层（装配 + 驱动） ---------- */
@@ -204,6 +207,7 @@ export function createCharacter() {
 
   function walkTo(target, onArrive) {
     state.mode = 'walk';
+    state.manual = false;
     state.walkTarget = new THREE.Vector3(target.x, 0, target.z);
     state.walkDone = onArrive ?? null;
     state.waveT = 0;
@@ -215,8 +219,18 @@ export function createCharacter() {
     play(WALK_CLIP, { fade: 0.16, speed: walkClipSpeed() });
   }
 
+  /**
+   * 设置 WASD 手动移动方向（世界 XZ，非零即移动；传 (0,0) 表示松开按键）。
+   * 实际位移 / 转向 / 动作切换在 update() 里完成，点击寻路会被手动移动抢占。
+   */
+  function setMoveInput(x, z) {
+    state.moveInput.x = Number.isFinite(x) ? x : 0;
+    state.moveInput.z = Number.isFinite(z) ? z : 0;
+  }
+
   function wave(duration, onDone) {
     state.mode = 'wave';
+    state.manual = false;
     state.walkTarget = null;
     state.walkDone = null;
     state.waveT = 0;
@@ -232,6 +246,7 @@ export function createCharacter() {
   function stop() {
     const needIdle = state.mode !== 'idle' || !!state.fidget;
     state.mode = 'idle';
+    state.manual = false;
     state.walkTarget = null;
     state.walkDone = null;
     state.waveDone = null;
@@ -244,6 +259,8 @@ export function createCharacter() {
 
   function reset() {
     stop();
+    state.moveInput.x = 0;
+    state.moveInput.z = 0;
     state.waveT = 0;
     state.fidgetT = 0;
     state.idleT = 0;
@@ -264,8 +281,45 @@ export function createCharacter() {
   function update(dt, time, bounds) {
     state.time = time;
 
-    /* ---- 移动 ---- */
-    if (state.mode === 'walk' && state.walkTarget) {
+    /* ---- 移动：WASD 手动移动优先，其次才是点击地面的 walkTo 寻路 ---- */
+    const inp = state.moveInput;
+    const hasInput = inp.x !== 0 || inp.z !== 0;
+    if (hasInput) {
+      const len = Math.hypot(inp.x, inp.z);
+      const nx = inp.x / len;
+      const nz = inp.z / len;
+      // 手动移动抢占：取消点击寻路 / 挥手 / 小动作，切到行走动作
+      if (state.mode !== 'walk' || state.manual !== true || state.walkTarget) {
+        state.mode = 'walk';
+        state.manual = true;
+        state.walkTarget = null;
+        state.walkDone = null;
+        state.waveT = 0;
+        state.waveDone = null;
+        state.fidget = null;
+        state.fidgetDur = 0;
+        state.idleT = 0;
+        document.body.dataset.walking = 'true';
+        play(WALK_CLIP, { fade: 0.16, speed: walkClipSpeed() });
+      }
+      faceTowards(Math.atan2(nx, nz), dt);
+      const pos = root.position;
+      pos.x += nx * state.walkSpeed * dt;
+      pos.z += nz * state.walkSpeed * dt;
+      if (bounds) {
+        pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
+        pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
+      }
+      state.phase += dt * state.walkSpeed;
+    } else if (state.mode === 'walk' && state.manual) {
+      // 松开 WASD：停在原地回待机
+      state.manual = false;
+      state.mode = 'idle';
+      state.idleT = 0;
+      state.nextIdleAt = 8 + Math.random() * 8;
+      document.body.dataset.walking = 'false';
+      play(DEFAULT_CLIP, { fade: 0.2 });
+    } else if (state.mode === 'walk' && state.walkTarget) {
       const pos = root.position;
       const dx = state.walkTarget.x - pos.x;
       const dz = state.walkTarget.z - pos.z;
@@ -327,6 +381,7 @@ export function createCharacter() {
     inner,
     update,
     walkTo,
+    setMoveInput,
     wave,
     stop,
     reset,

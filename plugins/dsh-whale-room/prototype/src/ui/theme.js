@@ -1,14 +1,14 @@
 /**
- * 界面主题控制器：DSH 原生模式 + DSH 设计 token 跟随
+ * 界面主题控制器：DSH 设计 token 跟随
  *
- * 两条来源：
+ * 界面交互统一使用 DSH 原生语言（不再有「沉浸玻璃」切换），本模块只负责把主题颜色写进 --dsh-*：
  *   1. 宿主（DSH 客户端里的插件 iframe）：src/client/index.js 通过 postMessage
  *      `{ source: 'whale-host', type: 'theme', theme: { dark, tokens } }` 下发实时主题
  *      （读取宿主 body[data-ds-dark-theme] 与 --dsw-alias-* 计算值）；
  *   2. 独立运行（直接打开 prototype/index.html）：按系统 prefers-color-scheme 选内置回退调色板。
  *
  * 所有 --dsh-* 变量最终都写到 document.documentElement 的行内样式上，
- * 这样 CSS 里 `body[data-native="on"]` 与 DSH 组件（对话窗/文件预览/状态面板）能直接用同一套 token。
+ * CSS 里所有界面壳层（Dock / 顶栏 / 弹窗 / HUD 浮窗 / 对话窗 / 文件预览）都直接用同一套 token。
  */
 
 /** token 字段名 → CSS 变量 */
@@ -88,20 +88,11 @@ export const DSH_THEME_FALLBACK = {
 
 const STORAGE_KEY_NATIVE = 'whale.nativeMode';
 
-function safeStorage() {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * @param {{ onChange?: (state: object) => void, storage?: Storage|null }} [opts]
+ * @param {{ onChange?: (state: object) => void }} [opts]
  */
-export function createThemeController({ onChange = () => {}, storage = safeStorage() } = {}) {
+export function createThemeController({ onChange = () => {} } = {}) {
   const state = {
-    native: true, // DSH 原生模式：界面壳层换成 DSH 客户端语言，游戏画面继续当桌面背景
     dark: false,
     tokens: null, // 宿主下发的原始 token（部分字段可选）
     source: 'fallback', // 'fallback' | 'host'
@@ -109,37 +100,16 @@ export function createThemeController({ onChange = () => {}, storage = safeStora
 
   const media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
-  function readStoredNative() {
-    try {
-      const v = storage?.getItem(STORAGE_KEY_NATIVE);
-      return v === null || v === undefined ? true : v !== 'off';
-    } catch {
-      return true;
-    }
-  }
-
   function apply() {
     const palette = { ...(state.dark ? DSH_THEME_FALLBACK.dark : DSH_THEME_FALLBACK.light), ...(state.tokens ?? {}) };
     const style = document.documentElement.style;
     for (const [key, cssVar] of Object.entries(DSH_TOKEN_VARS)) {
       if (palette[key]) style.setProperty(cssVar, palette[key]);
     }
-    document.body.dataset.native = state.native ? 'on' : 'off';
+    // 界面统一为 DSH 原生风（data-native 保留给样式/测试做语义标记）
+    document.body.dataset.native = 'on';
     document.body.dataset.nativeDark = state.dark ? 'on' : 'off';
     onChange({ ...state });
-  }
-
-  function setNativeMode(on, { persist = true } = {}) {
-    state.native = !!on;
-    if (persist) {
-      try { storage?.setItem(STORAGE_KEY_NATIVE, state.native ? 'on' : 'off'); } catch { /* ignore */ }
-    }
-    apply();
-    return state.native;
-  }
-
-  function toggleNativeMode() {
-    return setNativeMode(!state.native);
   }
 
   /** 宿主 / 测试注入主题：{ dark?: boolean, tokens?: Record<string,string> }；传 null 恢复内置回退 */
@@ -172,14 +142,14 @@ export function createThemeController({ onChange = () => {}, storage = safeStora
   }
   media?.addEventListener?.('change', onSchemeChange);
 
-  state.native = readStoredNative();
+  // 旧版「沉浸玻璃」开关不再使用：清掉遗留偏好，统一回到 DSH 原生界面
+  try { window.localStorage?.removeItem(STORAGE_KEY_NATIVE); } catch { /* ignore */ }
+
   state.dark = !!media?.matches;
   apply();
 
   return {
     get state() { return { ...state }; },
-    setNativeMode,
-    toggleNativeMode,
     setHostTheme,
     dispose() {
       window.removeEventListener('message', onMessage);
