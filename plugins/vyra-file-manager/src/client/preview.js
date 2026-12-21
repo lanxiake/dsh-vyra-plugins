@@ -1,5 +1,5 @@
 /** Rich preview surfaces: Markdown, highlighted code, JSON, CSV and sandboxed HTML. */
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import hljs from 'highlight.js/lib/core'
 import bash from 'highlight.js/lib/languages/bash'
@@ -30,7 +30,7 @@ import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { apiUrl, extensionOf, folderOf, isTextExtension } from './helpers.js'
 import { Icon } from './icons.js'
-import { isOfficeExtension, officeText } from './office.js'
+import { isOfficeExtension, officeText, fetchOfficeBytes } from './office.js'
 
 const h = React.createElement
 const TEXT_CACHE = new Map()
@@ -399,8 +399,8 @@ function TextView({ text, ext }) {
 }
 
 /**
- * The rich preview body for any text-like file, plus Word/Excel documents,
- * whose extracted text renders down the same path.
+ * The rich preview body for any text-like file. Office files branch off here:
+ * `.docx` is laid out by docx-preview, `.xlsx`/`.doc` are reduced to text.
  * @param {object} props - item/session identity.
  */
 export function RichTextPreview({ item, sessionId }) {
@@ -409,6 +409,8 @@ export function RichTextPreview({ item, sessionId }) {
   const state = useText(key, url)
   const ext = extensionOf(item.relativePath)
   const office = isOfficeExtension(ext)
+
+  if (office) return h(OfficeView, { item, sessionId, ext })
 
   const view = (() => {
     if (state.failed) {
@@ -429,32 +431,43 @@ export function RichTextPreview({ item, sessionId }) {
 
   return h('div', { className: 'vms-text-view' },
     state.truncated && h('div', { className: 'vms-preview-note' }, '文件较大，只显示前 1 MB。'),
-    office
-      ? h(OfficeView, { item, sessionId, ext })
-      : view)
+    view)
 }
 
 /**
- * Word (.docx/.doc) and Excel (.xlsx) preview: extracted plain text, with a
- * download hint instead of a broken render when extraction fails.
+ * Word/Excel preview. `.docx` renders through docx-preview with its real layout;
+ * `.xlsx` and `.doc` show extracted text; failures say why and point at the
+ * download / system-app actions instead of showing a blank page.
  * @param {object} props - item/session identity plus the normalised extension.
  */
 function OfficeView({ item, sessionId, ext }) {
   const [state, setState] = useState({ loading: true })
+  const [zoom, setZoom] = useState(1)
+  const host = useRef(null)
+
   useEffect(() => {
     let alive = true
     setState({ loading: true })
-    officeText({
-      src: apiUrl('api/vyra-media/file', { sessionId, path: item.relativePath }),
-      fileName: item.name ?? item.title ?? item.relativePath,
-      relativePath: item.relativePath,
-      sessionId,
-      apiUrl,
-    })
-      .then(result => { if (alive) setState({ loading: false, ...result }) })
+    const src = apiUrl('api/vyra-media/file', { sessionId, path: item.relativePath })
+    fetchOfficeBytes(src)
+      .then(async buffer => {
+        if (ext !== 'docx') {
+          const result = await officeText({ buffer, ext, relativePath: item.relativePath, sessionId, apiUrl })
+          if (alive) setState({ loading: false, rendered: false, ...result })
+          return
+        }
+        if (!alive) return
+        setState({ loading: false, rendered: true })
+        await nextFrame()
+        if (!alive || host.current === null) return
+        host.current.replaceChildren()
+        await renderDocx(buffer, host.current)
+        if (!alive) host.current?.replaceChildren()
+      })
       .catch(error => { if (alive) setState({ loading: false, failed: true, error: error?.message ?? String(error) }) })
     return () => { alive = false }
-  }, [item.relativePath, sessionId])
+  }, [item.relativePath, sessionId, ext])
+
   if (state.loading) return h('div', { className: 'vms-preview-note' }, '正在解析…')
   if (state.failed === true) {
     return h('div', { className: 'vms-office-fallback' },
@@ -463,12 +476,61 @@ function OfficeView({ item, sessionId, ext }) {
       h('p', null, state.error ?? '格式不标准或被加密了'),
       h('small', null, '可以「下载原文件」或「用系统应用打开」。'))
   }
-  const label = ext === 'doc' ? 'DOC · Word 转换' : `${ext.toUpperCase()} · 纯文本`
-  const notice = [state.notice, '排版、图片、表格样式不会保留，原文件不受影响'].filter(Boolean).join(' · ')
+
+  if (state.rendered === true) {
+    return h('div', { className: 'vms-office-view' },
+      h('div', { className: 'vms-preview-note vms-office-toolbar' },
+        h('span', null, '只读预览 · 字体按本机替换'),
+        h('button', { type: 'button', onClick: () => setZoom(z => Math.max(0.5, Math.round((z - 0.1) * 10) / 10)) }, '缩小'),
+        h('span', null, `${Math.round(zoom * 100)}%`),
+        h('button', { type: 'button', onClick: () => setZoom(z => Math.min(2, Math.round((z + 0.1) * 10) / 10)) }, '放大'),
+        h('button', { type: 'button', onClick: () => setZoom(1) }, '100%')),
+      h('div', { className: 'vms-office-scroll', ref: host, style: { zoom } }))
+  }
+
+  const label = ext === 'doc' ? 'DOC（Word 转换）' : 'XLSX'
   return h('div', { className: 'vms-text-view' },
-    h('div', { className: 'vms-preview-note' }, notice),
+    h('div', { className: 'vms-preview-note' }, [state.notice, '原文件不受影响'].filter(Boolean).join(' · ')),
     state.truncated && h('div', { className: 'vms-preview-note' }, '内容较长，只显示前 1 MB。'),
     state.text.trim() === ''
       ? h('div', { className: 'vms-preview-note' }, `${label} 里没有可显示的文本。`)
       : h('pre', { className: 'vms-text-content', tabIndex: 0 }, state.text))
+}
+
+/** One animation frame, so the scroll host is in the document before renderAsync writes into it. */
+function nextFrame() {
+  return new Promise(resolve => {
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve())
+    else setTimeout(resolve, 0)
+  })
+}
+
+/** Above this, docx-preview's full pass would stall the panel; show page one. */
+const LARGE_DOCX_BYTES = 4 * 1024 * 1024
+
+/**
+ * Render docx bytes into a container through docx-preview.
+ * `ignoreWidth` lets the page reflow to the panel width instead of a fixed A4.
+ * docx-preview renders on the main thread with no progress hook, so anything
+ * above 4 MB is reduced to its first page rather than freezing the panel.
+ * @param {ArrayBuffer} buffer - the .docx bytes.
+ * @param {HTMLElement} container - scroll host.
+ */
+async function renderDocx(buffer, container) {
+  const { renderAsync } = await import('docx-preview')
+  const options = {
+    className: 'vms-docx',
+    inWrapper: true,
+    breakPages: true,
+    ignoreWidth: true,
+    ignoreHeight: false,
+    ignoreFonts: false,
+    experimental: true,
+    renderAltChunks: false,
+    ...(buffer.byteLength > LARGE_DOCX_BYTES ? { renderPages: 1 } : {}),
+  }
+  await renderAsync(buffer, container, null, options)
+  if (buffer.byteLength > LARGE_DOCX_BYTES) {
+    container.insertAdjacentHTML('afterbegin', '<div class="vms-preview-note">文件较大，只显示第一页。</div>')
+  }
 }

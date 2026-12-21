@@ -1,7 +1,7 @@
 /**
- * Office document text extraction: .docx / .xlsx in the browser, .doc via the
- * Host (Word COM automation, Windows only). Everything returns the same shape
- * the text preview already renders, so no new renderer is needed.
+ * Office document preview. `.docx` is laid out by docx-preview (styles, images,
+ * tables, pagination); `.xlsx` becomes plain text, which the text preview
+ * already renders; `.doc` goes through the Host (Word COM, Windows only).
  */
 
 const MAX_BYTES = 10 * 1024 * 1024
@@ -18,11 +18,6 @@ export function officeExtOf(name) {
 /** @param {string} ext - lower-case extension. @returns {boolean} */
 export function isOfficeExtension(ext) {
   return ext === 'docx' || ext === 'doc' || ext === 'xlsx'
-}
-
-/** @param {ArrayBuffer} buffer - bytes. @returns {Uint8Array} */
-function bytesOf(buffer) {
-  return new Uint8Array(buffer)
 }
 
 /**
@@ -61,25 +56,6 @@ export async function zipEntry(bytes, name) {
     return undefined
   }
   return undefined
-}
-
-/**
- * Pick document text nodes out of WordprocessingML, one line per paragraph.
- * Tabs and breaks become spaces; run formatting is dropped.
- * @param {string} xml - word/document.xml.
- * @returns {string} plain text.
- */
-export function docxTextFromXml(xml) {
-  const out = []
-  const pattern = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\s*\/>|<w:br\s*\/>|<w:cr\s*\/>|<\/w:p>/gu
-  for (const match of String(xml).matchAll(pattern)) {
-    const token = match[0]
-    if (match[1] !== undefined) out.push(match[1])
-    else if (token === '</w:p>') out.push('\n')
-    else out.push(' ')
-  }
-  // One line per paragraph; table cells line up because each cell is a paragraph.
-  return decodeEntities(out.join('')).replace(/\n{3,}/gu, '\n\n').trim()
 }
 
 /**
@@ -125,37 +101,42 @@ function decodeEntities(value) {
 }
 
 /**
- * Extract text from one Office file. `doc` goes through the Host because a
- * binary .doc cannot be parsed in the browser; it is answered as a URL instead.
- * @param {{ src?: string, fileName: string, relativePath: string, sessionId: string, apiUrl: Function }} args
+ * Fetch one workspace file, refusing what no preview can handle.
+ * @param {string} src - file URL from the panel.
+ * @returns {Promise<ArrayBuffer>} bytes.
+ */
+export async function fetchOfficeBytes(src) {
+  const response = await fetch(src, { credentials: 'same-origin' })
+  if (!response.ok) throw new Error(`读取失败（HTTP ${response.status}）`)
+  if (Number(response.headers.get('content-length') ?? 0) > MAX_BYTES) throw new Error('文件超过 10 MB，用系统应用打开更快')
+  const buffer = await response.arrayBuffer()
+  if (buffer.byteLength > MAX_BYTES) throw new Error('文件超过 10 MB，用系统应用打开更快')
+  return buffer
+}
+
+/**
+ * Plain text for `.xlsx` (first worksheet) and `.doc` (via the Host).
+ * `.docx` does not come here: docx-preview lays it out itself.
+ * @param {{ buffer: ArrayBuffer, ext: string, relativePath: string, sessionId: string, apiUrl: Function }} args
  * @returns {Promise<{ text: string, truncated: boolean, notice: string }>} text and limits hit.
  */
-export async function officeText({ src, fileName, relativePath, sessionId, apiUrl }) {
-  const ext = officeExtOf(fileName ?? relativePath)
+export async function officeText({ buffer, ext, relativePath, sessionId, apiUrl }) {
   if (ext === 'doc') {
     const response = await fetch(apiUrl('api/vyra-media/office-text', { sessionId, path: relativePath }), {
       credentials: 'same-origin',
     })
     const body = await response.json().catch(() => undefined)
     if (!response.ok || body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response.status}`)
-    return { text: body.text ?? '', truncated: body.truncated === true, notice: '由本机 Word 转换 · 只读' }
+    return { text: body.text ?? '', truncated: body.truncated === true, notice: '由本机 Word 转换 · 排版不保留' }
   }
 
-  const response = await fetch(src, { credentials: 'same-origin' })
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  if (Number(response.headers.get('content-length') ?? 0) > MAX_BYTES) throw new Error('文件超过 10 MB')
-  const bytes = bytesOf(await response.arrayBuffer())
-  if (bytes.length > MAX_BYTES) throw new Error('文件超过 10 MB')
-
-  const part = ext === 'xlsx' ? 'xl/worksheets/sheet1.xml' : 'word/document.xml'
-  const xml = await zipEntry(bytes, part)
-  if (xml === undefined) throw new Error('读取失败：这个文件可能不是标准格式，或被加密了')
-  const full = new TextDecoder().decode(xml)
-  const text = ext === 'xlsx' ? sheetTextFromXml(full) : docxTextFromXml(full)
+  const xml = await zipEntry(new Uint8Array(buffer), 'xl/worksheets/sheet1.xml')
+  if (xml === undefined) throw new Error('这个表格不是标准 .xlsx，或第一张工作表被加密了')
+  const text = sheetTextFromXml(new TextDecoder().decode(xml))
   const truncated = text.length > MAX_TEXT
   return {
     text: truncated ? text.slice(0, MAX_TEXT) : text,
     truncated,
-    notice: ext === 'xlsx' ? '只读预览 · 只显示第一张工作表' : '只读预览',
+    notice: '只显示第一张工作表 · 只读',
   }
 }

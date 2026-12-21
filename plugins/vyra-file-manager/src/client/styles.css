@@ -465,6 +465,23 @@
   color: var(--vms-ink); background: var(--vms-bg); tab-size: 2;
 }
 .vms-preview-note { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 14px; font-size: 9.5px; color: var(--vms-ink3); background: var(--vms-layer2); border-bottom: 0.5px solid var(--vms-line); }
+
+/* Word .docx layout (docx-preview) with a small zoom toolbar. */
+.vms-office-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #e9ebee; }
+.vms-office-toolbar { justify-content: flex-end; }
+.vms-office-toolbar > span:first-child { margin-right: auto; }
+.vms-office-toolbar button { border: 0.5px solid var(--vms-line2); background: var(--vms-layer); color: var(--vms-ink2); border-radius: 6px; padding: 2px 8px; font-size: 9.5px; cursor: pointer; }
+.vms-office-toolbar button:hover { color: var(--vms-ink); background: var(--vms-bg); }
+.vms-office-scroll { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
+.vms-office-scroll > div { min-height: 0; }
+.vms-office-scroll .docx-wrapper { padding: 0; background: transparent; gap: 14px; }
+.vms-office-scroll .docx-wrapper > section.vms-docx { padding: 24px 30px; margin: 0 auto 14px; box-shadow: 0 6px 20px rgba(0,0,0,.16); max-width: 100%; }
+.vms-office-scroll .docx-wrapper > section.vms-docx > article { max-width: 100%; }
+.vms-office-scroll img { max-width: 100%; height: auto; }
+.vms-office-fallback { margin: auto; display: grid; justify-items: center; gap: 8px; padding: 28px; text-align: center; color: var(--vms-ink2); }
+.vms-office-fallback b { font-size: 13px; }
+.vms-office-fallback p { margin: 0; font-size: 10.5px; color: var(--vms-ink3); max-width: 360px; }
+.vms-office-fallback small { font-size: 9.5px; color: var(--vms-ink4); }
 .vms-sheet-stage.is-text > .vms-preview-note:only-child { margin: auto; border: 0; background: transparent; }
 .vms-generic-preview { margin: auto; display: grid; justify-items: center; gap: 9px; padding: 32px; text-align: center; color: var(--vms-ink2); }
 .vms-generic-glyph { width: 84px; height: 84px; border-radius: 24px; display: grid; place-items: center; background: var(--vms-layer2); color: var(--vms-ink3); }

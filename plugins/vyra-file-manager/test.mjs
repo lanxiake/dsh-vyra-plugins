@@ -54,7 +54,7 @@ function buildTestZip(files) {
 }
 
 import { docTextOf } from './lib/doc-text.js'
-import { docxTextFromXml, sheetTextFromXml, zipEntry } from './src/client/office.js'
+import { sheetTextFromXml, zipEntry } from './src/client/office.js'
 
 /**
  * The fake filesystem seam the route tests inline, extracted so file-op tests
@@ -991,13 +991,6 @@ test('resolveClipboardPaths refuses an absolute path', async () => {
   }
 })
 
-
-test('docxTextFromXml keeps paragraphs in reading order', () => {
-  const xml = '<w:body><w:p><w:r><w:t>标题</w:t></w:r></w:p>'
-    + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
-    + '<w:p><w:r><w:t>第一</w:t></w:r><w:r><w:t xml:space="preserve"> 段 &amp; 结尾</w:t></w:r></w:p></w:body>'
-  assert.equal(docxTextFromXml(xml), '标题\nA\nB\n第一 段 & 结尾')
-})
 
 test('sheetTextFromXml emits one tab-separated line per row', () => {
   const xml = '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>名称</t></is></c><c r="B1"><v>12</v></c></row>'
