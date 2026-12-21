@@ -2,8 +2,8 @@
  * 宿主层运行时共用常量：消息源、模式、场景、默认偏好、Dock 菜单定义。
  *
  * 菜单顺序遵循「DSH 原有菜单在前，鲸屋自己的在后」：
- *   原生（8）：对话 / 新会话 / 历史会话 / 任务便签 / 子 Agent / 已装插件 / 插件市场 / 设置
- *   自有（5）：房间设置 / 休息角 / 天空之城 / 玻璃海 / 隐去界面（返回界面）
+ *   底部常驻（8）：对话 / 新会话 / 历史会话 / 任务便签 / 子 Agent / 已装插件 / 插件市场 / 设置
+ *   「更多」浮层（4）：房间设置 / 休息角 / 玻璃海 / 隐去界面（返回界面）
  */
 
 export const HOST_SOURCE = 'whale-host'
@@ -25,7 +25,6 @@ export const HUD_POSITION_MAX = 10000
 
 export const SCENE_OPTIONS = Object.freeze([
   { id: 'island', label: '晴海小岛' },
-  { id: 'sky', label: '云上书房' },
   { id: 'glass-water', label: '玻璃海' },
 ])
 
@@ -78,16 +77,15 @@ export const DOCK_ITEMS = Object.freeze([
   /* ---------- DSH 原生菜单（前） ---------- */
   { id: 'desk', label: '对话', icon: 'chat', action: 'chat', propId: 'desk', native: true },
   { id: 'bottle', label: '新会话', icon: 'sessions.new', action: 'newSession', propId: 'bottle', native: true },
-  { id: 'bookshelf', label: '历史会话', icon: 'sessions.list', action: 'sidebar', propId: 'bookshelf', native: true },
+  { id: 'bookshelf', label: '历史会话', icon: 'sessions.list', action: 'sidebar', propId: 'tide', native: true },
   { id: 'memo', label: '任务便签', icon: 'tasks.list', action: 'tasks', propId: 'memo', native: true },
-  { id: 'fishtank', label: '子 Agent', icon: 'agents.list', action: 'subagents', propId: 'fishtank', native: true },
-  { id: 'pegboard', label: '已装插件', icon: 'plugins.list', action: 'plugins', propId: 'pegboard', native: true },
+  { id: 'fishtank', label: '子 Agent', icon: 'agents.list', action: 'subagents', propId: 'hologram', native: true },
+  { id: 'pegboard', label: '已装插件', icon: 'plugins.list', action: 'plugins', propId: 'tide', native: true },
   { id: 'cart', label: '插件市场', icon: 'plugins.market', action: 'pluginMarket', propId: 'cart', native: true },
   { id: 'toolbox', label: '设置', icon: 'settings.open', action: 'settings', propId: 'toolbox', native: true },
-  /* ---------- 鲸屋自有（后） ---------- */
+  /* ---------- 鲸屋自有（收在「更多」浮层里） ---------- */
   { id: 'lamp', label: '房间设置', icon: 'room.settings', action: 'roomSettings', propId: 'lamp', native: false },
   { id: 'hammock', label: '休息角', icon: 'room.rest', action: 'rest', propId: 'hammock', native: false },
-  { id: 'portal', label: '天空之城', icon: 'scene:sky', action: 'scene', scene: 'sky', propId: 'portal', native: false },
   { id: 'portal-sea', label: '玻璃海', icon: 'scene:glass-water', action: 'scene', scene: 'glass-water', propId: 'portal-sea', native: false },
   { id: 'focus', label: '隐去界面', icon: 'room.focus', action: 'sceneOnly', propId: null, native: false },
 ])

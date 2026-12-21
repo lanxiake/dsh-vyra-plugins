@@ -1,11 +1,12 @@
 /**
  * 沉浸模式底部 Dock（宿主层渲染，Apple 风玻璃条）。
  *
- * 行为：
- *   · 默认收起在屏幕下方；鼠标移到屏幕底部（或 Dock 上）自动滑出，离开向下收起；
- *   · 菜单顺序固定：DSH 原生菜单在前，鲸屋自有菜单在后（中间分隔线）；
- *   · 右侧小按钮可切换「单排 / 多排（6 列网格）」展开态（写入偏好持久化）；
- *   · 点击菜单项调用 `onSelect(item, event)`，由入口统一分发。
+ * 交互（v0.7）：
+ *   · 底栏永远单排：8 个 DSH 原生功能 + 右侧「更多」；
+ *   · 点击「更多」不改变底栏宽高，直接从按钮正上方原地弹簧浮出毛玻璃托盘，
+ *     托盘里放 4 个鲸屋自有项（房间设置 / 休息角 / 玻璃海 / 隐去界面）；
+ *   · 再点「更多」/ 点外部 / Esc 收起；鼠标离开 Dock 区域向下收起；
+ *   · 鼠标移到屏幕底部（或 Dock 上）自动滑出。
  */
 import { DOCK_ITEMS } from './constants.js'
 import { el, iconHtml } from './ui.js'
@@ -13,8 +14,6 @@ import { el, iconHtml } from './ui.js'
 const REVEAL_EDGE_PX = 72
 const HIDE_DELAY_MS = 140
 // 指针停在原生可交互控件上时不呼出 Dock，避免展开后的 Dock 盖住输入 / 按钮。
-// 注意：不能直接用 [data-composer-seat]——真实 DSH 里它铺满底部整列（高度约 130px），
-// 会把整个底部热区都判成输入区，导致 Dock 永远呼不出来；composer 的实际卡片范围由 composerZones() 按几何识别。
 const INPUT_ZONE_SELECTOR = '[data-composer-input], [contenteditable="true"], [contenteditable=""], textarea, input, select, button, a[href], [role="button"]'
 const COMPOSER_INPUT_SELECTORS = ['[data-composer-input]', '[contenteditable="true"]', '[contenteditable=""]', 'textarea']
 const COMPOSER_ZONE_MAX_HEIGHT = 260
@@ -42,23 +41,18 @@ function composerZones() {
   return zone ? [zone] : []
 }
 
-const CHEVRON_ICON =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" ' +
-  'stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9.8 8 5.3l4.5 4.5"/></svg>'
+const MORE_ICON =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">' +
+  '<circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>'
 
 export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {}) {
   const itemsEl = el('div', { class: 'whale-dock-items' })
+  const extraItemsEl = el('div', { class: 'whale-dock-extra-items' })
   const buttons = new Map()
   const badges = new Map()
 
-  let lastKind = null
-  for (const item of DOCK_ITEMS) {
+  const buildButton = (item) => {
     const kind = item.native ? 'native' : 'own'
-    if (lastKind !== null && kind !== lastKind) {
-      itemsEl.appendChild(el('span', { class: 'whale-dock-sep', role: 'separator' }))
-    }
-    lastKind = kind
-
     const badge = el('i', { class: 'whale-dock-badge', hidden: true })
     const button = el(
       'button',
@@ -80,20 +74,45 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     )
     buttons.set(item.id, button)
     badges.set(item.id, badge)
-    itemsEl.appendChild(button)
+    return button
   }
 
-  const toggleBtn = el('button', {
-    type: 'button',
-    class: 'whale-dock-toggle',
-    'aria-label': '展开多排菜单',
-    'aria-expanded': 'false',
-    title: '展开 / 收起菜单',
-    html: CHEVRON_ICON,
-    onClick: () => onToggleExpand?.(),
-  })
-  const panel = el('div', { class: 'whale-glass whale-dock-panel' }, [itemsEl, el('div', { class: 'whale-dock-tools' }, [toggleBtn])])
-  const root = el('div', { id: 'whale-dock', class: 'whale-dock', 'data-show': 'false', 'aria-hidden': 'true' }, [panel])
+  for (const item of DOCK_ITEMS) {
+    if (item.native) itemsEl.appendChild(buildButton(item))
+    else extraItemsEl.appendChild(buildButton(item))
+  }
+
+  const moreBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'whale-dock-more whale-dock-toggle',
+      'aria-label': '更多功能',
+      'aria-expanded': 'false',
+      'aria-controls': 'whale-dock-extra',
+      title: '更多鲸屋功能',
+      onClick: (event) => {
+        event.stopPropagation()
+        setExpanded(!expanded)
+      },
+    },
+    [
+      el('span', { class: 'whale-dock-ico whale-dock-more-ico', html: MORE_ICON }),
+      el('span', { class: 'whale-dock-name', text: '更多' }),
+    ],
+  )
+
+  const panel = el('div', { class: 'whale-glass whale-dock-panel' }, [
+    itemsEl,
+    el('div', { class: 'whale-dock-tools' }, [moreBtn]),
+  ])
+
+  const extra = el('div', { id: 'whale-dock-extra', class: 'whale-glass whale-dock-extra', role: 'menu', 'aria-label': '更多鲸屋功能' }, [
+    el('div', { class: 'whale-dock-extra-title', text: '鲸屋' }),
+    extraItemsEl,
+  ])
+
+  const root = el('div', { id: 'whale-dock', class: 'whale-dock', 'data-show': 'false', 'data-expanded': 'false', 'aria-hidden': 'true' }, [extra, panel])
 
   let expanded = !!prefs?.dockExpanded
   let mode = prefs?.mode ?? 'immersive'
@@ -105,9 +124,19 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
 
   const applyExpanded = () => {
     root.dataset.expanded = expanded ? 'true' : 'false'
-    toggleBtn.setAttribute('aria-expanded', String(expanded))
-    toggleBtn.setAttribute('aria-label', expanded ? '收起为单排' : '展开多排菜单')
-    toggleBtn.title = expanded ? '收起为单排' : '展开为多排'
+    moreBtn.setAttribute('aria-expanded', String(expanded))
+    moreBtn.setAttribute('aria-label', expanded ? '收起更多功能' : '展开更多功能')
+    moreBtn.title = expanded ? '收起鲸屋功能' : '更多鲸屋功能'
+    extra.setAttribute('aria-hidden', expanded ? 'false' : 'true')
+  }
+
+  /** 同步本地展开态并通知宿主写回偏好（点外部 / Esc / 鼠标离开收起时不会与 store 脱节）。 */
+  const setExpanded = (next, { notify = true } = {}) => {
+    const value = !!next
+    if (value === expanded) return
+    expanded = value
+    applyExpanded()
+    if (notify) onToggleExpand?.(expanded)
   }
 
   const applyVisible = (next) => {
@@ -116,6 +145,8 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     root.dataset.show = next ? 'true' : 'false'
     root.setAttribute('aria-hidden', next ? 'false' : 'true')
   }
+
+  const collapse = () => setExpanded(false)
 
   const recompute = (immediate = false) => {
     if (hideTimer) {
@@ -133,7 +164,10 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     }
     hideTimer = setTimeout(() => {
       hideTimer = 0
-      if (!overDock && !nearBottom && !focused) applyVisible(false)
+      if (!overDock && !nearBottom && !focused) {
+        applyVisible(false)
+        collapse()
+      }
     }, HIDE_DELAY_MS)
   }
 
@@ -177,7 +211,6 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     recompute()
   }
   const onFocusIn = (event) => {
-    // 只有键盘聚焦（:focus-visible）才保持显示；鼠标点完按钮的残留焦点不应阻止鼠标离开后收起
     const target = event.target
     focused = !!(target && typeof target.matches === 'function' && target.matches(':focus-visible'))
     if (focused) recompute(true)
@@ -187,6 +220,17 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
     focused = false
     recompute()
   }
+  const onDocPointerDown = (event) => {
+    if (!expanded) return
+    if (root.contains(event.target)) return
+    collapse()
+  }
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape' && expanded) {
+      collapse()
+      moreBtn.focus()
+    }
+  }
 
   root.addEventListener('pointerenter', onEnter)
   root.addEventListener('pointerleave', onLeave)
@@ -194,12 +238,16 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
   root.addEventListener('focusout', onFocusOut)
   window.addEventListener('pointermove', onPointerMove, { passive: true })
   document.addEventListener('mouseleave', onPointerLeaveWindow)
+  document.addEventListener('pointerdown', onDocPointerDown, true)
+  window.addEventListener('keydown', onKeyDown, true)
 
   applyExpanded()
   applyVisible(false)
 
   return {
     el: root,
+    moreBtn,
+    extra,
 
     refresh(nextPrefs) {
       mode = nextPrefs.mode
@@ -213,10 +261,7 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
         const name = focusBtn.querySelector('.whale-dock-name')
         if (name) name.textContent = label
       }
-      if (nextPrefs.dockExpanded !== expanded) {
-        expanded = !!nextPrefs.dockExpanded
-        applyExpanded()
-      }
+      if (!!nextPrefs.dockExpanded !== expanded) setExpanded(!!nextPrefs.dockExpanded, { notify: false })
       if (mode !== 'immersive') {
         overDock = false
         focused = false
@@ -255,6 +300,8 @@ export function createDock({ icons = null, prefs, onSelect, onToggleExpand } = {
       if (hideTimer) clearTimeout(hideTimer)
       window.removeEventListener('pointermove', onPointerMove)
       document.removeEventListener('mouseleave', onPointerLeaveWindow)
+      document.removeEventListener('pointerdown', onDocPointerDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
       root.remove()
     },
   }

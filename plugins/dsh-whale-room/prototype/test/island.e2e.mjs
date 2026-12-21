@@ -85,7 +85,10 @@ page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 /** Dock 里每个按钮的顶部位置（去重后的行数） */
 const dockRows = () =>
   page.evaluate(() => {
-    const tops = [...document.querySelectorAll('#dock .dock-item')].map((el) => Math.round(el.getBoundingClientRect().top / 8));
+    // 只统计底栏本体按钮（「更多」浮层里的自有项绝对定位在上方，不算底栏行）
+    const tops = [...document.querySelectorAll('#dock .dock-item')]
+      .filter((el) => !el.closest('.whale-dock-extra'))
+      .map((el) => Math.round(el.getBoundingClientRect().top / 8));
     return new Set(tops).size;
   });
 
@@ -164,21 +167,47 @@ try {
   await page.evaluate(() => window.__whale.character.stop());
   await page.waitForTimeout(250);
 
-  const dockIds = await page.evaluate(() => [...document.querySelectorAll('#dock .dock-item')].map((b) => b.dataset.id));
+  const dockInfo = await page.evaluate(() => ({
+    native: [...document.querySelectorAll('#dock .dock-item:not(.dock-own-item):not(.whale-dock-more)')].map((b) => b.dataset.id),
+    own: [...document.querySelectorAll('#dock .whale-dock-extra .dock-own-item')].map((b) => b.dataset.id),
+    more: document.getElementById('dock-more')?.textContent.trim(),
+    expanded: document.getElementById('dock').dataset.expanded,
+    extraVisibility: getComputedStyle(document.getElementById('whale-dock-extra')).visibility,
+  }));
   check(
-    'Dock 单排展示 12 个道具入口',
-    dockIds.length === 12 && dockIds[0] === 'desk' && dockIds[11] === 'portal-sea',
-    dockIds.join(','),
+    'Dock 底栏 8 个 DSH 原生项（对话 / 新会话 / 历史会话 / 任务便签 / 子 Agent / 已装插件 / 插件市场 / 设置）',
+    dockInfo.native.join(',') === 'desk,bottle,bookshelf,memo,fishtank,pegboard,cart,toolbox',
+    dockInfo.native.join(','),
   );
-  check('Dock 默认收成一排', (await dockRows()) === 1 && (await page.evaluate(() => document.querySelector('#dock').dataset.expanded)) === 'false');
+  check(
+    '鲸屋自有 4 项（房间设置 / 休息角 / 玻璃海 / 隐去界面）收在「更多」浮层里，默认收起',
+    dockInfo.own.join(',') === 'lamp,hammock,portal-sea,focus' && dockInfo.more === '更多' && dockInfo.expanded === 'false' && dockInfo.extraVisibility === 'hidden',
+    `${dockInfo.own.join(',')} more=${dockInfo.more} expanded=${dockInfo.expanded} vis=${dockInfo.extraVisibility}`,
+  );
+  const dockIds = [...dockInfo.native, ...dockInfo.own];
+  check('Dock 默认单排（全部底栏按钮顶部对齐）', (await dockRows()) === 1);
 
+  const OFFICE_IDS = ['desk', 'lamp', 'bottle', 'fishtank', 'toolbox', 'memo', 'hologram', 'cart'];
+  const LIFE_IDS = ['tide', 'beach-kitchen', 'fishing-pier', 'lounge', 'campfire', 'hammock', 'portal-sea'];
   const snap0 = await officeSnapshot();
-  check('10 个沙滩工位物件（含遮阳伞）都在且可见', Object.keys(snap0.office).length === 10 && Object.values(snap0.office).every((v) => v.visible));
+  check(
+    '8 个花架工位物件（花架工位 / 台灯 / 漂流瓶 / 鱼缸 / 工具箱 / 告示牌 / 全息屏 / 小推车）都在且可见',
+    Object.keys(snap0.office).length === 8 && OFFICE_IDS.every((id) => snap0.office[id]?.visible),
+    Object.keys(snap0.office).join(','),
+  );
+  check(
+    '海岛生活道具（潮汐站 / 厨房 / 钓鱼码头 / 躺椅 / 篝火 / 吊床 / 玻璃海传送门）可见',
+    LIFE_IDS.every((id) => snap0.other[id]?.visible) && Object.keys(snap0.other).length === 7,
+    Object.keys(snap0.other).join(','),
+  );
   check(
     '3 块 3D 状态立牌已移除（场景里没有 clock / calendar / todos 物件，改由右上角浮窗承担）',
-    ['clock', 'calendar', 'todos'].every((id) => !snap0.office[id]) && !dockIds.includes('clock') && !dockIds.includes('calendar') && !dockIds.includes('todos'),
+    ['clock', 'calendar', 'todos'].every((id) => !snap0.office[id] && !snap0.other[id]) && !dockIds.includes('clock') && !dockIds.includes('calendar') && !dockIds.includes('todos'),
   );
-  check('吊床 / 两个传送门不属于工位且可见', ['hammock', 'portal', 'portal-sea'].every((id) => snap0.other[id]?.visible));
+  check(
+    '天空之城已移除：场景只剩 island / glass-water，小岛只保留玻璃海传送门',
+    await page.evaluate(() => Object.keys(window.__whale.SCENES).sort().join(',') === 'glass-water,island' && !window.__whale.SCENES.sky && !window.__whale.world.byId.has('portal')),
+  );
 
   /* 1c. 右上角透明浮窗 HUD：时间 + 今日待办（默认 35% 透明底） */
   const hud0 = await page.evaluate(() => {
@@ -243,22 +272,68 @@ try {
   await page.screenshot({ path: resolve(SHOTS, 'island-hud.png') });
   await page.screenshot({ path: resolve(SHOTS, 'island-beach.png') });
 
-  /* 2. Dock 展开 / 收起 */
-  await page.click('#dock-toggle');
+  /* 2. Dock「更多」原地向上浮出 4 个鲸屋自有项，不改底栏尺寸位置 */
+  const moreBefore = await page.evaluate(() => {
+    const rectOf = (el) => {
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n));
+    };
+    return { dock: rectOf(document.getElementById('dock')), wrap: rectOf(document.querySelector('.dock-more-wrap')) };
+  });
+  await page.click('#dock-more');
   await page.waitForTimeout(450);
-  const rowsExpanded = await dockRows();
-  check('点「展开 ▴」后 Dock 变成多排', rowsExpanded > 1, `rows=${rowsExpanded}`);
+  const moreOpen = await page.evaluate(() => {
+    const r = document.getElementById('dock').getBoundingClientRect();
+    const wrap = document.querySelector('.dock-more-wrap').getBoundingClientRect();
+    const extra = document.getElementById('whale-dock-extra');
+    const ex = extra.getBoundingClientRect();
+    const cs = getComputedStyle(extra);
+    return {
+      expanded: document.getElementById('dock').dataset.expanded,
+      aria: document.getElementById('dock-more').getAttribute('aria-expanded'),
+      visibility: cs.visibility,
+      opacity: +cs.opacity,
+      count: extra.querySelectorAll('.dock-own-item').length,
+      extraTop: Math.round(ex.top),
+      extraBottom: Math.round(ex.bottom),
+      dockTop: Math.round(r.top),
+      dock: [r.left, r.top, r.right, r.bottom].map((n) => Math.round(n)),
+      wrap: [wrap.left, wrap.top, wrap.right, wrap.bottom].map((n) => Math.round(n)),
+    };
+  });
   check(
-    '展开后条目显示副标题，按钮文案变为「收起 ▾」',
-    await page.evaluate(() => {
-      const sub = document.querySelector('#dock .dock-item .dock-sub');
-      return getComputedStyle(sub).display !== 'none' && document.querySelector('#dock-toggle').textContent.includes('收起');
-    }),
+    '点「更多」原位向上展开 4 个鲸屋自有项（浮层在底栏上方，底栏位置尺寸不变）',
+    moreOpen.expanded === 'true' && moreOpen.aria === 'true' && moreOpen.visibility === 'visible' && moreOpen.opacity > 0.9
+      && moreOpen.count === 4 && moreOpen.extraBottom <= moreOpen.dockTop + 1 && moreOpen.extraTop < moreOpen.dockTop
+      && JSON.stringify(moreOpen.dock) === JSON.stringify(moreBefore.dock) && JSON.stringify(moreOpen.wrap) === JSON.stringify(moreBefore.wrap),
+    JSON.stringify(moreOpen),
   );
-  await page.screenshot({ path: resolve(SHOTS, 'island-dock-expanded.png') });
-  await page.click('#dock-toggle');
-  await page.waitForTimeout(450);
-  check('再点「收起 ▾」回到单排', (await dockRows()) === 1 && (await page.evaluate(() => document.querySelector('#dock').dataset.expanded)) === 'false');
+  await page.screenshot({ path: resolve(SHOTS, 'island-dock-more.png') });
+
+  // 点浮层里的自有项 → 打开对应弹窗并自动收起
+  await page.click('.whale-dock-extra .dock-own-item[data-id="lamp"]');
+  await page.waitForFunction(() => document.body.dataset.panel === 'open', null, { timeout: 3000 });
+  const lampPanel = await page.evaluate(() => ({
+    title: document.getElementById('panel-title').textContent,
+    kind: document.getElementById('panel').dataset.kind,
+    expanded: document.getElementById('dock').dataset.expanded,
+  }));
+  check('「更多」里的房间设置可点击：打开房间设置面板并收起浮层', lampPanel.title.includes('房间设置') && lampPanel.expanded === 'false', JSON.stringify(lampPanel));
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 3000 });
+
+  // Esc / 点外部 收起浮层
+  await page.click('#dock-more');
+  await page.waitForTimeout(220);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(180);
+  check('Esc 收起「更多」浮层', (await page.evaluate(() => document.getElementById('dock').dataset.expanded)) === 'false');
+  await page.click('#dock-more');
+  await page.waitForTimeout(220);
+  await page.evaluate(() => document.body.click());
+  await page.waitForTimeout(180);
+  check('点浮层外部收起「更多」', (await page.evaluate(() => document.getElementById('dock').dataset.expanded)) === 'false');
+  await page.waitForTimeout(220);
 
   /* 3. 工位整体收起 / 展开 */
   await page.click('#office-btn');
@@ -273,8 +348,8 @@ try {
   await page.waitForTimeout(500);
   const snapFold = await officeSnapshot();
   check('点「收起工位」→ body[data-office=folded]', (await page.evaluate(() => document.body.dataset.office)) === 'folded');
-  check('10 个工位物件全部收起隐藏', Object.values(snapFold.office).every((v) => !v.visible));
-  check('吊床 / 传送门不受影响', ['hammock', 'portal', 'portal-sea'].every((id) => snapFold.other[id]?.visible));
+  check('8 个工位物件全部收起隐藏', Object.keys(snapFold.office).length === 8 && Object.values(snapFold.office).every((v) => !v.visible));
+  check('海岛生活道具 / 吊床 / 玻璃海传送门不受影响', LIFE_IDS.every((id) => snapFold.other[id]?.visible));
   check('按钮文案变为「展开工位」', (await page.evaluate(() => document.querySelector('#office-btn').textContent)).includes('展开'));
   check('收起后没有残留名牌', await page.evaluate(() => ![...document.querySelectorAll('.label')].some((l) => l.style.display !== 'none' && l.dataset.id === 'desk')));
   await page.screenshot({ path: resolve(SHOTS, 'island-office-folded.png') });
@@ -288,7 +363,7 @@ try {
   const panelDelay = Date.now() - clickAt;
   check('面板无需等角色走到就打开（< 2.5s）', panelDelay < 2500, `delay=${panelDelay}ms`);
   await page.waitForTimeout(600);
-  check('打开的是工作台面板', (await page.evaluate(() => document.querySelector('#panel-title').textContent)).includes('工作台'));
+  check('打开的是对话面板（标题为「对话」）', (await page.evaluate(() => document.querySelector('#panel-title').textContent)).includes('对话'));
   const deskBack = await page.evaluate(() => {
     const e = window.__whale.world.byId.get('desk');
     return { visible: e.group.visible, scale: +e.group.scale.x.toFixed(3), base: e.def.scale ?? 1 };
@@ -507,24 +582,190 @@ try {
   check(
     '界面统一 DSH 原生交互（无「原生 / 沉浸玻璃」切换按钮，DSH token 已注入，DSH 圆角）',
     native0.native === 'on' && !native0.hasToggle && native0.labelPrimary.length > 0
-      && native0.btnRadius === '8px' && native0.dockRadius === '14px' && native0.dockItemRadius === '10px',
+      && native0.btnRadius === '8px' && native0.dockRadius === '16px' && native0.dockItemRadius === '11px',
     JSON.stringify(native0),
   );
 
   const themeDark = await page.evaluate(async () => {
-    window.postMessage({ source: 'whale-host', type: 'theme', theme: { dark: true, tokens: { accent: '#ff5500' } } }, '*');
-    await new Promise((r) => setTimeout(r, 120));
-    return {
-      dark: document.body.dataset.nativeDark,
-      native: document.body.dataset.native,
-      bgBase: getComputedStyle(document.documentElement).getPropertyValue('--dsh-bg-base').trim(),
-      accent: getComputedStyle(document.documentElement).getPropertyValue('--dsh-accent').trim(),
+    // 固定本地时间为正午，验证「DSH 深色主题 → 小岛强制夜晚」「浅色 → 回到本地白天」
+    const RealDate = Date;
+    globalThis.Date = class extends RealDate {
+      constructor(...args) {
+        super(...(args.length ? args : ['2026-12-21T12:00:00']));
+      }
+      static now() {
+        return new RealDate('2026-12-21T12:00:00').getTime();
+      }
     };
+    try {
+      window.__whale.setTimeOfDay(null);
+      window.postMessage({ source: 'whale-host', type: 'theme', theme: { dark: true, tokens: { accent: '#ff5500' } } }, '*');
+      await new Promise((r) => setTimeout(r, 1500)); // 等昼夜氛围平滑过渡到全夜
+      const dark = {
+        dark: document.body.dataset.nativeDark,
+        native: document.body.dataset.native,
+        bgBase: getComputedStyle(document.documentElement).getPropertyValue('--dsh-bg-base').trim(),
+        accent: getComputedStyle(document.documentElement).getPropertyValue('--dsh-accent').trim(),
+        phase: window.__whale.getTimeState().phase,
+        timeDark: window.__whale.getTimeState().dark,
+        night: window.__whale.getTimeState().night,
+      };
+      window.postMessage({ source: 'whale-host', type: 'theme', theme: { dark: false, tokens: { accent: '#ff5500' } } }, '*');
+      await new Promise((r) => setTimeout(r, 180));
+      const light = { phase: window.__whale.getTimeState().phase, dark: document.body.dataset.nativeDark, timeDark: window.__whale.getTimeState().dark };
+      return { ...dark, lightPhase: light.phase, lightDark: light.dark, lightTimeDark: light.timeDark };
+    } finally {
+      globalThis.Date = RealDate;
+    }
   });
   check('宿主 postMessage 下发主题：深色 token + 强调色跟随', themeDark.dark === 'on' && themeDark.bgBase === '#151517' && themeDark.accent === '#ff5500', JSON.stringify(themeDark));
+  check(
+    'DSH 深色主题 → 晴海小岛进入夜晚；切回浅色 → 回到本地时段白天',
+    themeDark.timeDark === true && themeDark.phase === 'night' && themeDark.night >= 0.95 && themeDark.lightPhase === 'day' && themeDark.lightDark === 'off' && themeDark.lightTimeDark === false,
+    JSON.stringify({ phase: themeDark.phase, night: themeDark.night, lightPhase: themeDark.lightPhase, lightDark: themeDark.lightDark }),
+  );
   await page.evaluate(() => window.__whale.setNativeTheme(null));
   await page.waitForTimeout(150);
   check('恢复内置回退主题', await page.evaluate(() => document.body.dataset.nativeDark === 'off'));
+
+  /* 4g. v0.7 时间系统：本地四时段切换 + 夜晚银河/星座/月亮/萤火 + 海面与曝光变化 */
+  const timeCheck = await page.evaluate(() => {
+    const w = window.__whale;
+    const shell = w.world.group.children.find((c) => c.userData?.interactive === false);
+    const atmo = shell.children[0];
+    const scene = w.world.group.parent;
+    const snap = () => ({
+      state: w.getTimeState(),
+      exposure: +w.renderer.toneMappingExposure.toFixed(3),
+      fog: scene.fog.color.getHex(),
+      fogDensity: +scene.fog.density.toFixed(6),
+      daySky: atmo.children[0].visible,
+      skyTint: atmo.children[0].material.color.getHex(),
+      nightSky: atmo.children[2].visible && atmo.children[2].material.opacity > 0.9,
+      stars: atmo.children[3].visible,
+      moon: atmo.children[4].visible,
+      fireflies: atmo.children[6].visible,
+    });
+    const phases = Object.keys(w.timePhases);
+    w.setTimeOfDay('day');
+    const day = snap();
+    w.setTimeOfDay('golden');
+    const golden = snap();
+    w.setTimeOfDay('night');
+    const night = snap();
+    w.setTimeOfDay('day');
+    return { phases, day, golden, night, labels: w.TIME_PHASE_LABELS, handlers: w.world.timeHandlers.length };
+  });
+  check(
+    '时间系统提供 dawn / day / golden / night 四个时段与中文标签',
+    timeCheck.phases.join(',') === 'dawn,day,golden,night' && timeCheck.labels.day === '白天' && timeCheck.labels.night === '夜晚',
+    timeCheck.phases.join(','),
+  );
+  check(
+    '白天：日光全景、无银河/月亮/萤火',
+    timeCheck.day.state.phase === 'day' && timeCheck.day.state.night === 0 && timeCheck.day.daySky && !timeCheck.day.nightSky && !timeCheck.day.stars && !timeCheck.day.moon && !timeCheck.day.fireflies,
+    JSON.stringify(timeCheck.day),
+  );
+  check(
+    '夜晚：银河夜空 + 闪烁星 + 月亮 + 萤火，曝光/雾色/海面整体变暗变冷',
+    timeCheck.night.state.phase === 'night' && timeCheck.night.state.night >= 0.99 && !timeCheck.night.daySky && timeCheck.night.nightSky && timeCheck.night.stars && timeCheck.night.moon && timeCheck.night.fireflies
+      && timeCheck.night.exposure < timeCheck.day.exposure && timeCheck.night.fog !== timeCheck.day.fog && timeCheck.night.fogDensity !== timeCheck.day.fogDensity,
+    JSON.stringify({ exposure: [timeCheck.day.exposure, timeCheck.night.exposure], fog: [timeCheck.day.fog, timeCheck.night.fog], lights: timeCheck.night }),
+  );
+  check(
+    '黄昏：暖色天空 + 暖色灯光与雾色（night 系数保持 0，仅白昼层染金）',
+    timeCheck.golden.state.phase === 'golden' && timeCheck.golden.state.night === 0 && timeCheck.golden.daySky && !timeCheck.golden.nightSky
+      && timeCheck.golden.skyTint !== 0xffffff && timeCheck.golden.skyTint !== timeCheck.day.skyTint
+      && timeCheck.golden.fog !== timeCheck.day.fog && timeCheck.golden.exposure !== timeCheck.day.exposure,
+    JSON.stringify({ phase: timeCheck.golden.state.phase, skyTint: timeCheck.golden.skyTint.toString(16), daySky: timeCheck.golden.daySky, dayTint: timeCheck.day.skyTint.toString(16) }),
+  );
+  check('场景时间回调已接入（天空/海洋/生态 + 花架灯串/全息屏/潮汐塔/厨房/码头/休闲区/篝火）', timeCheck.handlers >= 7, `handlers=${timeCheck.handlers}`);
+
+  /* 4h. v0.7 全息投影屏 / 活动锚点 / 海岛生活道具交互 */
+  const v07Info = await page.evaluate(() => {
+    const w = window.__whale;
+    const h = w.world.byId.get('hologram').group.userData.hologram;
+    const b = w.world.def.bounds;
+    const acts = w.world.objects.map((o) => ({ id: o.def.id, a: o.def.activity })).filter((x) => x.a);
+    const inBounds = acts.filter(({ a }) => a.x >= b.minX && a.x <= b.maxX && a.z >= b.minZ && a.z <= b.maxZ);
+    return {
+      holo: {
+        has: !!h,
+        screenW: h?.screen?.geometry?.parameters?.width ?? 0,
+        screenH: h?.screen?.geometry?.parameters?.height ?? 0,
+        canvasW: h?.screenMat?.map?.image?.width ?? 0,
+        canvasH: h?.screenMat?.map?.image?.height ?? 0,
+        opacity: h?.screenMat?.opacity ?? 0,
+      },
+      total: w.world.objects.length,
+      acts: acts.length,
+      inBounds: inBounds.length,
+      kinds: [...new Set(acts.map(({ a }) => a.kind))].sort().join(','),
+      hoursOk: acts.every(({ a }) => Array.isArray(a.hours) && a.hours.length > 0 && typeof a.kind === 'string' && typeof a.facing === 'number'),
+    };
+  });
+  check(
+    '全息投影屏：3.0×1.62 悬浮屏 + 640×350 CanvasTexture + 半透明（不遮鱼缸/人物）',
+    v07Info.holo.has && v07Info.holo.screenW === 3.0 && v07Info.holo.screenH === 1.62 && v07Info.holo.canvasW === 640 && v07Info.holo.canvasH === 350 && v07Info.holo.opacity >= 0.9,
+    JSON.stringify(v07Info.holo),
+  );
+  check(
+    '15 个场景物件中 14 个带活动锚点（工种/朝向/时段/容量；13 个在人物可达边界内）',
+    v07Info.total === 15 && v07Info.acts === 14 && v07Info.inBounds >= 12 && v07Info.hoursOk && ['browse', 'cook', 'fire', 'fishing', 'read', 'rest', 'touch', 'watch', 'work'].every((k) => v07Info.kinds.includes(k)),
+    `total=${v07Info.total} acts=${v07Info.acts} inBounds=${v07Info.inBounds} kinds=${v07Info.kinds}`,
+  );
+
+  const idleActivity = await page.evaluate(async () => {
+    const w = window.__whale;
+    const orig = Math.random;
+    w.character.stop();
+    await new Promise((r) => setTimeout(r, 80));
+    Math.random = () => 0; // 强制走「活动锚点」分支并选第一个可达锚点
+    let ok = false;
+    try {
+      ok = w.tryIdleLife();
+    } finally {
+      Math.random = orig;
+    }
+    const t = w.character.state.walkTarget;
+    const b = w.world.def.bounds;
+    const anchor = w.world.objects.some((o) => o.def.activity && Math.abs(o.def.activity.x - t?.x) < 1e-6 && Math.abs(o.def.activity.z - t?.z) < 1e-6);
+    const res = { ok, mode: w.character.mode, target: t, anchor, inBounds: !!t && t.x >= b.minX && t.x <= b.maxX && t.z >= b.minZ && t.z <= b.maxZ };
+    w.character.stop();
+    return res;
+  });
+  check(
+    '空闲自主活动：tryIdleLife 会挑选当前时段可达的活动锚点并走过去',
+    idleActivity.ok && idleActivity.mode === 'walk' && idleActivity.anchor && idleActivity.inBounds,
+    JSON.stringify(idleActivity),
+  );
+
+  // 海岛生活道具可点击 → 对应能力面板
+  const lifePanels = [
+    ['tide', '潮汐运行信息站', '风车信息塔'],
+    ['beach-kitchen', '海边厨房', '椰子鸡汤'],
+    ['fishing-pier', '钓鱼码头', '抛一竿'],
+    ['lounge', '躺椅休闲角', '躺椅小憩'],
+    ['campfire', '篝火角', '添一根柴'],
+  ];
+  for (const [id, titlePart, bodyPart] of lifePanels) {
+    await page.evaluate((objId) => document.querySelector(`.label[data-id="${objId}"]`)?.click(), id);
+    await page.waitForFunction(() => document.body.dataset.panel === 'open', null, { timeout: 3000 });
+    const info = await page.evaluate(() => ({
+      title: document.getElementById('panel-title').textContent,
+      body: document.getElementById('panel-body').textContent,
+      office: document.body.dataset.office,
+    }));
+    check(
+      `点「${titlePart}」可交互：打开对应生活面板`,
+      info.title.includes(titlePart) && info.body.includes(bodyPart) && info.office === 'open',
+      `${info.title} · ${info.body.slice(0, 40)}`,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 3000 });
+    await page.waitForTimeout(140);
+  }
+  await page.evaluate(() => window.__whale.character.stop());
 
   /* 4f. WASD 移动人物 */
   const readChar = () =>
@@ -641,7 +882,7 @@ try {
     window.__whale.character.stop();
   });
 
-  /* 5. 运行状态 → 道具具现化（徽标 / 状态文案 / 灯与鱼） */
+  /* 5. 运行状态 → 道具具现化（徽标 / 状态文案 / 全息投影屏重绘） */
   await page.waitForTimeout(1600);
   const readStatus = () =>
     page.evaluate(() => ({
@@ -656,8 +897,14 @@ try {
         return b && !b.hidden ? b.textContent : '';
       })(),
       busy: window.__whale.state.status.busy,
-      lamp: +window.__whale.world.byId.get('lamp').group.userData.lampBoost.toFixed(3),
-      screen: +window.__whale.world.byId.get('desk').group.userData.screenGlow.toFixed(3),
+      holo: (() => {
+        const h = window.__whale.world.byId.get('hologram').group.userData.hologram;
+        const canvas = h.screenMat.map.image;
+        const data = canvas.getContext('2d').getImageData(10, 20, 300, 190).data; // 头像卡区域（不含底部脉冲折线）
+        let hash = 0;
+        for (let i = 0; i < data.length; i += 53) hash = (hash * 33 + data[i]) >>> 0;
+        return hash;
+      })(),
     }));
 
   const s0 = await readStatus();
@@ -690,8 +937,7 @@ try {
   await page.waitForTimeout(1500);
   const s2 = await readStatus();
   check('全部空闲 → 状态点变空闲、子 Agent 徽标隐藏、busy=false', s2.text === '空闲 · Agent 0 · 任务 0' && s2.dotIdle && s2.runningBadge === '' && s2.busy === false, s2.text);
-  check('空闲时台灯调暗（灯罩收缩）', s2.lamp < s0.lamp - 0.05, `lamp ${s0.lamp} → ${s2.lamp}`);
-  check('空闲时笔记本屏幕变暗', s2.screen < s0.screen - 0.15, `screen ${s0.screen} → ${s2.screen}`);
+  check('全息投影屏画布随运行状态实时重绘（卡片状态 / 计数变化）', s1.holo !== s0.holo && s2.holo !== s1.holo, `hash ${s0.holo} → ${s1.holo} → ${s2.holo}`);
   if (process.argv.includes('--shots-idle')) await page.screenshot({ path: resolve(SHOTS, 'island-idle.png') });
 
   /* 6. 控制台错误 */

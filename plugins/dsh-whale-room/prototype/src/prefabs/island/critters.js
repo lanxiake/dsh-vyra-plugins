@@ -67,6 +67,43 @@ function makeShrimp(kit) {
   return g;
 }
 
+/* ------------------------------------------------------------ 寄居蟹（黄昏 / 夜晚出来活动） */
+
+function makeCrab(kit) {
+  const g = new THREE.Group();
+  const shell = kit.mat(0xe3b98d, { roughness: 0.72 });
+  const shellDark = kit.mat(0xb9845b, { roughness: 0.75 });
+  const body = kit.mat(0xd9795e, { roughness: 0.7 });
+  // 螺壳
+  part(g, new THREE.SphereGeometry(0.13, 8, 6), shell, [0.04, 0.11, 0], [0.2, 0, 0], [1.25, 0.9, 1.0]);
+  part(g, new THREE.ConeGeometry(0.09, 0.18, 6), shellDark, [-0.11, 0.15, 0], [0, 0, 1.1]);
+  // 身体 + 眼睛 + 钳子
+  part(g, new THREE.SphereGeometry(0.075, 7, 5), body, [0.12, 0.07, 0], [0, 0, 0], [1.1, 0.75, 1]);
+  for (const s of [-1, 1]) {
+    part(g, new THREE.SphereGeometry(0.022, 5, 4), kit.mat(0x1f2a38), [0.17, 0.13, s * 0.045]);
+    part(g, new THREE.SphereGeometry(0.045, 6, 4), body, [0.22, 0.05, s * 0.1], [0, 0, 0], [1.25, 0.7, 0.8]);
+    for (let i = 0; i < 3; i++) {
+      part(g, new THREE.CylinderGeometry(0.012, 0.012, 0.14, 4), shellDark, [0.05 + i * 0.045, 0.035, s * 0.1], [s * 0.8, 0, 0]);
+    }
+  }
+  return g;
+}
+
+function makePlanktonTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  g.addColorStop(0, 'rgba(220,255,250,1)');
+  g.addColorStop(0.35, 'rgba(120,245,230,0.75)');
+  g.addColorStop(1, 'rgba(60,200,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /* ------------------------------------------------------------ 泻湖与小生物 */
 
 export function createCritters(kit, status = {}) {
@@ -178,8 +215,62 @@ export function createCritters(kit, status = {}) {
     shrimp.push(sh);
   }
 
+  /* ---------- 泻湖荧光浮游生物（夜晚点亮水面） ---------- */
+  const planktonCount = 46;
+  const planktonPos = new Float32Array(planktonCount * 3);
+  for (let i = 0; i < planktonCount; i++) {
+    const a = (i * 2.399) % (Math.PI * 2);
+    const r = 0.25 + ((i * 37) % 100) / 100 * 0.95;
+    planktonPos[i * 3] = POOL.x + Math.cos(a) * POOL.rx * r * 0.92;
+    planktonPos[i * 3 + 2] = POOL.z + Math.sin(a) * POOL.rz * r * 0.88;
+    planktonPos[i * 3 + 1] = POOL.waterY + 0.05 + ((i * 13) % 10) * 0.004;
+  }
+  const planktonGeo = new THREE.BufferGeometry();
+  planktonGeo.setAttribute('position', new THREE.BufferAttribute(planktonPos, 3));
+  const planktonMat = new THREE.PointsMaterial({
+    color: 0x8ff8ee,
+    size: 0.34,
+    map: makePlanktonTexture(),
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+    toneMapped: false,
+    fog: false,
+  });
+  const plankton = new THREE.Points(planktonGeo, planktonMat);
+  plankton.visible = false;
+  plankton.renderOrder = 6;
+  g.add(plankton);
+
+  /* ---------- 寄居蟹（黄昏 / 夜晚出来在沙滩活动） ---------- */
+  const crabs = [];
+  for (const [x, z, phase] of [[10.5, 18.1, 0.3], [13.15, 18.35, 2.1]]) {
+    const c = makeCrab(kit);
+    c.position.set(x, heightAt(x, z) + 0.015, z);
+    c.scale.setScalar(1.25);
+    c.visible = false;
+    c.userData = { baseX: x, baseZ: z, baseY: heightAt(x, z) + 0.015, phase };
+    g.add(c);
+    crabs.push(c);
+  }
+
   /* ---------- 动画 ---------- */
   let prevT = 0;
+  let night = 0;
+  const setTime = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    poolMat.emissive.setHex(0x1a9fc0);
+    poolMat.emissiveIntensity = night * 0.7;
+    plankton.visible = night > 0.04;
+    planktonMat.opacity = night * 0.85;
+    bubbleMat.color.setRGB(0.85 + night * 0.15, 1, 1);
+    for (const wake of wakes) {
+      if (wake.material?.color) wake.material.color.setRGB(0.9, 1 - night * 0.02, 1);
+    }
+    for (const c of crabs) c.visible = night > 0.18;
+  };
   const animate = (t) => {
     const dt = Math.min(0.05, Math.max(0, t - prevT));
     prevT = t;
@@ -257,13 +348,34 @@ export function createCritters(kit, status = {}) {
 
     for (const sh of shrimp) {
       const u = sh.userData;
-      const px = u.baseX + Math.cos(t * 0.22 + u.phase) * 0.22;
-      const pz = u.baseZ + Math.sin(t * 0.26 + u.phase) * 0.16;
+      // 白天更活跃，夜晚动作放缓
+      const pace = 0.22 * (1 - night * 0.55);
+      const px = u.baseX + Math.cos(t * pace + u.phase) * 0.22;
+      const pz = u.baseZ + Math.sin(t * pace * 1.18 + u.phase) * 0.16;
       sh.position.set(px, u.baseY + Math.abs(Math.sin(t * 2.2 + u.phase)) * 0.012, pz);
       sh.rotation.y = u.phase * 1.4 + Math.sin(t * 0.3 + u.phase) * 1.1;
       sh.rotation.z = Math.sin(t * 3.1 + u.phase) * 0.05;
     }
+
+    // 夜晚荧光浮游生物轻微明灭
+    if (night > 0.04) {
+      planktonMat.opacity = night * (0.68 + Math.sin(t * 1.7) * 0.17);
+      plankton.rotation.y = Math.sin(t * 0.06) * 0.03;
+    }
+
+    // 寄居蟹：黄昏 / 夜晚出来横着挪步
+    for (const c of crabs) {
+      if (night <= 0.18) continue;
+      const u = c.userData;
+      const k = Math.min(1, (night - 0.18) / 0.35);
+      const px = u.baseX + Math.sin(t * 0.55 + u.phase) * 0.42;
+      const pz = u.baseZ + Math.cos(t * 0.45 + u.phase) * 0.18;
+      c.position.set(px, u.baseY + Math.abs(Math.sin(t * 4.5 + u.phase)) * 0.015, pz);
+      c.rotation.y = Math.sin(t * 0.55 + u.phase) * 0.6;
+      c.scale.setScalar(1.25 * k);
+    }
   };
 
-  return { group: g, animate };
+  setTime({ night: 0 });
+  return { group: g, animate, setTime };
 }

@@ -1,7 +1,7 @@
 /**
  * prefab 注册表 + 场景构建。
  *
- * 每个 prefab 是 builder(def, kit) → THREE.Group。
+ * 每个 prefab 是 builder(def, kit, ctx) → THREE.Group。
  * 场景 def 只引用 prefab 名字和参数；渲染层不知道具体场景是什么。
  */
 
@@ -9,7 +9,6 @@ import * as THREE from 'three';
 import { createKit } from './prefabs/kit.js';
 import { portal } from './prefabs/room.js';
 import { islandShell, hammock, bottle } from './prefabs/island.js';
-import { skyShell } from './prefabs/sky.js';
 import { desk, notebook, lamp, toolbox } from './prefabs/desk.js';
 import {
   cozyBookshelf,
@@ -21,12 +20,13 @@ import {
   archway,
   umbrella,
 } from './prefabs/furniture.js';
+import { pergola, hologram, tideStation } from './prefabs/island/workstation.js';
+import { beachKitchen, fishingPier, loungeSet, campfire } from './prefabs/island/leisure.js';
 
 export { createKit };
 
 export const PREFABS = {
   'island-shell': islandShell,
-  'sky-shell': skyShell,
   portal,
   desk,
   notebook,
@@ -42,14 +42,24 @@ export const PREFABS = {
   'cozy-nook': cozyNook,
   archway,
   umbrella,
+  // v0.7 海岛慢生活
+  pergola,
+  hologram,
+  'tide-station': tideStation,
+  'beach-kitchen': beachKitchen,
+  'fishing-pier': fishingPier,
+  'lounge-set': loungeSet,
+  campfire,
 };
 
 /**
  * 按场景数据构建整个世界。
  *
- * 返回 { def, group, objects, byId, kit, animatables }：
+ * 返回 { def, group, objects, byId, kit, animatables, timeHandlers, lighting }：
  *   objects 每一项 { def, group, anchor: Vector3 }
  *   byId    id → 对象，供拾取和交互使用
+ *   lighting 场景灯光引用（时间系统插值用）
+ *   timeHandlers 每个 prefab 的 userData.time(state) 回调
  */
 export function buildScene(def, registries = {}) {
   const prefabs = { ...PREFABS, ...(registries.prefabs ?? {}) };
@@ -59,10 +69,12 @@ export function buildScene(def, registries = {}) {
   // 传给 builder 的运行时上下文（状态具现化用；builder 只读，不持有）
   const ctx = { status: registries.status ?? {} };
 
+  const lighting = { hemi: null, dir: null, fill: null, points: [] };
   const theme = def.theme ?? {};
   if (theme.hemi) {
     const [sky, ground, intensity = 1] = theme.hemi;
-    group.add(new THREE.HemisphereLight(sky, ground, intensity));
+    lighting.hemi = new THREE.HemisphereLight(sky, ground, intensity);
+    group.add(lighting.hemi);
   }
   if (theme.dir) {
     const [color, intensity = 1, pos = [4, 9, 6]] = theme.dir;
@@ -85,20 +97,24 @@ export function buildScene(def, registries = {}) {
       group.add(light.target);
     }
     group.add(light);
+    lighting.dir = light;
     // 冷色补光（不投影），拉出冷暖对比
     const fill = new THREE.DirectionalLight(theme.fill ?? 0xbfe2ff, theme.fillIntensity ?? 0.45);
     fill.position.set(-pos[0], pos[1] * 0.5, -pos[2]);
     group.add(fill);
+    lighting.fill = fill;
   }
   for (const [color, intensity, pos] of theme.points ?? []) {
     const light = new THREE.PointLight(color, intensity, 26, 2);
     light.position.set(pos[0], pos[1], pos[2]);
     group.add(light);
+    lighting.points.push(light);
   }
 
   const objects = [];
   const byId = new Map();
   const animatables = [];
+  const timeHandlers = [];
 
   if (def.shell) {
     const builder = prefabs[def.shell.prefab];
@@ -106,6 +122,7 @@ export function buildScene(def, registries = {}) {
       const shell = builder(def.shell, kit, ctx);
       shell.userData.interactive = false;
       if (typeof shell.userData.animate === 'function') animatables.push(shell.userData.animate);
+      if (typeof shell.userData.time === 'function') timeHandlers.push(shell.userData.time);
       group.add(shell);
     }
   }
@@ -143,6 +160,7 @@ export function buildScene(def, registries = {}) {
     objects.push(entry);
     byId.set(obj.id, entry);
     if (typeof node.userData.animate === 'function') animatables.push(node.userData.animate);
+    if (typeof node.userData.time === 'function') timeHandlers.push(node.userData.time);
   }
 
   // 阴影：地面/水面接收阴影；非透明、非 basic 的实体投射阴影
@@ -154,5 +172,5 @@ export function buildScene(def, registries = {}) {
     obj.receiveShadow = !obj.userData.noReceive;
   });
 
-  return { def, group, objects, byId, kit, animatables };
+  return { def, group, objects, byId, kit, animatables, timeHandlers, lighting };
 }

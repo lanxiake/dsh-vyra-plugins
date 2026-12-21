@@ -319,8 +319,18 @@ export function createOcean(kit) {
       streaks[i].position.x += Math.sin(t * 0.11 + streaks[i].userData.phase) * 0.003;
       streaks[i].position.z += Math.cos(t * 0.09 + streaks[i].userData.phase) * 0.002;
     }
-    streakMat.opacity = 0.2 + Math.sin(t * 0.5) * 0.05;
+    streakMat.opacity = 0.2 + night * 0.05 + Math.sin(t * 0.5) * 0.05;
   };
 
-  return { group: g, animate };
+  let night = 0;
+  const setTime = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    const k = 1 - night * 0.42;
+    ocean.material.color.setRGB(k, k + night * 0.02, k + night * 0.12);
+    nearMat.color.setRGB(k, k + night * 0.04, k + night * 0.15);
+    glintMat.color.setRGB(1 + night * 0.3, 1 + night * 0.2, 1 + night * 0.05).multiplyScalar(1.5 + night * 0.45);
+    streakMat.opacity = 0.2 + night * 0.05;
+  };
+
+  return { group: g, animate, setTime };
 }

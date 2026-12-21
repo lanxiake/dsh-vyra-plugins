@@ -11,7 +11,7 @@ import { instantiateIslandModel } from './island/assets.js';
 
 export function cozyBookshelf(_def, kit) {
   const g = new THREE.Group();
-  // palette: 'beach' → 浅色白桦木（晴海小岛）；默认暖棕木色（天空之城）
+  // palette: 'beach' → 浅色白桦木（晴海小岛）；默认暖棕木色
   const beach = _def?.palette === 'beach';
   const wood = kit.mat(beach ? 0xe6cda6 : 0xa9774f);
   const woodLight = kit.mat(beach ? 0xdcc29a : 0xc99162);

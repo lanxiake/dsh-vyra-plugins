@@ -304,13 +304,27 @@ window.__ModuleLoader__.load({
 
     function openTasks(ctx) {
       const layout = getService(ctx, 'layout')
-      if (!layout || typeof layout.selectPanel !== 'function') return { ok: false, reason: 'layout-missing' }
-      try {
-        layout.selectPanel('schedules')
-        return { ok: true, via: 'layout', panel: 'schedules' }
-      } catch (error) {
-        return { ok: false, reason: String(error?.message ?? error) }
+      if (layout && typeof layout.selectPanel === 'function') {
+        try {
+          layout.selectPanel('schedules')
+          return { ok: true, via: 'layout', panel: 'schedules' }
+        } catch (error) {
+          console.warn('[dsh-whale-room] layout.selectPanel(schedules) failed, fallback to DOM:', error)
+        }
       }
+      const trigger = firstVisible([
+        '[data-slot="sidebar"] button[aria-label="自动化任务"]',
+        'button[aria-label="自动化任务"]',
+        'button[aria-label="任务便签"]',
+        'button[aria-label*="定时任务"]',
+        'button[aria-label*="Schedules" i]',
+        'button[aria-label*="Automations" i]',
+      ])
+      if (trigger) {
+        trigger.click()
+        return { ok: true, via: 'dom', panel: 'schedules' }
+      }
+      return { ok: false, reason: layout ? 'schedules-panel-failed' : 'layout-missing' }
     }
 
     function openPlugins(ctx) {

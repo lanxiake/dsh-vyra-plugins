@@ -38,9 +38,13 @@ export function createBridge() {
   let pending = null
 
   const ready = () => {
+    if (bridge) return Promise.resolve(bridge)
     if (!pending) {
       pending = waitForBridge().then((found) => {
-        bridge = found
+        // 不缓存 null：冷启动时 Bundle client 可能晚于运行时 8s 才挂好桥，
+        // 后续调用需要重新等待，否则整个会话都会 bridge-missing（侧栏/任务面板/设置全部失效）。
+        pending = null
+        if (found) bridge = found
         return found
       })
     }

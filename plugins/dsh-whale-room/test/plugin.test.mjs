@@ -263,7 +263,7 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       cameraMode: 'follow',
       fixedCameraViews: {
         island: { yaw: 0.5, pitch: 99, zoom: 3 },
-        sky: { yaw: '1', pitch: 0, zoom: 1.2 },
+        sky: { yaw: 1, pitch: 0, zoom: 1.2 },
         'glass-water': { yaw: 'bad', pitch: 0, zoom: 1 },
         bogus: { yaw: 0, pitch: 0, zoom: 1 },
       },
@@ -286,7 +286,6 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       cameraMode: 'follow',
       fixedCameraViews: {
         island: { yaw: 0.5, pitch: 1.5708, zoom: 1.7 },
-        sky: { yaw: 1, pitch: 0, zoom: 1.2 },
       },
       todos: [{ text: '写发布说明', state: 'doing' }, { text: '非法状态', state: 'todo' }],
     })
@@ -361,7 +360,6 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
   assert.deepEqual(next.hudPosition, { x: 860, y: 44 })
   assert.deepEqual(next.fixedCameraViews, {
     island: { yaw: 3.1416, pitch: -1.5708, zoom: 0.5 },
-    sky: { yaw: 0.25, pitch: 0.1, zoom: 1.25 },
     'glass-water': { yaw: 0, pitch: 0, zoom: 1 },
   })
   // 瞬态字段可留在内存态，但持久化快照不包含它们
@@ -369,7 +367,8 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
   assert.equal(next.sceneOnly, true)
   const serialized = stateMod.serializePrefs(next)
   assert.deepEqual(serialized.hudPosition, { x: 860, y: 44 })
-  assert.equal(serialized.fixedCameraViews.sky.zoom, 1.25)
+  assert.equal(serialized.fixedCameraViews.island.zoom, 0.5)
+  assert.equal(serialized.fixedCameraViews.sky, undefined)
   assert.equal(Object.hasOwn(serialized, 'cameraAutoFollow'), false)
   assert.equal(Object.hasOwn(serialized, 'sceneOnly'), false)
 

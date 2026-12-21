@@ -47,6 +47,7 @@ export function createBackdrop({
   let lastSentPaused = null
   let lastSentCamera = null
   let lastStatusKey = ''
+  let lastThemeKey = ''
   const queue = []
 
   const post = (type, payload = {}) => {
@@ -145,6 +146,15 @@ export function createBackdrop({
 
     syncStatus(prefs) {
       sendStatus(prefs)
+    },
+
+    /** 下发 DSH 客户端主题（深色 → 游戏进入夜晚；tokens 同步原生界面配色）。 */
+    syncTheme(theme, { force = false } = {}) {
+      if (!theme || typeof theme !== 'object') return
+      const key = JSON.stringify(theme)
+      if (!force && key === lastThemeKey) return
+      lastThemeKey = key
+      post('theme', { theme })
     },
 
     /** 镜头：固定机位 / 跟随人物（自动跟随作为瞬态由宿主合成后下发）。 */

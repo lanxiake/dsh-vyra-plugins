@@ -397,5 +397,82 @@ export function createPanelContent({ state, actions, chatMessages }) {
       render();
       return [wrap];
     },
+
+    /* ------------------------------------------------------ 海岛慢生活（v0.7） */
+
+    'island.tide': () => {
+      const wrap = el('div', 'dsh-panel-pad');
+      const now = new Date();
+      const hour = now.getHours() + now.getMinutes() / 60;
+      const phase = hour >= 5 && hour < 8 ? '清晨' : hour >= 8 && hour < 16.5 ? '白天' : hour >= 16.5 && hour < 19.33 ? '黄昏' : '夜晚';
+      const tideHigh = (6 + (now.getDate() % 12) * 0.5).toFixed(1);
+      const tideLow = (12.5 + (now.getDate() % 12) * 0.5).toFixed(1);
+      const stats = el('div', 'dsh-stat-row');
+      for (const [value, label] of [[`${pad2(now.getHours())}:${pad2(now.getMinutes())}`, `本地时间 · ${phase}`], [tideHigh, '今日高潮（时）'], [tideLow, '今日低潮（时）']]) {
+        const tile = el('div', 'dsh-tile');
+        tile.append(el('div', 'dsh-stat-num', value), el('div', 'dsh-tile-title', label));
+        stats.appendChild(tile);
+      }
+      wrap.appendChild(stats);
+      const tile = el('div', 'dsh-tile');
+      tile.appendChild(el('div', 'dsh-tile-title', '风车信息塔 · 运行风速'));
+      const running = (state.status.agents ?? []).filter((a) => a.state === 'running').length;
+      tile.appendChild(el('div', 'row-sub', `风速 4.2 m/s · 风向东南 · Agent ${running} 个运行中 · 潮汐平稳`));
+      wrap.appendChild(tile);
+      return [wrap];
+    },
+
+    'island.kitchen': () => {
+      const wrap = el('div', 'dsh-panel-pad panel-list');
+      for (const [title, sub] of [
+        ['椰子鸡汤', '小火慢炖 40 分钟 · 适合黄昏'],
+        ['海盐烤鱼', '新鲜现钓 · 配柠檬与香草'],
+        ['热带水果碗', '芒果 / 百香果 / 青柠'],
+        ['冰镇柠檬水', '加两块冰，海风更甜'],
+      ]) {
+        wrap.appendChild(row({ title, sub, tag: 'button', clickable: true, onClick: () => showToast(`已加入今日菜单：${title}（原型）`) }));
+      }
+      return [wrap];
+    },
+
+    'island.fishing': () => {
+      const wrap = el('div', 'dsh-panel-pad');
+      const stats = el('div', 'dsh-stat-row');
+      for (const [value, label] of [['3', '泻湖鱼群'], ['2', '小虾'], ['1', '抛竿位']]) {
+        const tile = el('div', 'dsh-tile');
+        tile.append(el('div', 'dsh-stat-num', value), el('div', 'dsh-tile-title', label));
+        stats.appendChild(tile);
+      }
+      wrap.appendChild(stats);
+      const btn = el('button', 'panel-btn primary', '轻轻抛一竿');
+      btn.type = 'button';
+      btn.addEventListener('click', () => showToast('浮漂在水面轻轻晃了一下…（原型）', 1600));
+      wrap.appendChild(btn);
+      return [wrap];
+    },
+
+    'island.lounge': () => {
+      const wrap = el('div', 'dsh-panel-pad panel-list');
+      for (const [title, sub] of [
+        ['躺椅小憩', '棕榈树影下，海风正好'],
+        ['听一段吉他', '木吉他就靠在旁边'],
+        ['野餐篮', '水果与三明治已经备好'],
+      ]) {
+        wrap.appendChild(row({ title, sub, tag: 'button', clickable: true, onClick: () => showToast(`${title}（原型）`) }));
+      }
+      return [wrap];
+    },
+
+    'island.campfire': () => {
+      const wrap = el('div', 'dsh-panel-pad panel-list');
+      for (const [title, sub] of [
+        ['添一根柴', '火苗噼啪响，火星升到星空里'],
+        ['围炉夜话', '和 Agent 一起复盘今天的任务'],
+        ['看银河', '夜里的小岛，抬头就是银河与星座'],
+      ]) {
+        wrap.appendChild(row({ title, sub, tag: 'button', clickable: true, onClick: () => showToast(`${title}（原型）`) }));
+      }
+      return [wrap];
+    },
   };
 }

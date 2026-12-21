@@ -146,6 +146,7 @@ export function createScenery(kit, status = {}) {
 
   /* ---------- 云（B″：远处全是开阔大海。天空全景已自带云层，只有回退渐变天穹时才摆 3D 云团） ---------- */
   const clouds = [];
+  const cloudMats = [];
   if (!hasSkyPanorama) {
     const cloudSpots = [
       [makeCloud(kit, 1.5), -50.9, 13.1, -11.9],
@@ -159,6 +160,9 @@ export function createScenery(kit, status = {}) {
       c.userData.homeX = x;
       clouds.push([c, x, y, z]);
       g.add(c);
+      c.traverse((o) => {
+        if (o.isMesh) cloudMats.push({ mat: o.material, base: o.material.color.clone() });
+      });
     }
   }
 
@@ -204,16 +208,33 @@ export function createScenery(kit, status = {}) {
   for (const j of jumpers) g.add(j.mesh);
 
   /* ---------- 动画 ---------- */
+  let night = 0;
+  let phase = 'day';
+  let warmTint = null;
+  const setTime = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    phase = state.phase ?? 'day';
+    // 黄昏 / 清晨给回退云团染一层柔和暖色
+    warmTint = phase === 'golden' ? new THREE.Color(0xffc298) : phase === 'dawn' ? new THREE.Color(0xffdfe4) : null;
+  };
+
   const animate = (t) => {
-    // 云：缓慢飘动
+    // 云：缓慢飘动；夜晚收进暮色里
     for (let i = 0; i < clouds.length; i++) {
       const [c] = clouds[i];
+      c.visible = night < 0.62;
       c.position.x = c.userData.homeX + Math.sin(t * 0.045 + i * 1.7) * 3.2;
     }
+    for (const cm of cloudMats) {
+      if (warmTint) cm.mat.color.copy(cm.base).lerp(warmTint, phase === 'golden' ? 0.68 : 0.38);
+      else cm.mat.color.copy(cm.base);
+    }
 
-    // 海鸥
-    const gp = (t % GULL_PERIOD) / GULL_TRAVEL;
-    if (gp <= 1) {
+    // 海鸥：白天/黄昏活跃，夜晚归巢；清晨与黄昏更勤快一些
+    const gullPeriod = phase === 'dawn' ? 36 : phase === 'golden' ? 30 : 44;
+    const gullTravel = gullPeriod * 0.55;
+    const gp = (t % gullPeriod) / gullTravel;
+    if (night < 0.48 && gp <= 1) {
       for (const gl of gulls) {
         const u = gl.userData;
         const p = clamp01(gp - u.phase * 0.003);
@@ -309,5 +330,6 @@ export function createScenery(kit, status = {}) {
     }
   };
 
-  return { group: g, animate };
+  setTime({ night: 0, phase: 'day' });
+  return { group: g, animate, setTime };
 }

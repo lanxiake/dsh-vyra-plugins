@@ -156,7 +156,7 @@ try {
   check('再进入后恢复运行', snap2.paused === false && snap2.phase === 'play');
   check('船位 / 时间保留', moved < 6 && Math.abs(snap2.time - snap.time) < 0.05, `moved=${moved.toFixed(2)} dtime=${(snap2.time - snap.time).toFixed(4)}`);
 
-  /* 7. 普通场景切换不受影响 */
+  /* 7. v0.7：天空之城已移除，切换到 sky 不会离开晴海小岛 */
   await page.evaluate(() => window.__whale.switchScene('island'));
   await page.waitForFunction(
     () => window.__whale.state.sceneId === 'island' && window.__whale.state.switching === false,
@@ -164,19 +164,12 @@ try {
     { timeout: 15000 },
   );
   await page.evaluate(() => window.__whale.switchScene('sky'));
-  await page.waitForFunction(
-    () => window.__whale.state.sceneId === 'sky' && window.__whale.state.switching === false,
-    null,
-    { timeout: 15000 },
+  await page.waitForTimeout(500);
+  check(
+    '天空之城已移除（切到 sky 仍留在 island）',
+    await page.evaluate(() => window.__whale.state.sceneId === 'island' && window.__whale.world?.def.id === 'island'),
   );
-  check('island → sky 普通场景切换正常', await page.evaluate(() => !!window.__whale.world && window.__whale.world.def.id === 'sky'));
-  await page.evaluate(() => window.__whale.switchScene('island'));
-  await page.waitForFunction(
-    () => window.__whale.state.sceneId === 'island' && window.__whale.state.switching === false,
-    null,
-    { timeout: 15000 },
-  );
-  check('sky → island 返回正常', await page.evaluate(() => !!window.__whale.world && window.__whale.world.def.id === 'island'));
+  check('晴海小岛返回后正常渲染', await page.evaluate(() => !!window.__whale.world && window.__whale.world.def.id === 'island'));
 
   /* 8. 控制台错误 */
   check('全程无控制台错误', errors.length === 0, errors.join(' | '));

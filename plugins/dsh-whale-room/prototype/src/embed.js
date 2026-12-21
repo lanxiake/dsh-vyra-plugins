@@ -12,7 +12,7 @@
 
 const HOST_SOURCE = 'whale-host'
 const FRAME_SOURCE = 'whale-frame'
-const VALID_SCENES = new Set(['island', 'sky', 'glass-water'])
+const VALID_SCENES = new Set(['island', 'glass-water'])
 
 export function createEmbedBridge() {
   const params = new URLSearchParams(window.location.search)

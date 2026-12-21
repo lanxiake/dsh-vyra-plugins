@@ -241,7 +241,8 @@ body[data-ds-dark-theme] .whale-glass {
   border-radius: 24px;
 }
 
-#whale-dock[data-show="true"] .whale-dock-panel {
+#whale-dock[data-show="true"] .whale-dock-panel,
+#whale-dock[data-show="true"][data-expanded="true"] .whale-dock-extra {
   pointer-events: auto;
 }
 
@@ -251,25 +252,8 @@ body[data-ds-dark-theme] .whale-glass {
   gap: 2px;
 }
 
-.whale-dock[data-expanded="true"] .whale-dock-items {
-  display: grid;
-  grid-template-columns: repeat(6, auto);
-  gap: 6px 2px;
-}
-
 .whale-dock-sep {
-  width: 1px;
-  height: 34px;
-  margin: 8px 5px 12px;
-  align-self: center;
-  background: var(--whale-glass-hairline);
-}
-
-.whale-dock[data-expanded="true"] .whale-dock-sep {
-  grid-column: 1 / -1;
-  width: auto;
-  height: 1px;
-  margin: 2px 6px;
+  display: none;
 }
 
 .whale-dock-item {
@@ -286,7 +270,6 @@ body[data-ds-dark-theme] .whale-glass {
   color: var(--whale-text);
   font: inherit;
   cursor: pointer;
-  pointer-events: auto;
   transition: background 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -317,7 +300,8 @@ body[data-ds-dark-theme] .whale-glass {
   display: block;
 }
 
-.whale-dock-item:hover .whale-dock-ico {
+.whale-dock-item:hover .whale-dock-ico,
+.whale-dock-more:hover .whale-dock-ico {
   transform: scale(1.08);
   box-shadow: 0 9px 18px rgba(15, 23, 42, 0.28), 0 2px 4px rgba(15, 23, 42, 0.16);
 }
@@ -360,33 +344,124 @@ body[data-ds-dark-theme] .whale-glass {
   border-left: 1px solid var(--whale-glass-hairline);
 }
 
-.whale-dock-toggle {
-  width: 30px;
-  height: 30px;
+/* 「更多」按钮：保持底栏单排尺寸不变，图标是苹果风毛玻璃圆点 */
+.whale-dock-more {
+  position: relative;
+  width: 56px;
+  padding: 5px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--whale-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whale-dock-more:hover,
+.whale-dock-more:focus-visible {
+  background: var(--whale-hover);
+  transform: translateY(-3px);
+  outline: none;
+}
+
+.whale-dock-more:active {
+  transform: translateY(-1px) scale(0.96);
+}
+
+.whale-dock-more-ico {
+  border-radius: 999px;
   display: grid;
   place-items: center;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--whale-text-2);
-  cursor: pointer;
-  pointer-events: auto;
-  transition: background 0.15s ease, color 0.15s ease;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.92), rgba(226, 236, 248, 0.82));
+  color: #44546b;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 5px 12px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
-.whale-dock-toggle:hover {
+body[data-ds-dark-theme] .whale-dock-more-ico {
+  background: linear-gradient(160deg, rgba(74, 80, 94, 0.92), rgba(40, 44, 54, 0.9));
+  color: #eef2ff;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.whale-dock-more-ico svg {
+  width: 22px;
+  height: 22px;
+}
+
+.whale-dock-more[aria-expanded="true"] {
   background: var(--whale-hover);
-  color: var(--whale-text);
 }
 
-.whale-dock-toggle svg {
-  width: 16px;
+.whale-dock-more[aria-expanded="true"] .whale-dock-more-ico {
+  color: var(--whale-accent);
+  transform: scale(1.06);
+}
+
+/* 「更多」浮层：原地从底栏正上方弹出，不改变底栏宽高与位置 */
+.whale-dock-extra {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, 10px) scale(0.92);
+  transform-origin: bottom center;
+  transition:
+    opacity 0.18s ease,
+    visibility 0.18s ease,
+    transform 0.34s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+
+/* 托盘与底栏之间的透明 hover 桥，避免鼠标穿过缝隙时收起 */
+.whale-dock-extra::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -14px;
   height: 16px;
-  transition: transform 0.22s ease;
 }
 
-.whale-dock[data-expanded="true"] .whale-dock-toggle svg {
-  transform: rotate(180deg);
+.whale-dock[data-expanded="true"] .whale-dock-extra {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0) scale(1);
+}
+
+.whale-dock-extra-title {
+  padding: 0 2px 0 4px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  color: var(--whale-text-3);
+  white-space: nowrap;
+}
+
+.whale-dock-extra-items {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.whale-dock-extra .whale-dock-item {
+  width: 62px;
+}
+
+.whale-dock-extra .whale-dock-item[data-active="true"] {
+  background: var(--whale-hover);
 }
 
 /* ---------- ② 沉浸模式：右上角 HUD（默认折叠胶囊 · 悬停/点击展开） ---------- */

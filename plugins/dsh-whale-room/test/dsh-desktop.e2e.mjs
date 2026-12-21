@@ -146,7 +146,15 @@ const state = () =>
       dockExpanded: dock?.dataset.expanded ?? null,
       dockDisplay: dock ? getComputedStyle(dock).display : null,
       dockItems: [...document.querySelectorAll('#whale-dock .whale-dock-item')].map((b) => `${b.dataset.id}:${b.dataset.kind}`),
-      dockHit: hitIn(dock?.querySelector('.whale-dock-item'), '#whale-dock'),
+      dockHit: hitIn(dock?.querySelector('.whale-dock-items .whale-dock-item'), '#whale-dock'),
+      dockMoreHit: hitIn(dock?.querySelector('.whale-dock-more'), '#whale-dock'),
+      dockExtra: (() => {
+        const ex = q('#whale-dock-extra')
+        if (!ex) return null
+        const r = ex.getBoundingClientRect()
+        const p = dock?.querySelector('.whale-dock-panel')?.getBoundingClientRect()
+        return { vis: getComputedStyle(ex).visibility, top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), panelTop: Math.round(p?.top ?? 0), panel: p ? [Math.round(p.left), Math.round(p.top), Math.round(p.right), Math.round(p.bottom)] : null }
+      })(),
       hudDisplay: hud ? getComputedStyle(hud).display : null,
       hudExpanded: hud?.dataset.expanded ?? null,
       hudPanelHidden: hud?.querySelector('#whale-hud-panel')?.hidden ?? null,
@@ -275,6 +283,18 @@ async function showDock() {
   return false
 }
 
+async function openDockMore() {
+  const ok = await showDock()
+  if (!ok) return false
+  const isOpen = await page.evaluate(() => document.querySelector('#whale-dock')?.dataset.expanded === 'true')
+  if (!isOpen) {
+    await page.click('#whale-dock .whale-dock-more')
+    await waitEval(() => document.querySelector('#whale-dock')?.dataset.expanded === 'true', null, 3000)
+    await sleep(420)
+  }
+  return true
+}
+
 async function ensureKnobPanel() {
   const hidden = await page.evaluate(() => document.querySelector('#whale-panel')?.hidden)
   if (hidden !== false) {
@@ -288,11 +308,11 @@ let fatal = null
 try {
   /* ---------- 1. 注入与真背景 ---------- */
   const firstReady = await waitWhaleReady(90000)
-  // 真实 DSH 的 React 布局挂载比桥晚，等原生 composer / frame 出现后再做首屏断言
+  // 真实 DSH 的 React 布局挂载比桥晚（全新 profile 冷启动可达 30s+），给足等待再断言
   const mounted = await waitEval(
     () => !!document.querySelector('[data-composer-input]') && !!document.querySelector('[class*="_centerCol"]') && !!document.querySelector('.mP3x-q_frame, [class*="_frame"]'),
     null,
-    25000,
+    60000,
   )
   const first = await state()
   check('Host 注入生效：html[data-whale-room="on"] 且无旧满屏浮层', first.whaleOn === true && first.oldOverlay === false, JSON.stringify({ on: first.whaleOn, old: first.oldOverlay }))
@@ -309,6 +329,24 @@ try {
   check('顶部居中「隐去窗口」快捷按钮显示、可命中（沉浸模式界面可见时）', first.sceneHideDisplay !== 'none' && first.hideHit === true && !!first.sceneHideCenter && Math.abs(first.sceneHideCenter.x - first.vw / 2) <= 2 && first.exitDisplay === 'none', JSON.stringify({ display: first.sceneHideDisplay, hit: first.hideHit, centerX: first.sceneHideCenter?.x, vw: first.vw, exit: first.exitDisplay }))
   check('嵌入模式默认固定机位', first.camera === 'fixed' && first.cameraDataset === 'fixed', JSON.stringify({ camera: first.camera, dataset: first.cameraDataset }))
 
+  // v0.7 主题桥：DSH 宿主主题（深/浅 + tokens）同步到背景 iframe；深色主题驱动晴海小岛夜晚
+  const themeSync = await page.evaluate(() => {
+    const host = globalThis.__WHALE_ROOM__?.themeBridge?.current?.() || null
+    const w = document.querySelector('#whale-backdrop-frame')?.contentWindow
+    return {
+      hostDark: host?.dark ?? null,
+      hostTokens: Object.keys(host?.tokens || {}).length,
+      frameDark: w?.__whale?.getTimeState?.().dark ?? null,
+      frameNativeDark: w?.document?.body?.dataset?.nativeDark ?? null,
+      phase: w?.__whale?.getTimeState?.().phase ?? null,
+    }
+  })
+  check(
+    '主题桥：DSH 宿主主题同步到背景 iframe（深色时图标/界面跟随暗色）',
+    themeSync.hostDark !== null && themeSync.hostTokens > 0 && themeSync.frameDark === themeSync.hostDark && (themeSync.hostDark ? themeSync.frameNativeDark === 'on' : themeSync.frameNativeDark !== 'on'),
+    JSON.stringify(themeSync),
+  )
+
   // 真实 GLB 角色（10.8MB）经 DSH Host 下发
   let charReady = first
   for (let i = 0; i < 180 && charReady.charState !== 'ready' && charReady.charState !== 'error'; i++) {
@@ -322,7 +360,7 @@ try {
   )
 
   /* ---------- 2. 沉浸模式：侧栏自动收起 / Dock ---------- */
-  const sidebarOk = await waitEval(SIDEBAR_COLLAPSED_JS, null, 30000)
+  const sidebarOk = await waitEval(SIDEBAR_COLLAPSED_JS, null, 45000)
   const sidebar = await state()
   check('沉浸模式自动收起 DSH 原生侧栏', sidebarOk === true && sidebar.sidebarCollapsed === true, JSON.stringify({ attr: sidebar.sidebarCollapsedAttr, toggle: sidebar.toggleLabel, grid: sidebar.firstTrack }))
   // 等侧栏滑出动画结束（真实 DSH 的 grid 列宽过渡约 2~3s）
@@ -355,19 +393,41 @@ try {
   const dockShown = await showDock()
   const shown = await state()
   check('鼠标移到输入框下方 / 底部边缘 → Dock 自动滑出', dockShown && shown.dockShow === 'true')
-  check('Dock 位于最外层（菜单项可被指针直接命中）', shown.dockHit === true)
-  check('Dock 13 项：原生 8 项在前、自有 5 项在后', shown.dockItems.join(',') === 'desk:native,bottle:native,bookshelf:native,memo:native,fishtank:native,pegboard:native,cart:native,toolbox:native,lamp:own,hammock:own,portal:own,portal-sea:own,focus:own', shown.dockItems.join(' '))
+  check('Dock 位于最外层（底栏原生项与「更多」都可被指针直接命中）', shown.dockHit === true && shown.dockMoreHit === true, JSON.stringify({ item: shown.dockHit, more: shown.dockMoreHit }))
+  const nativeIds = shown.dockItems.filter((x) => x.endsWith(':native')).map((x) => x.split(':')[0]).join(',')
+  const ownIds = shown.dockItems.filter((x) => x.endsWith(':own')).map((x) => x.split(':')[0]).join(',')
+  check(
+    'Dock 底栏 8 个 DSH 原生项 + 「更多」；4 个鲸屋自有项默认收在上方浮层',
+    nativeIds === 'desk,bottle,bookshelf,memo,fishtank,pegboard,cart,toolbox' && ownIds === 'lamp,hammock,portal-sea,focus' && shown.dockExtra?.vis === 'hidden',
+    JSON.stringify({ nativeIds, ownIds, extra: shown.dockExtra }),
+  )
   check('浮钮可见', shown.knobDisplay !== 'none' && shown.knobDisplay !== '', String(shown.knobDisplay))
   await sleep(250)
   await page.screenshot({ path: path.join(SHOTS, 'dsh-whale-room-immersive.png') })
 
-  // 展开多排
-  await page.click('#whale-dock .whale-dock-toggle')
-  await sleep(200)
-  const expanded = await state()
-  check('点展开按钮 → Dock 多排（data-expanded=true）', expanded.dockExpanded === 'true')
-  await page.click('#whale-dock .whale-dock-toggle')
-  await sleep(150)
+  // 点「更多」→ 原位向上浮出 4 个鲸屋自有项，底栏尺寸位置不变
+  const panelBeforeMore = shown.dockExtra?.panel
+  await page.click('#whale-dock .whale-dock-more')
+  const expandedOk = await waitEval(() => {
+    const dock = document.querySelector('#whale-dock')
+    const ex = document.querySelector('#whale-dock-extra')
+    const p = dock?.querySelector('.whale-dock-panel')?.getBoundingClientRect()
+    const r = ex?.getBoundingClientRect()
+    if (dock?.dataset.expanded !== 'true' || !ex || !p || !r) return null
+    if (getComputedStyle(ex).visibility !== 'visible') return null
+    if (r.bottom > p.top + 1 || r.top >= p.top || r.left < 0 || r.right > innerWidth) return null
+    return { extra: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], panel: [Math.round(p.left), Math.round(p.top), Math.round(p.right), Math.round(p.bottom)], count: ex.querySelectorAll('.whale-dock-item').length }
+  }, null, 4000)
+  await sleep(220)
+  const heldExpanded = await state()
+  check(
+    '点「更多」→ 原地向上浮出 4 个自有项（底栏不变形）',
+    !!expandedOk && expandedOk.count === 4 && heldExpanded.dockExpanded === 'true' && JSON.stringify(heldExpanded.dockExtra?.panel) === JSON.stringify(panelBeforeMore),
+    JSON.stringify({ expandedOk, before: panelBeforeMore, after: heldExpanded.dockExtra?.panel }),
+  )
+  await page.screenshot({ path: path.join(SHOTS, 'dsh-whale-room-dock-more.png') })
+  await page.click('#whale-dock .whale-dock-more')
+  await sleep(220)
 
   // 鼠标离开底部 → Dock 自动收起
   await page.mouse.move(Math.round(first.vw * 0.45), Math.round(first.vh * 0.35))
@@ -455,7 +515,7 @@ try {
       switches: [...document.querySelectorAll('#whale-panel .whale-switch')].map((b) => b.getAttribute('aria-label')),
     }
   })
-  check('浮钮打开「房间设置」面板（双模式 / 三场景 / 镜头 / HUD / 隐去界面）且在最外层', panelOpen.open && panelOpen.hit && panelOpen.scenes.join(',') === 'island,sky,glass-water' && panelOpen.modes.join(',') === 'immersive,skin' && panelOpen.cameras.join(',') === 'fixed,follow' && panelOpen.switches.includes('显示右上角 HUD') && panelOpen.switches.includes('隐去工作界面'), JSON.stringify(panelOpen))
+  check('浮钮打开「房间设置」面板（双模式 / 双场景 / 镜头 / HUD / 隐去界面）且在最外层', panelOpen.open && panelOpen.hit && panelOpen.scenes.join(',') === 'island,glass-water' && panelOpen.modes.join(',') === 'immersive,skin' && panelOpen.cameras.join(',') === 'fixed,follow' && panelOpen.switches.includes('显示右上角 HUD') && panelOpen.switches.includes('隐去工作界面'), JSON.stringify(panelOpen))
   await page.keyboard.press('Escape')
   await sleep(250)
   const afterEsc = await page.evaluate(() => ({ hidden: document.querySelector('#whale-panel')?.hidden }))
@@ -503,9 +563,9 @@ try {
   await page.keyboard.press('Escape')
   await sleep(400)
 
-  /* ---------- 6. 隐去工作界面（Dock 第 13 项）→ 顶部胶囊返回 ---------- */
-  await showDock()
-  await page.click('#whale-dock .whale-dock-item[data-id="focus"]')
+  /* ---------- 6. 隐去工作界面（「更多」→ 隐去界面）→ 顶部胶囊返回 ---------- */
+  await openDockMore()
+  await page.click('#whale-dock .whale-dock-extra .whale-dock-item[data-id="focus"]')
   await sleep(400)
   const sceneOnly = await state()
   check('「隐去界面」→ 原生界面隐藏、顶部返回胶囊出现（隐去按钮隐藏）', sceneOnly.sceneOnlyAttr === 'on' && sceneOnly.frameOpacity === '0' && sceneOnly.exitDisplay !== 'none' && sceneOnly.sceneHideDisplay === 'none', JSON.stringify({ attr: sceneOnly.sceneOnlyAttr, opacity: sceneOnly.frameOpacity, exit: sceneOnly.exitDisplay, hide: sceneOnly.sceneHideDisplay }))
@@ -645,8 +705,12 @@ try {
     zoomOk && Math.abs((afterZoom.store?.fixedCameraViews?.island?.zoom ?? 0) - afterZoom.embedView.zoom) < 0.01,
     JSON.stringify({ before: afterOrbit.embedView, after: afterZoom.embedView, saved: afterZoom.store?.fixedCameraViews?.island }),
   )
-  await sleep(800)
-  const prefsAfterView = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  // 真实 Host 的落盘写有 350ms debounce + 上一次保存的串行队列，轮询等待而不是固定 sleep
+  const prefsAfterView = await waitEval(async (live) => {
+    const prefs = (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs
+    const saved = prefs?.fixedCameraViews?.island
+    return saved && Math.abs(saved.yaw - live.yaw) < 0.02 && Math.abs(saved.pitch - live.pitch) < 0.02 && Math.abs(saved.zoom - live.zoom) < 0.02 ? prefs : null
+  }, afterZoom.embedView, 5000)
   const savedIslandView = prefsAfterView?.fixedCameraViews?.island
   check(
     '固定机位自定义视角（yaw / pitch / zoom）写入 Host /prefs（跨重启持久化）',
@@ -671,8 +735,10 @@ try {
     !!viewReset && /已恢复默认固定视角/.test(viewReset.toast || ''),
     JSON.stringify(viewReset),
   )
-  await sleep(800)
-  const prefsAfterViewReset = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  const prefsAfterViewReset = await waitEval(async () => {
+    const prefs = (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs
+    return prefs && prefs.fixedCameraViews?.island === undefined ? prefs : null
+  }, null, 5000)
   check('固定机位重置同步写入 Host /prefs（清除 island 视角）', prefsAfterViewReset?.fixedCameraViews?.island === undefined, JSON.stringify(prefsAfterViewReset?.fixedCameraViews))
 
   // 8.5 隐去界面后 WASD 操作人物 → 自动跟随并持续

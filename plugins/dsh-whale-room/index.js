@@ -4,7 +4,7 @@
  * 做四件事：
  *   1. `webserver/index-inject`：向 DSH 页面注入背景层样式 + 运行时引导脚本
  *      （类似 dsh-video-skin：游戏作为 `z-index:-1` 的固定背景，DSH 原生 UI 保留）；
- *   2. 把 `prototype/` 目录（鲸屋 3D 原型：island / sky / glass-water 三个场景）
+ *   2. 把 `prototype/` 目录（鲸屋 3D 原型：island / glass-water 两个场景）
  *      挂到 webServer 的 `/plugins/dsh-whale-room/prototype/` 前缀下；
  *   3. 把 `runtime/` 目录（宿主层 ES modules：背景、Dock、HUD、小浮钮、交互转发）
  *      挂到 `/plugins/dsh-whale-room/runtime/` 前缀下；
@@ -52,7 +52,7 @@ const RUNTIME_DIR = path.join(ROOT, 'runtime')
 const BOOTSTRAP_GLOBAL = '__DSH_WHALE_ROOM_BOOT__'
 const DEFAULT_MODE = 'immersive'
 const PREF_MODES = new Set(['immersive', 'skin'])
-const PREF_SCENES = new Set(['island', 'sky', 'glass-water'])
+const PREF_SCENES = new Set(['island', 'glass-water'])
 const PREF_CAMERA_MODES = new Set(['fixed', 'follow'])
 const PREF_TODO_STATES = new Set(['doing', 'todo', 'done'])
 const PREF_HUD_POSITION_MAX = 10000

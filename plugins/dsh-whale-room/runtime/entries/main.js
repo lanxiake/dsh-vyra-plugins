@@ -17,6 +17,7 @@ import { createHud } from '../hud.js'
 import { createKnob } from '../knob.js'
 import { setupInteractions } from '../interactions.js'
 import { createToast, el, loadDockIcons } from '../ui.js'
+import { createThemeBridge } from '../theme-bridge.js'
 
 const boot = globalThis.__DSH_WHALE_ROOM_BOOT__ || {}
 
@@ -112,6 +113,7 @@ async function start() {
   let knob = null
   let backdrop = null
   let interactions = null
+  let themeBridge = null
   let destroyed = false
 
   /* ---------- 侧栏协同（沉浸默认收起；切回背景模式时按需恢复） ---------- */
@@ -120,6 +122,19 @@ async function start() {
   let sidebarEpoch = 0
 
   const isCollapsedInDom = () => document.querySelector('[data-sidebar-collapsed]') !== null
+
+  /** 轮询等待侧栏达到期望状态（真实 DSH 切换在重负载下可能晚于 350ms 才反映到 DOM）。 */
+  const waitSidebarCollapsed = async (want, epoch, timeoutMs) => {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      if (epoch !== sidebarEpoch || destroyed) return false
+      const res = await bridge.call('getSidebarCollapsed')
+      if (epoch !== sidebarEpoch || destroyed) return false
+      if (res?.ok && res.collapsed === want) return true
+      if (Date.now() >= deadline) return false
+      await wait(120)
+    }
+  }
 
   const scheduleSidebarSync = () => {
     const epoch = ++sidebarEpoch
@@ -136,13 +151,44 @@ async function start() {
               const toggled = await bridge.call('toggleSidebar')
               if (epoch === sidebarEpoch && toggled?.ok) {
                 collapsedByUs = true
-                // 真实 DSH 首屏布局偶发晚于服务就绪：toggle 返回成功但侧栏尚未收起时补一次
-                await wait(350)
-                if (epoch === sidebarEpoch && store.get().mode === 'immersive') {
-                  const verify = await bridge.call('getSidebarCollapsed')
-                  if (verify?.ok && verify.collapsed === false) {
-                    const retry = await bridge.call('toggleSidebar')
-                    if (epoch === sidebarEpoch && retry?.ok) collapsedByUs = true
+                // 先给真实 DSH 留足动画 / 渲染反应时间再判断是否需要补一次，避免 350ms 内误判导致二次 toggle 又展开
+                let ok = await waitSidebarCollapsed(true, epoch, 1800)
+                if (!ok && epoch === sidebarEpoch && store.get().mode === 'immersive' && !destroyed) {
+                  const retry = await bridge.call('toggleSidebar')
+                  if (epoch === sidebarEpoch && retry?.ok) {
+                    collapsedByUs = true
+                    ok = await waitSidebarCollapsed(true, epoch, 1400)
+                  }
+                }
+                // 首屏布局 hydration 可能在我们收起后把侧栏状态覆盖回展开：短暂看护，被覆盖则再收一次
+                if (ok) {
+                  const guardUntil = Date.now() + 2600
+                  while (Date.now() < guardUntil && epoch === sidebarEpoch && store.get().mode === 'immersive' && !destroyed) {
+                    await wait(300)
+                    if (epoch !== sidebarEpoch || store.get().mode !== 'immersive' || destroyed) return
+                    const now = await bridge.call('getSidebarCollapsed')
+                    if (now?.ok && now.collapsed === false) {
+                      const again = await bridge.call('toggleSidebar')
+                      if (epoch === sidebarEpoch && again?.ok) {
+                        collapsedByUs = true
+                        await waitSidebarCollapsed(true, epoch, 1200)
+                      }
+                    }
+                  }
+                }
+              }
+            } else {
+              // 首屏启动时即便 DOM 已显示收起，也看护 1s，防止随后被布局 hydration 覆盖回展开
+              const guardUntil = Date.now() + 1100
+              while (Date.now() < guardUntil && epoch === sidebarEpoch && store.get().mode === 'immersive' && !destroyed) {
+                await wait(250)
+                if (epoch !== sidebarEpoch || store.get().mode !== 'immersive' || destroyed) return
+                const now = await bridge.call('getSidebarCollapsed')
+                if (now?.ok && now.collapsed === false) {
+                  const again = await bridge.call('toggleSidebar')
+                  if (epoch === sidebarEpoch && again?.ok) {
+                    collapsedByUs = true
+                    await waitSidebarCollapsed(true, epoch, 1400)
                   }
                 }
               }
@@ -322,7 +368,10 @@ async function start() {
     icons,
     prefs: store.get(),
     onSelect: handleDockSelect,
-    onToggleExpand: () => store.patch({ dockExpanded: !store.get().dockExpanded }),
+    onToggleExpand: (expanded) => {
+      const next = typeof expanded === 'boolean' ? expanded : !store.get().dockExpanded
+      if (store.get().dockExpanded !== next) store.patch({ dockExpanded: next })
+    },
   })
 
   /* ---------- 右下角小浮钮 + 房间设置 ---------- */
@@ -359,6 +408,7 @@ async function start() {
     onFrameReady: () => {
       // pushAll 会补发当前场景 + 固定机位自定义视角；不要再发 reset-camera，否则会覆盖已保存视角
       backdrop.pushAll(store.get())
+      themeBridge?.sync({ force: true })
     },
     onFrameScene: (scene) => {
       if (store.get().scene !== scene) store.patch({ scene })
@@ -378,6 +428,11 @@ async function start() {
       store.patch({ fixedCameraViews: views })
     },
   })
+
+  themeBridge = createThemeBridge({
+    onChange: (theme) => backdrop?.syncTheme(theme),
+  })
+  themeBridge.sync({ force: true })
 
   /* ---------- 交互转发（只有隐去工作界面后才操作游戏） ---------- */
 
@@ -473,6 +528,7 @@ async function start() {
     store,
     bridge,
     backdrop,
+    themeBridge,
     dock,
     hud,
     knob,
@@ -492,6 +548,7 @@ async function start() {
       destroyed = true
       sidebarEpoch++
       sidebarObserver?.disconnect()
+      themeBridge?.dispose()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('pagehide', onPageHide)
       interactions?.dispose()

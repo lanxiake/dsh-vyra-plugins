@@ -1,8 +1,8 @@
 {
   "name": "dsh-whale-room",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
-  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, and a scene-only mode. Three scenes: island / sky / glass-water. · 鲸屋 v0.6：真背景 3D 皮肤；晴海无人小岛接入 Blender 4.2 自建低模（椰树/扇贝边遮阳伞/沙滩小推车等）与 Poly Haven CC0 减面重着色模型（海螺/礁石/多肉/木箱/花篮等），ComfyUI 生成天空全景与沙面/木纹/帆布贴图，旧程序化几何保留兜底；同时修复主题 ready 信号冲突导致刷新后固定机位自定义视角丢失。",
+  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock: 8 native items + 'More' pop-up for 4 own items, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, scene-only mode, and a DSH dark-theme / token bridge. Two scenes: island / glass-water. · 鲸屋 v0.7「海岛慢生活」：按 v6 原型重构晴海小岛（镂空花架工位+椅子、全息投影屏、潮汐风车信息塔、海边厨房、钓鱼栈桥、吊床/躺椅/篝火、木栈道），移除天空之城只保留晴海小岛与玻璃海；本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态；主要物件可交互并带活动锚点；Dock 8 个原生项 +「更多」上浮 4 个自有项；修复冷启动桥晚到与侧栏收起竞态。",
   "license": "MIT",
   "author": "lanxiake",
   "icon": "./icon.svg",

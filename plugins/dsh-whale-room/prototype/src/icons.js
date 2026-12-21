@@ -142,6 +142,12 @@ export const DOCK_ICONS = {
     '#0e88a8',
     '<path d="M12.6 20.4c3.6-3.2 7.2-3.2 11.4 0s7.8 3.2 11.4 0M12.6 28c3.6-3.2 7.2-3.2 11.4 0s7.8 3.2 11.4 0"/>',
   ),
+  more: tile(
+    'more',
+    '#b4b4bb',
+    '#6c6c73',
+    '<circle cx="16" cy="24" r="2.9"/><circle cx="24" cy="24" r="2.9"/><circle cx="32" cy="24" r="2.9"/>',
+  ),
   scene: tile(
     'scene',
     '#7ddcff',

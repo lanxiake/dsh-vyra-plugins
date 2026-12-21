@@ -31,6 +31,7 @@ import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-v
 import { createHud } from './ui/hud.js';
 import { createEmbedBridge } from './embed.js';
 import { preloadIslandAssets } from './prefabs/island/assets.js';
+import { TIME_PRESETS, TIME_PHASE_LABELS, resolveTimePhase, timeSummary } from './time-of-day.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -191,8 +192,23 @@ const chatMessages = [GREETING];
 
 /* ============================================================ 界面主题（DSH 原生 + 宿主 token 跟随） */
 
-// 界面交互统一走 DSH 原生语言（不再提供「沉浸玻璃」切换），这里只负责把宿主主题 token 写进 CSS 变量
-const theme = createThemeController();
+// 界面交互统一走 DSH 原生语言（不再提供「沉浸玻璃」切换），这里只负责把宿主主题 token 写进 CSS 变量；
+// 同时监听 dark 状态驱动小岛时间系统（深色主题强制进入夜晚）。
+const timeState = {
+  dark: false,
+  override: null,
+  phase: 'day',
+  current: null,
+  target: null,
+  lastHourCheck: -999,
+};
+let timeSystemReady = false;
+const theme = createThemeController({
+  onChange: (t) => {
+    timeState.dark = !!t.dark;
+    if (timeSystemReady) refreshTimePhase(false);
+  },
+});
 
 /* ============================================================ 工具 */
 
@@ -232,6 +248,127 @@ function disposeWorld() {
   labelLayer.innerHTML = '';
 }
 
+/* ============================================================ 时间系统（本地时段 + DSH 深色主题） */
+
+const TIME_NUM_FIELDS = ['night', 'fogDensity', 'hemiIntensity', 'dirIntensity', 'fillIntensity', 'exposure', 'bloomStrength', 'bloomThreshold', 'saturation', 'contrast', 'vignette'];
+const TIME_COLOR_FIELDS = ['skyTint', 'bg', 'fog', 'hemiSky', 'hemiGround', 'dirColor', 'fillColor'];
+
+function makeTimeRuntime(preset) {
+  const rt = { tint: new THREE.Color(preset.tint[0], preset.tint[1], preset.tint[2]) };
+  for (const f of TIME_NUM_FIELDS) rt[f] = preset[f];
+  for (const f of TIME_COLOR_FIELDS) rt[f] = new THREE.Color(preset[f]);
+  return rt;
+}
+
+function lerpTimeRuntime(cur, target, k) {
+  for (const f of TIME_NUM_FIELDS) cur[f] += (target[f] - cur[f]) * k;
+  for (const f of TIME_COLOR_FIELDS) cur[f].lerp(target[f], k);
+  cur.tint.lerp(target.tint, k);
+}
+
+function resolvePhaseNow() {
+  return resolveTimePhase({ dark: timeState.dark, override: timeState.override });
+}
+
+function refreshTimePhase(instant = false) {
+  const phase = resolvePhaseNow();
+  const next = makeTimeRuntime(TIME_PRESETS[phase]);
+  if (!timeState.current) {
+    timeState.phase = phase;
+    timeState.current = next;
+    timeState.target = makeTimeRuntime(TIME_PRESETS[phase]);
+    applyTimeRuntime();
+    return;
+  }
+  if (phase !== timeState.phase) {
+    timeState.phase = phase;
+    timeState.target = next;
+    if (instant) {
+      timeState.current = makeTimeRuntime(TIME_PRESETS[phase]);
+    }
+  }
+}
+
+/** 将当前插值后的时间氛围应用到灯光 / 天空 / 雾 / 曝光 / Bloom / 调色 / prefab */
+function applyTimeRuntime() {
+  if (!world || !timeState.current) return;
+  const rt = timeState.current;
+  const targetPreset = TIME_PRESETS[timeState.phase] ?? TIME_PRESETS.day;
+  if (scene.background?.isColor) scene.background.copy(rt.bg);
+  else scene.background = rt.bg.clone();
+  if (scene.fog?.isFogExp2) {
+    scene.fog.color.copy(rt.fog);
+    scene.fog.density = rt.fogDensity;
+  }
+  renderer.toneMappingExposure = rt.exposure;
+  bloomPass.strength = rt.bloomStrength;
+  bloomPass.threshold = rt.bloomThreshold;
+  const gu = GradeShader.uniforms;
+  gu.uSaturation.value = rt.saturation;
+  gu.uContrast.value = rt.contrast;
+  gu.uVignette.value = rt.vignette;
+  gu.uTint.value.copy(rt.tint);
+
+  const l = world.lighting;
+  if (l) {
+    if (l.hemi) {
+      l.hemi.color.copy(rt.hemiSky);
+      l.hemi.groundColor.copy(rt.hemiGround);
+      l.hemi.intensity = rt.hemiIntensity;
+    }
+    if (l.dir) {
+      l.dir.color.copy(rt.dirColor);
+      l.dir.intensity = rt.dirIntensity;
+    }
+    if (l.fill) {
+      l.fill.color.copy(rt.fillColor);
+      l.fill.intensity = rt.fillIntensity;
+    }
+  }
+  const palette = { ...targetPreset, skyTint: rt.skyTint.getHex() };
+  for (const fn of world.timeHandlers ?? []) fn({ night: rt.night, phase: timeState.phase, palette });
+}
+
+/** 切换场景后立即按当前主题 / 本地时间定格对应氛围 */
+function initTimeForScene() {
+  timeSystemReady = true;
+  const phase = resolvePhaseNow();
+  timeState.phase = phase;
+  timeState.current = makeTimeRuntime(TIME_PRESETS[phase]);
+  timeState.target = makeTimeRuntime(TIME_PRESETS[phase]);
+  applyTimeRuntime();
+}
+
+/** 逐帧插值并应用时间氛围；每 30 秒检查一次本地时段变化（未手动覆盖时） */
+function updateTime(dt, t) {
+  if (!world) return;
+  if (timeState.override == null && t - timeState.lastHourCheck > 30) {
+    timeState.lastHourCheck = t;
+    refreshTimePhase(false);
+  }
+  if (!timeState.current || !timeState.target) return;
+  const k = 1 - Math.exp(-dt * 3.0);
+  lerpTimeRuntime(timeState.current, timeState.target, k);
+  applyTimeRuntime();
+}
+
+/** 手动指定时段（'dawn' | 'day' | 'golden' | 'night'）；传 null 取消覆盖 */
+function setTimeOfDay(phase) {
+  if (phase != null && !Object.prototype.hasOwnProperty.call(TIME_PRESETS, phase)) return timeState.phase;
+  timeState.override = phase || null;
+  const p = resolvePhaseNow();
+  timeState.phase = p;
+  timeState.current = makeTimeRuntime(TIME_PRESETS[p]);
+  timeState.target = makeTimeRuntime(TIME_PRESETS[p]);
+  applyTimeRuntime();
+  return timeState.phase;
+}
+
+/** 深色主题跟随状态（供测试与调试读取） */
+function getTimeState() {
+  return { ...timeSummary(timeState.phase), dark: timeState.dark, override: timeState.override, night: timeState.current?.night ?? 0 };
+}
+
 function buildLabels() {
   labelLayer.innerHTML = '';
   labelEls.clear();
@@ -266,20 +403,86 @@ function setHover(id) {
   character.setLookPoint(entry?.anchor ?? null);
 }
 
-/* ============================================================ 底部 Dock */
+/* ============================================================ 底部 Dock（8 个 DSH 原生项 +「更多」浮层 4 个鲸屋自有项） */
 
-/** 把「物件 · 功能」拆成 Dock 里的短名（功能）+ 副标题（完整 label） */
-function dockLabelParts(def) {
-  const parts = (def.label ?? '').split('·').map((s) => s.trim()).filter(Boolean);
-  if (def.dockName) return { name: def.dockName, sub: def.label };
-  if (parts.length >= 2) return { name: parts.slice(1).join(' · '), sub: def.label };
-  return { name: parts[0] ?? def.id, sub: def.label ?? '' };
-}
+const DOCK_NATIVE_ITEMS = [
+  { id: 'desk', label: '对话', icon: 'chat', capability: 'chat', propId: 'desk' },
+  { id: 'bottle', label: '新会话', icon: 'sessions.new', capability: 'sessions.new', propId: 'bottle' },
+  { id: 'bookshelf', label: '历史会话', icon: 'sessions.list', capability: 'sessions.list', propId: 'tide' },
+  { id: 'memo', label: '任务便签', icon: 'tasks.list', capability: 'tasks.list', propId: 'memo' },
+  { id: 'fishtank', label: '子 Agent', icon: 'agents.list', capability: 'agents.list', propId: 'hologram' },
+  { id: 'pegboard', label: '已装插件', icon: 'plugins.list', capability: 'plugins.list', propId: 'tide' },
+  { id: 'cart', label: '插件市场', icon: 'plugins.market', capability: 'plugins.market', propId: 'cart' },
+  { id: 'toolbox', label: '设置', icon: 'settings.open', capability: 'settings.open', propId: 'toolbox' },
+];
+
+const DOCK_OWN_ITEMS = [
+  { id: 'lamp', label: '房间设置', icon: 'room.settings', capability: 'room.settings', propId: 'lamp' },
+  { id: 'hammock', label: '休息角', icon: 'room.rest', capability: 'room.rest', propId: 'hammock' },
+  { id: 'portal-sea', label: '玻璃海', icon: 'scene:glass-water', scene: 'glass-water', propId: 'portal-sea' },
+  { id: 'focus', label: '隐去界面', icon: 'room.focus', action: 'focus', propId: null },
+];
+
+const capOf = (def) => def?.cap ?? def?.capability;
 
 function dockIconOf(def) {
-  // 图标 key：显式 def.icon > capability > 场景传送门（'scene:sky' / 'scene:glass-water'）> 默认
-  const key = def.icon ?? def.capability ?? (def.action ? `scene:${def.action.scene}` : 'default');
+  const key = def.icon ?? capOf(def) ?? (def.action ? `scene:${def.action.scene}` : 'default');
   return DOCK_ICONS[key] ?? DOCK_ICONS.scene ?? DOCK_ICONS.default;
+}
+
+function makeDockButton(item, { kind = 'cap', extra = false } = {}) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = extra ? 'dock-item dock-own-item' : 'dock-item';
+  btn.dataset.id = item.id;
+  btn.dataset.kind = item.scene ? 'scene' : kind;
+  btn.title = item.label;
+  btn.style.setProperty('--accent', world?.def.theme?.accent ?? '#5fe3ff');
+  const iconSvg = DOCK_ICONS[item.icon] ?? DOCK_ICONS.default;
+  btn.innerHTML =
+    `<span class="dock-ico">${iconSvg}</span>` +
+    `<span class="dock-text"><span class="dock-name"></span></span>` +
+    `<i class="dock-badge" hidden></i>`;
+  btn.querySelector('.dock-name').textContent = item.label;
+  btn.addEventListener('pointerenter', () => {
+    if (item.propId && world?.byId.has(item.propId)) setHover(item.propId);
+  });
+  btn.addEventListener('pointerleave', () => {
+    if (item.propId && state.hoverId === item.propId) setHover(null);
+  });
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleDockItem(item);
+  });
+  dockEls.set(item.id, btn);
+  return btn;
+}
+
+function handleDockItem(item) {
+  lastUserActionAt = clock.elapsedTime;
+  if (item.id === 'focus') {
+    const next = !document.body.classList.contains('whale-scene-only');
+    document.body.classList.toggle('whale-scene-only', next);
+    showToast(next ? '已隐去原型界面 · 再点一次恢复' : '已恢复原型界面', 1400);
+    setDockExpanded(false);
+    return;
+  }
+  if (item.scene) {
+    closePanel();
+    switchScene(item.scene);
+    setDockExpanded(false);
+    return;
+  }
+  // 打开对应 DSH 能力弹窗；角色同时走向关联道具（纯氛围，不阻塞）
+  const entry = item.propId ? world?.byId.get(item.propId) : null;
+  if (entry?.def.group === 'office' && !state.officeOpen) setOffice(true);
+  openPanel({ id: item.id, label: item.label, capability: item.capability, icon: item.icon });
+  if (entry) {
+    const def = entry.def;
+    const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+    character.walkTo(stand, () => character.wave(0.8));
+  }
+  setDockExpanded(false);
 }
 
 function buildDock() {
@@ -287,44 +490,56 @@ function buildDock() {
   dockEls.clear();
   if (embed.active) return; // 背景模式用宿主层 Dock，原型自己的 Dock 不渲染（CSS 也隐藏）
   if (!world) return;
-  let lastKind = null;
-  for (const entry of world.objects) {
-    const def = entry.def;
-    // dock: false —— 只进画面/名牌的常驻状态道具（时钟 / 日历 / 待办），不占 Dock 菜单
-    if (!def.label || def.dock === false) continue;
-    const kind = def.capability ? 'cap' : def.action ? 'scene' : 'other';
-    if (lastKind && kind !== lastKind) {
-      const sep = document.createElement('span');
-      sep.className = 'dock-sep';
-      dockItemsEl.appendChild(sep);
-    }
-    lastKind = kind;
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'dock-item';
-    btn.dataset.id = def.id;
-    btn.dataset.kind = kind;
-    btn.title = def.label;
-    btn.style.setProperty('--accent', def.accent ?? world.def.theme?.accent ?? '#5fe3ff');
-    const { name, sub } = dockLabelParts(def);
-    btn.innerHTML =
-      `<span class="dock-ico">${dockIconOf(def)}</span>` +
-      `<span class="dock-text"><span class="dock-name"></span><span class="dock-sub"></span></span>` +
-      `<i class="dock-badge" hidden></i>`;
-    btn.querySelector('.dock-name').textContent = name;
-    btn.querySelector('.dock-sub').textContent = sub;
-    btn.addEventListener('pointerenter', () => setHover(def.id));
-    btn.addEventListener('pointerleave', () => {
-      if (state.hoverId === def.id) setHover(null);
-    });
-    btn.addEventListener('click', () => handleDockClick(def.id));
-    dockItemsEl.appendChild(btn);
-    dockEls.set(def.id, btn);
+  for (const item of DOCK_NATIVE_ITEMS) {
+    dockItemsEl.appendChild(makeDockButton(item));
   }
+
+  // 「更多」按钮 + 向上浮出的鲸屋自有托盘（不改变底栏尺寸）
+  const wrap = document.createElement('div');
+  wrap.className = 'dock-more-wrap';
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'dock-item whale-dock-more';
+  more.id = 'dock-more';
+  more.dataset.id = 'more';
+  more.title = '更多 · 鲸屋自有功能';
+  more.setAttribute('aria-expanded', 'false');
+  more.innerHTML = `<span class="dock-ico">${DOCK_ICONS.more ?? DOCK_ICONS.default}</span><span class="dock-text"><span class="dock-name">更多</span></span>`;
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDockExpanded(!state.dockExpanded);
+  });
+  const extra = document.createElement('div');
+  extra.className = 'whale-dock-extra';
+  extra.id = 'whale-dock-extra';
+  extra.setAttribute('role', 'menu');
+  for (const item of DOCK_OWN_ITEMS) {
+    extra.appendChild(makeDockButton(item, { kind: 'own', extra: true }));
+  }
+  extra.addEventListener('click', (e) => e.stopPropagation());
+  extra.addEventListener('pointerenter', () => { if (state.dockExpanded) clearTimeout(dockExtraHideTimer); });
+  extra.addEventListener('pointerleave', () => { if (state.dockExpanded) scheduleDockExtraHide(); });
+  wrap.append(extra, more);
+  dockItemsEl.appendChild(wrap);
+  setDockExpanded(false);
+}
+
+let dockExtraHideTimer = 0;
+function scheduleDockExtraHide() {
+  clearTimeout(dockExtraHideTimer);
+  dockExtraHideTimer = setTimeout(() => {
+    if (state.dockExpanded) setDockExpanded(false);
+  }, 380);
 }
 
 function handleDockClick(id) {
+  const native = DOCK_NATIVE_ITEMS.find((it) => it.id === id);
+  const own = DOCK_OWN_ITEMS.find((it) => it.id === id);
+  if (native || own) {
+    handleDockItem(native ?? own);
+    return;
+  }
   const entry = world?.byId.get(id);
   if (!entry) return;
   // 工位收起了？先把工位展开，再走过去
@@ -374,10 +589,21 @@ function statusChanged() {
 function setDockExpanded(expanded) {
   state.dockExpanded = !!expanded;
   dockEl.dataset.expanded = state.dockExpanded ? 'true' : 'false';
-  dockToggle.textContent = state.dockExpanded ? '收起 ▾' : '展开 ▴';
-  dockToggle.setAttribute('aria-expanded', String(state.dockExpanded));
-  dockToggle.title = state.dockExpanded ? '把菜单收起成一排' : '把菜单展开成多排';
+  const more = document.getElementById('dock-more');
+  if (more) {
+    more.setAttribute('aria-expanded', String(state.dockExpanded));
+    more.classList.toggle('active', state.dockExpanded);
+  }
+  if (dockToggle) {
+    dockToggle.textContent = state.dockExpanded ? '收起 ▾' : '展开 ▴';
+    dockToggle.setAttribute('aria-expanded', String(state.dockExpanded));
+  }
 }
+document.addEventListener('click', (e) => {
+  if (!state.dockExpanded) return;
+  if (e.target?.closest?.('.dock-more-wrap')) return;
+  setDockExpanded(false);
+});
 
 /* ---------- 沙滩工位：整体折叠 ---------- */
 
@@ -452,6 +678,8 @@ async function mountScene(id) {
 
   world = buildScene(def, { status: state.status });
   scene.add(world.group);
+  timeState.lastHourCheck = 0;
+  initTimeForScene();
 
   // 工位折叠：按当前设置初始化（切换场景后重建也保持一致）
   for (const entry of world.objects) {
@@ -571,7 +799,7 @@ function pickInteractable() {
   if (!world) return null;
   raycaster.setFromCamera(pointer, camera);
   const roots = world.objects
-    .filter((o) => o.group.visible !== false && (o.def.label || o.def.capability || o.def.action))
+    .filter((o) => o.group.visible !== false && (o.def.label || capOf(o.def) || o.def.action))
     .map((o) => o.group);
   const hits = raycaster.intersectObjects(roots, true);
   for (const hit of hits) {
@@ -1069,6 +1297,7 @@ window.addEventListener('keydown', (e) => {
   const typing = isTypingTarget(e.target);
   if (e.key === 'Escape') {
     if (state.panelOpen) closePanel();
+    else if (state.dockExpanded) setDockExpanded(false);
     else if (!typing) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
     return;
   }
@@ -1170,7 +1399,7 @@ const hud = createHud({ state, actions: panelActions });
  */
 function openPanel(def) {
   lastUserActionAt = clock.elapsedTime;
-  const capability = def.capability;
+  const capability = capOf(def);
 
   if (capability === 'chat') {
     const view = buildChatView({ state, messages: chatMessages, actions: panelActions });
@@ -1222,13 +1451,43 @@ const _delta = new THREE.Vector3();
 let nextLifeAt = 12;
 let lastUserActionAt = 0;
 
-// 空闲时随机挑一个生活点散步
+// 当前时段、当前场景可到达的活动锚点（工位/厨房/潮汐塔/篝火/吊床…，都在活动边界内）
+function eligibleActivities() {
+  if (!world) return [];
+  const b = world.def.bounds;
+  if (!b) return [];
+  const phase = timeSystemReady ? timeState.phase : null;
+  const list = [];
+  for (const entry of world.objects) {
+    const a = entry.def.activity;
+    if (!a || typeof a.x !== 'number' || typeof a.z !== 'number') continue;
+    if (a.x < b.minX || a.x > b.maxX || a.z < b.minZ || a.z > b.maxZ) continue;
+    if (phase && a.hours && !a.hours.includes(phase)) continue;
+    list.push({ objectId: entry.def.id, ...a });
+  }
+  return list;
+}
+
+function setActivity(a) {
+  state.activity = a ? { objectId: a.objectId, kind: a.kind } : null;
+  if (a) window.dispatchEvent(new CustomEvent('whale:activity', { detail: { ...state.activity } }));
+}
+
+// 空闲时像岛民一样自己找事做：一半去活动锚点（到达后记录当前活动），一半随机散步
 function tryIdleLife() {
   if (!world || state.panelOpen || state.switching || character.mode !== 'idle') return false;
   if (embed.active && clock.elapsedTime < embedRestUntil) return false;
+  const cur = character.root.position;
+  const activities = eligibleActivities().filter((a) => Math.hypot(a.x - cur.x, a.z - cur.z) > 1.2);
+  if (activities.length && Math.random() < 0.55) {
+    const a = activities[Math.floor(Math.random() * activities.length)];
+    character.walkTo({ x: a.x, z: a.z }, () => {
+      if (!state.panelOpen && !state.switching && character.mode === 'idle') setActivity(a);
+    });
+    return true;
+  }
   const spots = world.def.lifeSpots;
   if (!spots?.length) return false;
-  const cur = character.root.position;
   const options = spots.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
   if (!options.length) return false;
   character.walkTo(options[Math.floor(Math.random() * options.length)]);
@@ -1237,11 +1496,16 @@ function tryIdleLife() {
 
 function clampTarget() {
   if (!world) return;
+  // 固定机位：目标点由场景默认构图 / 自定义视角决定，不能被人物活动边界裁掉
+  if (embed.active && embedCameraMode === 'fixed') return;
   const b = world.def.bounds;
+  // 自由环绕时放宽目标范围（场景默认构图的目标点可在活动边界之外，如小岛构图中心在海面侧）
+  const padX = state.mode === 'follow' ? 0 : 6;
+  const padZ = state.mode === 'follow' ? 0 : 8;
   _prevTarget.copy(controls.target);
-  controls.target.x = clamp(controls.target.x, b.minX, b.maxX);
-  controls.target.y = clamp(controls.target.y, 0.3, 3.4);
-  controls.target.z = clamp(controls.target.z, b.minZ, b.maxZ);
+  controls.target.x = clamp(controls.target.x, b.minX - padX, b.maxX + padX);
+  controls.target.y = clamp(controls.target.y, 0.3, 4.6);
+  controls.target.z = clamp(controls.target.z, b.minZ - padZ, b.maxZ + padZ);
   _delta.copy(controls.target).sub(_prevTarget);
   camera.position.add(_delta);
 }
@@ -1267,6 +1531,7 @@ function animate() {
   if (activeAdapter()) return;
 
   if (world) {
+    updateTime(dt, time);
     updateFolds(dt);
     for (const fn of world.animatables) fn(time);
     updateKeyboardMove();
@@ -1325,6 +1590,11 @@ if (embed.active) {
 setupEmbedBridge();
 const initialSceneId = embed.active ? embed.initialScene : 'island';
 mountScene(initialSceneId).then(() => {
+  // 独立打开时支持 ?time=dawn|day|golden|night 预览不同时段
+  try {
+    const tp = new URLSearchParams(window.location.search).get('time');
+    if (tp && Object.prototype.hasOwnProperty.call(TIME_PRESETS, tp)) setTimeOfDay(tp);
+  } catch { /* ignore */ }
   document.body.dataset.ready = 'true';
   if (embed.active) {
     embed.send('scene', { scene: state.sceneId });
@@ -1348,6 +1618,11 @@ window.__whale = {
   setStatus,
   setOffice,
   setDockExpanded,
+  // 时间系统：本地时段 / DSH 深色主题 / 手动覆盖
+  setTimeOfDay,
+  getTimeState,
+  timePhases: TIME_PRESETS,
+  TIME_PHASE_LABELS,
   switchScene,
   tryIdleLife,
   SCENES,
