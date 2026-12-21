@@ -211,7 +211,7 @@ export function createOcean(kit) {
   const streakMat = new THREE.MeshBasicMaterial({
     map: streakTex,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.16,
     depthWrite: false,
     fog: true,
   });

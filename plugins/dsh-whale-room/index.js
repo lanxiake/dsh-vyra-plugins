@@ -55,6 +55,8 @@ const PREF_MODES = new Set(['immersive', 'skin'])
 const PREF_SCENES = new Set(['island', 'sky', 'glass-water'])
 const PREF_CAMERA_MODES = new Set(['fixed', 'follow'])
 const PREF_TODO_STATES = new Set(['doing', 'todo', 'done'])
+const PREF_HUD_POSITION_MAX = 10000
+const PREF_CAMERA_VIEW = { yaw: Math.PI, pitch: Math.PI / 2, zoomMin: 0.5, zoomMax: 1.7 }
 const PREFS_BODY_LIMIT = 64 * 1024
 const PREF_TODO_LIMIT = 20
 const PREF_TODO_TEXT_LIMIT = 80
@@ -227,6 +229,41 @@ export function sanitizePrefs(raw) {
   if (PREF_CAMERA_MODES.has(input.cameraMode)) out.cameraMode = input.cameraMode
   for (const key of ['paused', 'officeOpen', 'dockExpanded', 'hudVisible']) {
     if (typeof input[key] === 'boolean') out[key] = input[key]
+  }
+  if (Object.hasOwn(input, 'hudPosition')) {
+    const p = input.hudPosition
+    if (p === null) {
+      out.hudPosition = null
+    } else if (p && typeof p === 'object' && !Array.isArray(p)) {
+      const x = Number(p.x)
+      const y = Number(p.y)
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        out.hudPosition = {
+          x: Math.round(Math.min(PREF_HUD_POSITION_MAX, Math.max(0, x))),
+          y: Math.round(Math.min(PREF_HUD_POSITION_MAX, Math.max(0, y))),
+        }
+      }
+    }
+  }
+  if (Object.hasOwn(input, 'fixedCameraViews')) {
+    const views = input.fixedCameraViews
+    if (views && typeof views === 'object' && !Array.isArray(views)) {
+      const round4 = (n) => Math.round(n * 10000) / 10000
+      const outViews = {}
+      for (const [scene, view] of Object.entries(views)) {
+        if (!PREF_SCENES.has(scene) || !view || typeof view !== 'object' || Array.isArray(view)) continue
+        const yaw = Number(view.yaw)
+        const pitch = Number(view.pitch)
+        const zoom = Number(view.zoom)
+        if (!Number.isFinite(yaw) || !Number.isFinite(pitch) || !Number.isFinite(zoom)) continue
+        outViews[scene] = {
+          yaw: round4(Math.min(PREF_CAMERA_VIEW.yaw, Math.max(-PREF_CAMERA_VIEW.yaw, yaw))),
+          pitch: round4(Math.min(PREF_CAMERA_VIEW.pitch, Math.max(-PREF_CAMERA_VIEW.pitch, pitch))),
+          zoom: round4(Math.min(PREF_CAMERA_VIEW.zoomMax, Math.max(PREF_CAMERA_VIEW.zoomMin, zoom))),
+        }
+      }
+      out.fixedCameraViews = outViews
+    }
   }
   if (Array.isArray(input.todos)) {
     out.todos = input.todos.slice(0, PREF_TODO_LIMIT).flatMap((item) => {

@@ -4,11 +4,12 @@
  * 职责：把鲸屋 3D 原型作为 DSH 的固定背景（z-index:-1），并在其上叠加：
  *   · 背景模式（skin）：只做透明化 + 右下角小浮钮，DSH 原生界面完全保留；
  *   · 沉浸模式（immersive）：底部 Dock（原生菜单在前、自有场景在后，自动收起/展开多排）、
- *     右上角时钟 + 待办 HUD、右下角小浮钮（房间设置）、WASD / 点击场景转发；
+ *     右上角可拖动时钟 + 待办 HUD（位置持久化）、右下角小浮钮（房间设置）、顶部「隐去窗口」胶囊；
+ *     只有隐去工作界面后才转发 WASD / 点击场景 / 固定机位鼠标旋转缩放；
  *     DSH 原生侧栏默认收起，可通过 Dock「历史会话」或原生按钮再打开。
  */
 import { DEFAULT_PREFS, DOCK_ITEMS, SCENE_IDS, SCENE_OPTIONS } from '../constants.js'
-import { createStore, prefsToStatus } from '../state.js'
+import { createStore, effectiveCameraMode, prefsToStatus } from '../state.js'
 import { createBridge } from '../bridge.js'
 import { createBackdrop } from '../backdrop.js'
 import { createDock } from '../dock.js'
@@ -62,28 +63,49 @@ async function start() {
   const uiRoot = el('div', { id: 'whale-room-ui' })
   const toastNode = el('div', { id: 'whale-toast', role: 'status', 'aria-live': 'polite' })
   const toast = createToast(toastNode)
-  const sceneExitBtn = el(
-    'button',
-    {
-      type: 'button',
-      id: 'whale-scene-exit',
-      class: 'whale-glass',
-      title: '返回工作界面',
-      'aria-label': '返回工作界面',
-      onClick: () => setSceneOnly(false),
-    },
-    [
-      el('span', {
-        class: 'whale-scene-exit-ico',
-        'aria-hidden': 'true',
-        html:
-          '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
-          '<path d="M2.4 10c2.1-3.4 4.6-5 7.6-5s5.5 1.6 7.6 5c-2.1 3.4-4.6 5-7.6 5s-5.5-1.6-7.6-5z"/>' +
-          '<circle cx="10" cy="10" r="2.1"/></svg>',
-      }),
-      el('span', { text: '返回工作界面' }),
-    ],
-  )
+
+  const EYE_ICON =
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M2.4 10c2.1-3.4 4.6-5 7.6-5s5.5 1.6 7.6 5c-2.1 3.4-4.6 5-7.6 5s-5.5-1.6-7.6-5z"/>' +
+    '<circle cx="10" cy="10" r="2.1"/></svg>'
+  const EYE_OFF_ICON =
+    '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M2.4 10c2.1-3.4 4.6-5 7.6-5s5.5 1.6 7.6 5c-2.1 3.4-4.6 5-7.6 5s-5.5-1.6-7.6-5z"/>' +
+    '<circle cx="10" cy="10" r="2.1"/>' +
+    '<path d="M3.4 3.4l13.2 13.2"/></svg>'
+
+  const buildScenePill = ({ id, label, title, iconHtml, onClick }) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        id,
+        class: 'whale-glass whale-scene-pill',
+        title,
+        'aria-label': label,
+        onClick,
+      },
+      [
+        el('span', { class: 'whale-scene-pill-ico', 'aria-hidden': 'true', html: iconHtml }),
+        el('span', { text: label }),
+      ],
+    )
+
+  // 顶部居中双胶囊：界面可见时显示「隐去窗口」，隐去后换成「返回工作界面」
+  const sceneHideBtn = buildScenePill({
+    id: 'whale-scene-hide',
+    label: '隐去窗口',
+    title: '隐去工作窗口，只留下场景（可随时返回）',
+    iconHtml: EYE_OFF_ICON,
+    onClick: () => setSceneOnly(true),
+  })
+  const sceneExitBtn = buildScenePill({
+    id: 'whale-scene-exit',
+    label: '返回工作界面',
+    title: '返回工作界面',
+    iconHtml: EYE_ICON,
+    onClick: () => setSceneOnly(false),
+  })
 
   let hud = null
   let dock = null
@@ -104,14 +126,26 @@ async function start() {
     const run = async () => {
       const mode = store.get().mode
       if (mode === 'immersive') {
-        for (let attempt = 0; attempt < 60 && !destroyed; attempt++) {
+        // 首屏 React 布局可能晚于运行时挂载（插件多时可达十几秒）；最多等待约 60s 再放弃
+        for (let attempt = 0; attempt < 240 && !destroyed; attempt++) {
           if (epoch !== sidebarEpoch || store.get().mode !== 'immersive') return
           const res = await bridge.call('getSidebarCollapsed')
           if (epoch !== sidebarEpoch || store.get().mode !== 'immersive') return
           if (res?.ok && typeof res.collapsed === 'boolean') {
             if (!res.collapsed) {
               const toggled = await bridge.call('toggleSidebar')
-              if (epoch === sidebarEpoch && toggled?.ok) collapsedByUs = true
+              if (epoch === sidebarEpoch && toggled?.ok) {
+                collapsedByUs = true
+                // 真实 DSH 首屏布局偶发晚于服务就绪：toggle 返回成功但侧栏尚未收起时补一次
+                await wait(350)
+                if (epoch === sidebarEpoch && store.get().mode === 'immersive') {
+                  const verify = await bridge.call('getSidebarCollapsed')
+                  if (verify?.ok && verify.collapsed === false) {
+                    const retry = await bridge.call('toggleSidebar')
+                    if (epoch === sidebarEpoch && retry?.ok) collapsedByUs = true
+                  }
+                }
+              }
             }
             return
           }
@@ -138,6 +172,10 @@ async function start() {
       const next = store.patch({ todos })
       toast.show(`待办已更新：${next.todos[index]?.text ?? ''}`)
     },
+    onPositionChange: (hudPosition, opts = {}) => {
+      store.patch({ hudPosition })
+      if (opts.reset) toast.show('HUD 已复位到右上角', 1400)
+    },
   })
 
   /* ---------- 底部 Dock ---------- */
@@ -162,14 +200,37 @@ async function start() {
     }
     store.patch({ sceneOnly: next }, { persist: false })
     if (silent) return
-    if (next) toast.show('已隐去工作界面 · 点顶部胶囊或 Dock「返回界面」恢复', 2400)
+    if (next) toast.show('已隐去工作界面 · 现在可用 WASD / 点击场景 / 拖动调整固定视角', 2600)
     else toast.show('已返回工作界面', 1400)
   }
 
+  /** 固定机位：手动切到固定时恢复场景默认构图并清掉该场景的自定义视角；跟随不再调整固定视角。 */
   const setCameraMode = (mode) => {
     if (mode !== 'fixed' && mode !== 'follow') return
-    store.patch({ cameraMode: mode, cameraAutoFollow: false })
-    toast.show(mode === 'follow' ? '镜头：跟随人物' : '镜头：固定机位')
+    const scene = store.get().scene
+    const patch = { cameraMode: mode, cameraAutoFollow: false }
+    let resetView = false
+    if (mode === 'fixed') {
+      const views = { ...store.get().fixedCameraViews }
+      delete views[scene]
+      patch.fixedCameraViews = views
+      resetView = true
+    }
+    store.patch(patch)
+    if (resetView) backdrop?.setCameraView(scene, null, { animate: true })
+    toast.show(mode === 'follow' ? '镜头：跟随人物' : '镜头：固定机位 · 默认视角')
+  }
+
+  /** 固定机位双击场景：清除当前场景的自定义视角并平滑回到默认构图。 */
+  const resetCameraView = ({ silent = false } = {}) => {
+    const scene = store.get().scene
+    const views = { ...store.get().fixedCameraViews }
+    if (Object.hasOwn(views, scene)) {
+      delete views[scene]
+      store.patch({ fixedCameraViews: views })
+    }
+    backdrop?.setCameraView(scene, null, { animate: true })
+    if (!silent) toast.show('已恢复默认固定视角', 1400)
   }
 
   const closeNativeOverlay = async (item, state) => {
@@ -230,6 +291,7 @@ async function start() {
   const setMode = (mode) => {
     if (mode !== 'immersive' && mode !== 'skin') return
     if (store.get().mode === mode) return
+    if (mode === 'skin' && store.get().sceneOnly) setSceneOnly(false, { silent: true })
     store.patch({ mode })
   }
 
@@ -280,7 +342,7 @@ async function start() {
     },
   })
 
-  uiRoot.append(sceneExitBtn, hud.el, dock.el, knob.el, toastNode)
+  uiRoot.append(sceneHideBtn, sceneExitBtn, hud.el, dock.el, knob.el, toastNode)
   document.body.appendChild(uiRoot)
 
   /* ---------- 背景层 ---------- */
@@ -295,11 +357,12 @@ async function start() {
     boot,
     initialPrefs: store.get(),
     onFrameReady: () => {
+      // pushAll 会补发当前场景 + 固定机位自定义视角；不要再发 reset-camera，否则会覆盖已保存视角
       backdrop.pushAll(store.get())
-      backdrop.resetCamera()
     },
     onFrameScene: (scene) => {
       if (store.get().scene !== scene) store.patch({ scene })
+      backdrop.setCameraView(scene, store.get().fixedCameraViews?.[scene] ?? null, { animate: false })
     },
     onFrameCamera: (msg) => {
       // 原型里用户操作人物（WASD / 点场景 / 点角色）后自动进入跟随：记成瞬态，不覆盖手动偏好
@@ -308,13 +371,21 @@ async function start() {
         store.patch({ cameraAutoFollow: true }, { persist: false })
       }
     },
+    onFrameCameraView: (msg) => {
+      // 固定机位下用户拖动旋转 / 滚轮缩放：按场景持久化（相对默认构图的 yaw/pitch/zoom）
+      if (!msg?.view || !SCENE_IDS.has(msg.scene)) return
+      const views = { ...store.get().fixedCameraViews, [msg.scene]: msg.view }
+      store.patch({ fixedCameraViews: views })
+    },
   })
 
-  /* ---------- 交互转发 ---------- */
+  /* ---------- 交互转发（只有隐去工作界面后才操作游戏） ---------- */
 
   interactions = setupInteractions({
-    isActive: () => store.get().mode === 'immersive' || store.get().sceneOnly,
+    isActive: () => store.get().mode === 'immersive' && store.get().sceneOnly,
+    isFixedCamera: () => effectiveCameraMode(store.get()) === 'fixed',
     backdrop,
+    onResetCameraView: () => resetCameraView(),
   })
 
   const onVisibilityChange = () => backdrop.syncPause(store.get())
@@ -344,11 +415,15 @@ async function start() {
     if (next.mode !== prev.mode) {
       html.dataset.whaleRoomMode = next.mode
       if (next.mode !== 'immersive') {
-        interactions.releaseKeys()
+        interactions?.releaseKeys()
         backdrop.clearKeys()
       }
       backdrop.syncMode(next)
       scheduleSidebarSync()
+    }
+    if (next.sceneOnly !== prev.sceneOnly && !next.sceneOnly) {
+      interactions?.releaseKeys()
+      backdrop.clearKeys()
     }
     if (next.scene !== prev.scene) backdrop.syncScene(next.scene)
     if (next.cameraMode !== prev.cameraMode || next.cameraAutoFollow !== prev.cameraAutoFollow) {
@@ -360,6 +435,8 @@ async function start() {
       hud.refresh(next)
       pushBadges(next)
       backdrop.syncStatus(next)
+    } else if (JSON.stringify(next.hudPosition) !== JSON.stringify(prev.hudPosition)) {
+      hud.refresh(next)
     }
     dock.refresh(next)
     knob.refresh(next)
@@ -386,6 +463,7 @@ async function start() {
       backdrop.syncOffice(prefs)
       backdrop.syncPause(prefs)
       backdrop.syncCamera(prefs)
+      backdrop.setCameraView(prefs.scene, prefs.fixedCameraViews?.[prefs.scene] ?? null, { animate: false })
       backdrop.syncStatus(prefs)
       if (prefs.mode !== html.dataset.whaleRoomMode) scheduleSidebarSync()
     }
@@ -403,6 +481,7 @@ async function start() {
     setScene,
     setSceneOnly,
     setCameraMode,
+    resetCameraView,
     handleDockSelect,
     SCENE_OPTIONS,
     DOCK_ITEMS: DOCK_ITEMS.map((item) => item.id),
@@ -427,6 +506,8 @@ async function start() {
       delete html.dataset.whaleRoomMode
       delete html.dataset.whaleHud
       delete html.dataset.whaleSceneOnly
+      delete html.dataset.whaleHudDragging
+      delete html.dataset.whaleDragging
       delete globalThis.__WHALE_ROOM__
     },
   }

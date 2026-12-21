@@ -1,28 +1,25 @@
 /**
- * dsh-whale-room · 真实 DSH 桌面客户端 e2e（v0.4：顶层浮窗 / HUD 折叠胶囊 / 固定镜头 / 隐去界面）。
+ * dsh-whale-room · 真实 DSH 桌面客户端 e2e（v0.5：可拖动 HUD / 界面可见禁穿透 + 顶部隐去按钮 / 固定机位鼠标旋转缩放持久化）。
  *
  * 前置：DSH 客户端以 `--remote-debugging-port=9222` 启动，且已完全重启加载本插件新注入。
  * 用法：PLAYWRIGHT_CORE=<playwright-core/index.mjs 绝对路径> node test/dsh-desktop.e2e.mjs
- *
- * 说明：真实 DSH 的 DOM/版本会演进，本脚本尽量按「行为 + 多版本信号」断言：
- *   · 侧栏收起兼容 [data-sidebar-collapsed] / frame 的 --dsh-windows-sidebar-width: 0px / 按钮「打开侧边栏」；
- *   · #whale-backdrop 只要求位于 #root 之前（DSH 会在 body 首位放一个 svg icon sprite）；
- *   · Dock 呼出点使用输入框下方 / 两侧的底部边缘，不假设 composer 的固定几何。
  *
  * 验证点（真实 DSH 客户端）：
  *   1. 注入生效：html[data-whale-room="on"]、无旧满屏浮层；#whale-backdrop 在 #root 之前（fixed z-index:-1）
  *   1b. 背景 iframe 指向 Host 的 prototype?embed=1&mode=...&scene=...，原型就绪并加载真实 GLB 角色（11 段动画）
  *   1c. DSH 原生界面保留（composer / 侧栏 / 会话头）；画布 token 透明化（默认 0.15）；layer-1 等 Dialog token 未动
- *   1d. 宿主浮窗 #whale-room-ui 在最外层，HUD 胶囊 / 浮钮 / Dock 菜单不被原生界面遮挡
+ *   1d. 宿主浮窗 #whale-room-ui 在最外层，HUD 胶囊 / 浮钮 / Dock 菜单 / 顶部「隐去窗口」不被原生界面遮挡
  *   2. 沉浸模式：原生侧栏自动收起；Dock 默认隐藏；指针停在 composer 上不弹 Dock，移到屏幕底部边缘滑出；
  *      13 项菜单（原生 8 + 自有 5）；可展开多排；离开底部自动收起
- *   3. 右上角 HUD：默认折叠胶囊，悬停展开、移开收起、点击固定、再点收起
+ *   3. 右上角 HUD：默认折叠胶囊，悬停展开、移开收起、点击固定、再点收起；拖动到自定义位置并写入 Host /prefs；双击复位
  *   4. 右下角浮钮打开「房间设置」面板（含镜头 / HUD / 隐去界面），Esc 关闭
  *   5. Dock 原生功能真实生效：历史会话展开侧栏、任务便签再次点击关闭原生面板、设置弹原生对话框
- *   6. 隐去界面（Dock 第 13 项）隐藏原生 UI，顶部胶囊返回；背景模式开关与侧栏协同
- *   7. 镜头：默认固定机位；WASD 操作人物后自动跟随并持续；房间设置手动切回固定
- *   8. Host 路由边界：config / prefs / prototype / runtime / GLB / 目录穿越 / 白名单外扩展名
- *   9. 全程无 whale-room 相关控制台错误
+ *   6. 隐去界面（Dock 第 13 项）隐藏原生 UI，顶部胶囊返回；顶部「隐去窗口」快捷按钮同样生效
+ *   7. 背景模式（skin）隐藏 Dock / HUD / 顶部胶囊，切回沉浸恢复
+ *   8. 界面可见时 WASD 与点击不穿透；隐去后固定机位拖动旋转 / 滚轮缩放 / 双击重置，自定义视角写入 Host /prefs；
+ *      WASD 操作人物后自动跟随并持续；返回界面后手动切回固定
+ *   9. Host 路由边界：config / prefs / prototype / runtime / GLB / 目录穿越 / 白名单外扩展名
+ *  10. 全程无 whale-room 相关控制台错误
  */
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -104,6 +101,10 @@ const state = () =>
     const knob = q('#whale-knob')
     const panel = q('#whale-panel')
     const capsule = hud?.querySelector('.whale-hud-capsule')
+    const hideBtn = q('#whale-scene-hide')
+    const exitBtn = q('#whale-scene-exit')
+    const char = win?.__whale?.character
+    const embedState = win?.__whale?.embedState ? win.__whale.embedState() : null
     const rectCenter = (el) => {
       if (!el) return null
       const r = el.getBoundingClientRect()
@@ -152,14 +153,23 @@ const state = () =>
       hudCapsuleDisplay: capsule ? getComputedStyle(capsule).display : null,
       hudTime: hud?.querySelector('.whale-hud-time')?.textContent ?? null,
       hudCapsuleCenter: rectCenter(capsule),
+      hudCapsuleRect: capsule ? (() => { const r = capsule.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } })() : null,
       hudHit: hitIn(capsule, '#whale-hud'),
+      hudPositioned: hud?.dataset.positioned ?? null,
+      hudPlacementX: hud?.dataset.placementX ?? null,
+      hudPlacementY: hud?.dataset.placementY ?? null,
       uiRootZ: q('#whale-room-ui') ? getComputedStyle(q('#whale-room-ui')).zIndex : null,
       uiRootBody: q('#whale-room-ui')?.parentElement === document.body,
-      camera: win?.__whale?.embedState ? win.__whale.embedState().camera : null,
+      camera: embedState ? embedState.camera : null,
+      embedView: embedState?.view ?? null,
+      charPos: char ? { x: +char.root.position.x.toFixed(3), z: +char.root.position.z.toFixed(3), mode: char.mode } : null,
       cameraDataset: doc?.body?.dataset?.camera ?? null,
       sceneOnlyAttr: document.documentElement.dataset.whaleSceneOnly ?? null,
       frameOpacity: mainFrame ? getComputedStyle(mainFrame).opacity : null,
-      exitDisplay: q('#whale-scene-exit') ? getComputedStyle(q('#whale-scene-exit')).display : null,
+      sceneHideDisplay: hideBtn ? getComputedStyle(hideBtn).display : null,
+      sceneHideCenter: rectCenter(hideBtn),
+      hideHit: hitIn(hideBtn, '#whale-scene-hide'),
+      exitDisplay: exitBtn ? getComputedStyle(exitBtn).display : null,
       knobDisplay: knob ? getComputedStyle(knob).display : null,
       knobHit: hitIn(knob, '#whale-knob-root'),
       bridge: globalThis.__DSH_WHALE_ROOM_BRIDGE__?.version ?? null,
@@ -296,6 +306,7 @@ try {
   check('layer-1 token 未改动（对话框保持原生不透明）', !/0\.15\s*\)/.test(first.layer1Token || ''), first.layer1Token)
   check('宿主浮窗容器在最外层（z-index 2147483000，挂在 body）', first.uiRootZ === '2147483000' && first.uiRootBody === true, JSON.stringify({ z: first.uiRootZ, body: first.uiRootBody }))
   check('HUD 胶囊与右下角浮钮未被原生界面遮挡（可命中）', first.hudHit === true && first.knobHit === true, JSON.stringify({ hudHit: first.hudHit, knobHit: first.knobHit }))
+  check('顶部居中「隐去窗口」快捷按钮显示、可命中（沉浸模式界面可见时）', first.sceneHideDisplay !== 'none' && first.hideHit === true && !!first.sceneHideCenter && Math.abs(first.sceneHideCenter.x - first.vw / 2) <= 2 && first.exitDisplay === 'none', JSON.stringify({ display: first.sceneHideDisplay, hit: first.hideHit, centerX: first.sceneHideCenter?.x, vw: first.vw, exit: first.exitDisplay }))
   check('嵌入模式默认固定机位', first.camera === 'fixed' && first.cameraDataset === 'fixed', JSON.stringify({ camera: first.camera, dataset: first.cameraDataset }))
 
   // 真实 GLB 角色（10.8MB）经 DSH Host 下发
@@ -388,6 +399,41 @@ try {
   const hudCollapsed = await state()
   check('固定态再次点击胶囊 → 收起', hudCollapsed.hudExpanded === 'false' && hudCollapsed.hudPanelHidden === true, JSON.stringify({ expanded: hudCollapsed.hudExpanded }))
 
+  // v0.5：拖动 HUD 胶囊到自定义位置 → 写入偏好与 Host /prefs → 双击复位
+  const hudStart = hudCollapsed.hudCapsuleCenter
+  const dragTarget = { x: 160, y: 200 }
+  await page.mouse.move(hudStart.x, hudStart.y)
+  await page.mouse.down()
+  await page.mouse.move(dragTarget.x, dragTarget.y, { steps: 12 })
+  await page.mouse.up()
+  await sleep(750)
+  const hudDragged = await state()
+  check(
+    '拖动 HUD 胶囊 → 移动到自定义位置（custom / 面板按左缘翻转）',
+    hudDragged.hudPositioned === 'custom' && !!hudDragged.store?.hudPosition && Math.abs(hudDragged.hudCapsuleCenter.x - dragTarget.x) <= 28 && Math.abs(hudDragged.hudCapsuleCenter.y - dragTarget.y) <= 28 && hudDragged.hudPlacementX === 'start',
+    JSON.stringify({ positioned: hudDragged.hudPositioned, store: hudDragged.store?.hudPosition, center: hudDragged.hudCapsuleCenter, placementX: hudDragged.hudPlacementX }),
+  )
+  const prefsAfterHud = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  check(
+    'HUD 自定义位置写入 Host /prefs（跨重启持久化）',
+    !!prefsAfterHud?.hudPosition && Math.abs(prefsAfterHud.hudPosition.x - hudDragged.store.hudPosition.x) <= 1 && Math.abs(prefsAfterHud.hudPosition.y - hudDragged.store.hudPosition.y) <= 1,
+    JSON.stringify(prefsAfterHud?.hudPosition),
+  )
+  await page.mouse.dblclick(hudDragged.hudCapsuleCenter.x, hudDragged.hudCapsuleCenter.y, { delay: 60 })
+  const hudResetOk = await waitEval(() => {
+    const st = window.__WHALE_ROOM__?.store.get()
+    const hud = document.querySelector('#whale-hud')
+    return st && st.hudPosition === null && hud?.dataset.positioned === 'default' ? { positioned: hud.dataset.positioned, expanded: hud.dataset.expanded } : null
+  }, null, 5000)
+  await sleep(750)
+  const hudResetState = await state()
+  const prefsAfterHudReset = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  check(
+    '双击 HUD 胶囊 → 复位到默认右上角并持久化',
+    !!hudResetOk && hudResetState.hudCapsuleRect.right <= hudResetState.vw - 6 && hudResetState.hudCapsuleRect.right >= hudResetState.vw - 40 && prefsAfterHudReset?.hudPosition === null,
+    JSON.stringify({ resetOk: hudResetOk, right: hudResetState.hudCapsuleRect.right, vw: hudResetState.vw, saved: prefsAfterHudReset?.hudPosition }),
+  )
+
   /* ---------- 4. 房间设置面板（浮钮） ---------- */
   await page.mouse.move(Math.round(first.vw * 0.45), Math.round(first.vh * 0.35))
   await sleep(250)
@@ -462,11 +508,11 @@ try {
   await page.click('#whale-dock .whale-dock-item[data-id="focus"]')
   await sleep(400)
   const sceneOnly = await state()
-  check('「隐去界面」→ 原生界面隐藏、顶部返回胶囊出现', sceneOnly.sceneOnlyAttr === 'on' && sceneOnly.frameOpacity === '0' && sceneOnly.exitDisplay !== 'none', JSON.stringify({ attr: sceneOnly.sceneOnlyAttr, opacity: sceneOnly.frameOpacity, exit: sceneOnly.exitDisplay }))
+  check('「隐去界面」→ 原生界面隐藏、顶部返回胶囊出现（隐去按钮隐藏）', sceneOnly.sceneOnlyAttr === 'on' && sceneOnly.frameOpacity === '0' && sceneOnly.exitDisplay !== 'none' && sceneOnly.sceneHideDisplay === 'none', JSON.stringify({ attr: sceneOnly.sceneOnlyAttr, opacity: sceneOnly.frameOpacity, exit: sceneOnly.exitDisplay, hide: sceneOnly.sceneHideDisplay }))
   await page.click('#whale-scene-exit')
   await sleep(300)
   const sceneOnlyBack = await state()
-  check('点「返回工作界面」胶囊 → 原生界面恢复', sceneOnlyBack.sceneOnlyAttr === 'off' && sceneOnlyBack.frameOpacity === '1' && sceneOnlyBack.exitDisplay === 'none', JSON.stringify({ attr: sceneOnlyBack.sceneOnlyAttr, opacity: sceneOnlyBack.frameOpacity, exit: sceneOnlyBack.exitDisplay }))
+  check('点「返回工作界面」胶囊 → 原生界面恢复（隐去按钮重新出现）', sceneOnlyBack.sceneOnlyAttr === 'off' && sceneOnlyBack.frameOpacity === '1' && sceneOnlyBack.exitDisplay === 'none' && sceneOnlyBack.sceneHideDisplay !== 'none', JSON.stringify({ attr: sceneOnlyBack.sceneOnlyAttr, opacity: sceneOnlyBack.frameOpacity, exit: sceneOnlyBack.exitDisplay, hide: sceneOnlyBack.sceneHideDisplay }))
 
   /* ---------- 7. 背景模式（skin）↔ 沉浸模式（immersive） ---------- */
   await page.mouse.move(Math.round(first.vw * 0.45), Math.round(first.vh * 0.35))
@@ -476,7 +522,7 @@ try {
   const skinMode = await waitEval(() => document.documentElement.dataset.whaleRoomMode === 'skin', null, 6000)
   await sleep(500)
   const skin = await state()
-  check('背景模式：Dock / HUD 隐藏，只留右下角浮钮', skinMode === true && skin.mode === 'skin' && skin.dockDisplay === 'none' && skin.hudDisplay === 'none' && skin.knobDisplay !== 'none', JSON.stringify({ mode: skin.mode, dock: skin.dockDisplay, hud: skin.hudDisplay, knob: skin.knobDisplay }))
+  check('背景模式：Dock / HUD / 顶部胶囊隐藏，只留右下角浮钮', skinMode === true && skin.mode === 'skin' && skin.dockDisplay === 'none' && skin.hudDisplay === 'none' && skin.sceneHideDisplay === 'none' && skin.exitDisplay === 'none' && skin.knobDisplay !== 'none', JSON.stringify({ mode: skin.mode, dock: skin.dockDisplay, hud: skin.hudDisplay, hide: skin.sceneHideDisplay, exit: skin.exitDisplay, knob: skin.knobDisplay }))
   const skinSidebar = await waitEval(SIDEBAR_EXPANDED_JS, null, 10000)
   check('背景模式：原生侧栏恢复展开（未动用户布局）', skinSidebar === true, JSON.stringify({ toggle: skin.toggleLabel }))
   await sleep(300)
@@ -490,35 +536,176 @@ try {
     const hud = document.querySelector('#whale-hud')
     return ds.whaleRoomMode === 'immersive' && dock && hud && getComputedStyle(dock).display !== 'none' && getComputedStyle(hud).display !== 'none'
   }, null, 8000)
-  check('切回沉浸模式：Dock / HUD 恢复', backImmersive === true)
+  check('切回沉浸模式：Dock / HUD / 顶部隐去按钮恢复', backImmersive === true && (await state()).sceneHideDisplay !== 'none')
   const recollapsed = await waitEval(SIDEBAR_COLLAPSED_JS, null, 12000)
   check('切回沉浸模式后原生侧栏重新自动收起', recollapsed === true)
   await page.keyboard.press('Escape')
   await sleep(300)
 
-  /* ---------- 8. 镜头：WASD 自动跟随并持续 → 手动切回固定 ---------- */
+  /* ---------- 8. 界面可见禁穿透 → 顶部「隐去窗口」→ 固定机位旋转/缩放/重置 → WASD 自动跟随 → 返回并手动固定 ---------- */
   await page.mouse.move(Math.round(first.vw * 0.45), Math.round(first.vh * 0.35))
   await sleep(300)
   await page.evaluate(() => {
     try { document.activeElement?.blur?.() } catch { /* ignore */ }
     try { window.getSelection?.()?.removeAllRanges?.() } catch { /* ignore */ }
   })
-  await page.keyboard.down('w')
-  await sleep(900)
-  await page.keyboard.up('w')
-  const follow = await waitEval(() => {
-    const st = window.__WHALE_ROOM__?.store.get()
+  const beforeBlocked = await state()
+  check('开始交互测试前：镜头固定且角色位置可读', beforeBlocked.camera === 'fixed' && beforeBlocked.cameraDataset === 'fixed' && !!beforeBlocked.charPos, JSON.stringify({ camera: beforeBlocked.camera, char: beforeBlocked.charPos }))
+
+  // 在 iframe 的 postMessage 上装探针：真实校验宿主是否向背景转发了 key / click / camera 消息（避免角色空闲散步干扰位移断言）
+  const spyInstalled = await page.evaluate(() => {
     const frame = document.querySelector('#whale-backdrop-frame')
-    const doc = frame?.contentDocument
-    if (st?.cameraAutoFollow === true && st?.cameraMode === 'fixed' && doc?.body?.dataset.camera === 'follow') {
-      return { cameraMode: st.cameraMode, cameraAutoFollow: st.cameraAutoFollow, frame: doc.body.dataset.camera }
+    const win = frame?.contentWindow
+    if (!win || typeof win.postMessage !== 'function') return false
+    try {
+      if (!win.__whaleOrigPostMessage) win.__whaleOrigPostMessage = win.postMessage.bind(win)
+      window.__whaleSentSpy = []
+      win.postMessage = (...args) => {
+        try { window.__whaleSentSpy.push(args[0]) } catch { /* ignore */ }
+        return win.__whaleOrigPostMessage(...args)
+      }
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  // 8.1 界面可见时 WASD 不穿透
+  await page.keyboard.down('w')
+  await sleep(650)
+  await page.keyboard.up('w')
+  await sleep(300)
+  const blockedSpyKey = await page.evaluate(() => ({
+    spy: window.__whaleSentSpy || [],
+    charMode: document.querySelector('#whale-backdrop-frame')?.contentWindow?.__whale?.character?.mode || null,
+  }))
+  const blockedKeyForwarded = blockedSpyKey.spy.filter((m) => m && ['key', 'keys-clear', 'click', 'camera-orbit', 'camera-zoom'].includes(m.type)).length
+  const afterBlockedKey = await state()
+  check(
+    '界面可见时 WASD 不穿透（不向背景转发任何按键，镜头保持固定）',
+    spyInstalled && blockedKeyForwarded === 0 && afterBlockedKey.camera === 'fixed' && afterBlockedKey.cameraDataset === 'fixed' && afterBlockedKey.store?.cameraAutoFollow === false,
+    JSON.stringify({ spy: spyInstalled, forwarded: blockedKeyForwarded, kinds: blockedSpyKey.spy.map((m) => m?.type), camera: afterBlockedKey.cameraDataset, auto: afterBlockedKey.store?.cameraAutoFollow }),
+  )
+
+  // 8.2 界面可见时点击不穿透（点原生中列空白边缘）
+  await page.evaluate(() => { window.__whaleSentSpy = [] })
+  const clickSpot = await page.evaluate(() => {
+    const el = document.querySelector('[class*="_centerCol"]')
+    if (!el) return null
+    const r = el.getBoundingClientRect()
+    return { x: Math.round(r.left + 18), y: Math.round(r.top + 120) }
+  })
+  if (clickSpot) await page.mouse.click(clickSpot.x, clickSpot.y)
+  await sleep(500)
+  const blockedSpyClick = await page.evaluate(() => window.__whaleSentSpy || [])
+  const blockedClickForwarded = blockedSpyClick.filter((m) => m && ['click', 'camera-orbit', 'camera-zoom', 'key'].includes(m.type)).length
+  const afterBlockedClick = await state()
+  check(
+    '界面可见时点击不穿透（不向背景转发点击，镜头保持固定）',
+    spyInstalled && !!clickSpot && blockedClickForwarded === 0 && afterBlockedClick.camera === 'fixed' && afterBlockedClick.cameraDataset === 'fixed' && afterBlockedClick.store?.cameraAutoFollow === false,
+    JSON.stringify({ spy: spyInstalled, spot: clickSpot, forwarded: blockedClickForwarded, kinds: blockedSpyClick.map((m) => m?.type), camera: afterBlockedClick.cameraDataset, auto: afterBlockedClick.store?.cameraAutoFollow }),
+  )
+  await page.evaluate(() => { window.__whaleSentSpy = [] })
+
+  // 8.3 顶部「隐去窗口」快捷按钮
+  await page.click('#whale-scene-hide')
+  const hiddenByTop = await waitEval(() => {
+    const frame = document.querySelector('[class*="_frame"]')
+    const exit = document.querySelector('#whale-scene-exit')
+    const st = globalThis.__WHALE_ROOM__?.store?.get?.()
+    if (document.documentElement.dataset.whaleSceneOnly === 'on' && st?.sceneOnly === true && frame && getComputedStyle(frame).opacity === '0' && exit && getComputedStyle(exit).display !== 'none') {
+      return { attr: document.documentElement.dataset.whaleSceneOnly, opacity: getComputedStyle(frame).opacity, exit: getComputedStyle(exit).display }
     }
     return null
   }, null, 5000)
-  check('WASD 操作人物 → 镜头自动切为跟随（手动偏好仍是 fixed，自动跟随为瞬态）', !!follow, JSON.stringify(follow))
+  check('顶部「隐去窗口」→ 原生界面隐藏、出现「返回工作界面」胶囊', !!hiddenByTop, JSON.stringify(hiddenByTop))
+  await sleep(400)
+
+  // 8.4 隐去界面 + 固定机位：拖动旋转 / 滚轮缩放 / 双击重置
+  const camDragPoint = { x: Math.round(first.vw * 0.55), y: Math.round(first.vh * 0.46) }
+  const viewStart = (await state()).embedView
+  await page.mouse.move(camDragPoint.x, camDragPoint.y)
+  await page.mouse.down()
+  await page.mouse.move(camDragPoint.x + 110, camDragPoint.y + 55, { steps: 10 })
+  await page.mouse.up()
+  await sleep(650)
+  const afterOrbit = await state()
+  const orbitOk = !!afterOrbit.embedView && Math.abs(afterOrbit.embedView.yaw - (viewStart?.yaw ?? 0)) > 0.08 && Math.abs(afterOrbit.embedView.pitch - (viewStart?.pitch ?? 0)) > 0.02
+  check(
+    '隐去界面 + 固定机位：按住拖动 → 旋转视角（yaw / pitch 变化）并写入偏好',
+    orbitOk && !!afterOrbit.store?.fixedCameraViews?.island,
+    JSON.stringify({ before: viewStart, after: afterOrbit.embedView, saved: afterOrbit.store?.fixedCameraViews?.island }),
+  )
+  await page.mouse.wheel(0, -300)
+  await sleep(600)
+  const afterZoom = await state()
+  const zoomOk = !!afterZoom.embedView && afterZoom.embedView.zoom < afterOrbit.embedView.zoom - 0.05
+  check(
+    '隐去界面 + 固定机位：滚轮向上 → 拉近视角（距离倍率变小）并写入偏好',
+    zoomOk && Math.abs((afterZoom.store?.fixedCameraViews?.island?.zoom ?? 0) - afterZoom.embedView.zoom) < 0.01,
+    JSON.stringify({ before: afterOrbit.embedView, after: afterZoom.embedView, saved: afterZoom.store?.fixedCameraViews?.island }),
+  )
+  await sleep(800)
+  const prefsAfterView = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  const savedIslandView = prefsAfterView?.fixedCameraViews?.island
+  check(
+    '固定机位自定义视角（yaw / pitch / zoom）写入 Host /prefs（跨重启持久化）',
+    !!savedIslandView && Math.abs(savedIslandView.yaw - afterZoom.embedView.yaw) < 0.02 && Math.abs(savedIslandView.pitch - afterZoom.embedView.pitch) < 0.02 && Math.abs(savedIslandView.zoom - afterZoom.embedView.zoom) < 0.02,
+    JSON.stringify({ saved: savedIslandView, live: afterZoom.embedView }),
+  )
+  await page.mouse.dblclick(camDragPoint.x + 30, camDragPoint.y + 10, { delay: 55 })
+  const viewReset = await waitEval(() => {
+    const st = globalThis.__WHALE_ROOM__?.store?.get?.()
+    const frame = document.querySelector('#whale-backdrop-frame')
+    const w = frame?.contentWindow?.__whale
+    if (!st || !w?.embedState) return null
+    if (st.fixedCameraViews?.island) return null
+    const v = w.embedState().view
+    if (Math.abs(v.yaw) < 0.03 && Math.abs(v.pitch) < 0.03 && Math.abs(v.zoom - 1) < 0.04) {
+      return { view: v, toast: document.querySelector('#whale-toast')?.textContent || '' }
+    }
+    return null
+  }, null, 6000)
+  check(
+    '固定机位双击场景 → 平滑恢复默认构图并清除自定义视角',
+    !!viewReset && /已恢复默认固定视角/.test(viewReset.toast || ''),
+    JSON.stringify(viewReset),
+  )
+  await sleep(800)
+  const prefsAfterViewReset = await page.evaluate(async () => (await (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json()).prefs)
+  check('固定机位重置同步写入 Host /prefs（清除 island 视角）', prefsAfterViewReset?.fixedCameraViews?.island === undefined, JSON.stringify(prefsAfterViewReset?.fixedCameraViews))
+
+  // 8.5 隐去界面后 WASD 操作人物 → 自动跟随并持续
+  const beforeWalk = await state()
+  await page.keyboard.down('w')
+  await sleep(900)
+  await page.keyboard.up('w')
+  const walkFollow = await waitEval((start) => {
+    const st = globalThis.__WHALE_ROOM__?.store?.get?.()
+    const frame = document.querySelector('#whale-backdrop-frame')
+    const win = frame?.contentWindow?.__whale
+    if (!st || !win?.character) return null
+    const p = win.character.root.position
+    const moved = Math.hypot(p.x - start.x, p.z - start.z)
+    if (st.cameraAutoFollow === true && st.cameraMode === 'fixed' && win.embedState().camera === 'follow' && moved > 0.2) {
+      return { cameraMode: st.cameraMode, cameraAutoFollow: st.cameraAutoFollow, frame: win.embedState().camera, moved: +moved.toFixed(2), mode: win.character.mode }
+    }
+    return null
+  }, beforeWalk.charPos, 5000)
+  check(
+    '隐去界面后 WASD 操作人物 → 人物移动并自动切为跟随（手动偏好仍是 fixed，自动跟随为瞬态）',
+    !!walkFollow,
+    JSON.stringify(walkFollow),
+  )
   await sleep(1200)
   const stillFollow = await state()
   check('自动跟随后持续保持，不自动回位（直到手动切回）', stillFollow.cameraDataset === 'follow' && stillFollow.store?.cameraAutoFollow === true, JSON.stringify({ frame: stillFollow.cameraDataset, auto: stillFollow.store?.cameraAutoFollow }))
+
+  // 8.6 点顶部胶囊返回界面 → 房间设置手动切回固定机位
+  await page.click('#whale-scene-exit')
+  await sleep(400)
+  const returned = await state()
+  check('点「返回工作界面」恢复原生界面（顶部隐去按钮重新出现）', returned.sceneOnlyAttr === 'off' && returned.frameOpacity === '1' && returned.exitDisplay === 'none' && returned.sceneHideDisplay !== 'none', JSON.stringify({ attr: returned.sceneOnlyAttr, opacity: returned.frameOpacity, exit: returned.exitDisplay, hide: returned.sceneHideDisplay }))
   await ensureKnobPanel()
   await page.click('#whale-panel [data-camera="fixed"]')
   const fixedBack = await waitEval(() => {
@@ -531,6 +718,14 @@ try {
     return null
   }, null, 6000)
   check('房间设置手动切回「固定机位」→ 关闭自动跟随并回位', !!fixedBack, JSON.stringify(fixedBack))
+  const fixedViewBack = await waitEval(() => {
+    const frame = document.querySelector('#whale-backdrop-frame')
+    const w = frame?.contentWindow?.__whale
+    if (!w?.embedState) return null
+    const v = w.embedState().view
+    return w.embedState().camera === 'fixed' && Math.abs(v.yaw) < 0.03 && Math.abs(v.pitch) < 0.03 && Math.abs(v.zoom - 1) < 0.04 ? v : null
+  }, null, 5000)
+  check('手动切回固定机位 → 用平滑过渡回到场景默认构图', !!fixedViewBack, JSON.stringify(fixedViewBack))
   await page.keyboard.press('Escape')
   await sleep(250)
 

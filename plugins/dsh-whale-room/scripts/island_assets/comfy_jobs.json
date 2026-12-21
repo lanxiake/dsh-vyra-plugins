@@ -1,0 +1,40 @@
+{
+  "jobs": [
+    {
+      "id": "sand_albedo_raw",
+      "prompt": "seamless tileable stylized low-poly beach sand texture, soft warm cream ivory fine sand, gentle subtle wavy ripples, very fine grain, soft pastel flat lighting, evenly lit, no shadows, no footprints, no objects, no text, top-down orthographic view, clean minimalist game texture, high resolution",
+      "negative": "text, watermark, logo, seams, border, objects, shells, footprints, people, dark shadows, harsh contrast, saturated colors",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122101,
+      "filenamePrefix": "whale_room/island_raw/sand_albedo_raw"
+    },
+    {
+      "id": "wood_light_raw",
+      "prompt": "seamless tileable pale birch wood texture, soft warm cream beige wood planks, delicate fine wood grain, flat evenly lit, pastel low-poly game material, no shadows, no nails, no objects, no text, top-down flat view, high resolution",
+      "negative": "text, watermark, logo, seams, border, knots, dark brown, shadows, furniture, harsh contrast, high saturation",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122102,
+      "filenamePrefix": "whale_room/island_raw/wood_light_raw"
+    },
+    {
+      "id": "fabric_cream_raw",
+      "prompt": "seamless tileable cream canvas fabric weave texture, soft warm ivory cloth, fine visible woven threads, gentle natural folds, flat evenly lit, pastel low-poly game material, no shadows, no objects, no text, top-down flat view, high resolution",
+      "negative": "text, watermark, logo, seams, border, buttons, zipper, dark colors, shadows, harsh contrast, stripes",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122103,
+      "filenamePrefix": "whale_room/island_raw/fabric_cream_raw"
+    },
+    {
+      "id": "sky_panorama_raw",
+      "prompt": "wide equirectangular panoramic sky backdrop, clear airy pale cyan blue sky fading into warm cream near the horizon, scattered soft fluffy white low-poly clouds of varied sizes, gentle morning sunlight glow from the upper left, no sun disc, no land, no ocean, no horizon line, no buildings, no birds, clean simple stylized anime background, pastel colors, high resolution",
+      "negative": "text, watermark, logo, land, island, mountains, ocean, sea, buildings, birds, airplane, sun disc, dark blue, storm clouds, night, vignette, frame, border",
+      "width": 1536,
+      "height": 768,
+      "seed": 2026122104,
+      "filenamePrefix": "whale_room/island_raw/sky_panorama_raw"
+    }
+  ]
+}

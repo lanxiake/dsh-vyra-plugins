@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { part, rnd } from './kit.js';
+import { instantiateIslandModel } from './island/assets.js';
 
 /* ------------------------------------------------------------ 书架 */
 
@@ -117,6 +118,13 @@ export function pegboard(def, kit) {
 /* ------------------------------------------------------------ 小推车 */
 
 export function snackCart(_def, kit) {
+  // 优先使用 Blender 制作的沙滩小推车 GLB（木板车斗 + 储物罐/毛巾/点心盒/盆栽）；失败回退旧版
+  const glb = instantiateIslandModel('cart');
+  if (glb) {
+    const g = new THREE.Group();
+    g.add(glb);
+    return g;
+  }
   const g = new THREE.Group();
   const beach = _def?.palette === 'beach';
   const wood = kit.mat(beach ? 0xe6cda6 : 0xc68d5c);
@@ -367,6 +375,13 @@ export function archway(def, kit) {
 /* ------------------------------------------------------------ 海滩物件 */
 
 export function palm(_def, kit) {
+  // 优先使用 Blender 制作的真实 GLB 棕榈树；未加载时回退到旧程序化版本
+  const glb = instantiateIslandModel('palm');
+  if (glb) {
+    const g = new THREE.Group();
+    g.add(glb);
+    return g;
+  }
   const g = new THREE.Group();
   const trunk = kit.mat(0x9a7248);
   const trunkLight = kit.mat(0xb68c5c);
@@ -430,6 +445,13 @@ export function palm(_def, kit) {
 }
 
 export function umbrella(_def, kit) {
+  // 优先使用 Blender 制作的扇贝边遮阳伞 GLB（带 ComfyUI 帆布贴图）；未加载时回退旧版
+  const glb = instantiateIslandModel('umbrella');
+  if (glb) {
+    const g = new THREE.Group();
+    g.add(glb);
+    return g;
+  }
   const g = new THREE.Group();
   // 沙滩遮阳伞：奶油色伞面 + 珊瑚橙边，底座压在沙里
   part(g, new THREE.CylinderGeometry(0.3, 0.36, 0.1, 8), kit.mat(0xe9e2d2), [0, 0.05, 0]);

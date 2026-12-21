@@ -1,12 +1,14 @@
 /**
  * 沉浸模式交互转发：父页面（DSH）→ 背景 iframe（鲸屋原型）。
  *
- * 为什么需要转发：背景 iframe 位于 `z-index:-1` 且 `pointer-events:none`，
- * 真正接收键鼠的是 DSH 原生界面层。因此：
- *   · WASD：在父页面监听（焦点在输入框时不触发），按键按下/抬起转发给原型；
- *   · 点击场景：只对「非交互目标」生效——按钮 / 链接 / 输入框 / 文本域 / 侧栏 / 右栏 /
- *     底栏 / 对话框 / 我们自己的浮窗（Dock、HUD、小浮钮）上的点击一律不抢，
- *     其余位置（如透明会话区空白处）换算成视口坐标转发给原型，让大肥鱼走过去。
+ * 边界（v0.5）：
+ *   · 只有「隐去工作界面」时（sceneOnly）才允许操作游戏：WASD / 点击场景 / 调整镜头；
+ *     原生对话面板与其他工作界面可见时一律不转发，避免误触点到背后的 3D 画面；
+ *   · WASD：仅 sceneOnly 生效，焦点在输入框 / 原生模态打开时不触发；
+ *   · 点击场景：只对非交互目标生效（宿主浮窗 Dock / HUD / 小浮钮 / 返回胶囊等不抢）；
+ *   · 固定机位（fixed）：隐去界面时左键拖动旋转视角、滚轮拉近/拉远、双击重置默认视角；
+ *     拖动超过阈值不触发角色走动；单击会等一个短窗口用于区分双击；
+ *   · 跟随机位（follow）：点击立即转发（让角色走过去 / 点角色）；不接管拖动与滚轮。
  */
 
 const MOVE_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD'])
@@ -40,6 +42,11 @@ const INTERACTIVE_SELECTOR = [
   '#whale-room-ui',
 ].join(', ')
 
+const DRAG_THRESHOLD_PX = 5
+const CLICK_SETTLE_MS = 240
+const DOUBLE_CLICK_DISTANCE_PX = 6
+const DRAGGING_ATTR = 'whaleDragging'
+
 export function isTypingTarget(target) {
   if (!(target instanceof Element)) return false
   const tag = target.tagName
@@ -67,16 +74,62 @@ export function isInteractiveTarget(target) {
 }
 
 /**
- * @param {{ isActive: () => boolean, backdrop: object }} options
+ * @param {{
+ *   isActive: () => boolean,
+ *   isFixedCamera?: () => boolean,
+ *   backdrop: object,
+ *   onResetCameraView?: () => void,
+ * }} options
  */
-export function setupInteractions({ isActive, backdrop }) {
+export function setupInteractions({ isActive, isFixedCamera = () => true, backdrop, onResetCameraView }) {
   const pressed = new Set()
+  let gesture = null
+  let suppressClick = false
+  let suppressTimer = 0
+  let pendingClick = null // { timer, x, y }
+
+  const clearSuppressTimer = () => {
+    if (suppressTimer) {
+      clearTimeout(suppressTimer)
+      suppressTimer = 0
+    }
+  }
+
+  const clearDraggingVisual = () => {
+    if (gesture?.moved) delete document.documentElement.dataset[DRAGGING_ATTR]
+  }
+
+  const cancelPendingClick = () => {
+    if (!pendingClick) return
+    clearTimeout(pendingClick.timer)
+    pendingClick = null
+  }
+
+  const flushPendingClick = () => {
+    if (!pendingClick) return
+    const pending = pendingClick
+    pendingClick = null
+    clearTimeout(pending.timer)
+    if (!isActive()) return
+    backdrop.click(pending.x, pending.y)
+  }
 
   const releaseKeys = () => {
     if (pressed.size === 0) return
     pressed.clear()
     backdrop.clearKeys()
   }
+
+  /** 当前事件是否落在「可操作的真实场景区域」：仅隐去界面时放行，且排除宿主浮窗 / 原生交互控件 / 模态。 */
+  const isSceneTarget = (event) => {
+    if (!isActive()) return false
+    if (event.defaultPrevented) return false
+    if (hasOpenModal()) return false
+    if (isInteractiveTarget(event.target)) return false
+    return true
+  }
+
+  /* ---------- 键盘（WASD） ---------- */
 
   const onKeyDown = (event) => {
     if (!isActive()) return
@@ -95,32 +148,147 @@ export function setupInteractions({ isActive, backdrop }) {
     backdrop.key(event.code, false)
   }
 
-  const onBlur = () => releaseKeys()
+  /* ---------- 固定机位：拖动旋转 / 滚轮缩放 / 双击重置 ---------- */
+
+  const finishGesture = (event, { cancel = false } = {}) => {
+    if (!gesture) return
+    const moved = gesture.moved
+    clearDraggingVisual()
+    gesture = null
+    if (moved && !cancel) {
+      suppressClick = true
+      clearSuppressTimer()
+      suppressTimer = setTimeout(() => {
+        suppressTimer = 0
+        suppressClick = false
+      }, 400)
+    }
+  }
+
+  const onPointerDown = (event) => {
+    if (event.button !== 0) return
+    if (!isSceneTarget(event)) return
+    if (!isFixedCamera()) return
+    if (gesture) return
+    gesture = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      moved: false,
+    }
+  }
+
+  const onPointerMove = (event) => {
+    if (!gesture || event.pointerId !== gesture.pointerId) return
+    if (!isActive()) {
+      finishGesture(event, { cancel: true })
+      return
+    }
+    if (!gesture.moved) {
+      const total = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY)
+      if (total < DRAG_THRESHOLD_PX) return
+      gesture.moved = true
+      document.documentElement.dataset[DRAGGING_ATTR] = 'on'
+      cancelPendingClick()
+    }
+    const dx = event.clientX - gesture.lastX
+    const dy = event.clientY - gesture.lastY
+    gesture.lastX = event.clientX
+    gesture.lastY = event.clientY
+    if (dx === 0 && dy === 0) return
+    event.preventDefault()
+    backdrop.cameraOrbit(dx, dy)
+  }
+
+  const onPointerUp = (event) => {
+    if (!gesture || event.pointerId !== gesture.pointerId) return
+    finishGesture(event)
+  }
+
+  const onPointerCancel = (event) => {
+    if (!gesture || event.pointerId !== gesture.pointerId) return
+    finishGesture(event, { cancel: true })
+  }
+
+  const onWheel = (event) => {
+    if (!isSceneTarget(event)) return
+    if (!isFixedCamera()) return
+    event.preventDefault()
+    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
+    backdrop.cameraZoom(event.deltaY * unit)
+  }
+
+  /* ---------- 点击场景 ---------- */
 
   const onClick = (event) => {
-    if (!isActive()) return
     if (event.button !== 0) return
-    if (event.defaultPrevented) return
-    if (hasOpenModal()) return
-    if (isInteractiveTarget(event.target)) return
-    // 拖选文字（选中一段对话 / 日志）不当作「点场景走路」
-    const selection = typeof window.getSelection === 'function' ? window.getSelection() : null
-    if (selection && !selection.isCollapsed && String(selection).trim()) return
-    backdrop.click(event.clientX, event.clientY)
+    if (suppressClick) {
+      suppressClick = false
+      clearSuppressTimer()
+      return
+    }
+    if (!isSceneTarget(event)) return
+
+    if (!isFixedCamera()) {
+      cancelPendingClick()
+      backdrop.click(event.clientX, event.clientY)
+      return
+    }
+
+    const { clientX: x, clientY: y } = event
+    if (
+      pendingClick &&
+      Math.hypot(x - pendingClick.x, y - pendingClick.y) <= DOUBLE_CLICK_DISTANCE_PX
+    ) {
+      // 固定机位下双击场景：不走路、不切镜头，恢复默认固定构图
+      cancelPendingClick()
+      onResetCameraView?.()
+      return
+    }
+    if (pendingClick) flushPendingClick()
+    const pending = { x, y, timer: 0 }
+    pending.timer = setTimeout(() => {
+      if (pendingClick !== pending) return
+      pendingClick = null
+      if (!isActive()) return
+      backdrop.click(pending.x, pending.y)
+    }, CLICK_SETTLE_MS)
+    pendingClick = pending
+  }
+
+  const onBlur = () => {
+    releaseKeys()
+    if (gesture) finishGesture(null, { cancel: true })
   }
 
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onBlur)
+  window.addEventListener('pointerdown', onPointerDown, true)
+  window.addEventListener('pointermove', onPointerMove, { passive: false })
+  window.addEventListener('pointerup', onPointerUp, true)
+  window.addEventListener('pointercancel', onPointerCancel, true)
+  window.addEventListener('wheel', onWheel, { passive: false })
   document.addEventListener('click', onClick)
 
   return {
     releaseKeys,
     dispose() {
       releaseKeys()
+      cancelPendingClick()
+      clearSuppressTimer()
+      if (gesture) finishGesture(null, { cancel: true })
+      delete document.documentElement.dataset[DRAGGING_ATTR]
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onBlur)
+      window.removeEventListener('pointerdown', onPointerDown, true)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerUp, true)
+      window.removeEventListener('pointercancel', onPointerCancel, true)
+      window.removeEventListener('wheel', onWheel)
       document.removeEventListener('click', onClick)
     },
   }

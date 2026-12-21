@@ -87,7 +87,10 @@ export function createKnob({ prefs, handlers = {} } = {}) {
       return btn
     }),
   )
-  const cameraHint = el('span', { class: 'whale-row-hint', text: '操作人物后自动跟随，直到手动切回' })
+  const cameraHint = el('span', {
+    class: 'whale-row-hint',
+    text: '隐去窗口后：固定机位可拖动旋转、滚轮缩放；操作人物自动跟随',
+  })
 
   /* ---------- 滑块 ---------- */
   const alphaOut = el('output', { text: '15%' })
@@ -183,7 +186,9 @@ export function createKnob({ prefs, handlers = {} } = {}) {
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '隐去工作界面' }), sceneOnlySwitch]),
       ]),
       el('div', { class: 'whale-panel-foot' }, [
-        el('span', { text: '沉浸模式：WASD 散步 · 点击场景走到对应位置 · 操作人物后镜头自动跟随，直到手动切回' }),
+        el('span', {
+          text: '隐去窗口后：WASD 散步 · 点击场景互动 · 固定机位拖动旋转 / 滚轮缩放 · 双击场景重置视角；操作人物后自动跟随，直到手动切回',
+        }),
       ]),
     ],
   )
@@ -214,8 +219,9 @@ export function createKnob({ prefs, handlers = {} } = {}) {
       knob.focus()
     }
   }
+  // 真实 DSH 里其他全局浮层可能在 window 捕获阶段吞掉 Escape；这里挂在 window 捕获最早一层，保证面板能关
   document.addEventListener('pointerdown', onDocPointerDown, true)
-  document.addEventListener('keydown', onKeyDown, true)
+  window.addEventListener('keydown', onKeyDown, true)
 
   function refresh(next) {
     for (const [mode, btn] of modeButtons) btn.setAttribute('aria-pressed', String(next.mode === mode))
@@ -223,8 +229,8 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     const effectiveCamera = next.cameraAutoFollow ? 'follow' : next.cameraMode
     for (const [id, btn] of cameraButtons) btn.setAttribute('aria-pressed', String(effectiveCamera === id))
     cameraHint.textContent = next.cameraAutoFollow
-      ? '自动跟随中 · 点「固定机位」切回'
-      : '操作人物后自动跟随，直到手动切回'
+      ? '自动跟随中 · 点「固定机位」切回默认视角'
+      : '隐去窗口后：固定机位可拖动旋转、滚轮缩放；操作人物自动跟随'
     const alphaPct = Math.round(next.surfaceAlpha * 100)
     if (document.activeElement !== alphaInput) alphaInput.value = String(alphaPct)
     alphaOut.textContent = `${alphaPct}%`
@@ -249,7 +255,7 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     toggle,
     dispose() {
       document.removeEventListener('pointerdown', onDocPointerDown, true)
-      document.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keydown', onKeyDown, true)
       root.remove()
     },
   }

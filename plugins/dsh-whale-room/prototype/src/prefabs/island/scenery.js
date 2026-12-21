@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { part, clamp } from '../kit.js';
 import { ISLAND } from './terrain.js';
+import { getIslandTexture } from './assets.js';
 
 const smooth = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -42,20 +43,21 @@ function makeCloud(kit, scale = 1) {
 
 function makeGull(kit) {
   const g = new THREE.Group();
-  const white = kit.mat(0xffffff, { roughness: 0.8 });
-  const gray = kit.mat(0xb9c6cf, { roughness: 0.8 });
-  part(g, new THREE.SphereGeometry(0.5, 6, 5), white, [0, 0, 0], [0, 0, 0], [1.5, 0.7, 0.7]);
-  part(g, new THREE.ConeGeometry(0.14, 0.4, 4), kit.mat(0xf5b041), [0.85, -0.02, 0], [0, 0, -Math.PI / 2]);
-  const wingGeo = new THREE.BoxGeometry(1.3, 0.06, 0.62);
+  // 不受光纯白/浅灰，避免从下方看时海鸥被背光压成灰块
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: true });
+  const gray = new THREE.MeshBasicMaterial({ color: 0xaec4d4, fog: true });
+  part(g, new THREE.SphereGeometry(0.5, 8, 6), white, [0, 0, 0], [0, 0, 0], [1.45, 0.58, 0.58]);
+  part(g, new THREE.ConeGeometry(0.11, 0.34, 5), kit.mat(0xf5b041), [0.79, -0.02, 0], [0, 0, -Math.PI / 2]);
+  const wingGeo = new THREE.BoxGeometry(1.5, 0.05, 0.5);
   const wingL = new THREE.Group();
-  part(wingL, wingGeo, gray, [0, 0, -0.5]);
-  wingL.position.set(0, 0.1, -0.2);
+  part(wingL, wingGeo, gray, [0, 0, -0.42], [-0.12, 0, 0]);
+  wingL.position.set(0, 0.08, -0.14);
   const wingR = new THREE.Group();
-  part(wingR, wingGeo, gray, [0, 0, 0.5]);
-  wingR.position.set(0, 0.1, 0.2);
+  part(wingR, wingGeo, gray, [0, 0, 0.42], [0.12, 0, 0]);
+  wingR.position.set(0, 0.08, 0.14);
   g.add(wingL, wingR);
   g.userData.wings = [wingL, wingR];
-  g.scale.setScalar(1.05);
+  g.scale.setScalar(1.0);
   return g;
 }
 
@@ -140,37 +142,24 @@ function makeJumper(kit, color) {
 export function createScenery(kit, status = {}) {
   const g = new THREE.Group();
   const { waterY } = ISLAND;
+  const hasSkyPanorama = !!getIslandTexture('sky');
 
-  /* ---------- 远山剪影（地平线附近的淡蓝色低矮山丘） ---------- */
-  const hillMat = new THREE.MeshBasicMaterial({ color: 0xbcd8e6, fog: true });
-  const hills = [
-    [-135.8, 1.2, -37.5, 30, 3.4, 10],
-    [-149.4, 1.0, -29.7, 24, 2.8, 9],
-    [-51.8, 1.2, -129.6, 34, 3.8, 12],
-    [-35.2, 1.4, -133.8, 30, 4.4, 12],
-    [-18.4, 1.2, -135.2, 26, 3.4, 10],
-  ];
-  for (const [x, y, z, sx, sy, sz] of hills) {
-    const h = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), hillMat);
-    h.position.set(x, y, z);
-    h.scale.set(sx, sy, sz);
-    h.userData.noCast = true;
-    h.userData.noReceive = true;
-    g.add(h);
-  }
-
-  /* ---------- 云（按屏幕落点布置：左上大团、中上小团、右上两团） ---------- */
-  const clouds = [
-    [makeCloud(kit, 1.5), -50.9, 13.1, -11.9],
-    [makeCloud(kit, 0.9), -49.8, 9.8, -28.4],
-    [makeCloud(kit, 1.25), -22.8, 15.4, -42.5],
-    [makeCloud(kit, 1.3), -3.2, 15.6, -46.2],
-    [makeCloud(kit, 0.75), 6.7, 11.7, -60.9],
-  ];
-  for (const [c, x, y, z] of clouds) {
-    c.position.set(x, y, z);
-    c.userData.homeX = x;
-    g.add(c);
+  /* ---------- 云（B″：远处全是开阔大海。天空全景已自带云层，只有回退渐变天穹时才摆 3D 云团） ---------- */
+  const clouds = [];
+  if (!hasSkyPanorama) {
+    const cloudSpots = [
+      [makeCloud(kit, 1.5), -50.9, 13.1, -11.9],
+      [makeCloud(kit, 0.9), -49.8, 9.8, -28.4],
+      [makeCloud(kit, 1.25), -22.8, 15.4, -42.5],
+      [makeCloud(kit, 1.3), -3.2, 15.6, -46.2],
+      [makeCloud(kit, 0.75), 6.7, 11.7, -60.9],
+    ];
+    for (const [c, x, y, z] of cloudSpots) {
+      c.position.set(x, y, z);
+      c.userData.homeX = x;
+      clouds.push([c, x, y, z]);
+      g.add(c);
+    }
   }
 
   /* ---------- 海鸥群（偶发：44s 一轮，飞 24s，从右上天际斜飞到左中） ---------- */

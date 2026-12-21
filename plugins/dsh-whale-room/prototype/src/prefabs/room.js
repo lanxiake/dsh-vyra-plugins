@@ -26,6 +26,35 @@ export function makeSky(stops) {
   return mesh;
 }
 
+/**
+ * 全景天空穹顶：把 ComfyUI 生成的 2:1 天空全景映射到上半球。
+ * 原球体 UV 的 v=1 在天顶、v=0.5 在地平线；这里把 v 重映射到 [0,1]，
+ * 让图片底部的暖色天际线正好落在地平线，海平面以下统一取最底行颜色。
+ */
+export function makeSkyPanorama(texture, radius = 88) {
+  const geo = new THREE.SphereGeometry(radius, 48, 24);
+  const uv = geo.attributes.uv;
+  // 把整张全景图压缩到地平线上方约 30° 的可见天空带里（原球面 v=0.5 是地平线，v=1 是天顶），
+  // 否则云层会被摊到 90° 高空，站在沙滩平视时几乎看不到。
+  const band = 0.17;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setY(i, Math.min(1, Math.max(0, (uv.getY(i) - 0.5) / band)));
+  }
+  uv.needsUpdate = true;
+  const mat = new THREE.MeshBasicMaterial({
+    map: texture,
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = -10;
+  mesh.userData.noCast = true;
+  mesh.userData.noReceive = true;
+  return mesh;
+}
+
 export function portal(def, kit) {
   const g = new THREE.Group();
   const color = def.color ?? 0xf0a85a;

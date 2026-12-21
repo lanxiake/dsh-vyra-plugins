@@ -126,8 +126,14 @@ html[data-whale-scene-only="on"] [class*="_frame"] {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+/* 原生子元素（右栏 / 面板等）可能显式设置 pointer-events:auto，会穿透父级 none 抢占场景拖动，
+   隐去界面时统一禁用整棵原生树与 #root 的命中测试 */
+html[data-whale-scene-only="on"] [class*="_frame"] *,
+html[data-whale-scene-only="on"] #root {
+  pointer-events: none !important;
+}
 
-#whale-scene-exit {
+.whale-scene-pill {
   display: none;
   position: fixed;
   top: 14px;
@@ -150,12 +156,12 @@ html[data-whale-scene-only="on"] [class*="_frame"] {
   transition: transform 0.16s ease, background 0.16s ease;
 }
 
-#whale-scene-exit:hover {
+.whale-scene-pill:hover {
   transform: translateX(-50%) translateY(-1px);
   background: var(--whale-glass-bg-strong);
 }
 
-#whale-scene-exit-ico {
+.whale-scene-pill-ico {
   display: grid;
   place-items: center;
   width: 16px;
@@ -163,15 +169,34 @@ html[data-whale-scene-only="on"] [class*="_frame"] {
   color: var(--whale-accent);
 }
 
-#whale-scene-exit-ico svg {
+.whale-scene-pill-ico svg {
   width: 16px;
   height: 16px;
   display: block;
 }
 
+/* 沉浸模式且原生界面可见：顶部居中显示明显的「隐去窗口」胶囊 */
+html[data-whale-room-mode="immersive"][data-whale-scene-only="off"] #whale-scene-hide {
+  display: inline-flex;
+  animation: whale-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 html[data-whale-scene-only="on"] #whale-scene-exit {
   display: inline-flex;
   animation: whale-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-whale-room-mode="skin"] #whale-scene-hide,
+html[data-whale-room-mode="skin"] #whale-scene-exit {
+  display: none !important;
+}
+
+html[data-whale-dragging="on"],
+html[data-whale-dragging="on"] *,
+html[data-whale-hud-dragging="on"],
+html[data-whale-hud-dragging="on"] * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 /* ---------- 通用玻璃面板 ---------- */
@@ -198,7 +223,7 @@ body[data-ds-dark-theme] .whale-glass {
   pointer-events: none;
   transform: translateX(-50%) translateY(calc(100% + 28px));
   opacity: 0;
-  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -371,10 +396,8 @@ body[data-ds-dark-theme] .whale-glass {
   top: 56px;
   right: 12px;
   z-index: 870;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  display: block;
+  width: max-content;
   pointer-events: none;
   -webkit-app-region: no-drag;
   app-region: no-drag;
@@ -389,14 +412,21 @@ body[data-ds-dark-theme] .whale-glass {
   border-radius: 999px;
   color: var(--whale-text);
   font: inherit;
-  cursor: pointer;
+  cursor: grab;
   pointer-events: auto;
+  touch-action: none;
+  user-select: none;
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.16s ease;
 }
 
 .whale-hud-capsule:hover {
   transform: translateY(-1px);
   background: var(--whale-glass-bg-strong);
+}
+
+#whale-hud[data-dragging="true"] .whale-hud-capsule {
+  cursor: grabbing;
+  transform: none;
 }
 
 .whale-hud-dot {
@@ -433,11 +463,24 @@ body[data-ds-dark-theme] .whale-glass {
 }
 
 .whale-hud-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
   width: 222px;
   padding: 11px 12px 12px;
   border-radius: 16px;
   pointer-events: auto;
   animation: whale-pop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#whale-hud[data-placement-x="start"] .whale-hud-panel {
+  right: auto;
+  left: 0;
+}
+
+#whale-hud[data-placement-y="above"] .whale-hud-panel {
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 
 .whale-hud-panel[hidden] {
@@ -917,9 +960,8 @@ body[data-ds-dark-theme] .whale-glass {
   .whale-dock-ico,
   #whale-knob,
   #whale-panel,
-  #whale-scene-exit,
+  .whale-scene-pill,
   .whale-hud-capsule,
-  .whale-hud-panel,
   #whale-toast {
     transition: none !important;
     animation: none !important;

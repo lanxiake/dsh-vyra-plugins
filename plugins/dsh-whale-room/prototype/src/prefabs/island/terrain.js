@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import { getIslandTexture } from './assets.js';
 
 export const ISLAND = {
   cx: 5.2,
@@ -102,20 +103,37 @@ export function createTerrain(kit) {
 
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
+  const sandMap = getIslandTexture('sand');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     const h = heightAt(x, z);
     pos.setY(i, h);
     const c = colorAt(x, z, h);
-    colors[i * 3] = c.r;
-    colors[i * 3 + 1] = c.g;
-    colors[i * 3 + 2] = c.b;
+    if (sandMap) {
+      // 贴图已经提供奶油沙底色，顶点色改为「干湿/泻湖」乘数，避免叠加变脏
+      colors[i * 3] = clamp01((c.r / C_SAND.r) * 0.96);
+      colors[i * 3 + 1] = clamp01((c.g / C_SAND.g) * 0.96);
+      colors[i * 3 + 2] = clamp01((c.b / C_SAND.b) * 0.96);
+    } else {
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
-  const mesh = new THREE.Mesh(geo, kit.mat(0xffffff, { vertexColors: true, roughness: 0.95, metalness: 0 }));
+  const material = sandMap
+    ? new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: sandMap,
+        vertexColors: true,
+        roughness: 0.95,
+        metalness: 0,
+      })
+    : kit.mat(0xffffff, { vertexColors: true, roughness: 0.95, metalness: 0 });
+  const mesh = new THREE.Mesh(geo, material);
   mesh.userData.noCast = true;
   return mesh;
 }

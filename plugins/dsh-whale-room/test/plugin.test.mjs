@@ -172,6 +172,7 @@ test('host: buildInjectionRows emits style + boot script with runtime/prototype/
   assert.ok(rows[0].text.includes('#whale-backdrop'))
   assert.ok(rows[0].text.includes('#whale-dock'))
   assert.ok(rows[0].text.includes('#whale-hud'))
+  assert.ok(rows[0].text.includes('#whale-scene-hide'))
   assert.ok(rows[0].text.includes('#whale-knob'))
   assert.ok(rows[0].text.includes('--dsw-alias-bg-base'))
   assert.ok(!/--dsw-alias-bg-layer-1\s*:/.test(rows[0].text), 'must not touch layer-1 token (dialogs stay opaque)')
@@ -258,7 +259,14 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       officeOpen: false,
       dockExpanded: true,
       hudVisible: false,
+      hudPosition: { x: 200.4, y: 120.6 },
       cameraMode: 'follow',
+      fixedCameraViews: {
+        island: { yaw: 0.5, pitch: 99, zoom: 3 },
+        sky: { yaw: '1', pitch: 0, zoom: 1.2 },
+        'glass-water': { yaw: 'bad', pitch: 0, zoom: 1 },
+        bogus: { yaw: 0, pitch: 0, zoom: 1 },
+      },
       todos: [{ text: '写发布说明', state: 'doing' }, { text: '', state: 'todo' }, { text: '非法状态', state: 'weird' }],
       unknown: 'ignored',
     })
@@ -274,12 +282,17 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       officeOpen: false,
       dockExpanded: true,
       hudVisible: false,
+      hudPosition: { x: 200, y: 121 },
       cameraMode: 'follow',
+      fixedCameraViews: {
+        island: { yaw: 0.5, pitch: 1.5708, zoom: 1.7 },
+        sky: { yaw: 1, pitch: 0, zoom: 1.2 },
+      },
       todos: [{ text: '写发布说明', state: 'doing' }, { text: '非法状态', state: 'todo' }],
     })
 
     // 合并写：只提交一个字段不会抹掉其他字段；越界数值被夹紧；非法镜头值被忽略
-    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope', cameraMode: 'nope' })
+    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope', cameraMode: 'nope', hudPosition: { x: -20, y: 99999 } })
     assert.equal(res.status, 200)
     const merged = JSON.parse(res.body.toString()).prefs
     assert.equal(merged.mode, 'skin')
@@ -288,6 +301,16 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
     assert.equal(merged.surfaceAlpha, 1)
     assert.equal(merged.veil, 0)
     assert.equal(merged.scene, 'glass-water')
+    assert.deepEqual(merged.hudPosition, { x: 0, y: 10000 })
+    assert.equal(merged.fixedCameraViews.island.zoom, 1.7)
+
+    // 清空 HUD 位置（null）与固定机位自定义视角（空对象）也是合法写
+    res = await callPrefs('POST', { hudPosition: null, fixedCameraViews: {} })
+    assert.equal(res.status, 200)
+    const cleared = JSON.parse(res.body.toString()).prefs
+    assert.equal(cleared.hudPosition, null)
+    assert.deepEqual(cleared.fixedCameraViews, {})
+    assert.equal(cleared.mode, 'skin')
 
     res = await callPrefs('GET')
     assert.deepEqual(JSON.parse(res.body.toString()).prefs.surfaceAlpha, 1)
@@ -315,6 +338,45 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
     else process.env.DSH_HOME = prevHome
     rmSync(tmp, { recursive: true, force: true })
   }
+})
+
+test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops bad values, excludes transient fields', async () => {
+  const stateMod = await import(pathToFileURL(path.join(ROOT, 'runtime/state.js')).href)
+  const defaults = stateMod.normalizePrefs({})
+  assert.equal(defaults.hudPosition, null)
+  assert.deepEqual(defaults.fixedCameraViews, {})
+  assert.equal(defaults.cameraMode, 'fixed')
+
+  const next = stateMod.normalizePrefs({
+    hudPosition: { x: 860.2, y: 44 },
+    fixedCameraViews: {
+      island: { yaw: 10, pitch: -10, zoom: 0.01 },
+      sky: { yaw: 0.25, pitch: 0.1, zoom: 1.25 },
+      'glass-water': { yaw: 0, pitch: 0, zoom: 1 },
+      unknown: { yaw: 0, pitch: 0, zoom: 1 },
+    },
+    cameraAutoFollow: true,
+    sceneOnly: true,
+  })
+  assert.deepEqual(next.hudPosition, { x: 860, y: 44 })
+  assert.deepEqual(next.fixedCameraViews, {
+    island: { yaw: 3.1416, pitch: -1.5708, zoom: 0.5 },
+    sky: { yaw: 0.25, pitch: 0.1, zoom: 1.25 },
+    'glass-water': { yaw: 0, pitch: 0, zoom: 1 },
+  })
+  // 瞬态字段可留在内存态，但持久化快照不包含它们
+  assert.equal(next.cameraAutoFollow, true)
+  assert.equal(next.sceneOnly, true)
+  const serialized = stateMod.serializePrefs(next)
+  assert.deepEqual(serialized.hudPosition, { x: 860, y: 44 })
+  assert.equal(serialized.fixedCameraViews.sky.zoom, 1.25)
+  assert.equal(Object.hasOwn(serialized, 'cameraAutoFollow'), false)
+  assert.equal(Object.hasOwn(serialized, 'sceneOnly'), false)
+
+  // 非法 hudPosition / 视角字段被安全回退
+  const bad = stateMod.normalizePrefs({ hudPosition: { x: 'nope', y: 1 }, fixedCameraViews: { island: { yaw: NaN, pitch: 0, zoom: 1 }, sky: 'bad' } })
+  assert.equal(bad.hudPosition, null)
+  assert.deepEqual(bad.fixedCameraViews, {})
 })
 
 /* ============================================================ Client bundle（v3：原生功能桥） */

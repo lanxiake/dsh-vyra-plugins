@@ -1,8 +1,8 @@
 {
   "name": "dsh-whale-room",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, and a scene-only mode. Three scenes: island / sky / glass-water. · 鲸屋 v0.4：真背景 3D 皮肤，DSH 原生界面透明化保留（默认 15%），双模式，最外层 Dock、折叠 HUD 胶囊、固定/跟随镜头、隐去界面纯净观景（v0.4.1 真机实测修复 Dock 呼出 / 侧栏检测）。",
+  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, and a scene-only mode. Three scenes: island / sky / glass-water. · 鲸屋 v0.6：真背景 3D 皮肤；晴海无人小岛接入 Blender 4.2 自建低模（椰树/扇贝边遮阳伞/沙滩小推车等）与 Poly Haven CC0 减面重着色模型（海螺/礁石/多肉/木箱/花篮等），ComfyUI 生成天空全景与沙面/木纹/帆布贴图，旧程序化几何保留兜底；同时修复主题 ready 信号冲突导致刷新后固定机位自定义视角丢失。",
   "license": "MIT",
   "author": "lanxiake",
   "icon": "./icon.svg",

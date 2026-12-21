@@ -24,9 +24,12 @@
 /.tmp-*
 /whale-room-anim-*.tar
 
-# 生成管线脚本（与运行时无关），只保留插件构建脚本
+# 生成管线脚本（与运行时无关），只保留插件构建脚本与晴海小岛素材可复现管线
 /scripts/*
 !/scripts/build-client.mjs
+!/scripts/island_assets/
+__pycache__/
+*.pyc
 
 # 本地日志
 *.log

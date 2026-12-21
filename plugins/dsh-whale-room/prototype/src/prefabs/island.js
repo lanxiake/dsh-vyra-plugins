@@ -15,13 +15,14 @@
 import * as THREE from 'three';
 import { part } from './kit.js';
 import { palm } from './furniture.js';
-import { makeSky } from './room.js';
+import { makeSky, makeSkyPanorama } from './room.js';
+import { getIslandTexture, hasIslandModel } from './island/assets.js';
 import { createTerrain } from './island/terrain.js';
 import { createOcean } from './island/ocean.js';
 import { createBeachProps } from './island/beach-props.js';
 import { createCritters } from './island/critters.js';
 import { createScenery } from './island/scenery.js';
-import { createStatusSign, createWagon } from './island/extras.js';
+import { createStatusSign } from './island/extras.js';
 
 /* ------------------------------------------------------------ 太阳光晕贴图 */
 
@@ -47,28 +48,33 @@ export function islandShell(_def, kit, ctx = {}) {
   const g = new THREE.Group();
   const status = ctx.status ?? {};
 
-  /* ---------- 天空（浅青蓝 → 奶白 → 暖沙色，日光通透） ---------- */
-  g.add(
-    makeSky([
-      [0, '#3c8ad6'],
-      [0.34, '#5da7e3'],
-      [0.42, '#8ec9ee'],
-      [0.455, '#aedbf3'],
-      [0.475, '#d0e9f7'],
-      [0.487, '#f0f7f4'],
-      [0.494, '#fdf6e4'],
-      [0.50, '#fbf1dc'],
-      [0.56, '#f8eed8'],
-      [1, '#efe3cd'],
-    ]),
-  );
+  /* ---------- 天空：优先 ComfyUI 生成的全景天空（柔和云层 + 暖色天际线），失败回退渐变天穹 ---------- */
+  const skyTexture = getIslandTexture('sky');
+  if (skyTexture) {
+    g.add(makeSkyPanorama(skyTexture));
+  } else {
+    g.add(
+      makeSky([
+        [0, '#3c8ad6'],
+        [0.34, '#5da7e3'],
+        [0.42, '#8ec9ee'],
+        [0.455, '#aedbf3'],
+        [0.475, '#d0e9f7'],
+        [0.487, '#f0f7f4'],
+        [0.494, '#fdf6e4'],
+        [0.50, '#fbf1dc'],
+        [0.56, '#f8eed8'],
+        [1, '#efe3cd'],
+      ]),
+    );
+  }
 
   /* ---------- 太阳光晕（不画太阳圆盘，只留左上角一层柔光） ---------- */
   const halo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: makeGlowTexture(),
       transparent: true,
-      opacity: 0.34,
+      opacity: skyTexture ? 0.16 : 0.34,
       depthWrite: false,
       fog: false,
       blending: THREE.AdditiveBlending,
@@ -84,30 +90,26 @@ export function islandShell(_def, kit, ctx = {}) {
   g.add(ocean.group);
   g.add(createBeachProps(kit));
 
-  /* ---------- 右侧两棵椰树（近景大椰树斜倚向左 + 中景椰树） ---------- */
+  /* ---------- 右侧两棵椰树（近景大椰树斜倚向左 + 中景椰树）；GLB 模型按新尺寸缩放 ---------- */
+  const glbPalm = hasIslandModel('palm');
   const palmNear = palm({}, kit);
   palmNear.position.set(16.25, 0.02, 16.7);
   palmNear.rotation.set(0, -2.62, -0.27);
-  palmNear.scale.setScalar(1.38);
+  palmNear.scale.setScalar(glbPalm ? 0.88 : 1.38);
   g.add(palmNear);
 
   const palmFar = palm({}, kit);
   palmFar.position.set(16.3, 0.02, 12.2);
   palmFar.rotation.set(0, -2.2, -0.14);
-  palmFar.scale.setScalar(0.8);
+  palmFar.scale.setScalar(glbPalm ? 0.62 : 0.8);
   g.add(palmFar);
 
   /* ---------- 沙滩办公区装饰：A 字状态牌 + 四轮木推车 ---------- */
   const sign = createStatusSign(kit, status);
-  sign.position.set(8.5, 0.02, 21.67);
-  sign.rotation.y = 1.0;
+  sign.position.set(8.35, 0.02, 21.78);
+  sign.rotation.y = 0.85;
+  sign.scale.setScalar(0.76);
   g.add(sign);
-
-  const wagon = createWagon(kit);
-  wagon.position.set(12.3, 0.02, 21.6);
-  wagon.rotation.y = 0.55;
-  wagon.scale.setScalar(0.8);
-  g.add(wagon);
 
   /* ---------- 小生物（状态联动）与远景 ---------- */
   const critters = createCritters(kit, status);
@@ -129,8 +131,8 @@ export function islandShell(_def, kit, ctx = {}) {
 
 export function hammock(_def, kit) {
   const g = new THREE.Group();
-  const wood = kit.mat(0xd9b98e);
-  const woodDark = kit.mat(0xb9966b);
+  const wood = kit.mat(0xe2c8a0);
+  const woodDark = kit.mat(0xc4a67c);
   // 两根浅色木柱（带顶球和绑绳）
   for (const x of [-1.7, 1.7]) {
     part(g, new THREE.CylinderGeometry(0.11, 0.15, 2.4, 7), wood, [x, 1.2, 0], [0, 0, x * 0.03]);

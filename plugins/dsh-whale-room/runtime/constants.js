@@ -12,6 +12,17 @@ export const FRAME_SOURCE = 'whale-frame'
 export const MODES = Object.freeze(['immersive', 'skin'])
 export const CAMERA_MODES = Object.freeze(['fixed', 'follow'])
 
+/** 固定机位自定义视角（相对场景默认构图）的合法范围：yaw/pitch 弧度偏移，zoom 为默认距离倍率。 */
+export const CAMERA_VIEW_LIMITS = Object.freeze({
+  yaw: Math.PI,
+  pitch: Math.PI / 2,
+  zoomMin: 0.5,
+  zoomMax: 1.7,
+})
+
+/** HUD 自由拖动位置（视口 px）保存上限；实际展示时按当前视口夹紧。 */
+export const HUD_POSITION_MAX = 10000
+
 export const SCENE_OPTIONS = Object.freeze([
   { id: 'island', label: '晴海小岛' },
   { id: 'sky', label: '云上书房' },
@@ -45,7 +56,11 @@ export const DEFAULT_PREFS = Object.freeze({
   officeOpen: true,
   dockExpanded: false,
   hudVisible: true,
+  /** HUD 胶囊自定义位置 {x, y}（视口 px）；null = 默认右上角 */
+  hudPosition: null,
   cameraMode: 'fixed',
+  /** 各场景固定机位自定义视角：{ [sceneId]: { yaw, pitch, zoom } }（相对默认构图） */
+  fixedCameraViews: Object.freeze({}),
   /** 瞬态（不落盘）：用户操作人物后自动进入跟随，直到手动切回固定 */
   cameraAutoFollow: false,
   /** 瞬态（不落盘）：隐去工作界面，只留 3D 场景 + Dock + HUD + 浮钮 */

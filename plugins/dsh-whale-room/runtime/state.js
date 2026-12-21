@@ -7,10 +7,12 @@
  */
 import {
   CAMERA_MODES,
+  CAMERA_VIEW_LIMITS,
   DEFAULT_AGENTS,
   DEFAULT_PREFS,
   DEFAULT_TASKS,
   DEFAULT_TODOS,
+  HUD_POSITION_MAX,
   MODES,
   PREFS_STORAGE_KEY,
   SCENE_IDS,
@@ -26,7 +28,9 @@ const PERSIST_KEYS = [
   'officeOpen',
   'dockExpanded',
   'hudVisible',
+  'hudPosition',
   'cameraMode',
+  'fixedCameraViews',
   'todos',
 ]
 
@@ -41,7 +45,39 @@ const SAVE_DEBOUNCE_MS = 350
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const round2 = (n) => Math.round(n * 100) / 100
+const round4 = (n) => Math.round(n * 10000) / 10000
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+
+/** HUD 位置归一化：{ x, y } 有限数值（视口 px）；其他一律回退默认（null）。 */
+export function normalizeHudPosition(value) {
+  if (!isObject(value)) return null
+  const x = Number(value.x)
+  const y = Number(value.y)
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+  return {
+    x: Math.round(clamp(x, 0, HUD_POSITION_MAX)),
+    y: Math.round(clamp(y, 0, HUD_POSITION_MAX)),
+  }
+}
+
+/** 固定机位视角归一化：仅允许合法场景 + 有限数值，并夹到安全范围。 */
+export function normalizeFixedCameraViews(value) {
+  if (!isObject(value)) return {}
+  const out = {}
+  for (const [scene, view] of Object.entries(value)) {
+    if (!SCENE_IDS.has(scene) || !isObject(view)) continue
+    const yaw = Number(view.yaw)
+    const pitch = Number(view.pitch)
+    const zoom = Number(view.zoom)
+    if (!Number.isFinite(yaw) || !Number.isFinite(pitch) || !Number.isFinite(zoom)) continue
+    out[scene] = {
+      yaw: round4(clamp(yaw, -CAMERA_VIEW_LIMITS.yaw, CAMERA_VIEW_LIMITS.yaw)),
+      pitch: round4(clamp(pitch, -CAMERA_VIEW_LIMITS.pitch, CAMERA_VIEW_LIMITS.pitch)),
+      zoom: round4(clamp(zoom, CAMERA_VIEW_LIMITS.zoomMin, CAMERA_VIEW_LIMITS.zoomMax)),
+    }
+  }
+  return out
+}
 
 function normalizeTodos(list) {
   if (!Array.isArray(list)) return DEFAULT_TODOS.map((t) => ({ ...t }))
@@ -71,7 +107,11 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
     officeOpen: typeof pick('officeOpen') === 'boolean' ? pick('officeOpen') : base.officeOpen,
     dockExpanded: typeof pick('dockExpanded') === 'boolean' ? pick('dockExpanded') : base.dockExpanded,
     hudVisible: typeof pick('hudVisible') === 'boolean' ? pick('hudVisible') : (base.hudVisible ?? true),
+    hudPosition: normalizeHudPosition(Object.hasOwn(input, 'hudPosition') ? input.hudPosition : base.hudPosition),
     cameraMode: CAMERA_MODES.includes(cameraMode) ? cameraMode : (base.cameraMode ?? 'fixed'),
+    fixedCameraViews: normalizeFixedCameraViews(
+      Object.hasOwn(input, 'fixedCameraViews') ? input.fixedCameraViews : base.fixedCameraViews,
+    ),
     cameraAutoFollow: typeof pick('cameraAutoFollow') === 'boolean' ? pick('cameraAutoFollow') : (base.cameraAutoFollow ?? false),
     sceneOnly: typeof pick('sceneOnly') === 'boolean' ? pick('sceneOnly') : (base.sceneOnly ?? false),
     todos: Object.hasOwn(input, 'todos') ? normalizeTodos(input.todos) : normalizeTodos(base.todos),

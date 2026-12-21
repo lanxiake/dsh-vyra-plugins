@@ -10,7 +10,14 @@ import { effectiveCameraMode, prefsToStatus } from './state.js'
 
 const DEFAULT_PROTOTYPE_URL = '/plugins/dsh-whale-room/prototype/index.html'
 
-export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameScene, onFrameCamera } = {}) {
+export function createBackdrop({
+  boot = {},
+  initialPrefs,
+  onFrameReady,
+  onFrameScene,
+  onFrameCamera,
+  onFrameCameraView,
+} = {}) {
   const prototypeUrl = boot.prototypeUrl || DEFAULT_PROTOTYPE_URL
   const mode = initialPrefs?.mode ?? 'immersive'
   const scene = SCENE_IDS.has(initialPrefs?.scene) ? initialPrefs.scene : 'island'
@@ -88,6 +95,11 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       // 记住原型当前镜头，避免把同值再回发造成回声
       lastSentCamera = data.mode
       onFrameCamera?.(data)
+      return
+    }
+    if (data.type === 'camera-view') {
+      // 原型里用户拖动 / 滚轮调整了固定机位视角：交给宿主按场景写入偏好
+      onFrameCameraView?.(data)
     }
   }
 
@@ -147,6 +159,25 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       post('click', { x, y })
     },
 
+    /** 固定机位拖动旋转（dy/dx 为指针位移增量，px）。 */
+    cameraOrbit(dx, dy) {
+      post('camera-orbit', { dx, dy })
+    },
+
+    /** 固定机位滚轮缩放（deltaY 正数拉远 / 负数拉近）。 */
+    cameraZoom(deltaY) {
+      post('camera-zoom', { deltaY })
+    },
+
+    /**
+     * 下发某场景的固定机位自定义视角（相对默认构图）；null = 恢复场景默认构图。
+     * animate=true 时由原型平滑过渡（如手动重置视角）。
+     */
+    setCameraView(sceneId, view, { animate = false } = {}) {
+      if (!SCENE_IDS.has(sceneId)) return
+      post('camera-view', { scene: sceneId, view: view ?? null, animate: !!animate })
+    },
+
     key(code, down) {
       post('key', { code, down: !!down })
     },
@@ -178,6 +209,7 @@ export function createBackdrop({ boot = {}, initialPrefs, onFrameReady, onFrameS
       sendStatus(prefs)
       lastSentScene = prefs.scene
       post('scene', { scene: prefs.scene })
+      post('camera-view', { scene: prefs.scene, view: prefs.fixedCameraViews?.[prefs.scene] ?? null, animate: false })
     },
 
     dispose() {

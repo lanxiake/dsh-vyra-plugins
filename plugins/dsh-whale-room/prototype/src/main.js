@@ -30,6 +30,7 @@ import { createPanelContent } from './ui/panel-content.js';
 import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-views.js';
 import { createHud } from './ui/hud.js';
 import { createEmbedBridge } from './embed.js';
+import { preloadIslandAssets } from './prefabs/island/assets.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -432,6 +433,9 @@ async function mountScene(id) {
   const adapter = def.adapter ? adapters[def.adapter] : null;
   if (adapter) {
     world = null;
+    embedOrbitBase = null;
+    embedOrbit = null;
+    clearEmbedViewReport();
     state.hoverId = null;
     labelEls.clear();
     labelLayer.innerHTML = '';
@@ -439,6 +443,9 @@ async function mountScene(id) {
     await adapter.enter();
     return;
   }
+
+  // 贴图与 GLB 模型先就绪，场景构建保持同步；失败时各 prefab 自动走旧程序化兜底
+  await preloadIslandAssets();
 
   scene.background = new THREE.Color(def.theme.background);
   scene.fog = new THREE.FogExp2(def.theme.fogColor ?? def.theme.background, def.theme.fogDensity ?? 0.015);
@@ -461,6 +468,9 @@ async function mountScene(id) {
 
   camera.position.set(...def.camera.position);
   controls.target.set(...def.camera.target);
+  embedOrbitBase = null;
+  embedOrbit = null;
+  clearEmbedViewReport();
   if (embed.active) {
     // 嵌入模式默认固定机位：相机钉在场景默认构图，不随人物走路晃动
     if (embedCameraMode === 'follow') {
@@ -473,6 +483,7 @@ async function mountScene(id) {
     state.mode = embedCameraMode === 'follow' ? 'follow' : 'orbit';
     controls.enablePan = false;
     cameraTween = null;
+    if (embedCameraMode === 'fixed') ensureEmbedOrbitBase(true);
     document.body.dataset.camera = embedCameraMode;
   } else {
     controls.enablePan = state.mode === 'orbit';
@@ -648,12 +659,181 @@ let embedRestUntil = 0;
 /* ---------- 嵌入模式镜头：默认固定机位；用户操作人物后自动跟随并持续，直到宿主手动切回 ---------- */
 
 let embedCameraMode = 'fixed'; // fixed | follow（宿主下发的生效镜头）
-let cameraTween = null; // 切回固定机位时的平滑回位
+let cameraTween = null; // 切回固定机位 / 重置视角时的平滑回位
+// 固定机位自定义视角：以场景默认构图为基准的球坐标（围绕 controls.target）
+const EMBED_VIEW_LIMITS = Object.freeze({
+  minZoom: 0.55, // 相对默认机位距离：最多拉近到 55%
+  maxZoom: 1.55, // 最多拉远到 155%
+  orbitSpeed: 0.0055, // 水平拖动灵敏度（弧度 / px）
+  tiltSpeed: 0.0045, // 俯仰拖动灵敏度
+  zoomSpeed: 0.0011, // 滚轮缩放灵敏度（指数）
+  maxWheelStep: 240, // 单次滚轮 delta 上限，避免高精度滚轮一次跳太远
+})
+let embedOrbitBase = null; // { sceneId, theta, phi, radius, minRadius, maxRadius }（默认构图）
+let embedOrbit = null; // 期望的绝对球坐标 { theta, phi, radius }
+let embedViewReportTimer = 0;
+const _embedOrbitOffset = new THREE.Vector3();
+const _embedOrbitSpherical = new THREE.Spherical();
+const _embedOrbitTarget = new THREE.Vector3();
+
+function ensureEmbedOrbitBase(force = false) {
+  if (!embed.active) return null;
+  const def = SCENES[state.sceneId];
+  if (!def?.camera || !world || activeAdapter()) {
+    embedOrbitBase = null;
+    embedOrbit = null;
+    return null;
+  }
+  if (force || !embedOrbitBase || embedOrbitBase.sceneId !== state.sceneId) {
+    _embedOrbitTarget.set(...def.camera.target);
+    _embedOrbitOffset.set(...def.camera.position).sub(_embedOrbitTarget);
+    _embedOrbitSpherical.setFromVector3(_embedOrbitOffset);
+    const radius = _embedOrbitSpherical.radius;
+    embedOrbitBase = {
+      sceneId: state.sceneId,
+      theta: _embedOrbitSpherical.theta,
+      phi: _embedOrbitSpherical.phi,
+      radius,
+      minRadius: Math.max(controls.minDistance, radius * EMBED_VIEW_LIMITS.minZoom),
+      maxRadius: Math.min(controls.maxDistance, radius * EMBED_VIEW_LIMITS.maxZoom),
+    };
+    embedOrbit = { theta: embedOrbitBase.theta, phi: embedOrbitBase.phi, radius };
+  }
+  return embedOrbitBase;
+}
+
+function clampEmbedPhi(phi) {
+  return Math.min(controls.maxPolarAngle, Math.max(controls.minPolarAngle, phi));
+}
+
+function clearEmbedViewReport() {
+  if (embedViewReportTimer) {
+    clearTimeout(embedViewReportTimer);
+    embedViewReportTimer = 0;
+  }
+}
+
+/** 宿主/原型约定的相对视角：yaw/pitch 为相对默认构图的弧度偏移，zoom 为默认距离倍率。 */
+function normalizeEmbedView(view) {
+  if (!view || typeof view !== 'object') return null;
+  const yaw = Number(view.yaw);
+  const pitch = Number(view.pitch);
+  const zoom = Number(view.zoom);
+  if (!Number.isFinite(yaw) || !Number.isFinite(pitch) || !Number.isFinite(zoom)) return null;
+  return {
+    yaw: Math.max(-Math.PI, Math.min(Math.PI, yaw)),
+    pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
+    zoom: Math.max(EMBED_VIEW_LIMITS.minZoom, Math.min(EMBED_VIEW_LIMITS.maxZoom, zoom)),
+  };
+}
+
+function orbitFromEmbedView(base, view) {
+  if (!view) return { theta: base.theta, phi: base.phi, radius: base.radius };
+  return {
+    theta: base.theta + view.yaw,
+    phi: clampEmbedPhi(base.phi + view.pitch),
+    radius: Math.max(base.minRadius, Math.min(base.maxRadius, base.radius * view.zoom)),
+  };
+}
+
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const round4 = (n) => Math.round(n * 10000) / 10000;
+
+function currentEmbedView() {
+  const base = embedOrbitBase;
+  if (!base || !embedOrbit) return null;
+  return {
+    yaw: round4(wrapAngle(embedOrbit.theta - base.theta)),
+    pitch: round4(embedOrbit.phi - base.phi),
+    zoom: round4(embedOrbit.radius / base.radius),
+  };
+}
+
+function scheduleEmbedViewReport() {
+  if (!embed.active || embedViewReportTimer) return;
+  embedViewReportTimer = setTimeout(() => {
+    embedViewReportTimer = 0;
+    if (!embed.active || embedCameraMode !== 'fixed' || !embedOrbit || !embedOrbitBase) return;
+    if (state.sceneId !== embedOrbitBase.sceneId) return;
+    embed.send('camera-view', { scene: state.sceneId, view: currentEmbedView() });
+  }, 140);
+}
+
+function applyEmbedOrbitNow(orbit) {
+  const def = SCENES[state.sceneId];
+  if (!def?.camera) return;
+  _embedOrbitTarget.set(...def.camera.target);
+  controls.target.copy(_embedOrbitTarget);
+  _embedOrbitSpherical.set(orbit.radius, orbit.phi, orbit.theta);
+  camera.position.setFromSpherical(_embedOrbitSpherical).add(_embedOrbitTarget);
+  camera.lookAt(_embedOrbitTarget);
+}
+
+function startEmbedOrbitTween(orbit, dur = 0.55) {
+  const def = SCENES[state.sceneId];
+  if (!def?.camera) return;
+  _embedOrbitTarget.set(...def.camera.target);
+  _embedOrbitSpherical.set(orbit.radius, orbit.phi, orbit.theta);
+  const toPos = new THREE.Vector3().setFromSpherical(_embedOrbitSpherical).add(_embedOrbitTarget);
+  cameraTween = {
+    t: 0,
+    dur,
+    fromPos: camera.position.clone(),
+    toPos,
+    fromTarget: controls.target.clone(),
+    toTarget: _embedOrbitTarget.clone(),
+  };
+}
+
+/** 宿主下发某场景固定机位自定义视角（null = 默认构图）；仅在固定机位状态下应用。 */
+function setEmbedFixedView(msg) {
+  if (!embed.active || !msg || msg.scene !== state.sceneId) return;
+  if (!world || activeAdapter() || embedCameraMode !== 'fixed') return;
+  const base = ensureEmbedOrbitBase();
+  if (!base) return;
+  const desired = orbitFromEmbedView(base, normalizeEmbedView(msg.view));
+  embedOrbit = desired;
+  if (msg.animate) {
+    startEmbedOrbitTween(desired, 0.6);
+  } else {
+    cameraTween = null;
+    applyEmbedOrbitNow(desired);
+  }
+}
+
+/** 固定机位拖动旋转：dx/dy 为指针位移增量（px）；不触发角色走动 / 自动跟随。 */
+function embedOrbitCamera(dx, dy) {
+  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || embedPaused || state.switching) return;
+  if (!ensureEmbedOrbitBase()) return;
+  const ddx = Number(dx);
+  const ddy = Number(dy);
+  if (!Number.isFinite(ddx) || !Number.isFinite(ddy) || (ddx === 0 && ddy === 0)) return;
+  embedOrbit.theta -= ddx * EMBED_VIEW_LIMITS.orbitSpeed;
+  embedOrbit.phi = clampEmbedPhi(embedOrbit.phi - ddy * EMBED_VIEW_LIMITS.tiltSpeed);
+  cameraTween = null;
+  scheduleEmbedViewReport();
+}
+
+/** 固定机位滚轮缩放：deltaY < 0 拉近，> 0 拉远；不改变朝向。 */
+function embedOrbitZoom(deltaY) {
+  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || embedPaused || state.switching) return;
+  const base = ensureEmbedOrbitBase();
+  if (!base) return;
+  const raw = Number(deltaY);
+  if (!Number.isFinite(raw) || raw === 0) return;
+  const step = Math.max(-EMBED_VIEW_LIMITS.maxWheelStep, Math.min(EMBED_VIEW_LIMITS.maxWheelStep, raw));
+  const factor = Math.exp(step * EMBED_VIEW_LIMITS.zoomSpeed);
+  embedOrbit.radius = Math.max(base.minRadius, Math.min(base.maxRadius, embedOrbit.radius * factor));
+  cameraTween = null;
+  scheduleEmbedViewReport();
+}
 
 function startFixedCameraTween() {
   if (!world) return;
   const def = SCENES[state.sceneId];
   if (!def?.camera) return;
+  const base = ensureEmbedOrbitBase(true);
+  if (base) embedOrbit = { theta: base.theta, phi: base.phi, radius: base.radius };
   cameraTween = {
     t: 0,
     dur: 0.85,
@@ -678,6 +858,7 @@ function setEmbedCamera(mode) {
   } else {
     state.mode = 'orbit';
     if (prev === 'follow') startFixedCameraTween();
+    else ensureEmbedOrbitBase();
   }
 }
 
@@ -779,6 +960,9 @@ function setupEmbedBridge() {
   embed.on('rest', () => embedRest());
   embed.on('reset-camera', () => resetCamera());
   embed.on('camera', (msg) => setEmbedCamera(msg.mode));
+  embed.on('camera-view', (msg) => setEmbedFixedView(msg));
+  embed.on('camera-orbit', (msg) => embedOrbitCamera(msg.dx, msg.dy));
+  embed.on('camera-zoom', (msg) => embedOrbitZoom(msg.deltaY));
 }
 
 let drag = null;
@@ -853,6 +1037,11 @@ function resetCamera() {
   if (!def || !def.camera) return;
   camera.position.set(...def.camera.position);
   controls.target.set(...def.camera.target);
+  if (embed.active) {
+    const base = ensureEmbedOrbitBase(true);
+    if (base) embedOrbit = { theta: base.theta, phi: base.phi, radius: base.radius };
+    clearEmbedViewReport();
+  }
   if (state.mode === 'follow') {
     controls.target.set(character.root.position.x, 1.15, character.root.position.z);
   }
@@ -1095,6 +1284,18 @@ function animate() {
       camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, e);
       controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, e);
       if (cameraTween.t >= 1) cameraTween = null;
+    } else if (embed.active && embedCameraMode === 'fixed' && embedOrbit && world) {
+      // 固定机位自定义视角：平滑跟随用户拖动 / 滚轮后的期望球坐标
+      _embedOrbitOffset.copy(camera.position).sub(controls.target);
+      _embedOrbitSpherical.setFromVector3(_embedOrbitOffset);
+      const k = 1 - Math.exp(-dt * 12);
+      const dTheta = wrapAngle(embedOrbit.theta - _embedOrbitSpherical.theta);
+      _embedOrbitSpherical.theta += dTheta * k;
+      _embedOrbitSpherical.phi += (embedOrbit.phi - _embedOrbitSpherical.phi) * k;
+      _embedOrbitSpherical.radius += (embedOrbit.radius - _embedOrbitSpherical.radius) * k;
+      _embedOrbitSpherical.makeSafe();
+      camera.position.setFromSpherical(_embedOrbitSpherical).add(controls.target);
+      camera.lookAt(controls.target);
     } else if (state.mode === 'follow') {
       _prevTarget.copy(controls.target);
       _desired.set(character.root.position.x, 1.15, character.root.position.z);
@@ -1168,7 +1369,12 @@ window.__whale = {
     keys: [...embedMoveKeys],
     restUntil: embedRestUntil,
     camera: embedCameraMode,
+    view: currentEmbedView(),
   }),
   setEmbedCamera,
   getEmbedCameraMode: () => embedCameraMode,
+  getEmbedView: () => currentEmbedView(),
+  embedOrbitCamera,
+  embedOrbitZoom,
+  setEmbedFixedView,
 };

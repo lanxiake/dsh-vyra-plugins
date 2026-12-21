@@ -132,8 +132,9 @@ export function createThemeController({ onChange = () => {} } = {}) {
     setHostTheme(data.theme);
   }
   window.addEventListener('message', onMessage);
-  // 告诉宿主「iframe 侧主题监听已就绪」，宿主收到后会立即回发一次主题
-  try { window.parent?.postMessage({ source: 'whale-frame', type: 'ready' }, '*'); } catch { /* ignore */ }
+  // 通知宿主「iframe 侧主题监听已就绪」。不要复用 'ready'：那是原型整体挂载完成的信号，
+// 提前发送会让宿主在场景/资产还未就绪时补发镜头与交互消息（导致自定义固定视角丢失）。
+  try { window.parent?.postMessage({ source: 'whale-frame', type: 'theme-ready' }, '*'); } catch { /* ignore */ }
 
   function onSchemeChange() {
     if (state.source !== 'fallback') return;
