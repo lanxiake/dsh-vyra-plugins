@@ -30,6 +30,7 @@ import xml from 'highlight.js/lib/languages/xml'
 import yaml from 'highlight.js/lib/languages/yaml'
 import { apiUrl, extensionOf, folderOf, isTextExtension } from './helpers.js'
 import { Icon } from './icons.js'
+import { isOfficeExtension, officeText } from './office.js'
 
 const h = React.createElement
 const TEXT_CACHE = new Map()
@@ -398,7 +399,8 @@ function TextView({ text, ext }) {
 }
 
 /**
- * The rich preview body for any text-like file.
+ * The rich preview body for any text-like file, plus Word/Excel documents,
+ * whose extracted text renders down the same path.
  * @param {object} props - item/session identity.
  */
 export function RichTextPreview({ item, sessionId }) {
@@ -406,13 +408,13 @@ export function RichTextPreview({ item, sessionId }) {
   const url = apiUrl('api/vyra-media/text', { sessionId, path: item.relativePath, maxBytes: 1024 * 1024 })
   const state = useText(key, url)
   const ext = extensionOf(item.relativePath)
-
-  if (state.failed) {
-    return h('div', { className: 'vms-preview-note' }, h(Icon, { name: 'alert', size: 17 }), '文本读取失败')
-  }
-  if (state.loading) return h('div', { className: 'vms-preview-note' }, '读取中…')
+  const office = isOfficeExtension(ext)
 
   const view = (() => {
+    if (state.failed) {
+      return h('div', { className: 'vms-preview-note' }, h(Icon, { name: 'alert', size: 17 }), '文本读取失败')
+    }
+    if (state.loading) return h('div', { className: 'vms-preview-note' }, '读取中…')
     if (['md', 'markdown', 'mdx'].includes(ext)) {
       return h(MarkdownView, { text: state.text, sessionId, folder: folderOf(item), ext })
     }
@@ -427,5 +429,46 @@ export function RichTextPreview({ item, sessionId }) {
 
   return h('div', { className: 'vms-text-view' },
     state.truncated && h('div', { className: 'vms-preview-note' }, '文件较大，只显示前 1 MB。'),
-    view)
+    office
+      ? h(OfficeView, { item, sessionId, ext })
+      : view)
+}
+
+/**
+ * Word (.docx/.doc) and Excel (.xlsx) preview: extracted plain text, with a
+ * download hint instead of a broken render when extraction fails.
+ * @param {object} props - item/session identity plus the normalised extension.
+ */
+function OfficeView({ item, sessionId, ext }) {
+  const [state, setState] = useState({ loading: true })
+  useEffect(() => {
+    let alive = true
+    setState({ loading: true })
+    officeText({
+      src: apiUrl('api/vyra-media/file', { sessionId, path: item.relativePath }),
+      fileName: item.name ?? item.title ?? item.relativePath,
+      relativePath: item.relativePath,
+      sessionId,
+      apiUrl,
+    })
+      .then(result => { if (alive) setState({ loading: false, ...result }) })
+      .catch(error => { if (alive) setState({ loading: false, failed: true, error: error?.message ?? String(error) }) })
+    return () => { alive = false }
+  }, [item.relativePath, sessionId])
+  if (state.loading) return h('div', { className: 'vms-preview-note' }, '正在解析…')
+  if (state.failed === true) {
+    return h('div', { className: 'vms-office-fallback' },
+      h(Icon, { name: 'alert', size: 17 }),
+      h('b', null, '这个文件读不出来'),
+      h('p', null, state.error ?? '格式不标准或被加密了'),
+      h('small', null, '可以「下载原文件」或「用系统应用打开」。'))
+  }
+  const label = ext === 'doc' ? 'DOC · Word 转换' : `${ext.toUpperCase()} · 纯文本`
+  const notice = [state.notice, '排版、图片、表格样式不会保留，原文件不受影响'].filter(Boolean).join(' · ')
+  return h('div', { className: 'vms-text-view' },
+    h('div', { className: 'vms-preview-note' }, notice),
+    state.truncated && h('div', { className: 'vms-preview-note' }, '内容较长，只显示前 1 MB。'),
+    state.text.trim() === ''
+      ? h('div', { className: 'vms-preview-note' }, `${label} 里没有可显示的文本。`)
+      : h('pre', { className: 'vms-text-content', tabIndex: 0 }, state.text))
 }

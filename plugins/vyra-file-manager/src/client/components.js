@@ -5,6 +5,7 @@ import {
   isTextExtension, mediaSrc, slideFor, typeLabel, waveBars,
 } from './helpers.js'
 import { Icon, kindIcon } from './icons.js'
+import { isOfficeExtension } from './office.js'
 import { RichTextPreview } from './preview.js'
 
 const h = React.createElement
@@ -482,7 +483,7 @@ export function ConfirmDialog({ title, message, confirmLabel, danger, onClose, o
 
 export function FilePreviewOverlay({ item, meta, sessionId, onClose, onAction, onMenu, onOpenItem }) {
   const isPdf = item.ext === 'pdf'
-  const isText = isTextExtension(item.ext)
+  const isText = isTextExtension(item.ext) || isOfficeExtension(item.ext)
   const src = mediaSrc(sessionId, item)
   const size = meta?.size ?? item.size
   return h('div', { className: 'vms-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': item.title },

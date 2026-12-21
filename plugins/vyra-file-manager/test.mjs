@@ -13,6 +13,48 @@ import { serveMediaFile } from './lib/serve.js'
 import { batchFiles, copyFileInto, deleteFile, explorerTarget, moveFile, openFileWithSystem, readTextFile, renameFile, revealFile, statFiles } from './lib/file-ops.js'
 import { copyPathsToClipboard, resolveClipboardPaths } from './lib/clipboard.js'
 import { handleList, handleSessionChanges, registerMediaRoutes } from './lib/routes.js'
+import { deflateRawSync } from 'node:zlib'
+
+/** Build a real zip (local headers + central directory + EOCD) from parts. */
+function buildTestZip(files) {
+  const locals = []
+  const centrals = []
+  let offset = 0
+  for (const [name, content] of files) {
+    const nameBytes = Buffer.from(name, 'utf8')
+    const raw = Buffer.from(content, 'utf8')
+    const body = deflateRawSync(raw)
+    const local = Buffer.alloc(30)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(8, 8)
+    local.writeUInt32LE(body.length, 18)
+    local.writeUInt32LE(raw.length, 22)
+    local.writeUInt16LE(nameBytes.length, 26)
+    const central = Buffer.alloc(46)
+    central.writeUInt32LE(0x02014b50, 0)
+    central.writeUInt16LE(20, 6)
+    central.writeUInt16LE(8, 10)
+    central.writeUInt32LE(body.length, 20)
+    central.writeUInt32LE(raw.length, 24)
+    central.writeUInt16LE(nameBytes.length, 28)
+    central.writeUInt32LE(offset, 42)
+    locals.push(local, nameBytes, body)
+    centrals.push(central, nameBytes)
+    offset += 30 + nameBytes.length + body.length
+  }
+  const centralBytes = Buffer.concat(centrals)
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(files.length, 8)
+  end.writeUInt16LE(files.length, 10)
+  end.writeUInt32LE(centralBytes.length, 12)
+  end.writeUInt32LE(offset, 16)
+  return new Uint8Array(Buffer.concat([...locals, centralBytes, end]))
+}
+
+import { docTextOf } from './lib/doc-text.js'
+import { docxTextFromXml, sheetTextFromXml, zipEntry } from './src/client/office.js'
 
 /**
  * The fake filesystem seam the route tests inline, extracted so file-op tests
@@ -649,6 +691,7 @@ test('registerMediaRoutes mounts every exact Fetch route', async () => {
       ['/api/vyra-media/session-changes', ['GET']],
       ['/api/vyra-media/text', ['GET']],
       ['/api/vyra-media/html-asset', ['GET']],
+      ['/api/vyra-media/office-text', ['GET']],
       ['/api/vyra-media/stat', ['POST']],
       ['/api/vyra-media/rename', ['POST']],
       ['/api/vyra-media/copy', ['POST']],
@@ -946,4 +989,41 @@ test('resolveClipboardPaths refuses an absolute path', async () => {
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+
+test('docxTextFromXml keeps paragraphs in reading order', () => {
+  const xml = '<w:body><w:p><w:r><w:t>标题</w:t></w:r></w:p>'
+    + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>B</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+    + '<w:p><w:r><w:t>第一</w:t></w:r><w:r><w:t xml:space="preserve"> 段 &amp; 结尾</w:t></w:r></w:p></w:body>'
+  assert.equal(docxTextFromXml(xml), '标题\nA\nB\n第一 段 & 结尾')
+})
+
+test('sheetTextFromXml emits one tab-separated line per row', () => {
+  const xml = '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>名称</t></is></c><c r="B1"><v>12</v></c></row>'
+    + '<row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2"><v>3.5</v></c></row></sheetData></worksheet>'
+  assert.equal(sheetTextFromXml(xml), '名称\t12\n0\t3.5')
+})
+
+test('zipEntry inflates a deflated entry out of a real zip layout', async () => {
+  const zip = buildTestZip([['word/document.xml', '<doc/>']])
+  const bytes = await zipEntry(zip, 'word/document.xml')
+  assert.equal(new TextDecoder().decode(bytes), '<doc/>')
+  assert.equal(await zipEntry(zip, 'missing.xml'), undefined)
+})
+
+test('docTextOf refuses clearly when Word cannot be used', async () => {
+  await assert.rejects(
+    docTextOf({ absolutePath: 'C:\\work\\a.doc', spawnProcess: () => { throw new Error('must not spawn') } }),
+    error => (process.platform === 'win32' ? error.code === 'doc-failed' || error.code === 'doc-failed' : error.code === 'doc-needs-word'),
+  )
+})
+
+
+test('docTextOf turns a failed Word conversion into a readable error', async () => {
+  const spawnProcess = () => ({ stderr: { on() {} }, on(event, handler) { if (event === 'close') setTimeout(() => handler(1), 0) }, kill() {} })
+  await assert.rejects(
+    docTextOf({ absolutePath: 'C:\\work\\a.doc', spawnProcess }),
+    error => error.code === 'doc-failed',
+  )
 })

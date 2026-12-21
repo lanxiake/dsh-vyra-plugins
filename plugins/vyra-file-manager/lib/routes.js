@@ -11,6 +11,7 @@ import { containsTarget, joinWorkspacePath, targetPathOf } from './paths.js'
 import { serveMediaFile } from './serve.js'
 import { buildTimeline, readSessionEvents } from './timeline.js'
 import { copyPathsToClipboard, resolveClipboardPaths } from './clipboard.js'
+import { docTextOf } from './doc-text.js'
 import { ASSET_TIMEOUT_MS, MAX_ASSET_BYTES } from './html-inline.js'
 import { mimeOf } from './media-types.js'
 import {
@@ -32,6 +33,7 @@ const MOVE_PATH = '/api/vyra-media/move'
 const SESSION_CHANGES_PATH = '/api/vyra-media/session-changes'
 const CLIPBOARD_PATH = '/api/vyra-media/clipboard'
 const HTML_ASSET_PATH = '/api/vyra-media/html-asset'
+const OFFICE_TEXT_PATH = '/api/vyra-media/office-text'
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -704,6 +706,46 @@ async function handleHtmlAsset(request, ctx) {
 }
 
 /**
+ * GET /api/vyra-media/office-text
+ *
+ * Legacy `.doc` text through the local Word install; `.docx` and `.xlsx` are
+ * parsed in the browser and never reach this route.
+ * @param {Request} request - fetch request.
+ * @param {object} ctx - Host context.
+ * @returns {Promise<Response>} extracted plain text.
+ */
+async function handleOfficeText(request, ctx) {
+  const url = new URL(request.url)
+  const sessionId = url.searchParams.get('sessionId')
+  const path = url.searchParams.get('path') ?? ''
+  if (sessionId === null || sessionId === '') return json({ ok: false, code: 'bad-request', error: 'missing sessionId' }, 400)
+  if (!/\.doc$/iu.test(path)) return json({ ok: false, code: 'bad-request', error: 'only .doc is converted here' }, 400)
+
+  let workspaceRoot
+  try {
+    workspaceRoot = await workspaceRootOf(ctx, sessionId, request.signal)
+  } catch (error) {
+    return json({ ok: false, code: error.code ?? 'resolve-failed', error: error.message ?? 'cannot resolve workspace' }, error.status ?? 500)
+  }
+  if (workspaceRoot === undefined) {
+    return json({ ok: false, code: 'no-workspace-root', error: 'this Session has no workspace directory' }, 409)
+  }
+
+  try {
+    // Containment is re-proved by statFiles before Word touches the file; Word
+    // opens the resolved process path, never the request string.
+    const [entry] = await statFiles({ paths: [path], fs: ctx.fs, workspaceRoot, signal: request.signal })
+    if (entry?.type !== 'file' || typeof entry.absolutePath !== 'string') {
+      throw Object.assign(new Error('not-found'), { status: 404 })
+    }
+    const result = await docTextOf({ absolutePath: entry.absolutePath, signal: request.signal })
+    return json({ ok: true, ...result })
+  } catch (error) {
+    return json({ ok: false, code: error?.code ?? 'doc-failed', error: error?.message ?? String(error) }, error?.status ?? 500)
+  }
+}
+
+/**
  * Register every route on the Host connection Fetch registry.
  * @param {object} ctx - Host context.
  * @param {object} connection - `ctx.connection`.
@@ -749,6 +791,12 @@ export function registerMediaRoutes(ctx, connection, config = {}) {
       requestBody: 'buffered',
       fetch: request => handleHtmlAsset(request, ctx),
     }),
+    connection.fetch.register({
+      path: OFFICE_TEXT_PATH,
+      methods: ['GET'],
+      requestBody: 'buffered',
+      fetch: request => handleOfficeText(request, ctx),
+    }),
     ...[
       [STAT_PATH, handleStat],
       [RENAME_PATH, handleRename],
@@ -773,8 +821,8 @@ export function registerMediaRoutes(ctx, connection, config = {}) {
 export {
   LIST_PATH, FILE_PATH, DIAGNOSE_PATH, STAT_PATH, TEXT_PATH, RENAME_PATH, COPY_PATH,
   DELETE_PATH, REVEAL_PATH, OPEN_PATH, BATCH_PATH, MOVE_PATH, SESSION_CHANGES_PATH, CLIPBOARD_PATH,
-  HTML_ASSET_PATH,
+  HTML_ASSET_PATH, OFFICE_TEXT_PATH,
   handleDiagnose, handleFile, handleList, handleStat, handleText, handleRename,
   handleCopy, handleDelete, handleReveal, handleOpen, handleBatch, handleMove, handleSessionChanges,
-  handleClipboard, handleHtmlAsset,
+  handleClipboard, handleHtmlAsset, handleOfficeText,
 }

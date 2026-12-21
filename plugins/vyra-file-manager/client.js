@@ -48,7 +48,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // node_modules/highlight.js/lib/core.js
 var require_core = __commonJS({
   "node_modules/highlight.js/lib/core.js"(exports, module2) {
-    var Response = class {
+    var Response2 = class {
       /**
        * @param {CompiledMode} mode
        */
@@ -1124,7 +1124,7 @@ var require_core = __commonJS({
           let matched = startsWith(mode.endRe, matchPlusRemainder);
           if (matched) {
             if (mode["on:end"]) {
-              const resp = new Response(mode);
+              const resp = new Response2(mode);
               mode["on:end"](match, resp);
               if (resp.isMatchIgnored) matched = false;
             }
@@ -1152,7 +1152,7 @@ var require_core = __commonJS({
         function doBeginMatch(match) {
           const lexeme = match[0];
           const newMode = match.rule;
-          const resp = new Response(newMode);
+          const resp = new Response2(newMode);
           const beforeCallbacks = [newMode.__beforeBegin, newMode["on:begin"]];
           for (const cb of beforeCallbacks) {
             if (!cb) continue;
@@ -6918,6 +6918,120 @@ function kindIcon(kind, ext = "") {
   }
   if (kind === "other") return "file";
   return kind;
+}
+
+// src/client/office.js
+var MAX_BYTES = 10 * 1024 * 1024;
+var MAX_TEXT = 1024 * 1024;
+var MAX_CELLS = 3e3;
+function officeExtOf(name) {
+  const base2 = String(name ?? "").split(/[\\/]/).pop() ?? "";
+  const dot = base2.lastIndexOf(".");
+  return dot <= 0 ? "" : base2.slice(dot + 1).toLowerCase();
+}
+function isOfficeExtension(ext) {
+  return ext === "docx" || ext === "doc" || ext === "xlsx";
+}
+function bytesOf(buffer) {
+  return new Uint8Array(buffer);
+}
+async function zipEntry(bytes, name) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = bytes.length - 22; i >= 0 && i >= bytes.length - 65558; i -= 1) {
+    if (view.getUint32(i, true) !== 101010256) continue;
+    const count = view.getUint16(i + 10, true);
+    let offset = view.getUint32(i + 16, true);
+    if (offset + 46 <= bytes.length && view.getUint32(offset, true) !== 33639248) offset = i - 22;
+    for (let n = 0; n < count; n += 1) {
+      if (offset + 46 > bytes.length || view.getUint32(offset, true) !== 33639248) return void 0;
+      const method = view.getUint16(offset + 10, true);
+      const compressed = view.getUint32(offset + 20, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const entryName = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      offset += 46 + nameLength + extraLength + commentLength;
+      if (entryName !== name) continue;
+      const start = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+      const data = bytes.subarray(start, start + compressed);
+      if (method === 0) return data;
+      if (method !== 8) return void 0;
+      if (typeof DecompressionStream === "undefined") throw new Error("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u89E3\u538B docx");
+      const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    return void 0;
+  }
+  return void 0;
+}
+function docxTextFromXml(xml2) {
+  const out = [];
+  const pattern = /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\s*\/>|<w:br\s*\/>|<w:cr\s*\/>|<\/w:p>/gu;
+  for (const match of String(xml2).matchAll(pattern)) {
+    const token = match[0];
+    if (match[1] !== void 0) out.push(match[1]);
+    else if (token === "</w:p>") out.push("\n");
+    else out.push(" ");
+  }
+  return decodeEntities(out.join("")).replace(/\n{3,}/gu, "\n\n").trim();
+}
+function sheetTextFromXml(xml2) {
+  const rows = [];
+  let row = [];
+  let cell = null;
+  for (const match of String(xml2).matchAll(/<(\/?)(?:c|row)\b[^>]*>|<v>([\s\S]*?)<\/v>|<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/gu)) {
+    const tag = match[0];
+    if (match[2] === void 0 && match[3] === void 0) {
+      if (tag.startsWith("</row>")) {
+        rows.push(row.join("	"));
+        row = [];
+        if (rows.length >= MAX_CELLS) break;
+      } else if (tag.startsWith("<row")) {
+        row = [];
+      } else if (tag.startsWith("</c")) {
+        row.push(decodeEntities(cell ?? ""));
+        cell = null;
+      } else if (tag.startsWith("<c")) {
+        cell = "";
+      }
+      continue;
+    }
+    const value = match[2] ?? match[3] ?? "";
+    cell = cell === null ? value : cell + value;
+  }
+  if (row.length > 0 && rows.length < MAX_CELLS) rows.push(row.join("	"));
+  return rows.join("\n");
+}
+function decodeEntities(value) {
+  return String(value).replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&apos;/gu, "'").replace(/&#(\d+);/gu, (_, code2) => String.fromCodePoint(Number(code2))).replace(/&amp;/gu, "&");
+}
+async function officeText({ src, fileName, relativePath, sessionId, apiUrl: apiUrl2 }) {
+  const ext = officeExtOf(fileName ?? relativePath);
+  if (ext === "doc") {
+    const response2 = await fetch(apiUrl2("api/vyra-media/office-text", { sessionId, path: relativePath }), {
+      credentials: "same-origin"
+    });
+    const body = await response2.json().catch(() => void 0);
+    if (!response2.ok || body?.ok !== true) throw new Error(body?.error ?? `HTTP ${response2.status}`);
+    return { text: body.text ?? "", truncated: body.truncated === true, notice: "\u7531\u672C\u673A Word \u8F6C\u6362 \xB7 \u53EA\u8BFB" };
+  }
+  const response = await fetch(src, { credentials: "same-origin" });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (Number(response.headers.get("content-length") ?? 0) > MAX_BYTES) throw new Error("\u6587\u4EF6\u8D85\u8FC7 10 MB");
+  const bytes = bytesOf(await response.arrayBuffer());
+  if (bytes.length > MAX_BYTES) throw new Error("\u6587\u4EF6\u8D85\u8FC7 10 MB");
+  const part = ext === "xlsx" ? "xl/worksheets/sheet1.xml" : "word/document.xml";
+  const xml2 = await zipEntry(bytes, part);
+  if (xml2 === void 0) throw new Error("\u8BFB\u53D6\u5931\u8D25\uFF1A\u8FD9\u4E2A\u6587\u4EF6\u53EF\u80FD\u4E0D\u662F\u6807\u51C6\u683C\u5F0F\uFF0C\u6216\u88AB\u52A0\u5BC6\u4E86");
+  const full = new TextDecoder().decode(xml2);
+  const text2 = ext === "xlsx" ? sheetTextFromXml(full) : docxTextFromXml(full);
+  const truncated = text2.length > MAX_TEXT;
+  return {
+    text: truncated ? text2.slice(0, MAX_TEXT) : text2,
+    truncated,
+    notice: ext === "xlsx" ? "\u53EA\u8BFB\u9884\u89C8 \xB7 \u53EA\u663E\u793A\u7B2C\u4E00\u5F20\u5DE5\u4F5C\u8868" : "\u53EA\u8BFB\u9884\u89C8"
+  };
 }
 
 // src/client/preview.js
@@ -24966,11 +25080,12 @@ function RichTextPreview({ item, sessionId }) {
   const url = apiUrl("api/vyra-media/text", { sessionId, path: item.relativePath, maxBytes: 1024 * 1024 });
   const state = useText(key, url);
   const ext = extensionOf(item.relativePath);
-  if (state.failed) {
-    return h("div", { className: "vms-preview-note" }, h(Icon2, { name: "alert", size: 17 }), "\u6587\u672C\u8BFB\u53D6\u5931\u8D25");
-  }
-  if (state.loading) return h("div", { className: "vms-preview-note" }, "\u8BFB\u53D6\u4E2D\u2026");
+  const office = isOfficeExtension(ext);
   const view = (() => {
+    if (state.failed) {
+      return h("div", { className: "vms-preview-note" }, h(Icon2, { name: "alert", size: 17 }), "\u6587\u672C\u8BFB\u53D6\u5931\u8D25");
+    }
+    if (state.loading) return h("div", { className: "vms-preview-note" }, "\u8BFB\u53D6\u4E2D\u2026");
     if (["md", "markdown", "mdx"].includes(ext)) {
       return h(MarkdownView, { text: state.text, sessionId, folder: folderOf(item), ext });
     }
@@ -24986,7 +25101,48 @@ function RichTextPreview({ item, sessionId }) {
     "div",
     { className: "vms-text-view" },
     state.truncated && h("div", { className: "vms-preview-note" }, "\u6587\u4EF6\u8F83\u5927\uFF0C\u53EA\u663E\u793A\u524D 1 MB\u3002"),
-    view
+    office ? h(OfficeView, { item, sessionId, ext }) : view
+  );
+}
+function OfficeView({ item, sessionId, ext }) {
+  const [state, setState] = (0, import_react4.useState)({ loading: true });
+  (0, import_react4.useEffect)(() => {
+    let alive = true;
+    setState({ loading: true });
+    officeText({
+      src: apiUrl("api/vyra-media/file", { sessionId, path: item.relativePath }),
+      fileName: item.name ?? item.title ?? item.relativePath,
+      relativePath: item.relativePath,
+      sessionId,
+      apiUrl
+    }).then((result) => {
+      if (alive) setState({ loading: false, ...result });
+    }).catch((error2) => {
+      if (alive) setState({ loading: false, failed: true, error: error2?.message ?? String(error2) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [item.relativePath, sessionId]);
+  if (state.loading) return h("div", { className: "vms-preview-note" }, "\u6B63\u5728\u89E3\u6790\u2026");
+  if (state.failed === true) {
+    return h(
+      "div",
+      { className: "vms-office-fallback" },
+      h(Icon2, { name: "alert", size: 17 }),
+      h("b", null, "\u8FD9\u4E2A\u6587\u4EF6\u8BFB\u4E0D\u51FA\u6765"),
+      h("p", null, state.error ?? "\u683C\u5F0F\u4E0D\u6807\u51C6\u6216\u88AB\u52A0\u5BC6\u4E86"),
+      h("small", null, "\u53EF\u4EE5\u300C\u4E0B\u8F7D\u539F\u6587\u4EF6\u300D\u6216\u300C\u7528\u7CFB\u7EDF\u5E94\u7528\u6253\u5F00\u300D\u3002")
+    );
+  }
+  const label = ext === "doc" ? "DOC \xB7 Word \u8F6C\u6362" : `${ext.toUpperCase()} \xB7 \u7EAF\u6587\u672C`;
+  const notice = [state.notice, "\u6392\u7248\u3001\u56FE\u7247\u3001\u8868\u683C\u6837\u5F0F\u4E0D\u4F1A\u4FDD\u7559\uFF0C\u539F\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD"].filter(Boolean).join(" \xB7 ");
+  return h(
+    "div",
+    { className: "vms-text-view" },
+    h("div", { className: "vms-preview-note" }, notice),
+    state.truncated && h("div", { className: "vms-preview-note" }, "\u5185\u5BB9\u8F83\u957F\uFF0C\u53EA\u663E\u793A\u524D 1 MB\u3002"),
+    state.text.trim() === "" ? h("div", { className: "vms-preview-note" }, `${label} \u91CC\u6CA1\u6709\u53EF\u663E\u793A\u7684\u6587\u672C\u3002`) : h("pre", { className: "vms-text-content", tabIndex: 0 }, state.text)
   );
 }
 
@@ -25640,7 +25796,7 @@ function ConfirmDialog({ title, message, confirmLabel, danger, onClose, onConfir
 }
 function FilePreviewOverlay({ item, meta, sessionId, onClose, onAction, onMenu, onOpenItem }) {
   const isPdf = item.ext === "pdf";
-  const isText = isTextExtension(item.ext);
+  const isText = isTextExtension(item.ext) || isOfficeExtension(item.ext);
   const src = mediaSrc(sessionId, item);
   const size = meta?.size ?? item.size;
   return h2(
