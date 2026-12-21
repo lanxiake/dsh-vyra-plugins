@@ -95,6 +95,33 @@ export const DOCK_ICONS = {
     '<path d="M29.6 14.6a10.6 10.6 0 1 0 4.4 15.8 9 9 0 0 1-4.4-15.8z"/>',
   ),
 
+  /* ---------- 常驻状态道具（时钟 / 日历 / 待办）与 DSH 原生视图 ---------- */
+  clock: tile(
+    'clock',
+    '#64d2ff',
+    '#0b6bcb',
+    '<circle cx="24" cy="24" r="11.4"/><path d="M24 16.8v7.4l5 3"/>',
+  ),
+  calendar: tile(
+    'calendar',
+    '#ff6482',
+    '#c9153f',
+    '<rect x="12.8" y="15" width="22.4" height="19" rx="3.4"/><path d="M12.8 21.2h22.4M18.4 12.2v4.8M29.6 12.2v4.8"/>' +
+      '<circle cx="19.2" cy="26" r="1.3" fill="#fff" stroke="none"/><circle cx="24" cy="26" r="1.3" fill="#fff" stroke="none"/><circle cx="28.8" cy="26" r="1.3" fill="#fff" stroke="none"/>',
+  ),
+  todos: tile(
+    'todos',
+    '#5be584',
+    '#248a3d',
+    '<rect x="12.8" y="14.2" width="22.4" height="19.6" rx="3.2"/><path d="M17.6 20.4l2 2 3.4-3.8M25.4 20.6h6M17.6 27.6l2 2 3.4-3.8M25.4 27.8h6"/>',
+  ),
+  'file.preview': tile(
+    'file.preview',
+    '#8e8e93',
+    '#48484a',
+    '<path d="M18.2 12.6h8.8l5 5v13.8a2 2 0 0 1-2 2H18.2a2 2 0 0 1-2-2V14.6a2 2 0 0 1 2-2z"/><path d="M27 12.6v5h5M20.4 24h7.2M20.4 29h5"/>',
+  ),
+
   /* ---------- 场景传送门 ---------- */
   'scene:sky': tile(
     'scene:sky',

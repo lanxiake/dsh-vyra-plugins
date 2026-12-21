@@ -1289,108 +1289,102 @@ function buildShip() {
 }
 
 // ------------------------------------------------------------------ captain
-const capRig = {};
+// 船长已换成鲸鱼女仆 Chibi 模型（与主原型同一份 shared/character/ 清单 + 同一个 GLB）：
+//   · 模型路径 / 动作名 / 装配配置的唯一来源：prototype/shared/character/manifest.js
+//   · 本页（单文件 + UMD three r149）用 build.mjs 内联进来的经典脚本 GLTFLoader 与共享装配层加载
+//   · 行为状态机（capState / updateCaptain）仍在本文件：按状态切动作 + 弹簧骨/表情，由 capRig.rig 驱动
+const CAPTAIN_MODEL_HEIGHT = 1.55; // 模型本地身高（root 再 ×0.62 ≈ 0.96 世界单位）
+// 停靠在驾驶舱玻璃穹顶正上方（穹顶顶点 = roofY + ry 0.70，位于座舱中心 z=1.15），从常规镜头能清楚看到船长
+const CAPTAIN_HOME = { y: 0.70, z: 1.15 };
+const CAPTAIN_CLIPS = {
+  lookout: { clip: 'Chibi_Idle', speed: 1, expr: null },
+  drive: { clip: 'Chibi_Idle', speed: 1, expr: null },
+  wave: { clip: 'Chibi_Wave', speed: 1, expr: null },
+  fish: { clip: 'Chibi_Idle', speed: 0.85, expr: { mouth_close: 1 } },
+  nap: { clip: 'Chibi_Idle', speed: 0.32, expr: { blink: 0.78, mouth_close: 1, brow_sad: 0.3 } },
+  eat: { clip: 'Chibi_Happy_Bounce', speed: 1.35, expr: null },
+  tea: { clip: 'Chibi_Idle', speed: 0.9, expr: { smile_eyes: 0.9, mouth_close: 1 } },
+  grill: { clip: 'Chibi_Happy_Bounce', speed: 1.1, expr: null },
+  stargaze: { clip: 'Chibi_Idle', speed: 1, expr: { brow_up: 0.5 } },
+};
+const capRig = { ready: false, rig: null, wantWave: 0, look: '' };
+
+/** 按船长状态切换骨骼动作与表情覆盖（模型未就绪时跳过，加载完成后由 buildCaptain 回调对齐） */
+function applyCaptainLook(name) {
+  const rig = capRig.rig;
+  if (!rig) return;
+  const spec = CAPTAIN_CLIPS[name] || CAPTAIN_CLIPS.lookout;
+  if (rig.animations.includes(spec.clip)) {
+    rig.play(spec.clip, { fade: name === 'wave' ? 0.18 : 0.32, speed: spec.speed });
+  }
+  rig.setExpressionOverride(spec.expr);
+  capRig.look = name;
+}
+
 function buildCaptain() {
   const g = new T.Group();
-  g.position.set(0, shipRig.roofY + 0.07, 0.35);
+  g.position.set(0, shipRig.roofY + CAPTAIN_HOME.y, CAPTAIN_HOME.z);
   shipRig.tilt.add(g);
   capRig.root = g;
   const pivot = new T.Group(); pivot.position.y = 0; g.add(pivot); capRig.pivot = pivot;
+  pivot.userData.onClick = (p) => hornAndWave(p);
 
-  // body with apricot → cream gradient and soft rim glow
-  const bodyGeo = new T.SphereGeometry(0.5, 24, 18);
-  {
-    const p = bodyGeo.attributes.position, col = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i) / 0.5, z = p.getZ(i) / 0.5;
-      const t = smooth(-0.55, 0.65, y);
-      _c1.set(0xffe1b0).lerp(_c2.set(0xff8e4c), t);
-      const belly = smooth(0.1, 0.9, z) * smooth(0.2, -0.7, y) * 0.55;
-      _c1.lerp(_c2.set(0xfff1d6), belly);
-      col[i * 3] = _c1.r; col[i * 3 + 1] = _c1.g; col[i * 3 + 2] = _c1.b;
-    }
-    bodyGeo.setAttribute('color', new T.BufferAttribute(col, 3));
-  }
-  const bodyMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.0 });
-  bodyMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRim = { value: 0.55 };
-    sh.fragmentShader = 'uniform float uRim;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      float rimGlow = pow(1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0), 2.3);
-      totalEmissiveRadiance += vec3(1.0, 0.60, 0.34) * rimGlow * uRim;`);
-  };
-  bodyMat.customProgramCacheKey = () => 'capbody';
-  const body = new T.Mesh(bodyGeo, bodyMat); body.scale.set(1.0, 1.16, 0.94); body.position.y = 0.62; body.castShadow = true;
-  pivot.add(body); capRig.body = body;
+  // 点击代理：不可见的球（保留「点船长 → 鸣笛挥手」；模型网格不做 raycast，省掉 16 万三角形开销）
+  const hit = new T.Mesh(new T.SphereGeometry(0.6, 10, 8), new T.MeshBasicMaterial({ visible: false }));
+  hit.position.y = 0.72; hit.visible = false; hit.userData.captainHit = true; pivot.add(hit);
 
-  // eyes
-  const whiteM = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
-  const blackM = new T.MeshStandardMaterial({ color: 0x161b22, roughness: 0.3 });
-  capRig.eyes = []; capRig.pupils = [];
-  for (const s of [-1, 1]) {
-    const e = new T.Mesh(new T.SphereGeometry(0.135, 14, 12), whiteM); e.position.set(s * 0.2, 0.94, 0.355); pivot.add(e);
-    const pu = new T.Mesh(new T.SphereGeometry(0.066, 10, 10), blackM); pu.position.set(s * 0.2, 0.95, 0.46); pivot.add(pu);
-    const hl = new T.Mesh(new T.SphereGeometry(0.022, 6, 6), whiteM); hl.position.set(s * 0.2 + 0.03, 0.985, 0.51); pivot.add(hl);
-    capRig.eyes.push(e); capRig.pupils.push(pu);
-  }
-  // cheeks & mouth
-  const cheekM = new T.MeshStandardMaterial({ color: 0xffa88a, roughness: 0.7 });
-  for (const s of [-1, 1]) { const c = new T.Mesh(new T.SphereGeometry(0.085, 10, 8), cheekM); c.scale.set(1, 0.7, 0.35); c.position.set(s * 0.36, 0.72, 0.34); pivot.add(c); }
-  const lipM = new T.MeshStandardMaterial({ color: 0xd9583f, roughness: 0.5 });
-  const mouth = new T.Mesh(new T.SphereGeometry(0.1, 12, 10), lipM); mouth.scale.set(1.9, 0.42, 0.55); mouth.position.set(0, 0.66, 0.455); pivot.add(mouth); capRig.mouth = mouth;
+  // 躯干锚点：金币吸附 / 星光特效等逻辑通过 capRig.body.getWorldPosition 取船长位置
+  const body = new T.Object3D(); body.position.y = 0.78; pivot.add(body); capRig.body = body;
 
-  // fins
-  const finM = new T.MeshStandardMaterial({ color: 0xff9a58, roughness: 0.6 });
-  capRig.fins = [];
-  for (const s of [-1, 1]) {
-    const fp = new T.Group(); fp.position.set(s * 0.48, 0.62, 0.08); pivot.add(fp);
-    const f = new T.Mesh(new T.SphereGeometry(0.17, 12, 10), finM); f.scale.set(0.32, 1.05, 0.7); f.position.set(s * 0.1, -0.1, 0); fp.add(f);
-    fp.userData.side = s; capRig.fins.push(fp);
-  }
-  // tail
-  const tail = new T.Group(); tail.position.set(0, 0.5, -0.42); pivot.add(tail);
-  for (const s of [-1, 1]) { const l = new T.Mesh(new T.SphereGeometry(0.2, 12, 10), finM); l.scale.set(0.34, 0.95, 0.7); l.position.set(s * 0.14, 0.08, -0.16); l.rotation.z = s * 0.5; tail.add(l); }
-  capRig.tail = tail;
-  // dorsal tuft
-  const dorsal = new T.Mesh(new T.ConeGeometry(0.14, 0.34, 8), finM); dorsal.position.set(0, 1.14, -0.2); dorsal.rotation.x = -0.5; pivot.add(dorsal);
-
-  // hat
-  const hat = new T.Group(); hat.position.set(0, 1.27, 0.02); hat.rotation.z = -0.08; hat.rotation.x = -0.06; pivot.add(hat);
-  const hatNavy = new T.MeshStandardMaterial({ color: 0x22344d, roughness: 0.6 });
-  const hatAmber = new T.MeshStandardMaterial({ color: 0xe6a23c, roughness: 0.5 });
-  const brim = new T.Mesh(new T.CylinderGeometry(0.5, 0.56, 0.075, 22), hatNavy); hat.add(brim);
-  const crown = new T.Mesh(new T.CylinderGeometry(0.3, 0.37, 0.3, 22), hatNavy); crown.position.y = 0.18; crown.castShadow = true; hat.add(crown);
-  const band = new T.Mesh(new T.CylinderGeometry(0.372, 0.378, 0.085, 22), hatAmber); band.position.y = 0.065; hat.add(band);
-  const badge = new T.Mesh(new T.CircleGeometry(0.075, 12), new T.MeshStandardMaterial({ color: 0xffd36b, roughness: 0.35, metalness: 0.3 })); badge.position.set(0, 0.19, 0.325); badge.rotation.x = -0.16; hat.add(badge);
-  // goggles on the hat
-  const gogM = new T.MeshStandardMaterial({ color: 0xe6a23c, roughness: 0.5 });
-  const lensM = new T.MeshBasicMaterial({ color: 0x8df4ff });
-  for (const s of [-1, 1]) {
-    const tg = new T.Mesh(new T.TorusGeometry(0.085, 0.03, 8, 16), gogM); tg.position.set(s * 0.13, 0.2, 0.3); tg.rotation.x = -0.16; hat.add(tg);
-    const ln = new T.Mesh(new T.CircleGeometry(0.075, 14), lensM); ln.position.set(s * 0.13, 0.2, 0.295); ln.rotation.x = -0.16; hat.add(ln);
-  }
-  capRig.hat = hat;
-  // scarf
-  const scarf = new T.Mesh(new T.TorusGeometry(0.36, 0.075, 8, 24), new T.MeshStandardMaterial({ color: 0xe8633a, roughness: 0.6 }));
-  scarf.rotation.x = PI / 2; scarf.position.y = 0.42; pivot.add(scarf);
-
-  // props
+  // 道具（挂点沿用原来的 pivot 局部坐标，位置按 Chibi 手边微调）
   const props = {};
   {
     const rod = new T.Group();
     const stick = new T.Mesh(new T.CylinderGeometry(0.018, 0.025, 1.7, 6), new T.MeshStandardMaterial({ color: 0x6b4a2e, roughness: 0.7 }));
     stick.position.y = 0.85; rod.add(stick);
     const bob = new T.Mesh(new T.SphereGeometry(0.07, 8, 8), new T.MeshStandardMaterial({ color: 0xff6a44 })); bob.position.y = 1.72; rod.add(bob);
-    rod.position.set(0.62, 0.5, 0.3); rod.rotation.z = -0.9; rod.rotation.x = 0.35; pivot.add(rod); rod.visible = false; props.rod = rod;
-    const book = new T.Mesh(new T.BoxGeometry(0.34, 0.07, 0.26), new T.MeshStandardMaterial({ color: 0xb8763a, roughness: 0.7 })); book.position.set(0, 0.5, 0.52); book.rotation.x = 0.5; pivot.add(book); book.visible = false; props.book = book;
+    rod.position.set(0.40, 0.48, 0.14); rod.rotation.z = -0.9; rod.rotation.x = 0.35; pivot.add(rod); rod.visible = false; props.rod = rod;
+    const book = new T.Mesh(new T.BoxGeometry(0.34, 0.07, 0.26), new T.MeshStandardMaterial({ color: 0xb8763a, roughness: 0.7 })); book.position.set(0, 0.62, 0.30); book.rotation.x = 0.55; pivot.add(book); book.visible = false; props.book = book;
     const sand = new T.Group();
     const b1 = new T.Mesh(new T.BoxGeometry(0.24, 0.05, 0.2), new T.MeshStandardMaterial({ color: 0xe9c98c })); sand.add(b1);
     const b2 = new T.Mesh(new T.BoxGeometry(0.25, 0.035, 0.21), new T.MeshStandardMaterial({ color: 0x7db35a })); b2.position.y = 0.04; sand.add(b2);
     const b3 = new T.Mesh(new T.BoxGeometry(0.24, 0.05, 0.2), new T.MeshStandardMaterial({ color: 0xe9c98c })); b3.position.y = 0.08; sand.add(b3);
-    sand.position.set(0.5, 0.62, 0.35); sand.rotation.set(0.3, 0.2, -0.5); pivot.add(sand); sand.visible = false; props.sandwich = sand;
-    const mug = new T.Mesh(new T.CylinderGeometry(0.08, 0.07, 0.14, 10), new T.MeshStandardMaterial({ color: 0xf1e6cf, roughness: 0.5 })); mug.position.set(-0.5, 0.62, 0.35); pivot.add(mug); mug.visible = false; props.mug = mug;
+    sand.position.set(0.34, 0.66, 0.22); sand.rotation.set(0.3, 0.2, -0.45); pivot.add(sand); sand.visible = false; props.sandwich = sand;
+    const mug = new T.Mesh(new T.CylinderGeometry(0.08, 0.07, 0.14, 10), new T.MeshStandardMaterial({ color: 0xf1e6cf, roughness: 0.5 })); mug.position.set(-0.34, 0.68, 0.22); pivot.add(mug); mug.visible = false; props.mug = mug;
   }
   capRig.props = props;
-  pivot.userData.onClick = (p) => hornAndWave(p);
+
+  // 加载与主原型同一份鲸鱼女仆模型：shared/character 清单 + 内联的经典脚本 GLTFLoader（r149）
+  document.body.dataset.captain = 'loading';
+  const WC = window.WhaleCharacter;
+  if (!WC || !T.GLTFLoader) {
+    console.error('[glass-water] 缺少共享角色套件或 GLTFLoader，船长模型无法加载');
+    document.body.dataset.captain = 'error';
+    return;
+  }
+  const kit = WC.createWhaleCharacterKit(T);
+  const url = WC.resolveCharacterModelUrl(new URL('../../', location.href));
+  new T.GLTFLoader().load(
+    url,
+    (gltf) => {
+      try {
+        const rig = kit.createChibiRig(gltf, { parent: pivot, height: CAPTAIN_MODEL_HEIGHT, raycast: false });
+        rig.play(WC.CHARACTER_MANIFEST.clips.IDLE, { fade: 0, force: true });
+        capRig.rig = rig;
+        capRig.ready = true;
+        applyCaptainLook(capState.name);
+        document.body.dataset.captain = 'ready';
+      } catch (err) {
+        console.error('[glass-water] 船长模型初始化失败', err);
+        document.body.dataset.captain = 'error';
+      }
+    },
+    undefined,
+    (err) => {
+      console.error('[glass-water] 船长 GLB 加载失败：', url, err);
+      document.body.dataset.captain = 'error';
+    },
+  );
 }
 
 // ------------------------------------------------------------------ islands: definitions, geometry, pools
@@ -3333,7 +3327,7 @@ function leaveShore() {
   play.ashore = null;
   if (leisure.camp) { leisure.camp.visible = false; leisure.camp.userData.skewers.visible = false; }
   if (capRig.root.parent !== shipRig.tilt) shipRig.tilt.add(capRig.root);
-  capRig.root.position.set(0, shipRig.roofY + 0.07, 0.35); capRig.root.rotation.set(0, 0, 0); capRig.root.scale.setScalar(0.62);
+  capRig.root.position.set(0, shipRig.roofY + CAPTAIN_HOME.y, CAPTAIN_HOME.z); capRig.root.rotation.set(0, 0, 0); capRig.root.scale.setScalar(0.62);
   capState.faceYaw = null; capState.lock = false;
   const cb = play.camBack || { yawOff: 0.52, pitch: 0.245, dist: CAM_BASE };
   camGoal.yawOff = cb.yawOff; camGoal.pitch = cb.pitch; camGoal.dist = cb.dist;
@@ -3717,7 +3711,8 @@ function setCapState(name, lock) {
   capState.lock = !!lock;
   const p = capRig.props;
   p.rod.visible = name === 'fish'; p.book.visible = name === 'nap'; p.sandwich.visible = name === 'eat'; p.mug.visible = name === 'eat' || name === 'lookout' || name === 'tea';
-  if (p.mug) p.mug.position.set(-0.5, 0.62, 0.35);
+  if (p.mug) p.mug.position.set(-0.34, 0.68, 0.22);
+  applyCaptainLook(name);
   if (lock) return;
   if (name === 'eat') whisper('船长：第二顿午饭。海风最耗体力。');
   if (name === 'fish') whisper('船长：嘘——鱼都好奇着呢。');
@@ -3748,38 +3743,20 @@ function updateCaptain(dt) {
     targetYaw = ((targetYaw + PI) % TAU + TAU) % TAU - PI;
   }
   pv.rotation.y = damp(pv.rotation.y, targetYaw, 5, dt);
-  // body bob & lean
-  const bob = st === 'nap' ? 0.015 : 0.035;
-  capRig.body.position.y = 0.62 + Math.sin(t * 2.1) * bob + (st === 'drive' ? 0.03 : 0);
-  capRig.body.rotation.z = Math.sin(t * 1.7) * 0.04 + (st === 'drive' ? ship.turning * 0.18 : 0);
-  capRig.body.rotation.x = st === 'nap' ? 0.12 : st === 'stargaze' ? -0.3 : (st === 'wave' ? -0.05 : 0.02 + Math.sin(t * 1.3) * 0.02);
-  capRig.hat.position.y = 1.27 + Math.max(0, Math.sin(t * 2.1 + 0.6)) * 0.025;
-  capRig.hat.rotation.z = -0.08 + Math.sin(t * 1.9) * 0.03;
-  capRig.tail.rotation.y = Math.sin(t * (st === 'nap' ? 1.2 : 3.2)) * (st === 'drive' ? 0.42 : 0.24);
-  // fins
-  const fL = capRig.fins[0], fR = capRig.fins[1];
-  let lz = 0.35 + Math.sin(t * 3.1) * 0.14, rz = -0.35 - Math.sin(t * 3.1 + 0.6) * 0.14;
-  if (st === 'wave') { rz = -2.1 + Math.sin(t * 11) * 0.5; lz = 0.55; }
-  if (st === 'fish') { rz = -1.2 + Math.sin(t * 2) * 0.12; lz = 0.5; }
-  if (st === 'eat') { lz = 0.25; rz = -1.05 + Math.sin(t * 6) * 0.25; }
-  if (st === 'tea') { lz = 0.42; rz = -1.32 + Math.sin(t * 1.8) * 0.08; }
-  if (st === 'grill') { lz = 0.74 + Math.sin(t * 2.4) * 0.12; rz = -0.78 - Math.sin(t * 2.4 + 0.8) * 0.12; }
-  if (st === 'nap') { lz = 0.8; rz = -0.8; }
-  if (st === 'drive') { lz = 0.55 + Math.sin(t * 5) * 0.2; rz = -0.55 - Math.sin(t * 5 + 1) * 0.2; }
-  fL.rotation.z = damp(fL.rotation.z, lz, 8, dt); fR.rotation.z = damp(fR.rotation.z, rz, 8, dt);
-  // eyes blink / sleep
-  const blink = (Math.sin(t * 1.1 + 0.3) > 0.985) ? 0.12 : 1;
-  const eyeS = st === 'nap' ? 0.14 : st === 'tea' ? 0.55 : blink;
-  capRig.eyes.forEach(e => { e.scale.y = damp(e.scale.y, eyeS, 18, dt); });
-  capRig.pupils.forEach(e => { e.scale.y = damp(e.scale.y, eyeS, 18, dt); });
-  // mouth
-  const open = st === 'eat' ? (0.6 + Math.sin(t * 7) * 0.5) * 0.9 : st === 'wave' ? 0.7 + Math.sin(t * 6) * 0.3 : st === 'tea' ? (play.activity === 'tea' && play.phase === 'sip' ? 0.55 + Math.sin(t * 5) * 0.25 : 0.16) : st === 'nap' ? 0.15 : st === 'grill' ? 0.3 : 0.35;
-  capRig.mouth.scale.y = damp(capRig.mouth.scale.y, 0.42 + open * 0.8, 10, dt);
-  // props follow
-  if (st === 'fish') { capRig.props.rod.rotation.x = 0.3 + Math.sin(t * 1.6) * 0.12 + (play.activity === 'fishing' && play.phase === 'bite' ? 0.2 + Math.sin(t * 14) * 0.05 : 0); }
-  if (st === 'eat') { capRig.props.sandwich.position.set(0.5, 0.66 + Math.sin(t * 6.5) * 0.03, 0.36); }
-  if (st === 'tea') { capRig.props.mug.position.set(-0.46, 0.84 + Math.sin(t * 2.2) * 0.02, 0.42); }
-  if (st === 'stargaze') { pv.rotation.x = damp(pv.rotation.x, -0.35, 3, dt); } else { pv.rotation.x = damp(pv.rotation.x, 0, 3, dt); }
+  // 整体姿态：Chibi 的呼吸/摇摆/挥手由骨骼动画驱动，这里只叠加船身带来的倾身与小起伏
+  const leanX = st === 'nap' ? 0.10 : st === 'stargaze' ? -0.24 : st === 'wave' ? -0.05 : 0.015 + Math.sin(t * 1.3) * 0.015;
+  const leanZ = Math.sin(t * 1.7) * 0.028 + (st === 'drive' ? ship.turning * 0.16 : 0);
+  pv.rotation.x = damp(pv.rotation.x, leanX, 5, dt);
+  pv.rotation.z = damp(pv.rotation.z, leanZ, 6, dt);
+  const bob = st === 'nap' ? 0.008 : st === 'drive' ? 0.03 : 0.018;
+  pv.position.y = Math.sin(t * (st === 'drive' ? 3.2 : 2.1)) * bob;
+  // 道具微动（钓鱼竿 / 三明治 / 茶杯）
+  const pr = capRig.props;
+  if (st === 'fish') { pr.rod.rotation.x = 0.3 + Math.sin(t * 1.6) * 0.12 + (play.activity === 'fishing' && play.phase === 'bite' ? 0.2 + Math.sin(t * 14) * 0.05 : 0); }
+  if (st === 'eat') { pr.sandwich.position.set(0.34, 0.66 + Math.sin(t * 6.5) * 0.03, 0.22); }
+  if (st === 'tea') { pr.mug.position.set(-0.34, 0.68 + Math.sin(t * 2.2) * 0.02, 0.22); }
+  // 驱动骨骼动画 → 弹簧骨 → 表情（模型就绪后）
+  if (capRig.rig) capRig.rig.update(dt);
 }
 
 // ------------------------------------------------------------------ ship update

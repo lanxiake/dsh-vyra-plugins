@@ -1,16 +1,15 @@
 /**
- * 大肥鱼（鲸鱼女仆）· 真实 3D 角色（Chibi 骨骼动画版）
+ * 大肥鱼（鲸鱼女仆）· 真实 3D 角色（Chibi 骨骼动画版）—— 主原型的「行为状态机」层
  *
- * 模型：prototype/assets/character/whale_chibi_anim.glb（10.8MB，详见同目录 NOTICE.md）
- *   来源：本仓库 scripts/ 的 Blender 管线（game_face_rig.py / chibi_anim.py）从 Q 版大肥鱼建模工程烘焙导出
- *   结构：23 个网格 / 92 根骨骼 / 11 段 Chibi·Video 动作 / 8 个表情形态键目标；正面朝 +Z
- *   依赖：GLTFLoader + AnimationMixer；模型装配（卡通材质/量高贴地/弹簧骨/表情）见 character/chibi-rig.js
+ * 模型与装配的唯一来源：prototype/shared/character/（manifest + 装配层，玻璃海胖墩船长用同一份）
+ *   · 换模型只改 shared/character/manifest.js（modelPath/height/clips/…）+ 替换 GLB 文件
+ *   · 模型装配（卡通材质/量高贴地/弹簧骨/表情）见 shared/character/chibi-rig.js
+ *   · 模型：prototype/assets/character/whale_chibi_anim.glb（详见同目录 NOTICE.md）
  *
  * 动画映射（state.mode）：
  *   idle → Chibi_Idle（每隔 10~20s 随机穿插 Chibi_Shy / Chibi_Clap / Chibi_Happy_Bounce / Chibi_Twirl / Chibi_Bow 小动作）
  *   walk → Chibi_Walk（原地小碎步循环；位移由本模块按 walkSpeed 推进，播放倍率与移动速度成正比）
  *   wave → Chibi_Wave（举手挥手循环；时长由 wave(duration) 控制，结束回 idle）
- *   sleep / bench / bench-read 是躺姿/坐姿，不用于站立移动
  *
  * 对外接口与原程序化角色保持一致：
  *   createCharacter() -> { root, inner, update, walkTo, wave, stop, reset, setLookPoint, mode, state, ready, animations, model }
@@ -19,38 +18,26 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
-import { createChibiRig, CLIP, CHARACTER_HEIGHT } from './character/chibi-rig.js';
+import { createWhaleCharacterKit } from '../shared/character/index.js';
 
-export const CHARACTER_MODEL_URL = new URL('../assets/character/whale_chibi_anim.glb', import.meta.url).href;
+/** 注入 three 的共享角色套件（模型/动作/装配配置均来自 shared/character/manifest.js） */
+const kit = createWhaleCharacterKit(THREE);
+const { CLIP, CHARACTER_HEIGHT, createChibiRig, manifest } = kit;
+
+export const CHARACTER_MODEL_URL = kit.resolveModelUrl(new URL('../', import.meta.url));
 export { CHARACTER_HEIGHT };
 
 const DEFAULT_CLIP = CLIP.IDLE;
 const WALK_CLIP = CLIP.WALK;
 const WAVE_CLIP = CLIP.WAVE;
 
-/**
- * idle 时随机穿插的小动作。
- * - 循环动作（无 once）：按 dur 区间随机截取一段；
- * - 一次性动作（once: true）：LoopOnce 播完，由 mixer finished 事件收尾。
- */
-const IDLE_FIDGETS = [
-  { clip: 'Chibi_Shy', dur: [2.6, 3.2] },
-  { clip: 'Chibi_Clap', dur: [1.8, 2.6] },
-  { clip: 'Chibi_Happy_Bounce', dur: [2.2, 3.2] },
-  { clip: 'Chibi_Twirl', once: true },
-  { clip: 'Chibi_Bow', once: true },
-];
-const FIDGET_GAP_MIN = 10;
-const FIDGET_GAP_MAX = 20;
+/** idle 时随机穿插的小动作（配置来自 manifest.idleFidgets） */
+const IDLE_FIDGETS = manifest.idleFidgets;
+const [FIDGET_GAP_MIN, FIDGET_GAP_MAX] = manifest.fidgetGap;
 
-/**
- * 行走调参：
- * - WALK_BASE_SPEED：基准位移速度（场景单位/秒），state.walkSpeed 可再单独调；
- * - WALK_CLIP_TIME_SCALE：基准速度对应的小碎步播放倍率。Chibi_Walk 原始 0.87s/周期且步幅很小，
- *   2.6 倍速 ≈ 0.33s/周期（约 3 步/秒），读起来像轻快小跑，和 2.2 单位/秒 的位移速度观感匹配。
- */
-const WALK_BASE_SPEED = 2.2;
-const WALK_CLIP_TIME_SCALE = 2.6;
+/** 行走调参（配置来自 manifest.walk） */
+const WALK_BASE_SPEED = manifest.walk.baseSpeed;
+const WALK_CLIP_TIME_SCALE = manifest.walk.clipTimeScale;
 
 /** 点击拾取代理：不可见的胶囊体，避免对 16 万三角形逐帧做 raycast */
 const HIT_PROXY_RADIUS = 0.7;

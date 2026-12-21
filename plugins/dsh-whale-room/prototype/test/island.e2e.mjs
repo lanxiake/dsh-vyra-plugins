@@ -12,7 +12,11 @@
  *   2. 点「展开 ▴」→ Dock 变成多排卡片（副标题出现）；再点「收起 ▾」回到单排
  *   3. 点「收起工位」→ 沙滩工位整体收起（10 个 office 物件隐藏），吊床 / 传送门仍在；
  *      「展开工位」→ 工位恢复（缩放回 1）
- *   4. 工位收起时点 Dock 里的办公物件 → 自动展开工位 → 角色走过去 → 打开面板
+ *   4. 工位收起时点 Dock 里的办公物件 → 自动展开工位 → 面板立即打开（不等角色走过去）
+ *   4b. 菜单/设置改为居中模态弹窗 + 头部透明度滑块（--panel-alpha 持久化）
+ *   4c. DSH 原生风对话窗（侧栏/消息流/composer）与文件预览（文件侧栏 + 文档页 + 行号）
+ *   4d. 常驻状态道具：时钟 / 日历 / 待办 三块面板及弹窗（待办与 state.status.todos 联动）
+ *   4e. DSH 原生模式开关 + 主题跟随（内置回退 / 宿主 postMessage 自定义 token）
  *   5. setStatus 联动：Dock 状态文案 / 子 Agent & 任务便签徽标 / 空闲时灯暗鱼歇
  *   6. 全程无控制台错误
  */
@@ -166,7 +170,11 @@ try {
   check('Dock 默认收成一排', (await dockRows()) === 1 && (await page.evaluate(() => document.querySelector('#dock').dataset.expanded)) === 'false');
 
   const snap0 = await officeSnapshot();
-  check('10 个沙滩工位物件（含遮阳伞）都在且可见', Object.keys(snap0.office).length === 10 && Object.values(snap0.office).every((v) => v.visible));
+  check('13 个沙滩工位物件（含遮阳伞与 3 块状态面板）都在且可见', Object.keys(snap0.office).length === 13 && Object.values(snap0.office).every((v) => v.visible));
+  check(
+    '新增常驻状态道具：时钟 / 日历 / 待办（不占 Dock，由名牌/拾取进入）',
+    ['clock', 'calendar', 'todos'].every((id) => snap0.office[id]?.visible && !dockIds.includes(id)),
+  );
   check('吊床 / 两个传送门不属于工位且可见', ['hammock', 'portal', 'portal-sea'].every((id) => snap0.other[id]?.visible));
   await page.screenshot({ path: resolve(SHOTS, 'island-beach.png') });
 
@@ -200,7 +208,7 @@ try {
   await page.waitForTimeout(500);
   const snapFold = await officeSnapshot();
   check('点「收起工位」→ body[data-office=folded]', (await page.evaluate(() => document.body.dataset.office)) === 'folded');
-  check('10 个工位物件全部收起隐藏', Object.values(snapFold.office).every((v) => !v.visible));
+  check('13 个工位物件全部收起隐藏', Object.values(snapFold.office).every((v) => !v.visible));
   check('吊床 / 传送门不受影响', ['hammock', 'portal', 'portal-sea'].every((id) => snapFold.other[id]?.visible));
   check('按钮文案变为「展开工位」', (await page.evaluate(() => document.querySelector('#office-btn').textContent)).includes('展开'));
   check('收起后没有残留名牌', await page.evaluate(() => ![...document.querySelectorAll('.label')].some((l) => l.style.display !== 'none' && l.dataset.id === 'desk')));
@@ -225,6 +233,207 @@ try {
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 5000 });
   check('Esc 关闭面板', true);
+
+  /* 4b. 居中弹窗 + 透明度快速调节 */
+  await page.click('.dock-item[data-id="desk"]');
+  await page.waitForFunction(() => document.body.dataset.panel === 'open', null, { timeout: 3000 });
+  await page.waitForTimeout(420);
+  const modal = await page.evaluate(() => {
+    const p = document.getElementById('panel');
+    const r = p.getBoundingClientRect();
+    const cs = getComputedStyle(p);
+    const mask = document.getElementById('panel-mask');
+    return {
+      cx: Math.round(r.left + r.width / 2),
+      cy: Math.round(r.top + r.height / 2),
+      position: cs.position,
+      maskOpen: mask.classList.contains('open') && !mask.hidden,
+      kind: p.dataset.kind,
+      hasAlphaSlider: !!document.getElementById('panel-alpha') && !!document.getElementById('panel-alpha-val'),
+    };
+  });
+  check(
+    '菜单在屏幕中央以弹窗打开（居中模态 + 遮罩）',
+    modal.position === 'fixed' && Math.abs(modal.cx - 720) <= 2 && Math.abs(modal.cy - 405) <= 2 && modal.maskOpen,
+    JSON.stringify({ cx: modal.cx, cy: modal.cy }),
+  );
+  check('弹窗头部有透明度快速调节滑块', modal.hasAlphaSlider);
+
+  await page.evaluate(() => {
+    const input = document.getElementById('panel-alpha');
+    input.value = '50';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(320); // 等 #panel 的背景过渡走完
+  const alphaInfo = await page.evaluate(() => {
+    const p = document.getElementById('panel');
+    const bg = getComputedStyle(p).backgroundColor;
+    const slash = bg.match(/\/\s*([\d.]+)\s*\)/);
+    return {
+      cssVar: getComputedStyle(document.documentElement).getPropertyValue('--panel-alpha').trim(),
+      label: document.getElementById('panel-alpha-val').textContent,
+      bg,
+      bgAlpha: slash ? parseFloat(slash[1]) : parseFloat(bg.split(',').pop()),
+      stored: localStorage.getItem('whale.panelAlpha'),
+    };
+  });
+  check(
+    '调透明度：--panel-alpha / 百分比 / 弹窗底色 / 本地持久化 同步生效',
+    alphaInfo.cssVar === '0.50' && alphaInfo.label === '50%' && alphaInfo.stored === '0.50' && Math.abs(alphaInfo.bgAlpha - 0.5) < 0.02,
+    JSON.stringify(alphaInfo),
+  );
+  await page.screenshot({ path: resolve(SHOTS, 'island-panel-alpha.png') });
+  await page.evaluate(() => {
+    localStorage.removeItem('whale.panelAlpha');
+    window.__whale.setPanelAlpha(0.86, { persist: false });
+  });
+
+  /* 4c. DSH 原生对话窗：侧栏 + 消息流 + 输入框；发消息、点文件卡片进预览 */
+  check(
+    '对话是 DSH 原生大窗（侧栏会话 + 消息流 + composer + 文件卡片）',
+    modal.kind === 'chat' && (await page.evaluate(
+      () =>
+        !!document.querySelector('#panel .dsh-side') &&
+        !!document.querySelector('#panel .dsh-msgs') &&
+        !!document.querySelector('#panel .dsh-composer-box textarea') &&
+        !!document.querySelector('#panel .dsh-filecard') &&
+        !!document.querySelector('#panel .dsh-side-item.file'),
+    )),
+  );
+  await page.fill('.dsh-composer-box textarea', '帮我看看今天的待办');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#panel .dsh-msg-ai').length >= 2, null, { timeout: 5000 });
+  check(
+    '对话可发送（用户气泡 + 角色回复）',
+    await page.evaluate(() => {
+      const me = document.querySelector('#panel .dsh-msg-me');
+      return !!me && me.textContent.includes('待办') && document.querySelectorAll('#panel .dsh-msg-ai').length === 2;
+    }),
+  );
+  await page.click('#panel .dsh-filecard');
+  await page.waitForTimeout(450);
+  const preview = await page.evaluate(() => {
+    const p = document.getElementById('panel');
+    return {
+      kind: p.dataset.kind,
+      file: p.dataset.file,
+      lines: document.querySelectorAll('#panel .dsh-line').length,
+      files: document.querySelectorAll('#panel .dsh-side-item.file').length,
+      hasDoc: !!document.querySelector('#panel .dsh-doc-canvas .dsh-doc'),
+      title: document.getElementById('panel-title').textContent,
+    };
+  });
+  check(
+    '文件卡片 → DSH 风文件预览（文件侧栏 + 文档页 + 行号）',
+    preview.kind === 'file.preview' && preview.file === 'scenes' && preview.lines >= 12 && preview.files === 4 && preview.hasDoc && preview.title.includes('scenes.js'),
+    JSON.stringify(preview),
+  );
+  await page.click('#panel .dsh-side-item.file[data-file="theme"]');
+  await page.waitForTimeout(300);
+  check(
+    '预览侧栏可切换文件（theme.js）',
+    await page.evaluate(() => document.getElementById('panel').dataset.file === 'theme' && document.querySelector('#panel .dsh-code').textContent.includes('createThemeController')),
+  );
+  await page.screenshot({ path: resolve(SHOTS, 'island-file-preview.png') });
+  await page.mouse.click(40, 405); // 点遮罩关闭
+  await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 3000 });
+  check('点遮罩关闭弹窗', true);
+
+  /* 4d. 常驻状态面板弹窗：时钟 / 日历 / 待办（含联动） */
+  const openPropPanel = async (id) => {
+    await page.evaluate((pid) => window.__whale.openPanel(window.__whale.world.byId.get(pid).def), id);
+    await page.waitForFunction(() => document.body.dataset.panel === 'open', null, { timeout: 3000 });
+    await page.waitForTimeout(350);
+  };
+  await openPropPanel('clock');
+  const clockPanel = await page.evaluate(() => ({
+    title: document.getElementById('panel-title').textContent,
+    big: document.querySelector('#panel .dsh-clock-big span')?.textContent ?? '',
+    body: document.getElementById('panel-body').textContent,
+  }));
+  check(
+    '时钟立牌 → 时钟弹窗（实时 HH:MM:SS + 世界时钟）',
+    /^\d{2}:\d{2}:\d{2}$/.test(clockPanel.big) && clockPanel.body.includes('世界时钟') && clockPanel.title.includes('时钟'),
+    JSON.stringify({ title: clockPanel.title, big: clockPanel.big }),
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(320);
+
+  await openPropPanel('calendar');
+  const calPanel = await page.evaluate(() => ({
+    title: document.getElementById('panel-title').textContent,
+    cells: document.querySelectorAll('#panel .dsh-cal-cell').length,
+    today: document.querySelector('#panel .dsh-cal-cell.today')?.textContent ?? '',
+    events: document.querySelectorAll('#panel .dsh-cal-cell.has-event').length,
+  }));
+  check(
+    '台历挂架 → 日历弹窗（当月 42 格，今天高亮，日程圆点）',
+    calPanel.cells === 42 && calPanel.today === String(new Date().getDate()) && calPanel.events >= 3 && calPanel.title.includes('日历'),
+    JSON.stringify(calPanel),
+  );
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(320);
+
+  await openPropPanel('todos');
+  const todoPanel0 = await page.evaluate(() => ({
+    title: document.getElementById('panel-title').textContent,
+    rows: document.querySelectorAll('#panel .dsh-todo-row').length,
+    stats: [...document.querySelectorAll('#panel .dsh-stat-num')].map((n) => n.textContent),
+  }));
+  check(
+    '待办白板 → 待办弹窗（清单 + 进行中/待办/完成统计）',
+    todoPanel0.rows === 4 && todoPanel0.stats.join('/') === '1/2/1' && todoPanel0.title.includes('待办'),
+    JSON.stringify(todoPanel0),
+  );
+  await page.click('#panel .dsh-todo-row[data-index="1"]');
+  await page.waitForTimeout(250);
+  const todoPanel1 = await page.evaluate(() => ({
+    states: window.__whale.state.status.todos.map((t) => t.state).join(','),
+    stats: [...document.querySelectorAll('#panel .dsh-stat-num')].map((n) => n.textContent).join('/'),
+  }));
+  check('待办勾选联动 state.status.todos 与统计', todoPanel1.states === 'doing,done,done,todo' && todoPanel1.stats === '1/1/2', JSON.stringify(todoPanel1));
+  await page.fill('#panel .panel-form input', '补充一条测试待办');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(250);
+  check('待办可新增', await page.evaluate(() => window.__whale.state.status.todos.length === 5 && document.querySelectorAll('#panel .dsh-todo-row').length === 5));
+  await page.screenshot({ path: resolve(SHOTS, 'island-todos-panel.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(320);
+
+  /* 4e. DSH 原生模式开关 + 主题跟随（内置回退 / 宿主 postMessage 自定义 token） */
+  const native0 = await page.evaluate(() => ({
+    native: document.body.dataset.native,
+    pressed: document.getElementById('native-btn').getAttribute('aria-pressed'),
+    text: document.getElementById('native-btn').textContent,
+    labelPrimary: getComputedStyle(document.documentElement).getPropertyValue('--dsh-label-primary').trim(),
+  }));
+  check(
+    '默认 DSH 原生模式（按钮按下 + --dsh-* 已注入）',
+    native0.native === 'on' && native0.pressed === 'true' && native0.text.includes('DSH 原生') && native0.labelPrimary.length > 0,
+    JSON.stringify(native0),
+  );
+  await page.click('#native-btn');
+  await page.waitForTimeout(200);
+  const nativeOff = await page.evaluate(() => ({ native: document.body.dataset.native, text: document.getElementById('native-btn').textContent }));
+  check('点按钮切到沉浸玻璃界面', nativeOff.native === 'off' && nativeOff.text.includes('沉浸玻璃'), JSON.stringify(nativeOff));
+  await page.click('#native-btn');
+  await page.waitForTimeout(200);
+  check('再点切回 DSH 原生界面', await page.evaluate(() => document.body.dataset.native === 'on' && document.getElementById('native-btn').textContent.includes('DSH 原生')));
+
+  const themeDark = await page.evaluate(async () => {
+    window.postMessage({ source: 'whale-host', type: 'theme', theme: { dark: true, tokens: { accent: '#ff5500' } } }, '*');
+    await new Promise((r) => setTimeout(r, 120));
+    return {
+      dark: document.body.dataset.nativeDark,
+      bgBase: getComputedStyle(document.documentElement).getPropertyValue('--dsh-bg-base').trim(),
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--dsh-accent').trim(),
+    };
+  });
+  check('宿主 postMessage 下发主题：深色 token + 强调色跟随', themeDark.dark === 'on' && themeDark.bgBase === '#151517' && themeDark.accent === '#ff5500', JSON.stringify(themeDark));
+  await page.evaluate(() => window.__whale.setNativeTheme(null));
+  await page.waitForTimeout(150);
+  check('恢复内置回退主题', await page.evaluate(() => document.body.dataset.nativeDark === 'off'));
+  await page.evaluate(() => window.__whale.character.stop());
 
   /* 5. 运行状态 → 道具具现化（徽标 / 状态文案 / 灯与鱼） */
   await page.waitForTimeout(1600);

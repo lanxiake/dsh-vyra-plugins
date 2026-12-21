@@ -181,9 +181,104 @@ window.__ModuleLoader__.load({
      *
      * 关闭 = 卸载 iframe：WebGL 上下文、渲染循环、音频一并释放，不留透明拦截层。
      */
+    /* ------------------------------------------------------------ 主题桥接 */
+
+    // DSH 客户端设计变量 → 原型 --dsh-* 字段（见 prototype/src/ui/theme.js）
+    const THEME_TOKEN_MAP = {
+      bgBase: '--dsw-alias-bg-base',
+      bgLayer1: '--dsw-alias-bg-layer-1',
+      bgLayer2: '--dsw-alias-bg-layer-2',
+      bgLayer3: '--dsw-alias-bg-layer-3',
+      bgModulePlatform: '--dsw-alias-bg-module-platform',
+      bgDocumentPreview: '--dsw-alias-bg-document-preview',
+      overlay: '--dsw-alias-bg-overlay',
+      sidebarFill: '--dsw-specific-sidebar-fill',
+      borderL2: '--dsw-alias-border-l2',
+      borderL3: '--dsw-alias-border-l3',
+      labelPrimary: '--dsw-alias-label-primary',
+      labelSecondary: '--dsw-alias-label-secondary',
+      labelTertiary: '--dsw-alias-label-tertiary',
+      accent: '--dsw-alias-brand-primary-new-colorprimary-new-color',
+      accentHover: '--dsw-alias-button-info-hover',
+      onAccent: '--dsw-alias-label-on-color',
+      hover: '--dsw-alias-interactive-bg-hover',
+      success: '--dsw-alias-state-success-primary',
+      error: '--dsw-alias-state-error-primary',
+      bubble: '--dsw-specific-bubble',
+      mask: '--dsw-alias-bg-mask-1',
+    }
+    const THEME_MSG_SOURCE = 'whale-host'
+    const FRAME_MSG_SOURCE = 'whale-frame'
+
+    /** 读取 DSH 宿主当前主题（深浅色 + 计算后的设计变量值）；读不到时字段缺省，原型走内置回退 */
+    function readHostTheme() {
+      try {
+        const dark = document.body.hasAttribute('data-ds-dark-theme')
+        const cs = getComputedStyle(document.body)
+        const tokens = {}
+        for (const [key, cssVar] of Object.entries(THEME_TOKEN_MAP)) {
+          const value = cs.getPropertyValue(cssVar).trim()
+          if (value) tokens[key] = value
+        }
+        return { dark, tokens }
+      } catch {
+        return { dark: false, tokens: {} }
+      }
+    }
+
+    /**
+     * 把宿主主题实时同步给鲸屋 iframe：
+     *   · iframe 加载完成 / 主动发来 ready 时立即推送
+     *   · 宿主 body 的 data-ds-dark-theme 或样式变化（换主题、换强调色）时 MutationObserver 推送
+     */
+    function useHostTheme(frameRef, active) {
+      React.useEffect(() => {
+        if (!active) return undefined
+        let observer = null
+        let raf = 0
+        const send = () => {
+          const win = frameRef.current?.contentWindow
+          if (!win) return
+          try {
+            win.postMessage({ source: THEME_MSG_SOURCE, type: 'theme', theme: readHostTheme() }, '*')
+          } catch { /* ignore */ }
+        }
+        const schedule = () => {
+          if (raf) return
+          raf = requestAnimationFrame(() => { raf = 0; send() })
+        }
+        const onMessage = (e) => {
+          if (e.source !== frameRef.current?.contentWindow) return
+          if (e.data?.source === FRAME_MSG_SOURCE && e.data?.type === 'ready') send()
+        }
+        const onLoad = () => send()
+        const frame = frameRef.current
+        frame?.addEventListener('load', onLoad)
+        window.addEventListener('message', onMessage)
+        window.addEventListener('resize', schedule)
+        send()
+        const retries = [150, 450, 1000].map((ms) => setTimeout(send, ms))
+        try {
+          observer = new MutationObserver(schedule)
+          observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'class', 'style'] })
+          observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] })
+        } catch { /* ignore */ }
+        return () => {
+          if (raf) cancelAnimationFrame(raf)
+          retries.forEach(clearTimeout)
+          observer?.disconnect()
+          frame?.removeEventListener('load', onLoad)
+          window.removeEventListener('message', onMessage)
+          window.removeEventListener('resize', schedule)
+        }
+      }, [active])
+    }
+
     function WhaleRoomOverlay() {
       const cfg = useConfig()
       const [open, setOpen] = useOpenState()
+      const frameRef = React.useRef(null)
+      useHostTheme(frameRef, open && cfg.enabled)
 
       React.useEffect(() => {
         if (!open) return undefined
@@ -208,6 +303,7 @@ window.__ModuleLoader__.load({
 
       return React.createElement('div', { className: 'dsh-whale-room-root' },
         React.createElement('iframe', {
+          ref: frameRef,
           className: 'dsh-whale-room-frame',
           src: PROTOTYPE_URL,
           title: '鲸屋',
@@ -247,7 +343,9 @@ window.__ModuleLoader__.load({
     exports.inject = ['slots']
     exports.__test = {
       SLOT, ENTRY_ID, ENTRY_ORDER, STYLE_ID, CONFIG_URL, PROTOTYPE_URL, DEFAULT_CONFIG, CSS,
+      THEME_TOKEN_MAP, THEME_MSG_SOURCE, FRAME_MSG_SOURCE,
       normalizeConfig,
+      readHostTheme,
       getConfig: () => ({ ...resolvedConfig }),
       setConfigForTest: (raw) => setResolvedConfig(normalizeConfig(raw)),
     }

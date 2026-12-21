@@ -170,6 +170,7 @@ function loadClient() {
       return [hookSlots[i], (next) => { hookSlots[i] = typeof next === 'function' ? next(hookSlots[i]) : next }]
     },
     useEffect: (fn) => { try { fn() } catch { /* ignore */ } },
+    useRef: (init) => ({ current: init }),
   }
 
   const exportsObj = registered.factory((name) => {
@@ -200,6 +201,23 @@ test('client: registers as dsh-whale-room on shell.overlay', () => {
   assert.equal(c.registration.desc.order, 900)
   assert.equal(c.appended.length, 1)
   assert.equal(c.appended[0].id, 'dsh-whale-room-style')
+})
+
+test('client: host theme bridge (DSH design tokens → whale iframe)', () => {
+  const c = loadClient()
+  const t = c.exportsObj.__test
+  assert.equal(t.THEME_MSG_SOURCE, 'whale-host')
+  assert.equal(t.FRAME_MSG_SOURCE, 'whale-frame')
+  // token 映射覆盖原型 --dsh-* 需要的核心字段（与 prototype/src/ui/theme.js 对齐）
+  for (const key of ['bgBase', 'bgLayer1', 'bgModulePlatform', 'bgDocumentPreview', 'sidebarFill', 'labelPrimary', 'labelSecondary', 'labelTertiary', 'accent', 'borderL2', 'bubble']) {
+    assert.ok(t.THEME_TOKEN_MAP[key], `missing theme token: ${key}`)
+  }
+  assert.equal(t.THEME_TOKEN_MAP.accent, '--dsw-alias-brand-primary-new-colorprimary-new-color')
+  assert.equal(t.THEME_TOKEN_MAP.sidebarFill, '--dsw-specific-sidebar-fill')
+  // 宿主环境不可用时 readHostTheme 返回兜底结构而不抛错
+  const theme = t.readHostTheme()
+  assert.equal(typeof theme.dark, 'boolean')
+  assert.equal(typeof theme.tokens, 'object')
 })
 
 test('client: overlay → exit → launcher → re-enter; enabled=false renders nothing', () => {

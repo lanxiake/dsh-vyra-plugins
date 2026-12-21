@@ -23,7 +23,11 @@ import { SCENES } from './scenes.js';
 import { buildScene } from './prefabs.js';
 import { createCharacter } from './character.js';
 import { ADAPTERS } from './adapters/index.js';
-import { DOCK_ICONS } from './icons.js';
+import { DOCK_ICONS, dockIconHtml } from './icons.js';
+import { createThemeController } from './ui/theme.js';
+import { createPanel } from './ui/panel.js';
+import { createPanelContent } from './ui/panel-content.js';
+import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-views.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -67,11 +71,8 @@ const GradeShader = {
 const canvas = document.getElementById('scene');
 const labelLayer = document.getElementById('labels');
 const fadeEl = document.getElementById('fade');
-const panelEl = document.getElementById('panel');
-const panelTitle = document.getElementById('panel-title');
-const panelBody = document.getElementById('panel-body');
-const panelClose = document.getElementById('panel-close');
 const modeBtn = document.getElementById('mode-btn');
+const nativeBtn = document.getElementById('native-btn');
 const resetBtn = document.getElementById('reset-btn');
 const sceneNameEl = document.getElementById('scene-name');
 const toastEl = document.getElementById('toast');
@@ -144,6 +145,13 @@ const state = {
       { name: '小尾', task: '跑测试', state: 'idle' },
     ],
     tasks: { doing: 1, todo: 2, done: 1 },
+    // 今日待办清单（待办白板道具 / 待办弹窗联动；state: doing | todo | done）
+    todos: [
+      { text: '重构鲸屋 3D 场景', state: 'doing' },
+      { text: '写 3D 原型需求', state: 'todo' },
+      { text: '更新 0.2.0 发布说明', state: 'done' },
+      { text: '整理插件市场索引', state: 'todo' },
+    ],
   },
 };
 
@@ -169,9 +177,28 @@ function exitAdapterScene() {
   switchScene(state.returnSceneId ?? 'island');
 }
 
-const chatMessages = [
-  { from: 'her', text: '你找我呀？' },
-];
+const GREETING = {
+  from: 'her',
+  text: '有什么需要帮忙的吗？我在鲸屋里等你。',
+  file: { id: 'scenes', name: 'scenes.js', meta: '场景定义 · 16 行 · JavaScript' },
+};
+const chatMessages = [GREETING];
+
+/* ============================================================ 界面主题（DSH 原生模式） */
+
+const theme = createThemeController({
+  onChange: (t) => {
+    nativeBtn.setAttribute('aria-pressed', t.native ? 'true' : 'false');
+    nativeBtn.textContent = t.native ? '界面：DSH 原生' : '界面：沉浸玻璃';
+    nativeBtn.title = t.native
+      ? '当前：DSH 原生界面（游戏作为桌面背景，主题跟随 DSH 客户端）'
+      : '当前：沉浸玻璃界面（Apple 风格毛玻璃）；点击切回 DSH 原生';
+  },
+});
+nativeBtn.addEventListener('click', () => {
+  const on = theme.toggleNativeMode();
+  showToast(on ? '界面：DSH 原生 · 游戏作为桌面背景' : '界面：沉浸玻璃', 1600);
+});
 
 /* ============================================================ 工具 */
 
@@ -267,7 +294,8 @@ function buildDock() {
   let lastKind = null;
   for (const entry of world.objects) {
     const def = entry.def;
-    if (!def.label) continue;
+    // dock: false —— 只进画面/名牌的常驻状态道具（时钟 / 日历 / 待办），不占 Dock 菜单
+    if (!def.label || def.dock === false) continue;
     const kind = def.capability ? 'cap' : def.action ? 'scene' : 'other';
     if (lastKind && kind !== lastKind) {
       const sep = document.createElement('span');
@@ -334,10 +362,17 @@ function updateDockStatus() {
 function setStatus(patch = {}) {
   if (Array.isArray(patch.agents)) state.status.agents = patch.agents.map((a) => ({ ...a }));
   if (patch.tasks) state.status.tasks = { ...state.status.tasks, ...patch.tasks };
+  if (Array.isArray(patch.todos)) state.status.todos = patch.todos.map((t) => ({ ...t }));
   const running = state.status.agents.filter((a) => a.state === 'running').length;
   state.status.busy = typeof patch.busy === 'boolean' ? patch.busy : running > 0;
-  updateDockStatus();
+  statusChanged();
   return state.status;
+}
+
+/** 状态有变化：刷新 Dock 状态/徽标，并通知打开的弹窗（如对话窗右上角的运行胶囊） */
+function statusChanged() {
+  updateDockStatus();
+  window.dispatchEvent(new CustomEvent('whale:status'));
 }
 
 function setDockExpanded(expanded) {
@@ -669,250 +704,112 @@ resetBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  // 正在输入框 / 文本域里打字时不触发全局快捷键
+  const t = e.target;
+  const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
   if (e.key === 'Escape') {
     if (state.panelOpen) closePanel();
-    else setMode(state.mode === 'follow' ? 'orbit' : 'follow');
+    else if (!typing) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
+    return;
   }
-  if (e.key === 'f' || e.key === 'F') setMode(state.mode === 'follow' ? 'orbit' : 'follow');
+  if (!typing && (e.key === 'f' || e.key === 'F')) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
 });
 
-/* ============================================================ 面板 */
+/* ============================================================ 面板（居中弹窗） */
 
-const CAPABILITY_CONTENT = {
-  'room.settings': () => {
-    const rows = [
-      ['跟随大肥鱼', '镜头默认跟着她走'],
-      ['低多边形风格', '平面着色 + 描边感'],
-      ['自由视角', '按 F 或点右上角切换'],
-    ];
-    return rows.map(([title, sub]) => {
-      const row = document.createElement('div');
-      row.className = 'panel-row';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = title;
-      row.querySelector('.row-sub').textContent = sub;
-      const sw = document.createElement('span');
-      sw.className = 'switch on';
-      row.appendChild(sw);
-      row.onclick = () => {
-        sw.classList.toggle('on');
-        showToast(`${title}：${sw.classList.contains('on') ? '开' : '关'}（原型）`);
-      };
-      return row;
+let panel = null;
+
+function normalizePanelResult(result) {
+  if (!result) return { nodes: [], cleanup: null };
+  if (Array.isArray(result)) return { nodes: result, cleanup: null };
+  if (result instanceof Node) return { nodes: [result], cleanup: null };
+  return { nodes: result.nodes ?? [], cleanup: result.cleanup ?? null };
+}
+
+const panelActions = {
+  showToast,
+  characterStop: () => character.stop(),
+  statusChanged,
+  openCapability: (capability, title) => openPanel({ id: capability, label: title ?? capability, capability }),
+  openFile: (fileId) => {
+    const file = FILE_SAMPLES.find((f) => f.id === fileId);
+    openPanel({
+      id: 'files',
+      label: file ? `文件预览 · ${file.name}` : '文件预览',
+      capability: 'file.preview',
+      fileId: file?.id,
+      icon: 'file.preview',
     });
   },
-  'sessions.list': () => {
-    const items = [
-      ['重构鲸屋 3D 场景', '2 分钟前'],
-      ['OrbitControls 跟随后端', '18 分钟前'],
-      ['低多边形角色建模讨论', '昨天'],
-      ['SDK 接入笔记', '昨天'],
-      ['周报草稿', '3 天前'],
-    ];
-    return items.map(([title, time]) => {
-      const row = document.createElement('button');
-      row.className = 'panel-row clickable';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = title;
-      row.querySelector('.row-sub').textContent = time;
-      row.onclick = () => showToast(`打开会话：${title}（原型）`);
-      return row;
-    });
+  newChat: () => {
+    chatMessages.length = 0;
+    chatMessages.push(GREETING);
+    openPanel({ id: 'character', label: '大肥鱼 · 对话', capability: 'chat' });
+    showToast('已开始新对话（原型）', 1400);
   },
-  'sessions.new': () => {
-    const wrap = document.createElement('div');
-    wrap.className = 'panel-form';
-    const ta = document.createElement('textarea');
-    ta.placeholder = '输入第一句话…';
-    const btn = document.createElement('button');
-    btn.className = 'primary';
-    btn.textContent = '开始新会话';
-    btn.onclick = () => {
-      showToast('已创建新会话（原型）');
-      ta.value = '';
-    };
-    wrap.append(ta, btn);
-    return [wrap];
-  },
-  'plugins.list': () => {
-    const items = [
-      ['dsh-whale-room', '鲸屋 3D 主题 · 0.2.0'],
-      ['vyra-plugin-market', '插件市场 · 0.7.7'],
-      ['dsh-im', 'IM 渠道 · 6.0.1'],
-      ['dsh-remotion', '视频渲染 · 0.13.3'],
-    ];
-    return items.map(([name, sub]) => {
-      const row = document.createElement('div');
-      row.className = 'panel-row';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = name;
-      row.querySelector('.row-sub').textContent = sub;
-      return row;
-    });
-  },
-  'plugins.market': () => {
-    const wrap = document.createElement('div');
-    wrap.className = 'panel-form';
-    const input = document.createElement('input');
-    input.placeholder = '搜索插件…';
-    const list = document.createElement('div');
-    list.className = 'panel-list';
-    for (const [name, sub] of [['dsh-agent-teams', '多智能体协作'], ['vyra-media-desk', '媒体工作台'], ['dsh-sync', '多端同步']]) {
-      const row = document.createElement('button');
-      row.className = 'panel-row clickable';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = name;
-      row.querySelector('.row-sub').textContent = sub;
-      row.onclick = () => showToast(`查看插件：${name}（原型）`);
-      list.appendChild(row);
-    }
-    wrap.append(input, list);
-    return [wrap];
-  },
-  'room.rest': () => {
-    const wrap = document.createElement('div');
-    wrap.className = 'panel-form';
-    const p = document.createElement('p');
-    p.className = 'panel-note';
-    p.textContent = '风轻轻吹着，吊床晃晃悠悠，海浪一下一下拍着岸边。';
-    const btn = document.createElement('button');
-    btn.className = 'primary';
-    btn.textContent = '让她休息一会儿';
-    btn.onclick = () => {
-      character.stop();
-      showToast('她靠进吊床里晃呀晃（原型）');
-    };
-    wrap.append(p, btn);
-    return [wrap];
-  },
-  'settings.open': () => {
-    const items = [
-      ['通用设置', '主题、语言、快捷操作'],
-      ['模型与 API', '已配置 2 个提供商'],
-      ['权限与安全', '沙箱：工作区可写'],
-      ['开发者工具', '实验特性、日志'],
-    ];
-    return items.map(([title, sub]) => {
-      const row = document.createElement('button');
-      row.className = 'panel-row clickable';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = title;
-      row.querySelector('.row-sub').textContent = sub;
-      row.onclick = () => showToast(`打开设置：${title}（原型）`);
-      return row;
-    });
-  },
-  'tasks.list': () => {
-    const note = document.createElement('p');
-    note.className = 'panel-note';
-    note.textContent = '软木板上的便签——正在进行的任务与待办。';
-    const items = [
-      ['🔴 重构鲸屋场景', '进行中 · 子任务 2/4'],
-      ['🟡 写 3D 原型需求', '待办'],
-      ['🟢 更新 0.2.0 发布说明', '已完成'],
-      ['🔵 整理插件市场索引', '待办'],
-    ];
-    const rows = items.map(([title, sub]) => {
-      const row = document.createElement('button');
-      row.className = 'panel-row clickable';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = title;
-      row.querySelector('.row-sub').textContent = sub;
-      row.onclick = () => showToast(`查看任务：${title}（原型）`);
-      return row;
-    });
-    return [note, ...rows];
-  },
-  'agents.list': () => {
-    const note = document.createElement('p');
-    note.className = 'panel-note';
-    note.textContent = '潮池里的小鱼——每条对应一个子 Agent：运行中的在池里巡游，空闲的靠在池边。';
-    const items = (state.status.agents ?? []).map((a) => [
-      a.task ? `${a.name} · ${a.task}` : a.name,
-      a.state === 'running' ? '运行中' : '空闲',
-    ]);
-    const rows = items.map(([title, sub]) => {
-      const row = document.createElement('div');
-      row.className = 'panel-row';
-      row.innerHTML = `<div><div class="row-title"></div><div class="row-sub"></div></div>`;
-      row.querySelector('.row-title').textContent = title;
-      row.querySelector('.row-sub').textContent = sub;
-      return row;
-    });
-    return [note, ...rows];
-  },
-  chat: () => {
-    if (chatMessages.length === 1 && chatMessages[0].from === 'her') {
-      chatMessages[0].text = '有什么需要帮忙的吗？';
-    }
-    const wrap = document.createElement('div');
-    wrap.className = 'chat';
-    const list = document.createElement('div');
-    list.className = 'chat-list';
-    const render = () => {
-      list.innerHTML = '';
-      for (const m of chatMessages) {
-        const bubble = document.createElement('div');
-        bubble.className = `bubble ${m.from}`;
-        bubble.textContent = m.text;
-        list.appendChild(bubble);
-      }
-      list.scrollTop = list.scrollHeight;
-    };
-    const form = document.createElement('form');
-    form.className = 'chat-form';
-    const input = document.createElement('input');
-    input.placeholder = '和大肥鱼说点什么…';
-    const btn = document.createElement('button');
-    btn.type = 'submit';
-    btn.textContent = '发送';
-    form.append(input, btn);
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      const text = input.value.trim();
-      if (!text) return;
-      chatMessages.push({ from: 'me', text });
-      input.value = '';
-      render();
-      character.wave(0.7, () => {
-        chatMessages.push({ from: 'her', text: '好呀，交给我吧～（原型回复）' });
-        render();
-      });
-    };
-    wrap.append(list, form);
-    render();
-    return [wrap];
+  // 发消息后让角色挥挥手，再回一句（不阻塞输入）
+  sendChat: (_text, onReply) => {
+    character.wave(0.7, () => onReply?.());
   },
 };
 
+const panelContent = createPanelContent({ state, actions: panelActions, chatMessages });
+
+panel = createPanel({
+  onOpen: () => { state.panelOpen = true; },
+  onClose: () => { state.panelOpen = false; },
+});
+
+/**
+ * 打开物件对应的居中弹窗（立即打开，不等角色走过去）。
+ *   · chat            → DSH 原生对话窗（侧栏会话 + 消息流 + 输入框）
+ *   · file.preview    → DSH 原生文件预览（文件列表 + 文档预览页）
+ *   · 其余 capability → panelContent 里的功能卡片
+ */
 function openPanel(def) {
-  state.panelOpen = true;
-  document.body.dataset.panel = 'open';
-  panelTitle.textContent = def.label ?? '面板';
-  panelBody.innerHTML = '';
-  const builder = CAPABILITY_CONTENT[def.capability];
-  const nodes = builder ? builder(def) : (() => {
+  lastUserActionAt = clock.elapsedTime;
+  const capability = def.capability;
+
+  if (capability === 'chat') {
+    const view = buildChatView({ state, messages: chatMessages, actions: panelActions });
+    panel.show({ title: def.label ?? '大肥鱼 · 对话', kind: 'chat', nodes: view.nodes, cleanup: view.cleanup });
+    return;
+  }
+  if (capability === 'file.preview') {
+    const view = buildFilePreviewView({
+      fileId: def.fileId,
+      actions: { ...panelActions, onFileChange: (id) => { panel.el.dataset.file = id; } },
+    });
+    panel.show({ title: def.label ?? '文件预览', kind: 'file.preview', nodes: view.nodes, cleanup: view.cleanup });
+    return;
+  }
+
+  const builder = panelContent[capability];
+  let result;
+  if (builder) {
+    result = builder(def);
+  } else {
     const p = document.createElement('p');
     p.className = 'panel-note';
-    p.textContent = def.capability
-      ? `能力「${def.capability}」还没接上（原型只内置了演示内容）。`
+    p.textContent = capability
+      ? `能力「${capability}」还没接上（原型只内置了演示内容）。`
       : '这个物件还没绑定能力。';
-    return [p];
-  })();
-  for (const n of nodes) panelBody.appendChild(n);
-  panelEl.hidden = false;
-  requestAnimationFrame(() => panelEl.classList.add('open'));
+    result = [p];
+  }
+  const { nodes, cleanup } = normalizePanelResult(result);
+  panel.show({
+    title: def.label ?? '面板',
+    iconHtml: dockIconHtml(def.icon ?? capability ?? 'default'),
+    kind: 'panel',
+    nodes,
+    cleanup,
+  });
 }
 
 function closePanel() {
-  if (!state.panelOpen && panelEl.hidden) return;
-  state.panelOpen = false;
-  document.body.dataset.panel = 'closed';
-  panelEl.classList.remove('open');
-  panelEl.hidden = true;
+  panel?.close();
 }
 
-panelClose.addEventListener('click', closePanel);
 
 /* ============================================================ 渲染循环 */
 
@@ -1018,4 +915,15 @@ window.__whale = {
   switchScene,
   tryIdleLife,
   SCENES,
+  // 界面 / 弹窗控制（测试 & 宿主联调用）
+  theme,
+  panel,
+  openPanel,
+  closePanel,
+  openCapability: panelActions.openCapability,
+  openFile: panelActions.openFile,
+  setNativeMode: (on) => theme.setNativeMode(on),
+  toggleNativeMode: () => theme.toggleNativeMode(),
+  setNativeTheme: (t) => theme.setHostTheme(t),
+  setPanelAlpha: (v, opts) => panel.setAlpha(v, opts),
 };
