@@ -53,6 +53,18 @@ test('host: serves prototype page, modules and the glass-water scene', async () 
   res = await get('/plugins/dsh-whale-room/prototype/scenes/glass-water/index.html')
   assert.equal(res.status, 200)
   assert.ok(res.body.length > 800_000)
+
+  // 真实 3D 角色模型（GLB）：白名单新增 .glb，需带正确的 MIME 才不会被 Host 路由 404
+  res = await get('/plugins/dsh-whale-room/prototype/assets/character/dafeiyu.glb')
+  assert.equal(res.status, 200)
+  assert.equal(res.headers['content-type'], 'model/gltf-binary')
+  assert.ok(res.body.length > 10_000_000)
+  assert.equal(Buffer.from(res.body).subarray(0, 4).toString('latin1'), 'glTF')
+  assert.equal(res.headers['cache-control'], 'no-store')
+
+  res = await get('/plugins/dsh-whale-room/prototype/vendor/addons/loaders/GLTFLoader.js')
+  assert.equal(res.status, 200)
+  assert.match(res.headers['content-type'], /text\/javascript/)
 })
 
 test('host: HEAD returns headers without a body', async () => {

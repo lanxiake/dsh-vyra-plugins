@@ -1,244 +1,237 @@
 /**
- * 程序化 Q 版大肥鱼。
+ * 大肥鱼 · 真实 3D 角色（GLB 骨骼动画版）
  *
- * 全部由 Three.js 几何体拼装，不依赖模型文件、贴图或视频。
- * 对外只暴露：root（挂到场景里的 Group）、update(dt, time)、walkTo、wave、reset。
+ * 模型：prototype/assets/character/dafeiyu.glb（23.6MB，详见同目录 NOTICE.md）
+ *   来源：Deepseek 大肥鱼 Q 版 3D 模型（PekolandBBQ/Deepseek-Dafeiyu-Chibi-3D-Model refine）
+ *   许可：CC BY-NC-SA 4.0（署名：上善无形 / ZipZipPipe / merzlin）
+ *   结构：138 个网格 / 9 个蒙皮 / 16 段 10s 循环动画；根节点朝 +Z（与场景朝向约定一致），身高约 2.04，脚底 y≈-0.05
  *
- * 层级：
- *   root（脚底为原点，rotation.y = 朝向）
- *     └─ inner（呼吸/走路的上下起伏）
- *          ├─ legL / legR（髋关节 pivot）
- *          ├─ skirt / torso / apron
- *          ├─ armL / armR（肩关节 pivot）
- *          ├─ tail（鲸尾）
- *          └─ head（含眼睛、头发、呆毛、鳍耳）
+ * 动画映射（state.mode）：
+ *   idle → idle（每隔 12~24s 随机穿插 look / listen / pet / play / water / fish / paint / write / swing 小动作）
+ *   walk → walk（原地循环；位移仍由本模块按 walkSpeed 推进，步频与模型 walk 循环一致）
+ *   wave → contact（举手挥手 + 闭眼笑；时长由 wave(duration) 控制，结束回 idle）
+ *   sleep / bench / bench-read 是躺姿/坐姿，不用于站立移动
+ *
+ * 对外接口与原程序化角色保持一致：
+ *   root / inner / update / walkTo / wave / stop / reset / setLookPoint / mode / state
+ * 另加：
+ *   ready（Promise<boolean>，模型加载完成 / 失败时 resolve）、animations（可用动画名数组）、model（加载后的 THREE.Group）
+ *
+ * 加载状态写入 document.body.dataset.character：'loading' | 'ready' | 'error'（供 e2e 等待）
  */
-
 import * as THREE from 'three';
+import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 
-const SKIN = 0xffe2cc;
-const HAIR = 0x1c2f78;
-const HAIR_LIGHT = 0x2b46a8;
-const NAVY = 0x1b2549;
-const CREAM = 0xf7f1e3;
-const PINK = 0xff7eb0;
-const MUSTARD = 0xe8b04a;
-const SLIPPER = 0xe08a72;
-const EYE = 0x16203a;
-const TAIL = 0x2b62d9;
+export const CHARACTER_MODEL_URL = new URL('../assets/character/dafeiyu.glb', import.meta.url).href;
 
-function mat(color, opts = {}) {
-  return new THREE.MeshStandardMaterial({
-    color,
-    roughness: 0.82,
-    metalness: 0.04,
-    flatShading: true,
-    ...opts,
-  });
-}
+const DEFAULT_CLIP = 'idle';
+const WALK_CLIP = 'walk';
+const WAVE_CLIP = 'contact';
+/** 站立时可以从 idle 穿插的小动作（不含 sleep / bench / bench-read 这些躺坐姿势） */
+const IDLE_FIDGETS = ['look', 'listen', 'pet', 'play', 'water', 'fish', 'paint', 'write', 'swing'];
+const FIDGET_MIN_DUR = 2.6;
+const FIDGET_MAX_DUR = 4.4;
+const FIDGET_GAP_MIN = 12;
+const FIDGET_GAP_MAX = 24;
+const WALK_CADENCE = 4.2; // 与旧程序化角色一致：角速度(rad/s)，原项目 stride = t * 4.2
 
-function part(parent, geometry, material, [x, y, z] = [0, 0, 0], rotation = [0, 0, 0]) {
-  const m = new THREE.Mesh(geometry, material);
-  m.position.set(x, y, z);
-  m.rotation.set(...rotation);
-  parent.add(m);
-  return m;
-}
+/** 模型原始尺寸（实测 bbox）：高 2.04、脚底 y ≈ -0.05。缩放到与旧角色（≈2.24）接近的比例 */
+const ROOT_SCALE = 1.08;
+const FOOT_LIFT = 0.05;
+/** 点击拾取代理：不可见的胶囊体，避免对 474k 三角形逐帧做 raycast */
+const HIT_PROXY_RADIUS = 0.62;
+const HIT_PROXY_HEIGHT = 2.16;
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 export function createCharacter() {
   const root = new THREE.Group();
   root.name = 'dafeiyu';
-  root.scale.setScalar(1.12);
+  root.scale.setScalar(ROOT_SCALE);
+
   const inner = new THREE.Group();
+  inner.name = 'dafeiyu-inner';
   root.add(inner);
 
-  const skin = mat(SKIN);
-  const hair = mat(HAIR);
-  const hairLight = mat(HAIR_LIGHT);
-  const navy = mat(NAVY);
-  const white = mat(CREAM);
-  const pink = mat(PINK);
-  const mustard = mat(MUSTARD);
-  const slipper = mat(SLIPPER);
-  const gold = mat(0xd9a441);
-  const tailMat = mat(TAIL, { emissive: 0x0b2a6b, emissiveIntensity: 0.25 });
-  const eyeMat = mat(EYE, { roughness: 0.35, metalness: 0.1 });
-  const rose = mat(0x9a4a5a, { roughness: 0.6 });
-  const outlineMat = new THREE.MeshBasicMaterial({ color: 0x1a1f3a, side: THREE.BackSide });
-
-  /** 给主体加一圈卡通描边（背面放大壳）。 */
-  const addOutline = (mesh, s = 1.035) => {
-    const o = new THREE.Mesh(mesh.geometry, outlineMat);
-    o.scale.setScalar(s);
-    o.userData.outline = true;
-    mesh.add(o);
-    return mesh;
-  };
-
-  /* ---------- 腿 ---------- */
-  const legGeo = new THREE.CylinderGeometry(0.08, 0.065, 0.56, 6);
-  const shoeGeo = new THREE.BoxGeometry(0.17, 0.1, 0.25);
-  const sockGeo = new THREE.CylinderGeometry(0.074, 0.066, 0.12, 6);
-  const legL = new THREE.Group();
-  legL.position.set(-0.13, 0.64, 0);
-  addOutline(part(legL, legGeo, skin, [0, -0.28, 0]));
-  part(legL, sockGeo, white, [0, -0.49, 0]);
-  part(legL, shoeGeo, slipper, [0, -0.59, 0.04]);
-  inner.add(legL);
-
-  const legR = new THREE.Group();
-  legR.position.set(0.13, 0.64, 0);
-  addOutline(part(legR, legGeo, skin, [0, -0.28, 0]));
-  part(legR, sockGeo, white, [0, -0.49, 0]);
-  part(legR, shoeGeo, slipper, [0, -0.59, 0.04]);
-  inner.add(legR);
-
-  /* ---------- 裙子 / 身体 ---------- */
-  addOutline(part(inner, new THREE.CylinderGeometry(0.2, 0.45, 0.5, 8), navy, [0, 0.88, 0]), 1.03);
-  part(inner, new THREE.CylinderGeometry(0.44, 0.465, 0.075, 8), white, [0, 0.655, 0]);
-  part(inner, new THREE.BoxGeometry(0.34, 0.4, 0.08), white, [0, 0.86, 0.26]);
-  part(inner, new THREE.BoxGeometry(0.5, 0.07, 0.1), white, [0, 1.07, 0.26]);
-  addOutline(part(inner, new THREE.CylinderGeometry(0.17, 0.2, 0.36, 8), navy, [0, 1.22, 0]), 1.035);
-  // 白色小圆领
-  for (const side of [-1, 1]) {
-    part(inner, new THREE.SphereGeometry(0.1, 8, 6), white, [side * 0.11, 1.38, 0.1], [0, 0, side * -0.35], [1.25, 0.55, 0.85]);
-  }
-  part(inner, new THREE.BoxGeometry(0.2, 0.1, 0.06), mustard, [0, 1.32, 0.18]);
-  // 围裙口袋上的小鲸鱼
-  part(inner, new THREE.SphereGeometry(0.075, 8, 6), tailMat, [0.02, 0.83, 0.31], [0, 0, 0]).scale.set(1.25, 0.72, 0.2);
-  part(inner, new THREE.ConeGeometry(0.045, 0.08, 4), tailMat, [0.13, 0.84, 0.31], [0, 0, -Math.PI / 2]).scale.set(1, 1, 0.2);
-
-  /* ---------- 手臂 ---------- */
-  const armGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.38, 6);
-  const handGeo = new THREE.SphereGeometry(0.065, 8, 6);
-  const armL = new THREE.Group();
-  armL.position.set(-0.27, 1.36, 0);
-  part(armL, new THREE.SphereGeometry(0.09, 8, 6), white, [0, 0.0, 0]);
-  addOutline(part(armL, armGeo, skin, [0, -0.19, 0]));
-  part(armL, handGeo, skin, [0, -0.4, 0]);
-  inner.add(armL);
-
-  const armR = new THREE.Group();
-  armR.position.set(0.27, 1.36, 0);
-  part(armR, new THREE.SphereGeometry(0.09, 8, 6), white, [0, 0.0, 0]);
-  addOutline(part(armR, armGeo, skin, [0, -0.19, 0]));
-  part(armR, handGeo, skin, [0, -0.4, 0]);
-  // 喝茶用的小杯子（只在 sip 动作里显示）
-  const cup = new THREE.Group();
-  part(cup, new THREE.CylinderGeometry(0.065, 0.055, 0.12, 8), white, [0, 0, 0]);
-  part(cup, new THREE.CylinderGeometry(0.05, 0.05, 0.015, 8), gold, [0, 0.062, 0]);
-  cup.position.set(0, -0.44, 0.08);
-  cup.visible = false;
-  armR.add(cup);
-  inner.add(armR);
-
-  /* ---------- 头部 ---------- */
-  const head = new THREE.Group();
-  head.position.set(0, 1.68, 0);
-  inner.add(head);
-
-  addOutline(part(head, new THREE.SphereGeometry(0.3, 16, 12), skin, [0, 0, 0]), 1.03);
-
-  // 眼睛（可眨眼：scale.y）
-  const eyeGeo = new THREE.SphereGeometry(0.06, 10, 8);
-  const eyeL = part(head, eyeGeo, eyeMat, [-0.11, 0.02, 0.263]);
-  const eyeR = part(head, eyeGeo, eyeMat, [0.11, 0.02, 0.263]);
-  eyeL.scale.set(1, 1.18, 0.55);
-  eyeR.scale.set(1, 1.18, 0.55);
-  // 眼睛高光
-  const highlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  part(head, new THREE.SphereGeometry(0.02, 6, 5), highlightMat, [-0.092, 0.05, 0.302]);
-  part(head, new THREE.SphereGeometry(0.02, 6, 5), highlightMat, [0.128, 0.05, 0.302]);
-  part(head, new THREE.SphereGeometry(0.009, 5, 4), highlightMat, [-0.128, -0.005, 0.305]);
-  part(head, new THREE.SphereGeometry(0.009, 5, 4), highlightMat, [0.092, -0.005, 0.305]);
-
-  // 微笑的小嘴
-  const mouth = part(head, new THREE.TorusGeometry(0.042, 0.011, 5, 10, Math.PI), rose, [0, -0.105, 0.279], [0.1, 0, Math.PI]);
-
-  // 腮红
-  const blushMat = mat(PINK, { transparent: true, opacity: 0.55 });
-  for (const x of [-0.19, 0.19]) {
-    const b = part(head, new THREE.SphereGeometry(0.045, 8, 6), blushMat, [x, -0.07, 0.23]);
-    b.scale.set(1.2, 0.65, 0.3);
-  }
-
-  // 头发：头顶 + 刘海 + 侧发 + 后发
-  // 头顶发盖 + 后脑/两侧（正面留出脸部开口，不能盖住眼睛）
-  part(head, new THREE.SphereGeometry(0.325, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.36), hair, [0, 0.015, 0]);
-  const backHair = part(
-    head,
-    new THREE.SphereGeometry(0.325, 16, 10, Math.PI * 0.5 + 0.62, Math.PI * 2 - 1.24, Math.PI * 0.3, Math.PI * 0.48),
-    hair,
-    [0, 0.015, 0],
+  // 点击代理：visible=false 时 three 的 Raycaster 仍会命中（Mesh.raycast 不检查 visible）
+  const hitProxy = new THREE.Mesh(
+    new THREE.CapsuleGeometry(HIT_PROXY_RADIUS, HIT_PROXY_HEIGHT - HIT_PROXY_RADIUS * 2, 4, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
   );
-  backHair.scale.set(1, 1.02, 1.02);
-
-  // 刘海（尖端在眼睛上方）
-  for (const [x, r] of [[-0.15, -0.3], [-0.05, -0.1], [0.05, 0.1], [0.15, 0.3]]) {
-    part(head, new THREE.ConeGeometry(0.09, 0.24, 5), hairLight, [x, 0.17, 0.27], [Math.PI, 0, r]);
-  }
-  // 侧发（双马尾）
-  for (const side of [-1, 1]) {
-    part(head, new THREE.CylinderGeometry(0.075, 0.05, 0.6, 6), hair, [side * 0.34, -0.18, -0.02], [0, 0, side * 0.2]);
-    part(head, new THREE.ConeGeometry(0.085, 0.3, 6), hairLight, [side * 0.42, -0.58, -0.02], [Math.PI, 0, 0]);
-    // 鳍耳
-    const fin = part(head, new THREE.ConeGeometry(0.1, 0.3, 4), tailMat, [side * 0.35, 0.16, -0.02], [0.2, 0, side * -0.9]);
-    fin.scale.set(0.55, 1, 1.1);
-  }
-
-  // 后发
-  part(head, new THREE.SphereGeometry(0.27, 10, 8), hair, [0, -0.14, -0.16]).scale.set(1, 1.15, 0.75);
-
-  // 呆毛
-  part(head, new THREE.ConeGeometry(0.045, 0.24, 4), hairLight, [0.04, 0.38, 0], [0, 0, -0.45]);
-
-  // 发丝高光（浅蓝小簇）
-  const shine = mat(0x4a70d8, { roughness: 0.5, emissive: 0x2445a8, emissiveIntensity: 0.2 });
-  for (const [x, y, z, s] of [[-0.15, 0.24, 0.14, 1], [-0.05, 0.28, 0.18, 0.8], [0.1, 0.27, 0.15, 0.9]]) {
-    part(head, new THREE.SphereGeometry(0.055, 6, 5), shine, [x, y, z], [0.3, 0, -0.4], [1.4 * s, 0.35 * s, 0.8 * s]);
-  }
-
-  // 芥末黄蝴蝶结发饰
-  const bow = new THREE.Group();
-  bow.position.set(0.3, 0.25, 0.08);
-  for (const side of [-1, 1]) {
-    part(bow, new THREE.ConeGeometry(0.075, 0.17, 4), mustard, [side * 0.07, 0, 0], [0, 0, side * Math.PI / 2]);
-  }
-  part(bow, new THREE.SphereGeometry(0.035, 6, 5), mustard, [0, 0, 0.02]);
-  head.add(bow);
-
-  /* ---------- 鲸尾 ---------- */
-  const tail = new THREE.Group();
-  tail.position.set(0, 0.86, -0.3);
-  inner.add(tail);
-  addOutline(part(tail, new THREE.ConeGeometry(0.16, 0.55, 5), tailMat, [0, 0.08, -0.28], [-Math.PI / 2, 0, 0]), 1.05);
-  for (const side of [-1, 1]) {
-    addOutline(part(tail, new THREE.ConeGeometry(0.13, 0.34, 4), tailMat, [side * 0.15, 0.1, -0.58], [-Math.PI / 2, 0, side * 0.55]), 1.06);
-  }
+  hitProxy.name = 'dafeiyu-hit-proxy';
+  hitProxy.position.y = HIT_PROXY_HEIGHT / 2;
+  hitProxy.visible = false;
+  hitProxy.userData.characterHit = true;
+  root.add(hitProxy);
 
   /* ---------- 状态机 ---------- */
 
   const state = {
-    mode: 'idle', // idle | walk | wave | stretch | sip
+    mode: 'idle', // idle | walk | wave
     walkTarget: null,
     walkDone: null,
     walkSpeed: 2.6,
     waveT: 0,
     waveDur: 1.05,
     waveDone: null,
-    actionT: 0,
+    fidget: null, // 当前 idle 小动作的动画名
+    fidgetT: 0,
+    fidgetDur: 0,
+    idleT: 0, // 连续 idle 的累计时长（秒，切换场景 reset 归零）
     nextIdleAt: 8,
-    blinkAt: 2.5,
-    blinkT: 0,
     lookPoint: null,
-    headYaw: 0,
-    headPitch: 0,
-    phase: 0,
+    phase: 0, // 走路累计相位（用于与 walk 动画步频保持一致）
     time: 0,
+    clip: '', // 当前播放的动画名
   };
 
-  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const smooth = (x) => x * x * (3 - 2 * x);
+  /* ---------- 动画层 ---------- */
+
+  let model = null;
+  let mixer = null;
+  const clips = new Map();
+  const actions = new Map();
+  let current = null;
+  let pending = null; // 模型加载完成前记录的期望动画
+
+  function ensureAction(name) {
+    if (!mixer || !clips.has(name)) return null;
+    let action = actions.get(name);
+    if (!action) {
+      action = mixer.clipAction(clips.get(name));
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.clampWhenFinished = false;
+      actions.set(name, action);
+    }
+    return action;
+  }
+
+  /**
+   * 切换动画（带 crossfade）。同名动画不重启，只更新 speed。
+   * @param {string} name 剪辑名
+   * @param {{fade?: number, speed?: number, force?: boolean}} [opts]
+   */
+  function play(name, opts = {}) {
+    const { fade = 0.25, speed = 1, force = false } = opts;
+    const target = clips.has(name) ? name : DEFAULT_CLIP;
+    if (!mixer) {
+      pending = { name: target, speed };
+      return;
+    }
+    if (target === state.clip && !force && current) {
+      current.setEffectiveTimeScale(speed);
+      return;
+    }
+    const next = ensureAction(target);
+    if (!next) return;
+    const prev = current;
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveTimeScale(speed);
+    next.setEffectiveWeight(1);
+    next.play();
+    if (prev && prev !== next && fade > 0) {
+      next.crossFadeFrom(prev, fade, false);
+    } else if (prev && prev !== next) {
+      prev.stop();
+    }
+    current = next;
+    state.clip = target;
+    pending = null;
+  }
+
+  function syncMoveAnimation(dt) {
+    if (!model) return;
+    // walk 循环 10s 约 6.7 个步周期，与 WALK_CADENCE=4.2 一致；按实际速度换算播放速率
+    if (state.mode === 'walk') play(WALK_CLIP, { fade: 0.16, speed: state.walkSpeed / 2.6 });
+    // 其他模式在状态切换处直接 play；这里只处理 idle 小动作计时
+    if (state.mode === 'idle') {
+      state.idleT += dt;
+      if (state.fidget) {
+        state.fidgetT += dt;
+        if (state.fidgetT >= state.fidgetDur) endFidget();
+      } else if (state.idleT > state.nextIdleAt) {
+        startFidget();
+      }
+    }
+  }
+
+  function startFidget() {
+    const pool = IDLE_FIDGETS.filter((n) => clips.has(n) && n !== state.fidget);
+    if (!pool.length) {
+      state.nextIdleAt = state.idleT + FIDGET_GAP_MIN;
+      return;
+    }
+    const name = pool[Math.floor(Math.random() * pool.length)];
+    state.fidget = name;
+    state.fidgetT = 0;
+    state.fidgetDur = FIDGET_MIN_DUR + Math.random() * (FIDGET_MAX_DUR - FIDGET_MIN_DUR);
+    state.nextIdleAt = state.idleT + FIDGET_GAP_MIN + Math.random() * (FIDGET_GAP_MAX - FIDGET_GAP_MIN);
+    play(name, { fade: 0.3 });
+  }
+
+  function endFidget() {
+    state.fidget = null;
+    state.fidgetT = 0;
+    if (state.mode === 'idle' && !state.walkTarget) play(DEFAULT_CLIP, { fade: 0.3 });
+  }
+
+  /* ---------- 模型加载 ---------- */
+
+  document.body.dataset.character = 'loading';
+  let resolveReady;
+  const ready = new Promise((resolve) => { resolveReady = resolve; });
+
+  new GLTFLoader().load(
+    CHARACTER_MODEL_URL,
+    (gltf) => {
+      try {
+        setupModel(gltf);
+        document.body.dataset.character = 'ready';
+        resolveReady(true);
+      } catch (err) {
+        console.error('[character] 模型初始化失败', err);
+        document.body.dataset.character = 'error';
+        resolveReady(false);
+      }
+    },
+    undefined,
+    (err) => {
+      console.error('[character] GLB 加载失败：', CHARACTER_MODEL_URL, err);
+      document.body.dataset.character = 'error';
+      resolveReady(false);
+    },
+  );
+
+  function setupModel(gltf) {
+    model = gltf.scene;
+    model.name = 'dafeiyu-model';
+    model.position.y = FOOT_LIFT;
+
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = false; // 卡通材质自发光占比高（emissive 0.74），接收阴影反而容易发脏
+      o.frustumCulled = !!o.isSkinnedMesh; // 蒙皮网格受骨骼变形影响，包围球不可靠 → 关闭裁剪；其余刚性网格正常裁剪
+      o.raycast = () => {}; // 拾取交给 hitProxy，避免 474k 三角形 raycast
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m?.map) m.map.anisotropy = 4;
+      }
+    });
+    inner.add(model);
+
+    mixer = new THREE.AnimationMixer(model);
+    for (const clip of gltf.animations) clips.set(clip.name, clip);
+
+    // 加载完成前已经发生的状态（切场景 reset、已点走路等）在这里对齐
+    if (state.mode === 'walk') play(WALK_CLIP, { fade: 0, speed: state.walkSpeed / 2.6, force: true });
+    else if (state.mode === 'wave') play(WAVE_CLIP, { fade: 0, force: true });
+    else if (pending) play(pending.name, { fade: 0, speed: pending.speed, force: true });
+    else play(DEFAULT_CLIP, { fade: 0, force: true });
+  }
+
+  /* ---------- 移动 / 状态切换 ---------- */
 
   function faceTowards(angle, dt) {
     let d = angle - root.rotation.y;
@@ -253,8 +246,10 @@ export function createCharacter() {
     state.walkDone = onArrive ?? null;
     state.waveT = 0;
     state.waveDone = null;
-    cup.visible = false;
+    state.fidget = null;
+    state.idleT = 0;
     document.body.dataset.walking = 'true';
+    play(WALK_CLIP, { fade: 0.16, speed: state.walkSpeed / 2.6 });
   }
 
   function wave(duration, onDone) {
@@ -264,37 +259,49 @@ export function createCharacter() {
     state.waveT = 0;
     state.waveDur = duration ?? 1.05;
     state.waveDone = onDone ?? null;
-    cup.visible = false;
+    state.fidget = null;
+    state.idleT = 0;
     document.body.dataset.walking = 'false';
+    play(WAVE_CLIP, { fade: 0.16, force: true });
   }
 
   function stop() {
+    const needIdle = state.mode !== 'idle' || !!state.fidget;
     state.mode = 'idle';
     state.walkTarget = null;
     state.walkDone = null;
     state.waveDone = null;
-    cup.visible = false;
+    state.fidget = null;
+    state.idleT = 0;
     document.body.dataset.walking = 'false';
+    if (needIdle) play(DEFAULT_CLIP, { fade: 0.22 });
   }
 
   function reset() {
     stop();
     state.waveT = 0;
-    state.actionT = 0;
+    state.fidget = null;
+    state.fidgetT = 0;
+    state.idleT = 0;
     state.nextIdleAt = 8;
     state.time = 0;
     state.phase = 0;
     inner.position.y = 0;
-    armL.rotation.set(0, 0, 0);
-    armR.rotation.set(0, 0, 0);
-    legL.rotation.set(0, 0, 0);
-    legR.rotation.set(0, 0, 0);
-    head.rotation.set(0, 0, 0);
-    tail.rotation.set(0, 0, 0);
+    // 切场景复位：丢弃残留的淡出动作，idle 从头播放
+    if (mixer) {
+      mixer.stopAllAction();
+      for (const a of actions.values()) a.stop();
+      current = null;
+      state.clip = '';
+      play(DEFAULT_CLIP, { fade: 0, force: true });
+    } else {
+      pending = { name: DEFAULT_CLIP, speed: 1 };
+    }
   }
 
   function update(dt, time, bounds) {
     state.time = time;
+    if (mixer) mixer.update(dt);
 
     /* ---- 移动 ---- */
     if (state.mode === 'walk' && state.walkTarget) {
@@ -309,7 +316,10 @@ export function createCharacter() {
         state.walkTarget = null;
         const cb = state.walkDone;
         state.walkDone = null;
+        state.idleT = 0;
+        state.nextIdleAt = 8 + Math.random() * 8;
         document.body.dataset.walking = 'false';
+        play(DEFAULT_CLIP, { fade: 0.22 });
         if (cb) cb();
       } else {
         faceTowards(Math.atan2(dx, dz), dt);
@@ -320,141 +330,29 @@ export function createCharacter() {
           pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
           pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
         }
-        state.phase += dt * state.walkSpeed * 4.2;
+        state.phase += dt * state.walkSpeed * WALK_CADENCE;
       }
     }
 
-    /* ---- 空闲小动作：伸懒腰 / 喝茶 ---- */
-    if (state.mode === 'idle' && time > state.nextIdleAt) {
-      state.mode = Math.random() < 0.5 ? 'stretch' : 'sip';
-      state.actionT = 0;
-      state.nextIdleAt = time + 14 + Math.random() * 12;
-      cup.visible = state.mode === 'sip';
-    }
+    /* ---- idle 小动作穿插 ---- */
+    syncMoveAnimation(dt);
 
-    /* ---- 姿态 ---- */
-    const walking = state.mode === 'walk';
-    const waving = state.mode === 'wave';
-    const stretching = state.mode === 'stretch';
-    const sipping = state.mode === 'sip';
-    let bob = 0;
-    let headExtraX = 0;
-    let legSwing = 0;
-    let armSwing = 0;
-
-    if (walking) {
-      legSwing = Math.sin(state.phase) * 0.6;
-      armSwing = -Math.sin(state.phase) * 0.45;
-      bob = Math.abs(Math.sin(state.phase)) * 0.05;
-      legL.rotation.x = legSwing;
-      legR.rotation.x = -legSwing;
-      armL.rotation.x = armSwing;
-      armR.rotation.x = -armSwing;
-      armL.rotation.z = 0;
-      armR.rotation.z = 0;
-      head.rotation.x = -0.04;
-    } else {
-      legL.rotation.x += (0 - legL.rotation.x) * Math.min(1, dt * 10);
-      legR.rotation.x += (0 - legR.rotation.x) * Math.min(1, dt * 10);
-      armL.rotation.x += (Math.sin(time * 1.9) * 0.06 - armL.rotation.x) * Math.min(1, dt * 8);
-      armR.rotation.x += (Math.sin(time * 1.9 + 0.4) * 0.06 - armR.rotation.x) * Math.min(1, dt * 8);
-      bob = Math.sin(time * 2.0) * 0.012;
-      head.rotation.x += (0 - head.rotation.x) * Math.min(1, dt * 6);
-    }
-
-    if (waving) {
+    /* ---- 挥手 ---- */
+    if (state.mode === 'wave') {
       state.waveT += dt;
-      const p = clamp(state.waveT / 0.22, 0, 1); // 抬起
-      const q = state.waveT > state.waveDur - 0.22 ? clamp((state.waveDur - state.waveT) / 0.22, 0, 1) : 1;
-      const lift = smooth(p) * smooth(q);
-      armR.rotation.z = lift * (2.35 + Math.sin(state.waveT * 13) * 0.22);
-      armR.rotation.x = -lift * 0.25;
-      // 被点的时候先「诶？」式歪一下头
-      const tilt = Math.sin(clamp(state.waveT / 0.45, 0, 1) * Math.PI) * 0.2;
-      head.rotation.z = lift * 0.06 + tilt;
       if (state.waveT >= state.waveDur) {
         state.mode = 'idle';
         state.waveT = 0;
-        armR.rotation.z = 0;
-        armR.rotation.x = 0;
-        head.rotation.z = 0;
+        state.idleT = 0;
+        state.nextIdleAt = 8 + Math.random() * 8;
+        play(DEFAULT_CLIP, { fade: 0.22 });
         const cb = state.waveDone;
         state.waveDone = null;
         if (cb) cb();
       }
-    } else if (stretching || sipping) {
-      state.actionT += dt;
-      const dur = 1.5;
-      const p = clamp(state.actionT / 0.35, 0, 1);
-      const q = state.actionT > dur - 0.35 ? clamp((dur - state.actionT) / 0.35, 0, 1) : 1;
-      const lift = smooth(p) * smooth(q);
-      if (stretching) {
-        armL.rotation.z = -lift * 2.35;
-        armR.rotation.z = lift * 2.35;
-        armL.rotation.x = -lift * 0.15;
-        armR.rotation.x = -lift * 0.15;
-        headExtraX = -lift * 0.14;
-        bob += lift * 0.04;
-      } else {
-        armR.rotation.x = -lift * 1.25;
-        armR.rotation.z = -lift * 1.4;
-        armL.rotation.z = lift * 0.12;
-        headExtraX = lift * 0.1;
-        head.rotation.z = lift * 0.06;
-      }
-      if (state.actionT >= dur) {
-        state.mode = 'idle';
-        state.actionT = 0;
-        cup.visible = false;
-        armL.rotation.z = 0;
-        armR.rotation.z = 0;
-        armR.rotation.x = 0;
-        head.rotation.z = 0;
-      }
-    } else {
-      armL.rotation.z += (0 - armL.rotation.z) * Math.min(1, dt * 8);
-      if (!walking) armR.rotation.z += (0 - armR.rotation.z) * Math.min(1, dt * 10);
-      head.rotation.z += (0 - head.rotation.z) * Math.min(1, dt * 8);
-      cup.visible = false;
     }
 
-    /* ---- 尾巴 ---- */
-    tail.rotation.y = Math.sin(time * 1.6) * 0.18;
-    tail.rotation.x = Math.sin(time * 1.2) * 0.06;
-
-    /* ---- 眨眼 ---- */
-    if (time > state.blinkAt) {
-      state.blinkT = time;
-      state.blinkAt = time + 2.4 + Math.random() * 3.2;
-    }
-    const blinking = time - state.blinkT < 0.12;
-    const eyeScale = blinking ? 0.12 : 1;
-    eyeL.scale.y += (1.15 * eyeScale - eyeL.scale.y) * Math.min(1, dt * 22);
-    eyeR.scale.y += (1.15 * eyeScale - eyeR.scale.y) * Math.min(1, dt * 22);
-
-    /* ---- 看向目标 ---- */
-    let yaw = 0;
-    let pitch = 0;
-    if (state.lookPoint) {
-      const dx = state.lookPoint.x - root.position.x;
-      const dz = state.lookPoint.z - root.position.z;
-      const dy = state.lookPoint.y - (root.position.y + 1.68);
-      yaw = Math.atan2(dx, dz) - root.rotation.y;
-      while (yaw > Math.PI) yaw -= Math.PI * 2;
-      while (yaw < -Math.PI) yaw += Math.PI * 2;
-      yaw = clamp(yaw, -0.7, 0.7);
-      pitch = clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.35, 0.35);
-    } else if (!walking) {
-      yaw = Math.sin(time * 0.7) * 0.08;
-    }
-    state.headYaw += (yaw - state.headYaw) * Math.min(1, dt * 4);
-    state.headPitch += (pitch - state.headPitch) * Math.min(1, dt * 4);
-    head.rotation.y = state.headYaw;
-    if (!walking) head.rotation.x = state.headPitch + headExtraX;
-
-    inner.position.y = bob;
-
-    return { walking, waving };
+    return { walking: state.mode === 'walk', waving: state.mode === 'wave' };
   }
 
   return {
@@ -466,9 +364,13 @@ export function createCharacter() {
     stop,
     reset,
     setLookPoint(point) {
+      // 骨骼动画由剪辑驱动，lookPoint 仅保留为语义状态（悬停标签等仍可读取）
       state.lookPoint = point ? new THREE.Vector3(point.x, point.y ?? 1.4, point.z) : null;
     },
     get mode() { return state.mode; },
+    get model() { return model; },
+    get animations() { return [...clips.keys()]; },
+    ready,
     state,
   };
 }

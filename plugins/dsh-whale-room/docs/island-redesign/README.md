@@ -128,10 +128,50 @@
 
 | 验证 | 结果 |
 |---|---|
-| `node prototype/test/island.e2e.mjs` | 25/25：Dock 12 项 / 单排→2 行→单排、工位收起（10 件隐藏）→ 点 Dock 自动展开 → 面板 183ms 即开（`< 2.5s`）→ Esc、setStatus 徽标 / 状态文案 / 台灯(1→0.283) / 屏幕(0.62→0.182) 联动、无控制台错误 |
+| `node prototype/test/island.e2e.mjs` | 29/29：首屏 island + 真实 GLB 角色就位（138 网格 / 16 段动画 / 待机 idle）→ 悬停角色 cursor=pointer → 点角色立即开「大肥鱼 · 对话」并挥手 `contact`；Dock 12 项 / 单排→2 行→单排、工位收起（10 件隐藏）→ 点 Dock 自动展开 → 面板 183ms 即开（`< 2.5s`）→ Esc、setStatus 徽标 / 状态文案 / 台灯(1→0.283) / 屏幕(0.62→0.182) 联动、无控制台错误 |
 | `node prototype/test/glass-water.e2e.mjs` | 18/18：首屏 island → 点玻璃海传送门名牌 → 启航 → 返回 → 再进 → island↔sky |
 | 真机 `test/dsh-desktop.e2e.mjs`（DSH 客户端 9222） | 23/23：满屏层 / iframe 就绪 / 玻璃海 / 退出鲸屋回原生界面 / 浮标重进 / 路由边界 |
 | 真机真实鼠标点击（Win32） | 退出按钮（screen 1720,315）→ `hasRoot:false / hasLauncher:true`；浮标（screen 2291,1070）→ `hasRoot:true` |
 | 插件单测 + 客户端构建校验 | 8/8 通过，`client.js` 与源码同步（8.4KB） |
 
-截图（`prototype/shots/`）：`island-beach.png`（首屏）、`island-dock-expanded.png`（Dock 6 列多排）、`island-office-folded.png`（工位收起）、`island-panel.png`（工作台面板）、`island-idle.png`（空闲状态）、`dsh-whale-room-island.png`（真机满屏层，含新 Dock 与「✕ 退出鲸屋」）。
+截图（`prototype/shots/`）：`island-beach.png`（首屏）、`island-character.png`（点角色开对话面板 + 挥手）、`island-dock-expanded.png`（Dock 6 列多排）、`island-office-folded.png`（工位收起）、`island-panel.png`（工作台面板）、`island-idle.png`（空闲状态）、`dsh-whale-room-island.png`（真机满屏层，含新 Dock 与「✕ 退出鲸屋」）。
+
+## 8. 真实 3D 角色接入（替换程序化大肥鱼）
+
+用开源真实 3D 角色模型替换 `src/character.js` 里程序化拼装的 Q 版大肥鱼，对外接口保持完全兼容（`root / inner / update / walkTo / wave / stop / reset / setLookPoint / mode / state`），场景、Dock、e2e 无需改动。
+
+### 8.1 资产与许可
+
+| 项 | 说明 |
+|---|---|
+| 模型 | `prototype/assets/character/dafeiyu.glb`（23.6MB，蓝鲸女仆装）：138 网格 / 9 蒙皮（尾部）/ 61 材质 / 12 内嵌贴图 / 474,538 三角形；实测 bbox `[-0.78,-0.05,-0.66]~[1.08,2.04,0.56]`，**正面朝 +Z**（与场景朝向约定一致），脚底 y≈-0.05 |
+| 动画 | 16 段 10s 循环剪辑：`idle / walk / read / sleep / paint / write / water / swing / fish / pet / play / look / listen / contact / bench / bench-read`；已烘焙循环（末 16 帧回起点），道具显隐用 `scale=0` 轨道 |
+| 来源 / 许可 | 上游 `PekolandBBQ/Deepseek-Dafeiyu-Chibi-3D-Model`（refine）；**CC BY-NC-SA 4.0**（署名 上善无形 / ZipZipPipe / merzlin，非商业，演绎同许可）→ 见 `prototype/assets/character/NOTICE.md` 与 `LICENSE-CC-BY-NC-SA-4.0.txt` |
+| 加载依赖 | `prototype/vendor/addons/loaders/GLTFLoader.js` + `utils/BufferGeometryUtils.js`（three r170 官方 addons，importmap 不变）；`serve.mjs` 与 `index.js` 的 MIME / 白名单加 `.glb: model/gltf-binary` |
+
+### 8.2 映射与实现（`prototype/src/character.js`）
+
+| 旧程序化行为 | 新 GLB 实现 |
+|---|---|
+| 待机呼吸 / 眨眼 / 尾巴摆动 | `idle` 剪辑循环 |
+| idle 随机伸懒腰 / 喝茶（1.5s） | 连续 idle 8~16s 后随机穿插 `look / listen / pet / play / water / fish / paint / write / swing` 小动作 2.6~4.4s（`idleT` 累计计时，切场景 `reset()` 归零；`sleep / bench / bench-read` 为躺/坐姿不用于站立） |
+| 走路 + 四肢摆动 | `walk` 剪辑，按 `walkSpeed/2.6` 设 timeScale（步频 4.2 rad/s，与原项目 `stride = t*4.2` 一致）；位移、朝向、到达判定、bounds clamp、`body[data-walking]` 原逻辑不变 |
+| 抬手挥手 | `contact` 剪辑（举手 + 闭眼笑），持续 `waveDur` 后 crossfade 回 idle 并回调 `onDone` |
+| 卡通描边 / 眼睛高光 etc. | 模型自带材质（带贴图材质 emissive 0.74，ACES 下色彩正常不过曝），`castShadow=true`、`receiveShadow=false`（避免自发光卡通脸发脏） |
+| 角色尺寸（≈2.24） | `root.scale=1.08`（2.04×1.08≈2.20 + 呆毛，实测场景 bbox 高 2.33）；`model.position.y=0.05` 贴地 |
+| 逐三角形 raycast | `root` 内挂不可见胶囊拾取代理 `hitProxy`（r0.62×h2.16，`visible=false` 仍可被 Raycaster 命中），真实网格 `raycast=()=>{}`；悬停/点击判定 `main.js` 不改 |
+| — | 加载状态 `document.body.dataset.character = 'loading' \| 'ready' \| 'error'`；`character.ready` Promise；加载失败 `console.error` 并标 `error` |
+| — | `reset()`（切场景）`mixer.stopAllAction()` 后 idle 从头播放，避免残留淡出动作/坐姿 |
+
+性能：角色 +276 draw calls、+474k×2 三角形（主通道 + 阴影 pass），本机 GPU 帧率约 46~50fps（无角色 60fps）；仅蒙皮网格 `frustumCulled=false`，其余网格保持视锥裁剪。
+
+### 8.3 验证
+
+| 验证 | 结果 |
+|---|---|
+| `node prototype/test/island.e2e.mjs` | 29/29（新增：角色就位 138 网格 / 16 动画、待机 idle、悬停 pointer、点角色 → 对话面板 + `contact` 挥手） |
+| `node prototype/test/glass-water.e2e.mjs` | 18/18（island→玻璃海→返回→再进→island↔sky，角色常驻 scene 跨场景不重建） |
+| `npm test`（插件单测） | 8/8（新增 `.glb` 路由 200 + `model/gltf-binary` + `glTF` 魔数校验、`GLTFLoader.js` 200） |
+| 浏览器交互核验（本机 Chrome GPU） | 点角色开面板+挥手、点地面 `walk→idle`、点 Dock 立即开面板+走近挥手、切 sky/island `reset()` 后 clip 回到 idle、悬停 pointer、全程无 console 错误；GLB 加载约 2.0s（localhost 24.8MB），页面就绪约 2.3s |
+| 真机 `test/dsh-desktop.e2e.mjs`（DSH 客户端 9222，1280×820） | 29/29：新增「真机加载真实 GLB 角色（16 段动画）+ 待机 idle」「GLB 路由 200 `model/gltf-binary` 24,768,508 字节」「GLTFLoader.js 200」「退出重进后角色仍正常加载」；截图 `dsh-whale-room-island.png` 已更新 |
+| 真机性能备注 | 24.8MB GLB 经 `dsh-app://` 协议传输约 7~11s（重载 DSH 后实测：页面就绪 14.6s → 角色就绪 25.3s；退出重进 0.7s → 7.6s），页面先建场景、角色就绪后自然出现；Host 静态路由统一 `no-store`（实测 DSH 协议层也不缓存） |

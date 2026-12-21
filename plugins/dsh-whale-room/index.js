@@ -51,6 +51,7 @@ const MIME = {
   '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.glb': 'model/gltf-binary',
 }
 
 /** 只允许这些扩展名，其他一律 404。 */

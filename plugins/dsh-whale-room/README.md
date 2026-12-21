@@ -81,6 +81,7 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
 
 ## 已知简化
 
+- **角色模型许可**：`prototype/assets/character/dafeiyu.glb` 为上游开源角色模型（Deepseek 大肥鱼 Q 版 3D 模型），按 **CC BY-NC-SA 4.0** 使用（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；HOST 静态白名单已允许 `.glb`。
 - 退出鲸屋会卸载 iframe，再进入时原型从头开始（场景内切换传送门时状态仍然保留）。
 - 原型的面板仍是演示数据；尚未接 companion（情绪 / 记忆 / 调度）。
 - 玻璃海是独立场景适配器：不接 DSH 能力入口，也不和鲸屋引擎共享渲染器、相机与输入。

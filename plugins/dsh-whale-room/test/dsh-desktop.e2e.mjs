@@ -6,6 +6,7 @@
  *
  * 验证点：
  *   1. DSH 客户端启动后，shell.overlay 渲染出鲸屋满屏层（iframe 指向 Host 的 prototype）
+ *   1b. 真实 GLB 角色经 Host 下发并在 iframe 内加载完成（body[data-character=ready]、16 段动画）；GLB 路由 200 model/gltf-binary
  *   2. 原型在 iframe 内就绪（island），玻璃海传送门存在
  *   3. 点传送门 → glass-water 适配器激活（嵌套 iframe 就绪、顶栏让位、返回按钮出现）
  *   4. 玻璃海「启航」进入游戏，船在动
@@ -72,6 +73,9 @@ const whaleState = () =>
       href: win?.location?.href ?? null,
       readyState: doc?.readyState ?? null,
       ready: doc?.body?.dataset?.ready ?? null,
+      charState: doc?.body?.dataset?.character ?? null,
+      charClip: win?.__whale?.character?.state?.clip ?? null,
+      charAnims: win?.__whale?.character?.animations?.length ?? 0,
       sceneId: win?.__whale?.state?.sceneId ?? null,
       switching: win?.__whale?.state?.switching ?? null,
       hasPortal: !!win?.__whale?.world?.byId?.get?.('portal-sea'),
@@ -109,17 +113,36 @@ try {
   check('原型首屏进入 island', first.sceneId === 'island', String(first.sceneId))
   check('岛上有玻璃海传送门', first.hasPortal === true)
   check('WebGL canvas 已创建', first.hasCanvas === true, String(first.canvasSize))
+
+  // 真实 3D 角色（GLB，24MB）经 DSH Host 下发给 iframe：等 character=ready
+  // 冷启动时 DSH 协议传 ~24MB 约 8~11s（首次可能更慢），给足 90s
+  let charReady = first
+  for (let i = 0; i < 180 && charReady.charState !== 'ready' && charReady.charState !== 'error'; i++) {
+    await sleep(500)
+    charReady = await whaleState()
+  }
+  check(
+    '真机 DSH 中真实 GLB 角色加载完成（16 段动画）',
+    charReady.charState === 'ready' && charReady.charAnims === 16 && ['idle', 'look', 'listen', 'pet', 'play', 'water', 'fish', 'paint', 'write', 'swing'].includes(charReady.charClip),
+    JSON.stringify({ charState: charReady.charState, anims: charReady.charAnims, clip: charReady.charClip }),
+  )
   await sleep(600)
   await page.screenshot({ path: path.join(SHOTS, 'dsh-whale-room-island.png') })
 
   /* 7. Host 路由边界（在页面上下文里 fetch，走 DSH 协议转发 + Host 准入） */
   const routes = await page.evaluate(async () => {
-    const hit = async (u) => {
-      try {
-        const r = await fetch(u, { cache: 'no-store' })
-        const b = await r.arrayBuffer()
-        return { status: r.status, type: r.headers.get('content-type'), bytes: b.byteLength }
-      } catch (e) { return { error: String(e) } }
+    const hit = async (u, retry = 1) => {
+      for (let i = 0; i <= retry; i++) {
+        try {
+          const r = await fetch(u, { cache: 'no-store' })
+          const b = await r.arrayBuffer()
+          return { status: r.status, type: r.headers.get('content-type'), bytes: b.byteLength }
+        } catch (e) {
+          // DSH 自定义协议在紧随大文件（24MB GLB）之后偶发 Failed to fetch，稍等重试一次
+          if (i === retry) return { error: String(e) }
+          await new Promise((r) => setTimeout(r, 400))
+        }
+      }
     }
     return {
       config: await hit('/plugins/dsh-whale-room/config'),
@@ -127,6 +150,8 @@ try {
       main: await hit('/plugins/dsh-whale-room/prototype/src/main.js'),
       three: await hit('/plugins/dsh-whale-room/prototype/vendor/three.module.js'),
       scene: await hit('/plugins/dsh-whale-room/prototype/scenes/glass-water/index.html'),
+      gltfLoader: await hit('/plugins/dsh-whale-room/prototype/vendor/addons/loaders/GLTFLoader.js'),
+      glb: await hit('/plugins/dsh-whale-room/prototype/assets/character/dafeiyu.glb'),
       traversal: await hit('/plugins/dsh-whale-room/prototype/%2e%2e/package.json'),
       notAllowed: await hit('/plugins/dsh-whale-room/prototype/notes.txt'),
       resources: performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /whale-room/i.test(n)).slice(0, 20),
@@ -137,6 +162,8 @@ try {
   check('prototype/src/main.js 200', routes.main.status === 200, JSON.stringify(routes.main))
   check('prototype/vendor/three.module.js 200', routes.three.status === 200, JSON.stringify(routes.three))
   check('prototype/scenes/glass-water/index.html 200（>800KB）', routes.scene.status === 200 && routes.scene.bytes > 800000, JSON.stringify(routes.scene))
+  check('角色 GLB 200 model/gltf-binary（>10MB）', routes.glb.status === 200 && routes.glb.type === 'model/gltf-binary' && routes.glb.bytes > 10_000_000, JSON.stringify(routes.glb))
+  check('GLTFLoader.js 200', routes.gltfLoader.status === 200, JSON.stringify(routes.gltfLoader))
   check('编码目录穿越 404', routes.traversal.status === 404, JSON.stringify(routes.traversal))
   check('白名单外扩展名 404', routes.notAllowed.status === 404, JSON.stringify(routes.notAllowed))
   console.log('   whale-room resources:', JSON.stringify(routes.resources))
@@ -193,6 +220,12 @@ try {
   await page.click('.dsh-whale-room-launcher')
   const again = await waitWhaleReady(60000)
   check('点浮标重进：原型重新就绪', again.ready === 'true' && again.sceneId === 'island', JSON.stringify({ ready: again.ready, sceneId: again.sceneId }))
+  let againChar = again
+  for (let i = 0; i < 120 && againChar.charState !== 'ready' && againChar.charState !== 'error'; i++) {
+    await sleep(500)
+    againChar = await whaleState()
+  }
+  check('重进后真实 GLB 角色仍正常加载', againChar.charState === 'ready' && againChar.charAnims === 16, JSON.stringify({ charState: againChar.charState, clip: againChar.charClip }))
   await sleep(500)
   await page.screenshot({ path: path.join(SHOTS, 'dsh-whale-room-reenter.png') })
 

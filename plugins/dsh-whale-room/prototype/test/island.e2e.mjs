@@ -8,6 +8,7 @@
  *
  * 验证点：
  *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；工位、吊床、传送门都在
+ *   1b. 真实 GLB 角色（大肥鱼骨骼模型，16 段动画）就位、待机姿势正确；悬停/点击角色立即开面板并挥手
  *   2. 点「展开 ▴」→ Dock 变成多排卡片（副标题出现）；再点「收起 ▾」回到单排
  *   3. 点「收起工位」→ 沙滩工位整体收起（10 个 office 物件隐藏），吊床 / 传送门仍在；
  *      「展开工位」→ 工位恢复（缩放回 1）
@@ -98,8 +99,61 @@ try {
   /* 1. 首屏 island */
   await page.goto(BASE, { waitUntil: 'load', timeout: 60000 });
   await page.waitForFunction(() => document.body.dataset.ready === 'true', null, { timeout: 60000 });
+  await page.waitForFunction(() => document.body.dataset.character === 'ready', null, { timeout: 30000 });
   await page.waitForTimeout(1400);
   check('首屏进入 island', (await page.evaluate(() => window.__whale.state.sceneId)) === 'island');
+
+  /* 1b. 真实 3D 角色（GLB 骨骼动画）已加载并接入场景 */
+  const charInfo = await page.evaluate(() => {
+    const { character } = window.__whale;
+    let meshes = 0;
+    character.model?.traverse((o) => { if (o.isMesh) meshes++; });
+    return {
+      state: document.body.dataset.character,
+      hasModel: !!character.model,
+      meshes,
+      animations: character.animations,
+      scale: +character.root.scale.x.toFixed(2),
+      clip: character.state.clip,
+      mode: character.mode,
+      inScene: !!character.root.parent,
+    };
+  });
+  check(
+    '真实 GLB 角色就位（骨骼模型 + 16 段动画）',
+    charInfo.state === 'ready' && charInfo.hasModel && charInfo.meshes > 100 && charInfo.animations.length === 16 && charInfo.inScene,
+    `meshes=${charInfo.meshes} anim=${charInfo.animations.length}`,
+  );
+  const idleClips = ['idle', 'look', 'listen', 'pet', 'play', 'water', 'fish', 'paint', 'write', 'swing'];
+  check('角色默认待机姿势（idle / 待机小动作）', charInfo.mode === 'idle' && idleClips.includes(charInfo.clip), `clip=${charInfo.clip}`);
+
+  // 点角色：立即打开「大肥鱼 · 对话」面板，同时切到挥手动画（contact），不等动作播完
+  const charScreen = await page.evaluate(() => {
+    const { character, camera, THREE } = window.__whale;
+    character.stop();
+    const p = character.root.position.clone().add(new THREE.Vector3(0, 1.0, 0));
+    p.project(camera);
+    return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight };
+  });
+  await page.mouse.move(charScreen.x, charScreen.y);
+  await page.waitForTimeout(80);
+  const cursorHover = await page.evaluate(() => document.getElementById('scene').style.cursor);
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForFunction(() => document.body.dataset.panel === 'open', null, { timeout: 2500 });
+  const charClick = await page.evaluate(() => ({
+    title: document.querySelector('#panel-title').textContent,
+    mode: window.__whale.character.mode,
+    clip: window.__whale.character.state.clip,
+  }));
+  check('悬停角色光标变 pointer（拾取代理命中）', cursorHover === 'pointer', cursorHover);
+  check('点角色立即打开对话面板并挥手（contact）', charClick.title.includes('大肥鱼') && (charClick.mode === 'wave' || charClick.clip === 'contact'), JSON.stringify(charClick));
+  await page.screenshot({ path: resolve(SHOTS, 'island-character.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__whale.character.mode === 'idle', null, { timeout: 6000 });
+  await page.evaluate(() => window.__whale.character.stop());
+  await page.waitForTimeout(250);
 
   const dockIds = await page.evaluate(() => [...document.querySelectorAll('#dock .dock-item')].map((b) => b.dataset.id));
   check(

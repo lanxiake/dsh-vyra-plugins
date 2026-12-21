@@ -24,7 +24,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（自己探�
 | 相机 | 默认跟随大肥鱼；左键旋转 / 滚轮缩放；按 F 或右上角切自由模式后可右键平移；target 不出场景 bounds |
 | 名牌 | 默认关闭（更沉浸）；鼠标悬停 3D 物件自动显示该物件名牌；右上角「名牌：开/关」可全部显示 |
 | 画面 | 柔和低多边形 + 真实软阴影 + Bloom 发光 + 暗角/调色；渐变色海面、云、远岛剪影、石径、花草簇、芦苇、礁石；浅色毛玻璃 UI |
-| 角色 | 程序化 Q 版大肥鱼（店员装）：微笑嘴、发丝高光、小圆领/裙摆/鲸鱼口袋、袜子、卡通描边；呼吸、眨眼、尾巴摆动、走路、招手、伸懒腰、喝茶 |
+| 角色 | **真实 3D 骨骼角色**（大肥鱼 GLB，`assets/character/dafeiyu.glb`，138 网格 / 9 蒙皮 / 16 段 10s 循环动画）：`GLTFLoader` + `AnimationMixer` 驱动——待机 `idle`（隔 12~24s 随机穿插 `look/listen/pet/play/water/fish/paint/write/swing` 小动作）、行走 `walk`（按 4.2 rad/s 步频播放，位移由状态机推进）、挥手 `contact`；加载状态写入 `body[data-character=loading\|ready\|error]`；许可 CC BY-NC-SA 4.0（署名见 `assets/character/NOTICE.md`） |
 | 生活感 | 空闲时自己散步到场景里的生活点（`lifeSpots`）；环境持续动态（海/浪/云/鸟/鱼/火/灯/花/吊床/风车/花瓣…） |
 | 交互 | 点物件 / 名牌 / Dock 入口 → **面板立即打开**，角色随后走到工位招手示意（传送门类仍先渐隐再切场景） |
 | 传送门 | 岛上的圆环 → 走去 → 渐隐 → 天空之城 / 玻璃海；玻璃海左下角「← 返回鲸屋」回小岛（离开时暂停并静音，状态保留，再进接着玩） |
@@ -54,7 +54,7 @@ serve.mjs             本地静态服务器
 shots/                验证截图（island-beach / island-dock-expanded / island-office-folded / island-panel / island-idle / sky / glass-water-* / dsh-whale-room-* …）
 src/main.js           引擎、OrbitControls 封装、拾取、名牌开关、面板、场景切换、空闲生活调度、底部 Dock / 工位折叠 / 状态联动（点入口即时打开面板）
 src/icons.js          Apple 风 Dock 图标：48×48 圆角方形渐变「图标砖」+ 白色线性 glyph（内联 SVG，按 capability / scene key 映射）
-src/character.js      程序化 Q 版大肥鱼 + 状态机（idle/walk/wave/stretch/sip）
+src/character.js      大肥鱼角色：GLTFLoader 加载真实 GLB + AnimationMixer 动画状态机（idle/walk/wave + 待机小动作）；不可见胶囊拾取代理免去 474k 面 raycast；对 main.js 暴露 root/inner/update/walkTo/wave/stop/reset/setLookPoint/mode/state/ready/animations
 src/scenes.js         场景数据（island 晴海无人小岛、sky 天空之城、glass-water 玻璃海）
 src/prefabs.js        prefab 注册表 + 场景构建（ctx.status / scale / fold / shadowSpan / dirTarget）
 src/prefabs/kit.js    共享材质缓存、part()、rnd()
@@ -72,9 +72,10 @@ src/prefabs/furniture.js  书架、洞洞板、便签板（进行中便签随任
 src/adapters/index.js 场景适配器注册表（独立页面场景的接入扩展点）
 src/adapters/glass-water.js  玻璃海适配器：iframe 生命周期 + postMessage 桥接 + 返回按钮
 scenes/glass-water/   独立页面场景《玻璃海》源码 + build.mjs + README（产物 index.html 被 iframe 加载）
-test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、工位折叠、状态道具、面板（Playwright + 本机 Chrome）
+test/island.e2e.mjs   晴海无人小岛 e2e：Dock 单排/多排、真实 GLB 角色就位与点角色挥手、工位折叠、状态道具、面板（Playwright + 本机 Chrome）
 test/glass-water.e2e.mjs  玻璃海场景 e2e（Playwright + 本机 Chrome）
-vendor/               Three.js r170 + OrbitControls r170 + postprocessing/shaders addons
+vendor/               Three.js r170 + OrbitControls / EffectComposer / GLTFLoader / BufferGeometryUtils（r170 addons）
+assets/character/     真实角色模型 dafeiyu.glb（23.6MB）+ CC BY-NC-SA 4.0 许可全文 + NOTICE.md 署名说明
 ```
 
 ## 场景分两层
@@ -90,6 +91,7 @@ vendor/               Three.js r170 + OrbitControls r170 + postprocessing/shader
 - 面板是演示数据。
 - DSH 运行状态（Agent 列表 / 任务数 / busy）目前是演示数据，宿主真实接入时调 `window.__whale.setStatus({ agents, tasks, busy })` 推送即可（`agents[i]` 为 `{ name, task, state: 'running' | 'idle' }`，`tasks` 为 `{ doing, todo, done }`）。
 - companion（情绪/记忆/调度）尚未接入，原型只有空闲小动作与散步。
-- 阴影 + Bloom + 调色已开启；draw call 约 900（含阴影通道），正式版需合并静态几何。
+- 阴影 + Bloom + 调色已开启；实测主渲染通道（含阴影 pass）island 无角色 1935 calls / 7.7 万三角形，接入真实角色后 2211 calls / 102.6 万三角形（角色 +276 calls、474k×2 三角形），本机 GPU 帧率约 46~50fps（无角色 60fps）；正式版需合并静态几何 / 降面角色。
+- 角色模型为第三方资产：CC BY-NC-SA 4.0，**仅限非商业用途**，署名与来源见 `assets/character/NOTICE.md`。
 - 声音（海浪/风/鸟）未做，预留。
 - 玻璃海是「独立场景适配器」接入：不接 DSH 能力入口 / companion / 面板，和鲸屋引擎也不共享渲染器、相机与输入（跟随游戏自己的那套）；离开场景时 iframe 只是隐藏 + 暂停 + 静音，状态保留到本次会话结束。

@@ -30,3 +30,8 @@
 
 # 本地日志
 *.log
+
+# 原型调试临时产物（角色模型探针页 / 微调截图，不入库）
+/prototype/probe-model.html
+/prototype/shots/probe-model-*.png
+/prototype/shots/micro-*.png
