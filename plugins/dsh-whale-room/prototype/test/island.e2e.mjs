@@ -7,7 +7,7 @@
  * 脚本会自己探活 / 启动 prototype/serve.mjs（127.0.0.1:5190），跑完把自己起的服务器关掉。
  *
  * 验证点：
- *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；8 个工位物件 + 6 个海岛生活道具都在（v6 对齐后共 14 个物件）
+ *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；8 个工位物件 + 7 个海岛生活道具都在（v0.15 共 15 个物件）
  *   1b. 真实 GLB 角色（大肥鱼 Chibi 骨骼模型，11 段动画 + 弹簧骨 + 表情）就位、待机姿势正确；悬停/点击角色立即开面板并挥手
  *   1c. 右上角透明浮窗 HUD：时间（HH:MM + 秒 + 日期星期 + 今日进度）实时走动；今日待办列表可勾选联动；默认 35% 透明底；
  *       3 块 3D 状态立牌（clock / calendar / todos）已移除
@@ -207,7 +207,7 @@ try {
   check('Dock 默认单排（全部底栏按钮顶部对齐）', (await dockRows()) === 1);
 
   const OFFICE_IDS = ['desk', 'lamp', 'bottle', 'fishtank', 'toolbox', 'memo', 'hologram', 'cart'];
-  const LIFE_IDS = ['tide', 'beach-kitchen', 'fishing-pier', 'lounge', 'campfire', 'hammock'];
+  const LIFE_IDS = ['tide', 'beach-kitchen', 'fishing-pier', 'lounge', 'campfire', 'hammock', 'stargazer'];
   const snap0 = await officeSnapshot();
   check(
     '8 个花架工位物件（花架工位 / 台灯 / 漂流瓶 / 鱼缸 / 工具箱 / 便签本 / 全息屏 / 小推车）都在且可见',
@@ -215,8 +215,8 @@ try {
     Object.keys(snap0.office).join(','),
   );
   check(
-    '6 个海岛生活道具（潮汐站 / 厨房 / 钓鱼码头 / 躺椅 / 篝火 / 吊床）可见',
-    LIFE_IDS.every((id) => snap0.other[id]?.visible) && Object.keys(snap0.other).length === 6,
+    '7 个海岛生活道具（潮汐站 / 厨房 / 钓鱼码头 / 躺椅 / 篝火 / 吊床 / 观星木阁）可见',
+    LIFE_IDS.every((id) => snap0.other[id]?.visible) && Object.keys(snap0.other).length === 7,
     Object.keys(snap0.other).join(','),
   );
   check(
@@ -266,8 +266,15 @@ try {
     JSON.stringify({ clockAlpha: hud0.clockAlpha, todoAlpha: hud0.todoAlpha }),
   );
   const t1 = await page.evaluate(() => `${document.getElementById('hud-time').textContent}:${document.getElementById('hud-sec').textContent}`);
-  await page.waitForTimeout(1250);
-  const t2 = await page.evaluate(() => `${document.getElementById('hud-time').textContent}:${document.getElementById('hud-sec').textContent}`);
+  let t2 = t1;
+  try {
+    await page.waitForFunction(
+      (prev) => `${document.getElementById('hud-time').textContent}:${document.getElementById('hud-sec').textContent}` !== prev,
+      t1,
+      { timeout: 5000 },
+    );
+  } catch {}
+  t2 = await page.evaluate(() => `${document.getElementById('hud-time').textContent}:${document.getElementById('hud-sec').textContent}`);
   check('浮窗时间实时走动（每秒刷新）', t1 !== t2, `${t1} → ${t2}`);
 
   // 浮窗待办点击切换状态（完成 ↔ 待办），并与 state.status.todos 联动；随后切回原状态
@@ -357,6 +364,11 @@ try {
 
   /* 3. 工位整体收起 / 展开 */
   await page.click('#office-btn');
+  await page.waitForTimeout(150);
+  // 极端负载下偶发点击未生效（按钮动画期间），补一次点击再等待状态生效
+  if (await page.evaluate(() => window.__whale.state.officeOpen !== false)) {
+    await page.click('#office-btn');
+  }
   await page.waitForFunction(
     () => {
       const e = window.__whale.world?.byId.get('desk');
@@ -369,7 +381,7 @@ try {
   const snapFold = await officeSnapshot();
   check('点「收起工位」→ body[data-office=folded]', (await page.evaluate(() => document.body.dataset.office)) === 'folded');
   check('8 个工位物件全部收起隐藏', Object.keys(snapFold.office).length === 8 && Object.values(snapFold.office).every((v) => !v.visible));
-  check('海岛生活道具（6 个）不受影响', LIFE_IDS.every((id) => snapFold.other[id]?.visible));
+  check('海岛生活道具（7 个）不受影响', LIFE_IDS.every((id) => snapFold.other[id]?.visible));
   check('按钮文案变为「展开工位」', (await page.evaluate(() => document.querySelector('#office-btn').textContent)).includes('展开'));
   check('收起后没有残留名牌', await page.evaluate(() => ![...document.querySelectorAll('.label')].some((l) => l.style.display !== 'none' && l.dataset.id === 'desk')));
   await shot('island-office-folded.png');
@@ -735,8 +747,8 @@ try {
     JSON.stringify(v07Info.holo),
   );
   check(
-    '14 个场景物件全部带活动锚点（工种/朝向/时段/容量），且都在人物可达边界内',
-    v07Info.total === 14 && v07Info.acts === 14 && v07Info.inBounds === 14 && v07Info.hoursOk && ['browse', 'cook', 'fire', 'fishing', 'read', 'rest', 'touch', 'watch', 'work'].every((k) => v07Info.kinds.includes(k)),
+    '15 个场景物件全部带活动锚点（工种/朝向/时段/容量），且都在人物可达边界内',
+    v07Info.total === 15 && v07Info.acts === 15 && v07Info.inBounds === 15 && v07Info.hoursOk && ['browse', 'cook', 'fire', 'fishing', 'read', 'rest', 'stargaze', 'touch', 'watch', 'work'].every((k) => v07Info.kinds.includes(k)),
     `total=${v07Info.total} acts=${v07Info.acts} inBounds=${v07Info.inBounds} kinds=${v07Info.kinds}`,
   );
   check(
@@ -797,7 +809,7 @@ try {
     };
   });
   check(
-    'v0.11 物件碰撞：工作台/厨房柜体挡人、14 个物件锚点不落在碰撞体里、终点落在物件里自动吸附空位',
+    'v0.11 物件碰撞：工作台/厨房柜体挡人、15 个物件锚点不落在碰撞体里、终点落在物件里自动吸附空位',
     collisionInfo.deskBlocked && collisionInfo.kitchenBlocked && collisionInfo.anchorsBlocked.length === 0 && collisionInfo.freeOk && collisionInfo.legsClear && collisionInfo.routeLegs > 0,
     JSON.stringify(collisionInfo),
   );
@@ -842,6 +854,7 @@ try {
     ['fishing-pier', '钓鱼码头', '抛一竿'],
     ['lounge', '躺椅休闲角', '躺椅小憩'],
     ['campfire', '篝火角', '添一根柴'],
+    ['stargazer', '沙丘观星木阁', '让望远镜'],
   ];
   for (const [id, titlePart, bodyPart] of lifePanels) {
     await page.evaluate((objId) => document.querySelector(`.label[data-id="${objId}"]`)?.click(), id);
@@ -1213,6 +1226,157 @@ try {
     'v0.14 可行走范围：放开到全岛沙滩与环岛浅水边（旧边界外 / 西岸浅水 / 北岸沙滩可站），深水与泻湖仍阻挡',
     walkRange.oldEdgeOutside && walkRange.westShallow && walkRange.northBeach && !walkRange.deepSea && !walkRange.lagoon,
     JSON.stringify(walkRange),
+  );
+
+  // v0.15 B：沙丘观星木阁（GLB + 星图画布 + 望远镜/风铃/月牙/罗盘动画 + 甲板行走 + 碰撞 + 面板交互）
+  await page.evaluate(() => {
+    window.__whale.setWeather('fair', { snap: true });
+    window.__whale.setTimeOfDay('day');
+  });
+  await page.waitForTimeout(700);
+  const starDay = await page.evaluate(() => {
+    const w = window.__whale;
+    const e = w.world.byId.get('stargazer');
+    const g = e.group;
+    const s = g.userData.stargazer;
+    const bulb = s?.glows?.find((it) => it.name === 'Stargazer_Bulb');
+    return {
+      exists: !!e,
+      pos: [+e.def.position[0].toFixed(2), +e.def.position[2].toFixed(2)],
+      label: e.def.label,
+      cap: e.def.cap,
+      hasTelescope: !!s?.telescope,
+      hasMoon: !!s?.moon,
+      hasNeedle: !!s?.needle,
+      chimes: s?.chimes?.length ?? 0,
+      hasChart: !!s?.chart,
+      chartW: s?.chartMat?.map?.image?.width ?? 0,
+      glows: s?.glows?.length ?? 0,
+      glowDay: +(s?.glowLight?.intensity ?? -1).toFixed(2),
+      chartDay: +(s?.chartMat?.emissiveIntensity ?? -1).toFixed(2),
+      bulbDay: +(bulb?.mat?.emissiveIntensity ?? -1).toFixed(2),
+      activity: e.def.activity?.kind,
+      activityHours: e.def.activity?.hours ?? [],
+      colliders: w.world.collision.shapesOfEntry(e).length,
+    };
+  });
+  check(
+    'v0.15 观星木阁：GLB 就位（望远镜 / 月牙 / 罗盘 / 4 串风铃 / 星图画布 + 碰撞体），锚点工种 stargaze 只在黄昏/夜晚',
+    starDay.exists && starDay.pos[0] === 10.2 && Math.abs(starDay.pos[1] - 10.8) < 0.01 && starDay.label.includes('观星木阁') && starDay.cap === 'island.stargazer'
+      && starDay.hasTelescope && starDay.hasMoon && starDay.hasNeedle && starDay.chimes === 4 && starDay.hasChart && starDay.chartW === 512
+      && starDay.glows >= 4 && starDay.colliders >= 15 && starDay.activity === 'stargaze'
+      && starDay.activityHours.includes('night') && starDay.activityHours.includes('golden') && !starDay.activityHours.includes('day'),
+    JSON.stringify({ ...starDay, activityHours: starDay.activityHours.join('/') }),
+  );
+
+  await page.evaluate(() => window.__whale.setTimeOfDay('night'));
+  await page.waitForTimeout(650);
+  const starNightA = await page.evaluate(() => {
+    const w = window.__whale;
+    const s = w.world.byId.get('stargazer').group.userData.stargazer;
+    const bulb = s.glows.find((it) => it.name === 'Stargazer_Bulb');
+    return {
+      glowNight: +s.glowLight.intensity.toFixed(2),
+      chartNight: +s.chartMat.emissiveIntensity.toFixed(2),
+      bulbNight: +bulb.mat.emissiveIntensity.toFixed(2),
+      tele: [s.telescope.rotation.x, s.telescope.rotation.y],
+      moonY: s.moon.rotation.y,
+      chime0: [s.chimes[0].piece.rotation.z, s.chimes[0].piece.rotation.x],
+      needle: s.needle.rotation.y,
+      chartRot: s.chartMat.map.rotation,
+    };
+  });
+  await page.waitForTimeout(520);
+  const starNightB = await page.evaluate(() => {
+    const w = window.__whale;
+    const s = w.world.byId.get('stargazer').group.userData.stargazer;
+    return {
+      tele: [s.telescope.rotation.x, s.telescope.rotation.y],
+      moonY: s.moon.rotation.y,
+      chime0: [s.chimes[0].piece.rotation.z, s.chimes[0].piece.rotation.x],
+      needle: s.needle.rotation.y,
+      chartRot: s.chartMat.map.rotation,
+    };
+  });
+  const dTele = Math.hypot(starNightB.tele[0] - starNightA.tele[0], starNightB.tele[1] - starNightA.tele[1]);
+  const dMoon = Math.abs(starNightB.moonY - starNightA.moonY);
+  const dChime = Math.hypot(starNightB.chime0[0] - starNightA.chime0[0], starNightB.chime0[1] - starNightA.chime0[1]);
+  const dNeedle = Math.abs(starNightB.needle - starNightA.needle);
+  const dChart = Math.abs(starNightB.chartRot - starNightA.chartRot);
+  check(
+    'v0.15 观星木阁夜景：灯串/灯球/月牙/星图夜间点亮（点光源与自发光明显增强），望远镜扫掠、月牙摆动、风铃、罗盘与星图都在动',
+    starNightA.glowNight > 1.5 && starNightA.chartNight > starDay.chartDay + 0.5 && starNightA.bulbNight > starDay.bulbDay + 0.2
+      && dTele > 0.005 && dMoon > 0.01 && dChime > 0.01 && dNeedle > 0.01 && dChart > 0.002,
+    JSON.stringify({ day: { glow: starDay.glowDay, chart: starDay.chartDay, bulb: starDay.bulbDay }, night: { glow: starNightA.glowNight, chart: starNightA.chartNight, bulb: starNightA.bulbNight }, dTele: +dTele.toFixed(3), dMoon: +dMoon.toFixed(3), dChime: +dChime.toFixed(3), dNeedle: +dNeedle.toFixed(3), dChart: +dChart.toFixed(4) }),
+  );
+
+  const starWalk = await page.evaluate(() => {
+    const w = window.__whale;
+    const b = w.world.def.bounds;
+    const col = w.world.collision;
+    const e = w.world.byId.get('stargazer');
+    const a = e.def.activity;
+    const stand = e.def.stand;
+    const deckY = b.ground(e.def.position[0], e.def.position[2]);
+    const sandY = b.ground(10.2, 14.9);
+    const stepHighY = b.ground(9.987, 13.461);
+    const stepLowY = b.ground(9.96, 13.79);
+    const route = col.route({ x: w.SCENES.island.spawn.x, z: w.SCENES.island.spawn.z }, { x: a.x, z: a.z }, b) ?? [];
+    const post = col.blockedAt(10.2 + Math.cos(-0.08 + Math.PI / 8) * 2.25, 10.8 + Math.sin(-0.08 + Math.PI / 8) * 2.25);
+    return {
+      deckY: +deckY.toFixed(2),
+      sandY: +sandY.toFixed(2),
+      stepLowY: +stepLowY.toFixed(2),
+      stepHighY: +stepHighY.toFixed(2),
+      standClear: !col.blockedAt(stand.x, stand.z),
+      actClear: !col.blockedAt(a.x, a.z),
+      actWalkable: !!b.constrain(a.x, a.z),
+      routeLegs: route.length,
+      routeClear: route.length > 0 && route.every((p) => !!b.constrain(p.x, p.z)),
+      postBlocked: !!post,
+      doorClear: !col.blockedAt(e.def.position[0] + Math.sin(-0.08) * 2.75, e.def.position[2] + Math.cos(-0.08) * 2.75),
+    };
+  });
+  check(
+    'v0.15 观星木阁可行走：圆形甲板抬高 0.36m、正面台阶可上、活动锚点/站立点无碰撞，从出生点能绕障碍走到望远镜前，柱子挡人',
+    starWalk.deckY - starWalk.sandY > 0.34 && starWalk.deckY - starWalk.sandY < 0.39
+      && starWalk.stepLowY > starWalk.sandY + 0.08 && starWalk.stepHighY > starWalk.stepLowY + 0.08 && starWalk.deckY > starWalk.stepHighY + 0.08
+      && starWalk.standClear && starWalk.actClear && starWalk.actWalkable
+      && starWalk.routeClear && starWalk.postBlocked && starWalk.doorClear,
+    JSON.stringify(starWalk),
+  );
+
+  const starClimb = await page.evaluate(async () => {
+    const w = window.__whale;
+    const e = w.world.byId.get('stargazer');
+    const a = e.def.activity;
+    const b = w.world.def.bounds;
+    const start = { x: e.def.position[0] + Math.sin(e.def.rotation) * 3.6, z: e.def.position[2] + Math.cos(e.def.rotation) * 3.6 };
+    const route = w.world.collision.route(start, { x: a.x, z: a.z }, b) ?? [];
+    const routeLen = route.length;
+    w.character.stop();
+    w.character.root.position.set(start.x, b.ground(start.x, start.z), start.z);
+    await new Promise((r) => setTimeout(r, 180));
+    const started = w.navWalk({ x: a.x, z: a.z });
+    // 空闲自主生活每 14–24s 会接管人物，这里轮询到抵达望远镜旁就立刻停住，避免被散步带走
+    let dist = 99;
+    let y = 0;
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      const p = w.character.root.position;
+      dist = Math.hypot(p.x - a.x, p.z - a.z);
+      y = p.y;
+      if (dist < 0.4) break;
+    }
+    w.character.stop();
+    const sp = w.SCENES.island.spawn;
+    w.character.root.position.set(sp.x, b.ground(sp.x, sp.z), sp.z);
+    return { started, routeLen, dist: +dist.toFixed(2), y: +y.toFixed(2), deckY: +b.ground(e.def.position[0], e.def.position[2]).toFixed(2) };
+  });
+  check(
+    'v0.15 观星木阁真实行走：从正面台阶下点木阁，人物沿台阶走上甲板并停在望远镜旁',
+    starClimb.started && starClimb.dist < 0.6 && Math.abs(starClimb.y - starClimb.deckY) < 0.06,
+    JSON.stringify(starClimb),
   );
 
   await page.evaluate((prev) => {

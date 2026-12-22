@@ -36,12 +36,15 @@ export const ISLAND_MODELS = {
   'lounge-set': 'models/lounge-set.glb',
   campfire: 'models/campfire.glb',
   hammock: 'models/hammock.glb',
+  // v0.15：B 案 沙丘观星木阁（scripts/island_assets/blender52/props_stargazer.py 生成）
+  stargazer: 'models/stargazer.glb',
 };
 
 /** v0.10 Blender 重制件：材质自带 PBR（金属度/粗糙度/透明/自发光），跳过旧的 flat 化 tuneMaterial */
 export const ISLAND_PBR_MODELS = new Set([
   'pergola', 'lamp', 'bottle', 'memo-pad', 'fish-tank', 'toolbox',
   'hologram', 'tide-station', 'beach-kitchen', 'fishing-pier', 'lounge-set', 'campfire', 'hammock',
+  'stargazer',
 ]);
 
 export const ISLAND_TEXTURES = {
@@ -116,6 +119,15 @@ export const ISLAND_PBR_MATERIAL_TEXTURES = {
   // 水磨石台面 / 手绘花砖背板
   Kitchen_Stone: { texture: 'terrazzo', repeat: 1.3 },
   Kitchen_Lining: { texture: 'tile', repeat: 1.6 },
+  // v0.15 沙丘观星木阁
+  Stargazer_WoodLight: { texture: 'wood', repeat: 1.2 },
+  Stargazer_WoodMid: { texture: 'woodHoney', repeat: 1.1, tint: 0xf6ebe0 },
+  Stargazer_WoodDark: { texture: 'woodHoney', repeat: 1.1, tint: 0xdcc8b6 },
+  Stargazer_WoodDeep: { texture: 'woodHoney', repeat: 1.1, tint: 0xc7ae9a },
+  Stargazer_CushionStripe: { texture: 'fabricStripe', repeat: 1.8 },
+  Stargazer_CushionTropical: { texture: 'fabricTropical', repeat: 1.6 },
+  Stargazer_CushionCream: { texture: 'fabric', repeat: 2.4 },
+  Stargazer_Basket: { texture: 'wicker', repeat: 3.4 },
 };
 
 /** 需要平铺的贴图；sky 是全景图不做 repeat */

@@ -474,5 +474,53 @@ export function createPanelContent({ state, actions, chatMessages }) {
       }
       return [wrap];
     },
+
+    /* v0.15 B 案：沙丘观星木阁 */
+    'island.stargazer': () => {
+      const wrap = el('div', 'dsh-panel-pad panel-list');
+      const now = new Date();
+      const hour = now.getHours() + now.getMinutes() / 60;
+      const isNight = hour >= 19.33 || hour < 5.25;
+      const stats = el('div', 'dsh-stat-row');
+      for (const [value, label] of [
+        [`${pad2(now.getHours())}:${pad2(now.getMinutes())}`, '本地时间'],
+        [isNight ? '银河可见' : '日光正好', '观星条件'],
+        ['21:00–02:00', '最佳时段'],
+      ]) {
+        const tile = el('div', 'dsh-tile');
+        tile.append(el('div', 'dsh-stat-num', value), el('div', 'dsh-tile-title', label));
+        stats.appendChild(tile);
+      }
+      wrap.appendChild(stats);
+      wrap.appendChild(row({
+        title: '让望远镜找一颗亮星',
+        sub: '黄铜镜筒缓缓转向北天，星图桌随之旋转',
+        tag: 'button',
+        clickable: true,
+        onClick: () => showToast('望远镜缓缓转向北天，镜筒里的亮星清晰起来…（原型）', 1800),
+      }));
+      wrap.appendChild(row({
+        title: '一起等一场流星雨',
+        sub: isNight ? '仰头看天窗，等流星划过银河' : '现在是白天，入夜后再来（或先切到夜晚主题）',
+        tag: 'button',
+        clickable: true,
+        onClick: () => {
+          if (!isNight) {
+            showToast('现在是白天，等入夜后再来观星；也可以先在设置里切到夜晚', 1900);
+            return;
+          }
+          const ok = globalThis.__whale?.triggerMeteorShower?.(12, 18);
+          showToast(ok ? '流星雨即将划过北天，快抬头看…' : '先抬头看看夜空吧（原型）', 1900);
+        },
+      }));
+      wrap.appendChild(row({
+        title: '读桌上的星图',
+        sub: '北斗七星、仙后座、猎户座与天鹅座',
+        tag: 'button',
+        clickable: true,
+        onClick: () => showToast('星图上的北斗七星，正对着北方的海面…（原型）', 1800),
+      }));
+      return [wrap];
+    },
   };
 }

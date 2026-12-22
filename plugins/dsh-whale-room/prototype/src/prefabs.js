@@ -23,6 +23,7 @@ import {
 } from './prefabs/furniture.js';
 import { pergola, hologram, tideStation } from './prefabs/island/workstation.js';
 import { beachKitchen, fishingPier, loungeSet, campfire } from './prefabs/island/leisure.js';
+import { stargazer } from './prefabs/island/stargazer.js';
 import { createCollision } from './collision.js';
 
 export { createKit };
@@ -53,6 +54,8 @@ export const PREFABS = {
   'fishing-pier': fishingPier,
   'lounge-set': loungeSet,
   campfire,
+  // v0.15 沙丘观星木阁（B 案）
+  stargazer,
 };
 
 /**

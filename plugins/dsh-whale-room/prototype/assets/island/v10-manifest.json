@@ -363,5 +363,50 @@
     ],
     "glb_kb": 64.0,
     "seconds": 0.2
+  },
+  "stargazer": {
+    "objects": 8,
+    "verts": 15107,
+    "tris": 28738,
+    "materials": [
+      "Stargazer_Basket",
+      "Stargazer_Brass",
+      "Stargazer_BrassDark",
+      "Stargazer_Bulb",
+      "Stargazer_ChartNavy",
+      "Stargazer_Cream",
+      "Stargazer_CushionCream",
+      "Stargazer_CushionStripe",
+      "Stargazer_CushionTropical",
+      "Stargazer_GlobeGlow",
+      "Stargazer_LeafA",
+      "Stargazer_LeafB",
+      "Stargazer_Lens",
+      "Stargazer_MoonGlow",
+      "Stargazer_Parchment",
+      "Stargazer_Red",
+      "Stargazer_Rope",
+      "Stargazer_ShellA",
+      "Stargazer_ShellB",
+      "Stargazer_ShellC",
+      "Stargazer_Terracotta",
+      "Stargazer_WoodDark",
+      "Stargazer_WoodDeep",
+      "Stargazer_WoodLight",
+      "Stargazer_WoodMid"
+    ],
+    "name": "stargazer",
+    "nodes": [
+      "Star_Body",
+      "Star_Chime0",
+      "Star_Chime1",
+      "Star_Chime2",
+      "Star_Chime3",
+      "Star_CompassNeedle",
+      "Star_Moon",
+      "Star_Telescope"
+    ],
+    "glb_kb": 1237.8,
+    "seconds": 6.4
   }
 }

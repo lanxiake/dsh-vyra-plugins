@@ -22,6 +22,7 @@ import bpy  # noqa: E402
 import propkit  # noqa: E402
 import props_workstation  # noqa: E402
 import props_leisure  # noqa: E402
+import props_stargazer  # noqa: E402
 
 PLUGIN_ROOT = HERE.parents[2]
 MODELS_DIR = PLUGIN_ROOT / "prototype" / "assets" / "island" / "models"
@@ -31,6 +32,7 @@ MANIFEST_OUT = PLUGIN_ROOT / "prototype" / "assets" / "island" / "v10-manifest.j
 BUILDERS = {}
 BUILDERS.update(props_workstation.BUILDERS)
 BUILDERS.update(props_leisure.BUILDERS)
+BUILDERS["stargazer"] = props_stargazer.build_stargazer
 
 
 def mesh_stats():

@@ -50,15 +50,44 @@ const PIER = { x: 10.26, z: 20.84, rot: 2.322, len: 5.1, deckY: 0.42 };
 const PIER_Y = heightAt(PIER.x, PIER.z) + 0.02;
 const pierPoint = (t) => ({ x: PIER.x + Math.sin(PIER.rot) * t, z: PIER.z + Math.cos(PIER.rot) * t });
 
+/* ------------------------------------------------------------ 沙丘观星木阁（v0.15 B 案，北岸后景沙丘） */
+const STARGAZER = { x: 10.2, z: 10.8, rot: -0.08, radius: 2.5 };
+const STARGAZER_Y = heightAt(STARGAZER.x, STARGAZER.z) + 0.02;
+const STARGAZER_DECK_Y = STARGAZER_Y + 0.36;
+const starLocal = (lx, lz) => {
+  const c = Math.cos(STARGAZER.rot);
+  const s = Math.sin(STARGAZER.rot);
+  return { x: STARGAZER.x + lx * c + lz * s, z: STARGAZER.z - lx * s + lz * c };
+};
+const STAR_POST_ANGLES = Array.from({ length: 8 }, (_, i) => Math.PI / 8 + (i / 8) * Math.PI * 2);
+const starColliders = [
+  ...STAR_POST_ANGLES.map((a) => ({ type: 'circle', x: +(Math.cos(a) * 2.25).toFixed(3), z: +(Math.sin(a) * 2.25).toFixed(3), r: 0.13 })),
+  { type: 'circle', x: -0.58, z: -0.62, r: 0.46 }, // 望远镜三脚架
+  { type: 'circle', x: 0.08, z: -0.40, r: 0.24 }, // 观测小木凳
+  { type: 'circle', x: 1.34, z: 0.26, r: 0.54 }, // 星图圆桌
+  { type: 'circle', x: -1.36, z: 0.92, r: 0.50 }, // 左侧条纹坐垫
+  { type: 'circle', x: 1.42, z: 1.12, r: 0.47 }, // 右侧奶白坐垫
+  { type: 'circle', x: -0.78, z: 1.40, r: 0.34 }, // 藤编坐墩
+  { type: 'circle', x: -1.48, z: -1.42, r: 0.22 }, // 落地灯
+  { type: 'circle', x: 2.00, z: -0.42, r: 0.24 }, // 毛毯篮
+];
+const starStand = starLocal(-0.10, 0.58);
+const starActivity = starLocal(-0.10, 0.60);
+
 /* ------------------------------------------------------------ 人物可行走范围 */
 const DECKS = [
   { x: PERGOLA.x, z: PERGOLA.z, rot: PERGOLA.rot, hw: PERGOLA_HW, z0: -PERGOLA_HD, z1: PERGOLA_HD, y: DECK_Y },
   { x: PIER.x, z: PIER.z, rot: PIER.rot, hw: 0.62, z0: 0, z1: PIER.len, y: PIER_Y + PIER.deckY },
+  { x: STARGAZER.x, z: STARGAZER.z, r: 2.44, y: STARGAZER_DECK_Y },
+  // 正面两级短台阶（0.12m / 0.24m）也计入地面高度，人物沿台阶平滑走上甲板
+  { ...starLocal(0, 3.00), rot: STARGAZER.rot, hw: 0.80, z0: -0.15, z1: 0.15, y: STARGAZER_Y + 0.12 },
+  { ...starLocal(0, 2.67), rot: STARGAZER.rot, hw: 0.80, z0: -0.15, z1: 0.15, y: STARGAZER_Y + 0.24 },
 ];
 
 function inDeck(x, z, d) {
   const dx = x - d.x;
   const dz = z - d.z;
+  if (d.r !== undefined) return Math.hypot(dx, dz) <= d.r;
   const c = Math.cos(d.rot);
   const s = Math.sin(d.rot);
   const lx = dx * c - dz * s;
@@ -387,6 +416,24 @@ export const SCENES = {
         activity: { kind: 'rest', x: 12.0, z: 23.2, facing: 1.107, hours: ['day', 'golden', 'night'], capacity: 1 },
         // 吊床布面 + 两端立柱（局部坐标）
         colliders: [{ type: 'box', x: 0, z: 0, hw: 1.42, hd: 0.36 }],
+      },
+      {
+        id: 'stargazer',
+        prefab: 'stargazer',
+        label: '沙丘观星木阁 · 望远镜观星',
+        cap: 'island.stargazer',
+        position: [STARGAZER.x, STARGAZER_Y, STARGAZER.z],
+        rotation: STARGAZER.rot,
+        labelOffset: [0, 4.35, 0],
+        stand: starStand,
+        activity: {
+          kind: 'stargaze',
+          ...starActivity,
+          facing: STARGAZER.rot + Math.atan2(-0.48, -1.22),
+          hours: ['golden', 'night'],
+          capacity: 1,
+        },
+        colliders: starColliders,
       },
     ],
   },
