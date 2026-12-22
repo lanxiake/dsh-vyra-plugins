@@ -1,6 +1,6 @@
 {
   "name": "dsh-whale-room",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
   "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock: 8 native items + 'More' pop-up for 4 own items, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, scene-only mode, and a DSH dark-theme / token bridge. Two scenes: island / glass-water. · 鲸屋 v0.8「对齐 v6 原型」：晴海小岛按最终确认的 v6 原型图逐项对齐（固定机位构图与海平线、岛体与泻湖、14 个物件的位置/数量/样式、全息屏 1.7×1.37、帆船常驻、绕泻湖寻路），移除 3D 传送门与告示牌；v0.7 起移除天空之城只保留晴海小岛与玻璃海，本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态，Dock 8 个原生项 +「更多」上浮 4 个自有项。",
   "license": "MIT",

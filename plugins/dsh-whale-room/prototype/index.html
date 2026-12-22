@@ -117,6 +117,58 @@
   .btn:hover { background: var(--surface-hover); }
   .btn:active { background: color-mix(in srgb, var(--dsh-label-primary) 14%, var(--surface)); }
   #mode-btn { color: var(--ink); }
+  .btn.active { background: var(--dsh-accent); border-color: transparent; color: var(--dsh-on-accent); }
+  .btn.active:hover { background: var(--dsh-accent-hover); }
+
+  /* ---------- 摆放编辑工具条（v0.9：手动拖动 / 旋转 / 缩放物件） ---------- */
+  #place-bar {
+    position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 42;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    max-width: calc(100vw - 24px); padding: 9px 12px 8px; border-radius: 14px;
+    background: var(--strong); color: var(--ink); border: 1px solid var(--line);
+    -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .24);
+    -webkit-app-region: no-drag; app-region: no-drag;
+  }
+  #place-bar[hidden] { display: none; }
+  .place-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+  .place-name {
+    padding: 4px 10px; margin-right: 4px; border-radius: 8px; background: var(--fill-soft);
+    border: 1px solid var(--line-soft); font: 600 12px/1.5 var(--font); color: var(--ink);
+    font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 34vw; overflow: hidden; text-overflow: ellipsis;
+  }
+  .place-btn {
+    height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); font: 500 12px/1 var(--font); white-space: nowrap; cursor: pointer;
+    transition: background .12s, border-color .12s, opacity .12s;
+  }
+  .place-btn:hover { background: var(--surface-hover); }
+  .place-btn:disabled { opacity: .4; cursor: default; }
+  .place-btn.primary { background: var(--dsh-accent); border-color: transparent; color: var(--dsh-on-accent); font-weight: 600; }
+  .place-btn.primary:hover { background: var(--dsh-accent-hover); }
+  .place-hint { font: 400 11px/1.5 var(--font); color: var(--ink-soft); text-align: center; }
+  body[data-editing="true"] .dock, body[data-editing="true"] .hud { display: none; }
+  body[data-editing="true"] #toast { bottom: auto; top: 60px; }
+  /* 导出 JSON 浮层 */
+  #place-export-box {
+    position: fixed; inset: 0; z-index: 46; display: grid; place-items: center;
+    background: rgba(0, 0, 0, .32);
+  }
+  #place-export-box[hidden] { display: none; }
+  .place-export-card {
+    width: min(620px, calc(100vw - 40px)); max-height: 78vh; display: flex; flex-direction: column; gap: 10px;
+    padding: 14px 16px 14px; border-radius: 14px; background: var(--dsh-bg-layer-1); color: var(--ink);
+    border: 1px solid var(--line); box-shadow: 0 20px 56px rgba(0, 0, 0, .3);
+  }
+  .place-export-card header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .place-export-card header b { font: 600 13.5px/1.4 var(--font); }
+  .place-export-card p { margin: 0; font: 400 12px/1.65 var(--font); color: var(--ink-soft); }
+  #place-export-text {
+    width: 100%; min-height: 240px; max-height: 46vh; resize: vertical; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--fill-soft); color: var(--ink);
+    font: 400 11.5px/1.6 var(--mono); outline: none;
+  }
+  .place-export-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
   /* ---------- 底部 Dock：底栏单排固定（8 个 DSH 原生项 +「更多」），鲸屋自有 4 项从按钮正上方浮出 ---------- */
   .dock {
@@ -507,6 +559,8 @@
   html[data-embed] #panel,
   html[data-embed] #toast,
   html[data-embed] .adapter-exit,
+  html[data-embed] #place-bar,
+  html[data-embed] #place-export-box,
   html[data-embed] .fade { display: none !important; }
   html[data-embed] #scene { cursor: default; }
 </style>
@@ -528,6 +582,7 @@
       <button class="btn" id="mode-btn" type="button">模式：跟随大肥鱼</button>
       <button class="btn" id="labels-btn" type="button">名牌：关</button>
       <button class="btn" id="reset-btn" type="button">重置视角</button>
+      <button class="btn" id="edit-btn" type="button" aria-pressed="false" title="手动摆放物件：点选后拖动 / 旋转 / 缩放（快捷键 G）">摆放编辑</button>
     </div>
   </div>
 
@@ -584,6 +639,35 @@
     </div>
     <div class="panel-body" id="panel-body"></div>
   </aside>
+
+  <!-- 摆放编辑工具条 -->
+  <section id="place-bar" hidden aria-label="摆放编辑">
+    <div class="place-row">
+      <span class="place-name" id="place-name">点击画面中的物件选中，按住拖动即可摆放</span>
+      <button class="place-btn" id="place-rot-l" type="button" title="逆时针旋转 15°（Q 为 5°）">⟲ 15°</button>
+      <button class="place-btn" id="place-rot-r" type="button" title="顺时针旋转 15°（E 为 5°）">⟳ 15°</button>
+      <button class="place-btn" id="place-shrink" type="button" title="缩小 5%（[ 为 4%）">− 缩小</button>
+      <button class="place-btn" id="place-grow" type="button" title="放大 5%（] 为 4%）">＋ 放大</button>
+      <button class="place-btn" id="place-reset-one" type="button" title="把这个物件还原为 scenes.js 里的默认摆放">复位此物件</button>
+      <button class="place-btn" id="place-reset-all" type="button" title="清空本场景全部手动摆放">全部复位</button>
+      <button class="place-btn" id="place-export" type="button" title="导出改动过的物件 JSON，可写回 scenes.js">导出 JSON</button>
+      <button class="place-btn primary" id="place-done" type="button">完成</button>
+    </div>
+    <div class="place-hint">拖动 = 移动 · Q / E = 旋转 5° · [ / ] = 缩放 · 方向键 = 微调 0.05（Shift 0.25）· 按住 Alt 拖动吸附 0.1 · 拖动空白处 = 旋转视角 · Esc = 取消选中 / 退出</div>
+  </section>
+
+  <!-- 导出 JSON 浮层 -->
+  <div id="place-export-box" hidden>
+    <div class="place-export-card" role="dialog" aria-modal="true" aria-label="导出布局 JSON">
+      <header><b>导出布局 JSON（仅包含改动过的物件）</b></header>
+      <p>把对应字段（position / rotation / scale / stand / activity）覆盖回 <code>prototype/src/scenes.js</code> 里同 id 的物件，即可把手动摆放固化为新的默认布局；或者把这段 JSON 发给助手来合并。</p>
+      <textarea id="place-export-text" readonly spellcheck="false"></textarea>
+      <div class="place-export-actions">
+        <button class="place-btn" id="place-export-copy" type="button">复制到剪贴板</button>
+        <button class="place-btn primary" id="place-export-close" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
 
   <div class="fade" id="fade"></div>
   <div id="toast"></div>

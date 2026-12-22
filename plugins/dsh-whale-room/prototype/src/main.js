@@ -678,6 +678,7 @@ async function mountScene(id) {
 
   world = buildScene(def, { status: state.status });
   scene.add(world.group);
+  initLayoutForScene(); // 套用手动摆放（localStorage）并记录原始位置，供复位/导出
   timeState.lastHourCheck = 0;
   initTimeForScene();
 
@@ -1214,14 +1215,416 @@ function setupEmbedBridge() {
   embed.on('camera-zoom', (msg) => embedOrbitZoom(msg.deltaY));
 }
 
+/* ============================================================ 手动摆放编辑（v0.9） */
+// 进入：顶栏「摆放编辑」按钮 / 按 G（仅独立原型可用；嵌入 iframe 不允许编辑）。
+// 操作：点击选中物件 → 拖动摆放；Q/E 旋转 5°；[ / ] 缩放 4%；方向键微调 0.05（Shift 0.25）；Alt 拖动吸附 0.1；
+//       工具条可 ±15° 旋转、缩放、复位单个 / 全部、导出 JSON。
+// 持久化：localStorage `whale.room.layout.v1` = { [sceneId]: { [objId]: { x, z, r, s } } }，嵌入的 DSH 背景同样生效。
+// 导出 JSON 给出所有改动过的物件（position / rotation / scale / stand / activity），可贴回 scenes.js 固化为新默认。
+
+const editBtn = document.getElementById('edit-btn');
+const placeBar = document.getElementById('place-bar');
+const placeNameEl = document.getElementById('place-name');
+const placeExportEl = document.getElementById('place-export-box');
+const placeExportText = document.getElementById('place-export-text');
+
+const LAYOUT_KEY = 'whale.room.layout.v1';
+const layoutEdit = {
+  on: false,
+  selected: null,
+  drag: null,
+  box: null,
+  saved: {},
+};
+
+function loadLayoutAll() {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    const all = raw ? JSON.parse(raw) : {};
+    return all && typeof all === 'object' ? all : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLayoutAll(all) {
+  try {
+    if (!all || !Object.keys(all).length) localStorage.removeItem(LAYOUT_KEY);
+    else localStorage.setItem(LAYOUT_KEY, JSON.stringify(all));
+  } catch {
+    /* 隐私模式 / 配额满时忽略 */
+  }
+}
+
+function loadLayout(sceneId) {
+  const all = loadLayoutAll();
+  return all[sceneId] && typeof all[sceneId] === 'object' ? all[sceneId] : {};
+}
+
+function persistEntry(sceneId, id, data) {
+  const all = loadLayoutAll();
+  const sceneMap = all[sceneId] && typeof all[sceneId] === 'object' ? all[sceneId] : {};
+  if (data) sceneMap[id] = data;
+  else delete sceneMap[id];
+  if (Object.keys(sceneMap).length) all[sceneId] = sceneMap;
+  else delete all[sceneId];
+  saveLayoutAll(all);
+  layoutEdit.saved = all[sceneId] ? { ...all[sceneId] } : {};
+}
+
+function ensureEditBox() {
+  if (layoutEdit.box) return layoutEdit.box;
+  const box = new THREE.BoxHelper(new THREE.Object3D(), 0x4aa8ff);
+  box.material.depthTest = false;
+  box.material.transparent = true;
+  box.material.opacity = 0.95;
+  box.renderOrder = 20;
+  box.visible = false;
+  scene.add(box);
+  layoutEdit.box = box;
+  return box;
+}
+
+function refreshEditBox() {
+  const entry = layoutEdit.selected;
+  const box = ensureEditBox();
+  if (!entry || !layoutEdit.on || entry.group.visible === false) {
+    box.visible = false;
+    return;
+  }
+  box.setFromObject(entry.group);
+  box.visible = true;
+}
+
+/** 把一条布局覆盖写到物件上（data 为空 = 还原为 scenes.js 原始值）；stand / activity 跟着物件平移 */
+function applyLayoutEntry(entry, data) {
+  const def = entry.def;
+  const o = entry.orig;
+  if (!def || !o) return;
+  const nx = Number.isFinite(data?.x) ? data.x : o.pos[0];
+  const nz = Number.isFinite(data?.z) ? data.z : o.pos[2];
+  const rot = Number.isFinite(data?.r) ? data.r : o.rot;
+  const sc = Number.isFinite(data?.s) ? Math.max(0.2, Math.min(3, data.s)) : o.scale;
+  const dx = nx - o.pos[0];
+  const dz = nz - o.pos[2];
+  def.position[0] = nx;
+  def.position[2] = nz;
+  entry.group.position.set(def.position[0], def.position[1], def.position[2]);
+  def.rotation = rot;
+  entry.group.rotation.y = rot;
+  def.scale = sc;
+  entry.baseScale = sc;
+  if (def.group === 'office' && entry.fold < 1) applyFold(entry);
+  else entry.group.scale.setScalar(sc);
+  if (o.stand) def.stand = { x: o.stand.x + dx, z: o.stand.z + dz };
+  if (o.activity) def.activity = { ...o.activity, x: o.activity.x + dx, z: o.activity.z + dz };
+  const off = def.labelOffset ?? [0, 2.2, 0];
+  entry.anchor.set(def.position[0] + off[0], def.position[1] + off[1], def.position[2] + off[2]);
+}
+
+/** 场景挂载后：记录每个物件的原始值，并套用本地保存的手动摆放 */
+function initLayoutForScene() {
+  layoutEdit.selected = null;
+  if (layoutEdit.box) layoutEdit.box.visible = false;
+  if (layoutEdit.drag) layoutEdit.drag = null;
+  if (!world?.objects?.length) {
+    layoutEdit.saved = {};
+    layoutEdit.on = false;
+    document.body.dataset.editing = 'false';
+    if (placeBar) placeBar.hidden = true;
+    return;
+  }
+  const saved = loadLayout(state.sceneId);
+  layoutEdit.saved = { ...saved };
+  for (const entry of world.objects) {
+    const d = entry.def;
+    entry.orig = {
+      pos: [...d.position],
+      rot: d.rotation ?? 0,
+      scale: d.scale ?? 1,
+      stand: d.stand ? { ...d.stand } : null,
+      activity: d.activity ? { ...d.activity } : null,
+    };
+    const s = saved[d.id];
+    if (s) applyLayoutEntry(entry, s);
+  }
+}
+
+function layoutDataOf(entry) {
+  const def = entry.def;
+  return {
+    x: +def.position[0].toFixed(3),
+    z: +def.position[2].toFixed(3),
+    r: +(def.rotation ?? 0).toFixed(4),
+    s: +(def.scale ?? 1).toFixed(3),
+  };
+}
+
+function commitEntry(entry) {
+  if (!entry?.orig) return;
+  const o = entry.orig;
+  const d = layoutDataOf(entry);
+  const changed =
+    Math.abs(d.x - o.pos[0]) > 1e-3 ||
+    Math.abs(d.z - o.pos[2]) > 1e-3 ||
+    Math.abs(d.r - o.rot) > 1e-4 ||
+    Math.abs(d.s - o.scale) > 1e-3;
+  persistEntry(state.sceneId, entry.def.id, changed ? d : null);
+  updatePlaceBar();
+}
+
+function pickEditableEntry() {
+  if (!world) return null;
+  raycaster.setFromCamera(pointer, camera);
+  const roots = world.objects.filter((o) => o.group.visible !== false).map((o) => o.group);
+  const hits = raycaster.intersectObjects(roots, true);
+  for (const hit of hits) {
+    const id = hit.object.userData.interactId;
+    if (id && world.byId.has(id)) return world.byId.get(id);
+  }
+  return null;
+}
+
+function selectEntry(entry) {
+  layoutEdit.selected = entry ?? null;
+  refreshEditBox();
+  updatePlaceBar();
+}
+
+function updatePlaceBar() {
+  if (!placeBar) return;
+  const on = layoutEdit.on;
+  placeBar.hidden = !on;
+  if (editBtn) {
+    editBtn.classList.toggle('active', on);
+    editBtn.textContent = on ? '完成摆放' : '摆放编辑';
+    editBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  if (!on) return;
+  const entry = layoutEdit.selected;
+  const has = !!entry;
+  for (const id of ['place-rot-l', 'place-rot-r', 'place-shrink', 'place-grow', 'place-reset-one']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !has;
+  }
+  const resetAll = document.getElementById('place-reset-all');
+  if (resetAll) resetAll.disabled = !Object.keys(layoutEdit.saved).length;
+  const exp = document.getElementById('place-export');
+  if (exp) exp.disabled = !Object.keys(layoutEdit.saved).length;
+  if (!placeNameEl) return;
+  if (!has) {
+    placeNameEl.textContent = '点击画面中的物件选中，按住拖动即可摆放';
+    return;
+  }
+  const d = layoutDataOf(entry);
+  const deg = Math.round((d.r * 180) / Math.PI);
+  placeNameEl.textContent = `${entry.def.label ?? entry.def.id} · x ${d.x.toFixed(2)} · z ${d.z.toFixed(2)} · 旋转 ${deg}° · 缩放 ${d.s.toFixed(2)}`;
+}
+
+function setLayoutEdit(on) {
+  if (embed.active) return;
+  const next = !!on;
+  if (next && (activeAdapter() || !world?.objects?.length)) {
+    showToast('这个场景不支持摆放编辑', 1600);
+    return;
+  }
+  layoutEdit.on = next;
+  document.body.dataset.editing = next ? 'true' : 'false';
+  selectEntry(null);
+  if (next) {
+    closePanel();
+    clearMoveKeys();
+    showToast('摆放编辑：点击物件选中 → 拖动摆放 · 空白处拖动旋转视角 · G / Esc 退出', 2800);
+  } else {
+    hidePlaceExport();
+    showToast(Object.keys(layoutEdit.saved).length ? '摆放已保存（可再次进入并「导出 JSON」写回默认布局）' : '已退出摆放编辑', 1800);
+  }
+  updatePlaceBar();
+}
+
+function hidePlaceExport() {
+  if (placeExportEl) placeExportEl.hidden = true;
+}
+
+/** 移动物件到 (x,z)：同步 group / anchor / stand / activity / 选框 */
+function moveEntryTo(entry, x, z) {
+  if (!entry?.orig) return;
+  const def = entry.def;
+  const o = entry.orig;
+  def.position[0] = x;
+  def.position[2] = z;
+  entry.group.position.set(def.position[0], def.position[1], def.position[2]);
+  const dx = x - o.pos[0];
+  const dz = z - o.pos[2];
+  if (o.stand) def.stand = { x: o.stand.x + dx, z: o.stand.z + dz };
+  if (o.activity) def.activity = { ...o.activity, x: o.activity.x + dx, z: o.activity.z + dz };
+  const off = def.labelOffset ?? [0, 2.2, 0];
+  entry.anchor.set(def.position[0] + off[0], def.position[1] + off[1], def.position[2] + off[2]);
+  refreshEditBox();
+  updatePlaceBar();
+}
+
+function rotateEntry(entry, deltaRad) {
+  if (!entry?.def) return;
+  entry.def.rotation = (entry.def.rotation ?? 0) + deltaRad;
+  entry.group.rotation.y = entry.def.rotation;
+  refreshEditBox();
+  commitEntry(entry);
+}
+
+function scaleEntry(entry, factor) {
+  if (!entry?.def) return;
+  const s = Math.max(0.2, Math.min(3, (entry.def.scale ?? 1) * factor));
+  entry.def.scale = s;
+  entry.baseScale = s;
+  if (entry.def.group === 'office' && entry.fold < 1) applyFold(entry);
+  else entry.group.scale.setScalar(s);
+  refreshEditBox();
+  commitEntry(entry);
+}
+
+function nudgeEntry(entry, dx, dz) {
+  if (!entry?.def) return;
+  moveEntryTo(entry, +(entry.def.position[0] + dx).toFixed(3), +(entry.def.position[2] + dz).toFixed(3));
+  commitEntry(entry);
+}
+
+function resetEntryLayout(entry) {
+  if (!entry?.orig) return;
+  persistEntry(state.sceneId, entry.def.id, null);
+  applyLayoutEntry(entry, null);
+  refreshEditBox();
+  updatePlaceBar();
+}
+
+function resetAllLayout() {
+  if (!world?.objects) return;
+  const all = loadLayoutAll();
+  delete all[state.sceneId];
+  saveLayoutAll(all);
+  layoutEdit.saved = {};
+  for (const entry of world.objects) {
+    if (entry.orig) applyLayoutEntry(entry, null);
+  }
+  refreshEditBox();
+  updatePlaceBar();
+  showToast('已恢复 scenes.js 默认布局', 1600);
+}
+
+function buildLayoutExport() {
+  const objects = [];
+  for (const entry of world?.objects ?? []) {
+    if (!entry.orig || !layoutEdit.saved[entry.def.id]) continue;
+    const d = entry.def;
+    const item = {
+      id: d.id,
+      position: d.position.map((v) => +v.toFixed(3)),
+      rotation: +(d.rotation ?? 0).toFixed(4),
+      scale: +(d.scale ?? 1).toFixed(3),
+    };
+    if (d.stand) item.stand = { x: +d.stand.x.toFixed(3), z: +d.stand.z.toFixed(3) };
+    if (d.activity) item.activity = { ...d.activity, x: +d.activity.x.toFixed(3), z: +d.activity.z.toFixed(3) };
+    objects.push(item);
+  }
+  return JSON.stringify({ scene: state.sceneId, objects }, null, 2);
+}
+
+function showPlaceExport() {
+  if (!placeExportEl || !placeExportText) return;
+  placeExportText.value = buildLayoutExport();
+  placeExportEl.hidden = false;
+  placeExportText.focus();
+  placeExportText.select();
+}
+
+function pickPlanePoint(plane) {
+  raycaster.setFromCamera(pointer, camera);
+  return raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+}
+
+if (editBtn) editBtn.addEventListener('click', () => setLayoutEdit(!layoutEdit.on));
+document.getElementById('place-done')?.addEventListener('click', () => setLayoutEdit(false));
+document.getElementById('place-rot-l')?.addEventListener('click', () => layoutEdit.selected && rotateEntry(layoutEdit.selected, Math.PI / 12));
+document.getElementById('place-rot-r')?.addEventListener('click', () => layoutEdit.selected && rotateEntry(layoutEdit.selected, -Math.PI / 12));
+document.getElementById('place-shrink')?.addEventListener('click', () => layoutEdit.selected && scaleEntry(layoutEdit.selected, 0.95));
+document.getElementById('place-grow')?.addEventListener('click', () => layoutEdit.selected && scaleEntry(layoutEdit.selected, 1.05));
+document.getElementById('place-reset-one')?.addEventListener('click', () => layoutEdit.selected && resetEntryLayout(layoutEdit.selected));
+document.getElementById('place-reset-all')?.addEventListener('click', resetAllLayout);
+document.getElementById('place-export')?.addEventListener('click', showPlaceExport);
+document.getElementById('place-export-close')?.addEventListener('click', hidePlaceExport);
+document.getElementById('place-export-copy')?.addEventListener('click', async () => {
+  if (!placeExportText) return;
+  try {
+    await navigator.clipboard.writeText(placeExportText.value);
+    showToast('已复制布局 JSON 到剪贴板', 1500);
+  } catch {
+    placeExportText.focus();
+    placeExportText.select();
+    showToast('已全选，请按 Ctrl+C 复制', 1600);
+  }
+});
+if (placeExportEl) {
+  placeExportEl.addEventListener('pointerdown', (e) => {
+    if (e.target === placeExportEl) hidePlaceExport();
+  });
+}
+
 let drag = null;
 
 canvas.addEventListener('pointerdown', (e) => {
+  if (layoutEdit.on && world) {
+    updatePointer(e);
+    const entry = pickEditableEntry();
+    if (entry) {
+      selectEntry(entry);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -entry.group.position.y);
+      const p0 = pickPlanePoint(plane);
+      layoutEdit.drag = {
+        entry,
+        plane,
+        grabX: p0 ? p0.x - entry.group.position.x : 0,
+        grabZ: p0 ? p0.z - entry.group.position.z : 0,
+      };
+      controls.enabled = false;
+      canvas.style.cursor = 'grabbing';
+      e.preventDefault();
+      return;
+    }
+    if (layoutEdit.selected) selectEntry(null);
+  }
   drag = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
   canvas.style.cursor = 'grabbing';
 });
 
 window.addEventListener('pointermove', (e) => {
+  if (layoutEdit.drag) {
+    updatePointer(e);
+    const g = layoutEdit.drag;
+    const p = pickPlanePoint(g.plane);
+    if (p) {
+      let nx = p.x - g.grabX;
+      let nz = p.z - g.grabZ;
+      if (e.altKey) {
+        nx = Math.round(nx / 0.1) * 0.1;
+        nz = Math.round(nz / 0.1) * 0.1;
+      } else {
+        nx = Math.round(nx * 100) / 100;
+        nz = Math.round(nz * 100) / 100;
+      }
+      moveEntryTo(g.entry, nx, nz);
+    }
+    return;
+  }
+  if (layoutEdit.on && !drag) {
+    if (e.target === canvas) {
+      updatePointer(e);
+      const hit = pickEditableEntry();
+      setHover(null); // 先清悬停（setHover 会改 cursor），再给编辑态专属光标
+      canvas.style.cursor = hit ? 'move' : 'grab';
+      return;
+    }
+    setHover(null);
+  }
   if (drag) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5) drag.moved = true;
   }
@@ -1243,11 +1646,21 @@ window.addEventListener('pointermove', (e) => {
 });
 
 window.addEventListener('pointerup', (e) => {
+  if (layoutEdit.drag) {
+    const entry = layoutEdit.drag.entry;
+    layoutEdit.drag = null;
+    controls.enabled = true;
+    canvas.style.cursor = 'move';
+    commitEntry(entry);
+    refreshEditBox();
+    return;
+  }
   if (!drag) return;
   const moved = drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 5;
   const elapsed = performance.now() - drag.t;
   drag = null;
-  canvas.style.cursor = 'grab';
+  canvas.style.cursor = layoutEdit.on ? 'grab' : 'grab';
+  if (layoutEdit.on) return; // 摆放编辑：单击不再触发人物走动 / 打开面板
   if (moved || elapsed > 500 || e.target !== canvas) return;
   updatePointer(e);
   handleClickAt();
@@ -1316,6 +1729,34 @@ function isTypingTarget(t) {
 window.addEventListener('keydown', (e) => {
   // 正在输入框 / 文本域里打字时不触发全局快捷键
   const typing = isTypingTarget(e.target);
+  // 摆放编辑模式：G 进入/退出；选中物件后用方向键 / Q E / [ ] 微调
+  if (!typing && !embed.active && (e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (state.sceneId === 'island' && !activeAdapter()) {
+      setLayoutEdit(!layoutEdit.on);
+      return;
+    }
+  }
+  if (layoutEdit.on && !typing && !e.ctrlKey && !e.metaKey) {
+    if (e.key === 'Escape') {
+      if (layoutEdit.drag) return;
+      if (layoutEdit.selected) selectEntry(null);
+      else setLayoutEdit(false);
+      return;
+    }
+    const entry = layoutEdit.selected;
+    if (entry) {
+      const step = e.shiftKey ? 0.25 : 0.05;
+      if (e.key === 'ArrowLeft') { nudgeEntry(entry, -step, 0); e.preventDefault(); return; }
+      if (e.key === 'ArrowRight') { nudgeEntry(entry, step, 0); e.preventDefault(); return; }
+      if (e.key === 'ArrowUp') { nudgeEntry(entry, 0, -step); e.preventDefault(); return; }
+      if (e.key === 'ArrowDown') { nudgeEntry(entry, 0, step); e.preventDefault(); return; }
+      if (e.key === 'q' || e.key === 'Q') { rotateEntry(entry, Math.PI / 36); return; }
+      if (e.key === 'e' || e.key === 'E') { rotateEntry(entry, -Math.PI / 36); return; }
+      if (e.key === '[') { scaleEntry(entry, 0.96); return; }
+      if (e.key === ']') { scaleEntry(entry, 1.04); return; }
+    }
+    if (MOVE_CODES.has(e.code)) return; // 摆放时不驱动人物移动
+  }
   if (e.key === 'Escape') {
     if (state.panelOpen) closePanel();
     else if (state.dockExpanded) setDockExpanded(false);
@@ -1324,7 +1765,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!typing && (e.key === 'f' || e.key === 'F')) setMode(state.mode === 'follow' ? 'orbit' : 'follow');
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (MOVE_CODES.has(e.code) && !state.panelOpen && world && !activeAdapter()) {
+  if (MOVE_CODES.has(e.code) && !state.panelOpen && !layoutEdit.on && world && !activeAdapter()) {
     moveKeys.add(e.code);
     lastUserActionAt = clock.elapsedTime;
   }
@@ -1604,6 +2045,7 @@ function animate() {
 
   controls.update();
   updateLabels();
+  if (layoutEdit.on && layoutEdit.selected) refreshEditBox();
   composer.render();
 }
 
@@ -1682,4 +2124,41 @@ window.__whale = {
   embedOrbitCamera,
   embedOrbitZoom,
   setEmbedFixedView,
+  // 摆放编辑（v0.9）
+  layoutEdit,
+  setLayoutEdit,
+  selectPlaceObject: (id) => {
+    const entry = id ? world?.byId.get(id) : null;
+    if (!entry) return false;
+    selectEntry(entry);
+    return true;
+  },
+  movePlaceObject: (id, x, z) => {
+    const entry = world?.byId.get(id);
+    if (!entry) return false;
+    moveEntryTo(entry, x, z);
+    commitEntry(entry);
+    return true;
+  },
+  rotatePlaceObject: (id, rad) => {
+    const entry = world?.byId.get(id);
+    if (!entry) return false;
+    rotateEntry(entry, rad);
+    return true;
+  },
+  scalePlaceObject: (id, factor) => {
+    const entry = world?.byId.get(id);
+    if (!entry) return false;
+    scaleEntry(entry, factor);
+    return true;
+  },
+  resetPlaceObject: (id) => {
+    const entry = world?.byId.get(id);
+    if (!entry) return false;
+    resetEntryLayout(entry);
+    return true;
+  },
+  resetAllPlace: resetAllLayout,
+  exportPlaceJson: buildLayoutExport,
+  getSavedLayout: () => ({ ...layoutEdit.saved }),
 };

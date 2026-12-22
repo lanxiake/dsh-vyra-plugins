@@ -22,32 +22,67 @@ const ROPE = 0xd8c19a;
 
 /* ------------------------------------------------------------ 共用小件 */
 
-function addLeafCluster(parent, kit, x, y, z, spread = 0.34, count = 4) {
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + rnd() * 1.2;
-    const r = i === 0 ? 0 : spread * (0.45 + rnd() * 0.55);
+// 藤蔓叶片 / 花不再逐个建 Mesh（一度有 ~1000 个 draw call），而是收集实例后用 InstancedMesh 合并：
+// 几百片叶子 → 3 个 draw call，整帧帧率明显回升。
+function addLeafCluster(sink, _kit, x, y, z, spread = 0.34, count = 4) {
+  // v0.9：叶片半径 0.10、数量 +2，读作细碎叶丛而不是大块「西兰花」
+  const n = count + 2;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rnd() * 1.2;
+    const r = i === 0 ? 0 : spread * (0.45 + rnd() * 0.6);
     const s = 0.55 + rnd() * 0.5;
-    part(
-      parent,
-      new THREE.SphereGeometry(0.15 * s, 5, 4),
-      kit.mat(i % 3 === 0 ? LEAF_C : i % 2 ? LEAF_B : LEAF_A, { roughness: 0.82 }),
-      [x + Math.cos(a) * r, y + (rnd() - 0.5) * 0.16, z + Math.sin(a) * r * 0.8],
-      [rnd(), rnd(), rnd()],
-      [1.15, 0.72, 1.0],
-    );
+    sink.leaves.push({
+      color: i % 3 === 0 ? LEAF_C : i % 2 ? LEAF_B : LEAF_A,
+      p: [x + Math.cos(a) * r, y + (rnd() - 0.5) * 0.18, z + Math.sin(a) * r * 0.8],
+      r: [rnd(), rnd(), rnd()],
+      s: [0.1 * s * 1.2, 0.1 * s * 0.68, 0.1 * s],
+    });
   }
 }
 
-function addFlower(parent, kit, x, y, z, rndPick) {
-  const mat = kit.mat(rndPick > 0.45 ? FLOWER_PINK : FLOWER_CREAM, { roughness: 0.7 });
-  part(parent, new THREE.SphereGeometry(0.085 + rnd() * 0.03, 6, 4), mat, [x, y, z], [rnd(), rnd(), rnd()], [1, 0.8, 1]);
-  part(parent, new THREE.SphereGeometry(0.035, 5, 4), kit.mat(0xf5cd68), [x, y + 0.035, z]);
+function addFlower(sink, _kit, x, y, z, rndPick) {
+  const r0 = 0.085 + rnd() * 0.03;
+  sink.flowers.push({
+    color: rndPick > 0.45 ? FLOWER_PINK : FLOWER_CREAM,
+    p: [x, y, z],
+    r: [rnd(), rnd(), rnd()],
+    s: [r0, r0 * 0.8, r0],
+  });
+  sink.petals.push({ color: 0xf5cd68, p: [x, y + 0.035, z], r: [0, 0, 0], s: [0.035, 0.035, 0.035] });
+}
+
+function flushInstances(parent, kit, items, seg, roughness) {
+  if (!items.length) return;
+  const geo = new THREE.SphereGeometry(1, seg[0], seg[1]);
+  const groups = new Map();
+  for (const it of items) {
+    if (!groups.has(it.color)) groups.set(it.color, []);
+    groups.get(it.color).push(it);
+  }
+  const dummy = new THREE.Object3D();
+  for (const [color, arr] of groups) {
+    const mat = kit.mat(color, { roughness });
+    const mesh = new THREE.InstancedMesh(geo, mat, arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const it = arr[i];
+      dummy.position.set(it.p[0], it.p[1], it.p[2]);
+      dummy.rotation.set(it.r[0], it.r[1], it.r[2]);
+      dummy.scale.set(it.s[0], it.s[1], it.s[2]);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // 实例铺满整个花架，避免用单位包围球误裁剪
+    parent.add(mesh);
+  }
 }
 
 function drawPanelBackground(ctx, w, h, color = 'rgba(60, 190, 255, 0.10)') {
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = color;
-  ctx.strokeStyle = 'rgba(120, 230, 255, 0.9)';
+  ctx.strokeStyle = 'rgba(28, 148, 182, 0.85)';
   ctx.lineWidth = 2;
   const r = 18;
   ctx.beginPath();
@@ -64,7 +99,7 @@ function drawPanelBackground(ctx, w, h, color = 'rgba(60, 190, 255, 0.10)') {
   ctx.fill();
   ctx.stroke();
   // 四角高亮短线
-  ctx.strokeStyle = 'rgba(190, 245, 255, 0.95)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
   ctx.lineWidth = 3;
   const corner = 20;
   for (const [cx, cy, sx, sy] of [[8, 8, 1, 1], [w - 8, 8, -1, 1], [8, h - 8, 1, -1], [w - 8, h - 8, -1, -1]]) {
@@ -148,31 +183,38 @@ export function pergola(_def, kit) {
     part(g, new THREE.BoxGeometry(postX * 2, 0.09, 0.1), mid, [0, beamY + 0.06, z]);
   }
 
-  /* ---------- 藤蔓 + 花（只爬柱子和顶梁，保持四面通透） ---------- */
+  /* ---------- 藤蔓 + 花（只爬柱子和顶梁，保持四面通透；用实例化合并绘制） ---------- */
   const vine = new THREE.Group();
-  // 顶部藤蔓沿横梁走向
-  for (let i = 0; i < 14; i++) {
-    const x = -2.3 + (i / 13) * 4.6;
-    addLeafCluster(vine, kit, x, beamY + 0.2 + (rnd() - 0.5) * 0.12, postZ + 0.08 + (rnd() - 0.5) * 0.18, 0.3, 3);
-    addLeafCluster(vine, kit, x + 0.18, beamY + 0.18 + (rnd() - 0.5) * 0.12, -postZ - 0.05 + (rnd() - 0.5) * 0.15, 0.28, 3);
-    if (i % 2 === 0) addFlower(vine, kit, x + 0.08, beamY + 0.32 + rnd() * 0.1, postZ + 0.12, rnd());
-    if (i % 3 === 0) addFlower(vine, kit, x - 0.1, beamY + 0.3 + rnd() * 0.1, -postZ - 0.08, rnd());
+  const vineSink = { leaves: [], flowers: [], petals: [] };
+  // 顶部藤蔓沿横梁走向（v0.9：细碎叶丛成片，像 v6 那样茂盛）
+  for (let i = 0; i < 26; i++) {
+    const x = -2.45 + (i / 25) * 4.9;
+    addLeafCluster(vineSink, kit, x, beamY + 0.2 + (rnd() - 0.5) * 0.12, postZ + 0.08 + (rnd() - 0.5) * 0.2, 0.34, 4);
+    addLeafCluster(vineSink, kit, x + 0.12, beamY + 0.18 + (rnd() - 0.5) * 0.12, -postZ - 0.05 + (rnd() - 0.5) * 0.18, 0.32, 4);
+    addLeafCluster(vineSink, kit, x, beamY + 0.14, (rnd() - 0.5) * 2.6, 0.3, 3);
+    addFlower(vineSink, kit, x + 0.08, beamY + 0.34 + rnd() * 0.1, postZ + 0.12 + (rnd() - 0.5) * 0.2, rnd());
+    if (i % 2 === 0) addFlower(vineSink, kit, x - 0.1, beamY + 0.32 + rnd() * 0.1, -postZ - 0.08, rnd());
   }
   // 柱子上的攀爬藤蔓（左右前柱为主，不封背面）
   for (const [px, pz] of [[-postX, postZ], [postX, postZ], [-postX, -postZ], [postX, -postZ]]) {
-    for (let k = 0; k < 8; k++) {
-      const y = postBase + 0.35 + k * 0.34 + rnd() * 0.12;
+    for (let k = 0; k < 12; k++) {
+      const y = postBase + 0.3 + k * 0.23 + rnd() * 0.1;
       const side = k % 2 ? 0.17 : -0.17;
-      addLeafCluster(vine, kit, px + side * (pz > 0 ? 1 : -1), y, pz + side * 0.45, 0.2, 2);
-      if (k % 3 === 1) addFlower(vine, kit, px + side * 1.02, y + 0.08, pz + side * 0.34, rnd());
+      addLeafCluster(vineSink, kit, px + side * (pz > 0 ? 1 : -1), y, pz + side * 0.45, 0.24, 3);
+      if (k % 2 === 1) addFlower(vineSink, kit, px + side * 1.02, y + 0.06, pz + side * 0.34, rnd());
     }
   }
-  // 顶梁垂下的藤条
-  for (const [vx, len] of [[-1.95, 1.0], [-0.9, 0.72], [0.2, 0.95], [1.3, 0.8]]) {
-    for (let k = 0; k < 4; k++) {
-      addLeafCluster(vine, kit, vx + Math.sin(k * 1.4) * 0.08, beamY - 0.15 - (k / 4) * len, postZ + 0.1, 0.12, 1);
+  // 顶梁垂下的藤条 + 粉玫瑰
+  for (const [vx, len] of [[-2.0, 1.15], [-1.45, 0.8], [-0.9, 0.95], [-0.35, 0.65], [0.2, 1.1], [0.75, 0.78], [1.3, 0.95], [1.85, 0.7]]) {
+    for (let k = 0; k < 5; k++) {
+      addLeafCluster(vineSink, kit, vx + Math.sin(k * 1.4) * 0.08, beamY - 0.12 - (k / 5) * len, postZ + 0.1, 0.16, 2);
     }
+    addFlower(vineSink, kit, vx + 0.04, beamY - 0.2 - len * 0.55, postZ + 0.14, rnd());
+    if (len > 0.9) addFlower(vineSink, kit, vx - 0.06, beamY - 0.3 - len * 0.85, postZ + 0.12, rnd());
   }
+  flushInstances(vine, kit, vineSink.leaves, [5, 4], 0.82);
+  flushInstances(vine, kit, vineSink.flowers, [6, 4], 0.7);
+  flushInstances(vine, kit, vineSink.petals, [5, 4], 0.6);
   g.add(vine);
 
   /* ---------- 暖色灯串 ---------- */
@@ -412,7 +454,7 @@ function makeHologramContent() {
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(8, 40, 70, 0.78)';
+    ctx.fillStyle = 'rgba(8, 66, 92, 0.8)';
     ctx.beginPath();
     ctx.arc(x, y - r * 0.18, r * 0.34, 0, Math.PI * 2);
     ctx.fill();
@@ -434,17 +476,17 @@ function makeHologramContent() {
 
     const w = 496;
     const h = 400;
-    drawPanelBackground(ctx, w, h, 'rgba(8, 42, 82, 0.84)');
+    drawPanelBackground(ctx, w, h, 'rgba(182, 240, 250, 0.46)');
 
-    // 顶部标题 + 运行灯
-    ctx.fillStyle = 'rgba(190, 245, 255, 0.95)';
+    // 顶部标题 + 运行灯（浅青半透明屏 + 深青字，v6 画面调的“全息光膜”）
+    ctx.fillStyle = 'rgba(12, 82, 106, 0.9)';
     ctx.beginPath();
     ctx.arc(34, 34, 7, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(190, 245, 255, 0.72)';
-    ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(10, 72, 94, 0.82)';
+    ctx.font = '700 18px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('AGENT STATUS', 52, 40);
-    ctx.fillStyle = status.busy ? '#6ff0c0' : 'rgba(190, 220, 240, 0.6)';
+    ctx.fillStyle = status.busy ? '#0e9a6e' : 'rgba(30, 90, 110, 0.5)';
     ctx.beginPath();
     ctx.arc(w - 36, 34, 8, 0, Math.PI * 2);
     ctx.fill();
@@ -456,8 +498,8 @@ function makeHologramContent() {
       const cardW = w - 52;
       const cardH = 52;
       const agent = agents[i];
-      ctx.fillStyle = agent ? 'rgba(100, 215, 255, 0.2)' : 'rgba(100, 215, 255, 0.07)';
-      ctx.strokeStyle = agent?.state === 'running' ? 'rgba(130, 240, 255, 0.9)' : 'rgba(120, 200, 235, 0.32)';
+      ctx.fillStyle = agent ? 'rgba(255, 255, 255, 0.34)' : 'rgba(255, 255, 255, 0.12)';
+      ctx.strokeStyle = agent?.state === 'running' ? 'rgba(10, 120, 150, 0.85)' : 'rgba(20, 100, 130, 0.3)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.roundRect(x, y, cardW, cardH, 12);
@@ -465,20 +507,20 @@ function makeHologramContent() {
       ctx.stroke();
       if (agent) {
         const active = agent.state === 'running';
-        avatar(x + 28, y + 26, 17, active ? '#6be4ff' : '#7b9cb8', active);
-        ctx.fillStyle = active ? '#e6faff' : 'rgba(205, 228, 244, 0.72)';
-        ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
+        avatar(x + 28, y + 26, 17, active ? '#1897bf' : '#6e92a5', active);
+        ctx.fillStyle = active ? '#083f56' : 'rgba(20, 70, 90, 0.65)';
+        ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
         ctx.fillText(String(agent.name ?? `A${i + 1}`).slice(0, 12), x + 56, y + 23);
-        ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
-        ctx.fillStyle = active ? '#7ff0c3' : 'rgba(190, 220, 240, 0.55)';
+        ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+        ctx.fillStyle = active ? '#0c7d5c' : 'rgba(30, 90, 110, 0.55)';
         ctx.fillText(active ? 'RUNNING' : 'IDLE', x + 56, y + 41);
         // 迷你进度条
-        ctx.fillStyle = 'rgba(130, 225, 255, 0.2)';
+        ctx.fillStyle = 'rgba(12, 80, 104, 0.18)';
         ctx.fillRect(x + 150, y + 23, cardW - 172, 7);
-        ctx.fillStyle = active ? '#79e9ff' : 'rgba(150, 200, 230, 0.45)';
+        ctx.fillStyle = active ? '#0f8fb8' : 'rgba(40, 110, 135, 0.45)';
         ctx.fillRect(x + 150, y + 23, (cardW - 172) * (active ? 0.62 + 0.2 * Math.sin(now / 500) : 0.25), 7);
       } else {
-        ctx.strokeStyle = 'rgba(140, 210, 240, 0.35)';
+        ctx.strokeStyle = 'rgba(16, 90, 116, 0.35)';
         ctx.beginPath();
         ctx.arc(x + cardW / 2, y + cardH / 2, 14, 0, Math.PI * 2);
         ctx.stroke();
@@ -486,21 +528,21 @@ function makeHologramContent() {
     }
 
     // 下半部：任务计数柱 + 脉冲折线
-    ctx.fillStyle = 'rgba(160, 230, 255, 0.18)';
+    ctx.fillStyle = 'rgba(12, 80, 104, 0.2)';
     ctx.fillRect(26, 308, w - 52, 1.5);
     const counts = [tasks.doing ?? 0, tasks.todo ?? 0, tasks.done ?? 0];
-    const cols = ['#7ff0c3', '#6fe2ff', '#ffd68a'];
+    const cols = ['#0f8f86', '#0f86b4', '#e09a3c'];
     const max = Math.max(1, ...counts);
     for (let i = 0; i < 3; i++) {
       const x = 30 + i * 34;
       const bh = 8 + (counts[i] / max) * 50;
-      ctx.fillStyle = 'rgba(120, 200, 225, 0.18)';
+      ctx.fillStyle = 'rgba(12, 80, 104, 0.15)';
       ctx.fillRect(x, 380 - 58, 20, 58);
       ctx.fillStyle = cols[i];
       ctx.fillRect(x, 380 - bh, 20, bh);
     }
     const rx = 150;
-    ctx.strokeStyle = 'rgba(130, 238, 255, 0.85)';
+    ctx.strokeStyle = 'rgba(8, 100, 128, 0.85)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     for (let i = 0; i <= 44; i++) {
@@ -513,7 +555,7 @@ function makeHologramContent() {
     for (let i = 0; i < 9; i++) {
       const x = rx + 4 + i * 34;
       const hbar = 6 + ((i * 17 + (tasks.doing ?? 0) * 9) % 22);
-      ctx.fillStyle = i % 2 ? 'rgba(120, 220, 255, 0.5)' : 'rgba(255, 200, 130, 0.6)';
+      ctx.fillStyle = i % 2 ? 'rgba(12, 110, 142, 0.52)' : 'rgba(214, 128, 48, 0.62)';
       ctx.fillRect(x, 386 - hbar, 12, hbar);
     }
     texture.needsUpdate = true;
@@ -549,7 +591,7 @@ export function hologram(_def, kit, ctx = {}) {
   const screenMat = new THREE.MeshBasicMaterial({
     map: content.texture,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.9,
     depthWrite: false,
     side: THREE.DoubleSide,
     toneMapped: false,
@@ -561,17 +603,17 @@ export function hologram(_def, kit, ctx = {}) {
   screen.userData.noCast = true;
   screen.userData.noReceive = true;
 
-  // 外发光
+  // 外发光（浅青白光膜）
   const glowMat = new THREE.MeshBasicMaterial({
-    color: 0x5ddcff,
+    color: 0xa8f2ff,
     transparent: true,
-    opacity: 0.12,
+    opacity: 0.2,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const glow = part(screenGroup, new THREE.PlaneGeometry(screenW + 0.45, screenH + 0.35), glowMat, [0, 0, -0.02]);
+  const glow = part(screenGroup, new THREE.PlaneGeometry(screenW + 0.5, screenH + 0.4), glowMat, [0, 0, -0.02]);
   glow.renderOrder = 7;
   glow.userData.noCast = true;
 
@@ -590,16 +632,16 @@ export function hologram(_def, kit, ctx = {}) {
 
   // 底部投射光锥（从底座到屏幕下沿）
   const beamMat = new THREE.MeshBasicMaterial({
-    color: 0x62dcff,
+    color: 0x9fefff,
     transparent: true,
-    opacity: 0.1,
+    opacity: 0.16,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const beamGeo = new THREE.CylinderGeometry(0.2, 0.7, 0.26, 24, 1, true);
-  const beam = part(root, beamGeo, beamMat, [0, 0.34, 0]);
+  const beamGeo = new THREE.CylinderGeometry(0.2, 0.74, 0.4, 24, 1, true);
+  const beam = part(root, beamGeo, beamMat, [0, 0.4, 0]);
   beam.userData.noCast = true;
   beam.userData.noReceive = true;
   beam.renderOrder = 6;
@@ -794,20 +836,22 @@ export function tideStation(_def, kit, ctx = {}) {
     part(g, new THREE.TorusGeometry(y > 2.5 ? 0.2 : 0.32, 0.032, 5, 14), ropeMat, [0, y, 0], [Math.PI / 2, 0, 0]);
   }
 
-  /* ---------- 顶部四叶木风车（外框固定朝向，转子绕自身 Z 轴旋转） ---------- */
+  /* ---------- 顶部六叶木风车（外框固定朝向镜头，转子绕自身 Z 轴旋转） ---------- */
   const wheelMount = new THREE.Group();
   wheelMount.position.set(0, H + 0.18, 0);
-  wheelMount.rotation.y = 0.62;
+  wheelMount.rotation.y = 0.32;
   const wheel = new THREE.Group();
   wheelMount.add(wheel);
   const hub = part(wheel, new THREE.CylinderGeometry(0.09, 0.09, 0.2, 8), brass, [0, 0, 0], [0, 0, Math.PI / 2]);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const blade = new THREE.Group();
-    blade.rotation.z = (i / 4) * Math.PI * 2;
-    // 四片细长木叶，带一点镂空横档
-    part(blade, new THREE.BoxGeometry(0.85, 0.14, 0.035), i % 2 ? light : mid, [0.48, 0, 0]);
-    part(blade, new THREE.BoxGeometry(0.72, 0.035, 0.05), dark, [0.46, 0.06, 0]);
-    part(blade, new THREE.BoxGeometry(0.34, 0.09, 0.05), dark, [0.84, 0, 0]);
+    blade.rotation.z = (i / 6) * Math.PI * 2;
+    // 六片细长木叶：主叶片 + 镂空横档 + 叶尖小方块（v6 是六叶风车）
+    part(blade, new THREE.BoxGeometry(0.74, 0.12, 0.035), i % 2 ? light : mid, [0.43, 0, 0]);
+    part(blade, new THREE.BoxGeometry(0.62, 0.032, 0.05), dark, [0.4, 0.052, 0]);
+    part(blade, new THREE.BoxGeometry(0.62, 0.032, 0.05), dark, [0.4, -0.052, 0]);
+    part(blade, new THREE.BoxGeometry(0.24, 0.08, 0.05), dark, [0.74, 0, 0]);
+    part(blade, new THREE.BoxGeometry(0.05, 0.14, 0.04), dark, [0.12, 0, 0]);
     wheel.add(blade);
   }
   g.add(wheelMount);
@@ -904,22 +948,22 @@ export function tideStation(_def, kit, ctx = {}) {
   const content = makeTideContent();
   content.draw(status, true);
   const boardGroup = new THREE.Group();
-  boardGroup.position.set(0, 1.06, 0.15);
+  boardGroup.position.set(0, 1.08, 0.15);
   boardGroup.rotation.x = -0.08;
-  const boardW = 0.88;
-  const boardH = 0.68;
+  const boardW = 0.74;
+  const boardH = 0.56;
   for (const s of [-1, 1]) {
-    part(boardGroup, new THREE.BoxGeometry(0.055, boardH + 0.12, 0.06), mid, [s * (boardW / 2 + 0.02), 0, 0]);
-    part(boardGroup, new THREE.BoxGeometry(boardW + 0.12, 0.055, 0.06), dark, [0, s * (boardH / 2 + 0.02), 0]);
+    part(boardGroup, new THREE.BoxGeometry(0.05, boardH + 0.1, 0.055), mid, [s * (boardW / 2 + 0.018), 0, 0]);
+    part(boardGroup, new THREE.BoxGeometry(boardW + 0.1, 0.05, 0.055), dark, [0, s * (boardH / 2 + 0.018), 0]);
   }
   part(boardGroup, new THREE.BoxGeometry(boardW, boardH, 0.035), kit.mat(0x123a4e, { roughness: 0.6 }), [0, 0, -0.02]);
   const boardMat = new THREE.MeshBasicMaterial({ map: content.texture, toneMapped: false });
-  const board = part(boardGroup, new THREE.PlaneGeometry(boardW - 0.08, boardH - 0.08), boardMat, [0, 0, 0.012]);
+  const board = part(boardGroup, new THREE.PlaneGeometry(boardW - 0.06, boardH - 0.06), boardMat, [0, 0, 0.012]);
   board.userData.noCast = true;
   g.add(boardGroup);
   // 小木框挂绳
-  part(g, new THREE.CylinderGeometry(0.014, 0.014, 0.5, 5), ropeMat, [-0.28, 1.52, 0.12], [0, 0, -0.35]);
-  part(g, new THREE.CylinderGeometry(0.014, 0.014, 0.5, 5), ropeMat, [0.28, 1.52, 0.12], [0, 0, 0.35]);
+  part(g, new THREE.CylinderGeometry(0.013, 0.013, 0.46, 5), ropeMat, [-0.23, 1.5, 0.12], [0, 0, -0.32]);
+  part(g, new THREE.CylinderGeometry(0.013, 0.013, 0.46, 5), ropeMat, [0.23, 1.5, 0.12], [0, 0, 0.32]);
 
   /* ---------- 底部小装饰：多肉 / 贝壳 / 小石头（镂空不封闭） ---------- */
   for (const [x, z, s] of [[0.75, 0.5, 0.95], [-0.72, 0.48, 0.8]]) {

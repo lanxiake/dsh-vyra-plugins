@@ -30,12 +30,12 @@ export const ISLAND = {
 
 /** 右中大泻湖（地形在这里挖一个浅洼；critters 往里面放水和小鱼）。skew 让泻湖沿 x 方向微微倾斜 */
 export const POOL = {
-  x: 14.6,
-  z: 17.6,
-  rx: 3.28,
-  rz: 3.95,
-  skew: 0.25,
-  floorY: -0.44,
+  x: 14.8,
+  z: 19.6,
+  rx: 3.9,
+  rz: 3.45,
+  skew: 0.22,
+  floorY: -0.46,
   waterY: -0.06,
 };
 

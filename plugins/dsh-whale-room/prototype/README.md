@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.8 对齐 v6 原型）
+# 鲸屋 3D 原型 · 晴海小岛（v0.9 精修还原 + 手动摆放）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -21,6 +21,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 | 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
 | 交互与活动 | `world.objects` 14 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。 |
 | 独立预览 UI | 居中模态弹窗（DSH 原生风、默认 35% 透明底、头部透明度滑块）、右上角透明浮窗（时钟/日历/待办）、DSH 原生风对话与文件预览、底部 Dock 单排 +「更多」向上浮层（8 个原生项 + 4 个自有项）、WASD 移动。嵌入模式下这些 UI 全部隐藏，由宿主运行时接管。 |
+| 摆放编辑 | 顶栏「摆放编辑」/ `G` 进入（仅独立原型）：点选物件出现蓝色选框 → 按住拖动摆放（`Alt` 吸附 0.1）；`Q/E` 旋转 5°、`[ ]` 缩放 4%、方向键微调 0.05（`Shift` 0.25）；工具条 ⟲/⟳ 15°、±5% 缩放、复位此物件 / 全部复位、导出改动过的物件 JSON（可贴回 `src/scenes.js` 固化默认布局），Esc 取消选中 / 退出。调整写入 `localStorage['whale.room.layout.v1']`（`{ [sceneId]: { [objId]: {x,z,r,s} } }`），嵌入 DSH 背景的 iframe 同样套用；`stand / activity` 随物件平移。详见 `docs/island-redesign/v9-alignment-checklist.md`。 |
 | 角色 | 真实 3D 骨骼角色（大肥鱼 · 鲸鱼女仆 Chibi 版）。模型路径单一来源 `shared/character/manifest.js`；`GLTFLoader` + `AnimationMixer` + 弹簧骨 + 表情时间轴 + 卡通渐变材质；待机/行走/挥手 11 段动作；`body[data-character=loading\|ready\|error]`。玻璃海船长共用同一套角色套件。 |
 | 相机 | 嵌入模式默认**固定机位**（不跟随人物）；隐去工作界面后固定机位可按住拖动旋转、滚轮缩放、双击复位，自定义视角由宿主按场景持久化。用户操作人物（WASD / 点击 / 道具）后自动切为跟随并持续到手动切回。独立预览保留左键旋转/滚轮缩放/右键平移（按 F 切自由模式）。 |
 | 嵌入桥 | `index.html?embed=1&mode=immersive\|skin&scene=island\|glass-water`；`src/embed.js` 收 `mode / scene / status / pause / office / click / key / keys-clear / prop / rest / camera* / theme`，回报 `ready / scene / camera / camera-view / activity`。原型永不直接接收指针；只有宿主隐去界面后才转发键鼠。 |

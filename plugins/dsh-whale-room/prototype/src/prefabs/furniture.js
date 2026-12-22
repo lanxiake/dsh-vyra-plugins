@@ -287,9 +287,12 @@ export function fishTank(_def, kit) {
     part(g, new THREE.BoxGeometry(0.44, 0.34, 0.42), kit.mat(0xd9b98c, { roughness: 0.95 }), [x, 0.23, 0.03]);
     part(g, new THREE.BoxGeometry(0.46, 0.05, 0.44), kit.mat(0xc9a877, { roughness: 0.95 }), [x, 0.41, 0.03]);
   }
-  // 玻璃缸 + 水
-  part(g, new THREE.BoxGeometry(0.98, 0.5, 0.46), kit.mat(0xcfeaf2, { transparent: true, opacity: 0.22, roughness: 0.15, metalness: 0.05 }), [0, H + 0.27, 0]);
-  part(g, new THREE.BoxGeometry(0.92, 0.36, 0.4), kit.mat(0x8fd0e6, { transparent: true, opacity: 0.45 }), [0, H + 0.21, 0]);
+  // 玻璃缸 + 水（v0.9：更亮更通透，内衬浅青发光背板，从远处一眼看到玻璃缸）
+  part(g, new THREE.BoxGeometry(0.94, 0.46, 0.03), kit.flat(0xb9ebf5), [0, H + 0.27, -0.2]);
+  part(g, new THREE.BoxGeometry(0.98, 0.5, 0.46), kit.mat(0xd9f2f8, { transparent: true, opacity: 0.3, roughness: 0.12, metalness: 0.05 }), [0, H + 0.27, 0]);
+  part(g, new THREE.BoxGeometry(0.94, 0.4, 0.42), kit.mat(0x8edcf0, { transparent: true, opacity: 0.5, roughness: 0.15 }), [0, H + 0.23, 0]);
+  // 顶部灯带
+  part(g, new THREE.BoxGeometry(0.86, 0.025, 0.06), kit.flat(0xffffff), [0, H + 0.5, 0.12]);
   // 缸底石子 + 水草
   for (const [x, c] of [[-0.3, 0xe8b04a], [-0.12, 0xd97a5a], [0.1, 0x8fae7e], [0.3, 0x9ec5e8]]) {
     part(g, new THREE.SphereGeometry(0.05, 6, 5), kit.mat(c), [x, H + 0.07, 0.06]);
@@ -297,11 +300,11 @@ export function fishTank(_def, kit) {
   for (const [x, h] of [[-0.36, 0.24], [-0.28, 0.18], [0.34, 0.22]]) {
     part(g, new THREE.ConeGeometry(0.035, h, 4), kit.mat(0x5fae7a), [x, H + 0.04 + h / 2, -0.1]);
   }
-  // 三条小鱼
+  // 三条小鱼（橙色更显眼）
   const fish = [];
   for (let i = 0; i < 3; i++) {
     const f = new THREE.Group();
-    const color = [0xf2b441, 0xd97a5a, 0xfffaf0][i];
+    const color = [0xff8a2e, 0xff6f4a, 0xffc44a][i];
     const body = part(f, new THREE.SphereGeometry(0.07, 8, 6), kit.mat(color), [0, 0, 0]);
     body.scale.set(1.4, 0.8, 0.7);
     part(f, new THREE.ConeGeometry(0.05, 0.1, 4), kit.mat(color), [-0.11, 0, 0], [0, 0, Math.PI / 2]);
