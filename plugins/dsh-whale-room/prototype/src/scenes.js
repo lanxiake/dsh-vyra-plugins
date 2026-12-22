@@ -17,7 +17,7 @@
  * v0.8：机位与物件坐标按 v6 原型图（docs/island-redesign/prototype-island-life-v6.png）反解对齐。
  */
 
-import { heightAt, POOL, poolDist, poolPoint } from './prefabs/island/terrain.js';
+import { heightAt, islandDist, POOL, poolDist, poolPoint } from './prefabs/island/terrain.js';
 
 const at = (x, z, lift = 0.02) => [x, heightAt(x, z) + lift, z];
 const hours = ['dawn', 'day', 'golden', 'night'];
@@ -73,14 +73,17 @@ export function groundY(x, z) {
   return y;
 }
 
-/** 可行走判定：泻湖水线以内不能走（栈桥桥面除外）；返回 null 表示不可走 */
+/** 可行走判定：全岛沙滩都可走，可踩进环岛浅水区（islandDist ≤ 1.062，约没过脚踝）；泻湖水线以内不能走（栈桥桥面除外）；返回 null 表示不可走 */
+const ISLAND_WADE_MAX = 1.062;
 function walkable(x, z) {
+  if (islandDist(x, z) > ISLAND_WADE_MAX) return null;
   if (poolDist(x, z) < 1.26 && !inDeck(x, z, DECKS[1])) return null;
   return { x, z };
 }
 
 /* ------------------------------------------------------------ 绕泻湖寻路（直线被水拦住时沿水线外侧绕行） */
-const BOUNDS = { minX: 0.4, maxX: 17.4, minZ: 8.6, maxZ: 28.6 };
+// v0.14：放开到全岛 + 环岛浅水边（实际轮廓仍由 walkable 按 islandDist 收敛）
+const BOUNDS = { minX: -11, maxX: 30.2, minZ: -2, maxZ: 49 };
 const canStand = (x, z) => x >= BOUNDS.minX && x <= BOUNDS.maxX && z >= BOUNDS.minZ && z <= BOUNDS.maxZ && walkable(x, z) !== null;
 
 const NAV_NODES = (() => {
@@ -156,7 +159,7 @@ export const SCENES = {
       fillIntensity: 0.5,
       points: [],
     },
-    // 角色活动范围：前景沙滩（花架工位 ↔ 厨房 ↔ 中央步道 ↔ 篝火休闲区）↔ 远岸沙滩，不下海、不进泻湖
+    // 角色活动范围（v0.14）：全岛沙滩与环岛浅水边，可踩进脚踝深的环海浅水；泻湖内仍不可走（栈桥桥面除外）
     bounds: { ...BOUNDS, constrain: walkable, ground: groundY, route: routeVia },
     // 场景级静态碰撞（不在物件列表里的树干等）；物件自身的碰撞体写在各物件 colliders（局部坐标）
     staticColliders: [

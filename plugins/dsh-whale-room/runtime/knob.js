@@ -89,7 +89,7 @@ export function createKnob({ prefs, handlers = {} } = {}) {
   )
   const cameraHint = el('span', {
     class: 'whale-row-hint',
-    text: '隐去窗口后：固定机位可拖动旋转、滚轮缩放；操作人物自动跟随',
+    text: '隐去窗口后：固定机位 / 跟随人物都可拖动旋转、滚轮缩放（跟随最近 1m）',
   })
 
   /* ---------- 滑块 ---------- */
@@ -187,7 +187,7 @@ export function createKnob({ prefs, handlers = {} } = {}) {
       ]),
       el('div', { class: 'whale-panel-foot' }, [
         el('span', {
-          text: '隐去窗口后：WASD 散步 · 点击场景互动 · 固定机位拖动旋转 / 滚轮缩放 · 双击场景重置视角；操作人物后自动跟随，直到手动切回',
+          text: '隐去窗口后：WASD 散步 · 点击场景互动 · 固定机位与跟随人物都可拖动旋转 / 滚轮缩放（跟随最近 1m） · 固定机位双击场景重置视角；操作人物后自动跟随，直到手动切回',
         }),
       ]),
     ],
@@ -229,8 +229,8 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     const effectiveCamera = next.cameraAutoFollow ? 'follow' : next.cameraMode
     for (const [id, btn] of cameraButtons) btn.setAttribute('aria-pressed', String(effectiveCamera === id))
     cameraHint.textContent = next.cameraAutoFollow
-      ? '自动跟随中 · 点「固定机位」切回默认视角'
-      : '隐去窗口后：固定机位可拖动旋转、滚轮缩放；操作人物自动跟随'
+      ? '自动跟随中 · 可拖动旋转 / 滚轮缩放（最近 1m） · 点「固定机位」切回默认视角'
+      : '隐去窗口后：固定机位 / 跟随人物都可拖动旋转、滚轮缩放（跟随最近 1m）'
     const alphaPct = Math.round(next.surfaceAlpha * 100)
     if (document.activeElement !== alphaInput) alphaInput.value = String(alphaPct)
     alphaOut.textContent = `${alphaPct}%`

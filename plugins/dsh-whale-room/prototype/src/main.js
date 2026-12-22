@@ -100,7 +100,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
+// v0.14：16:9 基准竖向 FOV 42°；窄屏（16:10 / 4:3 / 竖屏）自动加大竖向 FOV 以保住横向构图，月亮 / 银河不会跑出画面
+const CAMERA_BASE_FOV = 42;
+const CAMERA_BASE_ASPECT = 16 / 9;
+const CAMERA_MAX_FOV = 72;
+const camera = new THREE.PerspectiveCamera(CAMERA_BASE_FOV, 1, 0.1, 900);
 
 // 后期：Bloom（只让太阳/传送门等亮部发光）→ 色调映射 → 调色/暗角
 const composer = new EffectComposer(renderer);
@@ -116,7 +120,7 @@ controls.dampingFactor = 0.08;
 controls.rotateSpeed = 0.85;
 controls.zoomSpeed = 0.9;
 controls.panSpeed = 0.9;
-controls.minDistance = 3.4;
+controls.minDistance = 1.0; // v0.14：跟随 / 自由视角最近可贴到人物 1m
 controls.maxDistance = 26;
 controls.minPolarAngle = 0.32;
 controls.maxPolarAngle = Math.PI * 0.46;
@@ -715,6 +719,7 @@ async function mountScene(id) {
     world = null;
     embedOrbitBase = null;
     embedOrbit = null;
+    embedFollowOrbit = null;
     clearEmbedViewReport();
     state.hoverId = null;
     labelEls.clear();
@@ -753,6 +758,7 @@ async function mountScene(id) {
   controls.target.set(...def.camera.target);
   embedOrbitBase = null;
   embedOrbit = null;
+  embedFollowOrbit = null;
   clearEmbedViewReport();
   if (embed.active) {
     // 嵌入模式默认固定机位：相机钉在场景默认构图，不随人物走路晃动
@@ -767,6 +773,7 @@ async function mountScene(id) {
     controls.enablePan = false;
     cameraTween = null;
     if (embedCameraMode === 'fixed') ensureEmbedOrbitBase(true);
+    else ensureFollowOrbit();
     document.body.dataset.camera = embedCameraMode;
   } else {
     controls.enablePan = state.mode === 'orbit';
@@ -988,6 +995,10 @@ const EMBED_VIEW_LIMITS = Object.freeze({
 })
 let embedOrbitBase = null; // { sceneId, theta, phi, radius, minRadius, maxRadius }（默认构图）
 let embedOrbit = null; // 期望的绝对球坐标 { theta, phi, radius }
+// v0.14：跟随人物状态下的球坐标（相对 controls.target，即人物胸口）。支持拖动旋转 / 滚轮缩放，最近 1m
+let embedFollowOrbit = null;
+const EMBED_FOLLOW_MIN_RADIUS = 1.0;
+const EMBED_FOLLOW_ZOOM_SPEED = 0.0022;
 let embedViewReportTimer = 0;
 const _embedOrbitOffset = new THREE.Vector3();
 const _embedOrbitSpherical = new THREE.Spherical();
@@ -1118,26 +1129,54 @@ function setEmbedFixedView(msg) {
   }
 }
 
-/** 固定机位拖动旋转：dx/dy 为指针位移增量（px）；不触发角色走动 / 自动跟随。 */
+function ensureFollowOrbit() {
+  if (!embedFollowOrbit) {
+    _embedOrbitOffset.copy(camera.position).sub(controls.target);
+    _embedOrbitSpherical.setFromVector3(_embedOrbitOffset);
+    embedFollowOrbit = {
+      theta: _embedOrbitSpherical.theta,
+      phi: clampEmbedPhi(_embedOrbitSpherical.phi),
+      radius: Math.max(EMBED_FOLLOW_MIN_RADIUS, Math.min(controls.maxDistance, _embedOrbitSpherical.radius)),
+    };
+  }
+  return embedFollowOrbit;
+}
+
+/** 固定机位拖动旋转（dx/dy 为指针位移增量 px）；follow 模式下改为围绕人物旋转视角。 */
 function embedOrbitCamera(dx, dy) {
-  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || state.switching) return;
-  if (!ensureEmbedOrbitBase()) return;
+  if (!embed.active || !world || activeAdapter() || state.switching) return;
+  if (embedCameraMode !== 'fixed' && embedCameraMode !== 'follow') return;
   const ddx = Number(dx);
   const ddy = Number(dy);
   if (!Number.isFinite(ddx) || !Number.isFinite(ddy) || (ddx === 0 && ddy === 0)) return;
+  if (embedCameraMode === 'follow') {
+    const fo = ensureFollowOrbit();
+    fo.theta -= ddx * EMBED_VIEW_LIMITS.orbitSpeed;
+    fo.phi = clampEmbedPhi(fo.phi - ddy * EMBED_VIEW_LIMITS.tiltSpeed);
+    return;
+  }
+  if (!ensureEmbedOrbitBase()) return;
   embedOrbit.theta -= ddx * EMBED_VIEW_LIMITS.orbitSpeed;
   embedOrbit.phi = clampEmbedPhi(embedOrbit.phi - ddy * EMBED_VIEW_LIMITS.tiltSpeed);
   cameraTween = null;
   scheduleEmbedViewReport();
 }
 
-/** 固定机位滚轮缩放：deltaY < 0 拉近，> 0 拉远；不改变朝向。 */
+/** 滚轮缩放：fixed 围绕默认构图、follow 围绕人物；follow 最近 1m。deltaY < 0 拉近，> 0 拉远。 */
 function embedOrbitZoom(deltaY) {
-  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || state.switching) return;
-  const base = ensureEmbedOrbitBase();
-  if (!base) return;
+  if (!embed.active || !world || activeAdapter() || state.switching) return;
+  if (embedCameraMode !== 'fixed' && embedCameraMode !== 'follow') return;
   const raw = Number(deltaY);
   if (!Number.isFinite(raw) || raw === 0) return;
+  if (embedCameraMode === 'follow') {
+    const fo = ensureFollowOrbit();
+    const step = Math.max(-EMBED_VIEW_LIMITS.maxWheelStep, Math.min(EMBED_VIEW_LIMITS.maxWheelStep, raw));
+    const factor = Math.exp(step * EMBED_FOLLOW_ZOOM_SPEED);
+    fo.radius = Math.max(EMBED_FOLLOW_MIN_RADIUS, Math.min(controls.maxDistance, fo.radius * factor));
+    return;
+  }
+  const base = ensureEmbedOrbitBase();
+  if (!base) return;
   const step = Math.max(-EMBED_VIEW_LIMITS.maxWheelStep, Math.min(EMBED_VIEW_LIMITS.maxWheelStep, raw));
   const factor = Math.exp(step * EMBED_VIEW_LIMITS.zoomSpeed);
   embedOrbit.radius = Math.max(base.minRadius, Math.min(base.maxRadius, embedOrbit.radius * factor));
@@ -1172,8 +1211,13 @@ function setEmbedCamera(mode) {
   controls.enablePan = false;
   if (mode === 'follow') {
     state.mode = 'follow';
+    if (prev !== 'follow') {
+      embedFollowOrbit = null;
+      ensureFollowOrbit();
+    }
   } else {
     state.mode = 'orbit';
+    embedFollowOrbit = null;
     if (prev === 'follow') startFixedCameraTween();
     else ensureEmbedOrbitBase();
   }
@@ -1187,6 +1231,8 @@ function embedUserInteract() {
   state.mode = 'follow';
   controls.enablePan = false;
   cameraTween = null;
+  embedFollowOrbit = null;
+  ensureFollowOrbit();
   embed.send('camera', { mode: 'follow', auto: true });
 }
 
@@ -2068,7 +2114,16 @@ function resize() {
   renderer.setSize(w, h, false);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(w, h);
-  camera.aspect = w / h;
+  const aspect = w / Math.max(1, h);
+  camera.aspect = aspect;
+  // v0.14：宽高比自适应 —— 基准按 16:9 竖向 42°；更窄/竖屏时按「横向 FOV 不缩水」反推竖向 FOV（上限 72°）
+  let fov = CAMERA_BASE_FOV;
+  if (aspect < CAMERA_BASE_ASPECT) {
+    const halfHTan = Math.tan(THREE.MathUtils.degToRad(CAMERA_BASE_FOV / 2)) * CAMERA_BASE_ASPECT;
+    fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHTan / Math.max(aspect, 0.42)));
+    fov = Math.min(CAMERA_MAX_FOV, Math.max(CAMERA_BASE_FOV, fov));
+  }
+  camera.fov = fov;
   camera.updateProjectionMatrix();
   pausedNeedRender = true;
 }
@@ -2100,8 +2155,17 @@ function stepEmbedCamera(dt) {
     _desired.set(character.root.position.x, 1.15, character.root.position.z);
     const k = 1 - Math.exp(-dt * 4.5);
     controls.target.lerp(_desired, k);
-    _delta.copy(controls.target).sub(_prevTarget);
-    camera.position.add(_delta);
+    if (embed.active && embedCameraMode === 'follow') {
+      // v0.14：跟随人物时仍可拖动旋转 / 滚轮缩放（最近 1m）；相机始终围绕人物球坐标
+      const fo = ensureFollowOrbit();
+      _embedOrbitSpherical.set(fo.radius, fo.phi, fo.theta);
+      _embedOrbitSpherical.makeSafe();
+      camera.position.setFromSpherical(_embedOrbitSpherical).add(controls.target);
+      camera.lookAt(controls.target);
+    } else {
+      _delta.copy(controls.target).sub(_prevTarget);
+      camera.position.add(_delta);
+    }
   }
   clampTarget();
 }
@@ -2284,6 +2348,7 @@ window.__whale = {
     restUntil: embedRestUntil,
     camera: embedCameraMode,
     view: currentEmbedView(),
+    followDistance: embedFollowOrbit ? round4(embedFollowOrbit.radius) : null,
   }),
   setEmbedCamera,
   getEmbedCameraMode: () => embedCameraMode,

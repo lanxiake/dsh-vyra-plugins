@@ -94,6 +94,7 @@ export function islandShell(_def, kit, ctx = {}) {
     weatherFx.animate(t);
   };
   g.userData.time = (state = {}) => {
+    weather.setNight?.(state.night ?? 0);
     atmosphere.setTime(state);
     ocean.setTime(state);
     critters.setTime(state);

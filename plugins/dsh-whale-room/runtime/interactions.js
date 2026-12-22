@@ -162,7 +162,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
     backdrop.key(event.code, false)
   }
 
-  /* ---------- 固定机位：拖动旋转 / 滚轮缩放 / 双击重置 ---------- */
+  /* ---------- 拖动旋转视角 / 滚轮缩放 / 双击重置（固定机位与跟随人物均可用） ---------- */
 
   const finishGesture = (event, { cancel = false } = {}) => {
     if (!gesture) return
@@ -182,8 +182,8 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
   const onPointerDown = (event) => {
     if (event.button !== 0) return
     if (!isSceneTarget(event)) return
-    if (!isFixedCamera()) return
     if (gesture) return
+    // v0.14：固定机位与跟随人物都支持拖动旋转；拖动距离 < 阈值时仍按点击处理（移动人物 / 点物件）
     // v0.13：拖动相机不解除「暂停动画」（暂停时画面冻结但视角可自由移动）
     gesture = {
       pointerId: event.pointerId,
@@ -229,8 +229,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
 
   const onWheel = (event) => {
     if (!isSceneTarget(event)) return
-    if (!isFixedCamera()) return
-    // v0.13：滚轮缩放相机同样不解除「暂停动画」
+    // v0.14：跟随人物同样支持滚轮缩放（最近 1m）；不解除「暂停动画」
     event.preventDefault()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
     backdrop.cameraZoom(event.deltaY * unit)

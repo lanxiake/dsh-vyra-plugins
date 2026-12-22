@@ -1098,8 +1098,13 @@ try {
     const spawn = world.def.spawn
     const b = world.def.bounds
     const candidates = []
-    for (let x = b.minX + 0.6; x <= b.maxX - 0.6; x += 0.8) {
-      for (let z = b.minZ + 0.6; z <= b.maxZ - 0.6; z += 0.8) candidates.push([x, 0, z])
+    // v0.14：可行走范围扩大到全岛后，点击测试只扫描角色附近，避免遍历整个岛屿
+    const rx0 = Math.max(b.minX + 0.6, spawn.x - 4.5)
+    const rx1 = Math.min(b.maxX - 0.6, spawn.x + 4.5)
+    const rz0 = Math.max(b.minZ + 0.6, spawn.z - 4.5)
+    const rz1 = Math.min(b.maxZ - 0.6, spawn.z + 4.5)
+    for (let x = rx0; x <= rx1; x += 0.8) {
+      for (let z = rz0; z <= rz1; z += 0.8) candidates.push([x, 0, z])
     }
     const charV = new THREE.Vector3(spawn.x, 0.9, spawn.z).project(cam)
     const charSx = (charV.x * 0.5 + 0.5) * innerWidth
@@ -1151,6 +1156,61 @@ try {
     const dbg = await page.evaluate(() => window.__clickDebug)
     check('隐去界面后点击非交互区域 → 坐标转发给背景，角色走过去并切换跟随', false, '找不到合适的空白落点 ' + JSON.stringify(dbg))
   }
+
+  // v0.14：跟随人物状态下也支持拖动旋转视角 / 滚轮缩放，且镜头距人物最近 1m
+  await frameEval((w) => { w.__whale.character.stop() })
+  await sleep(450)
+  const readFollowCam = () => frameEval((w) => {
+    const wh = w.__whale
+    const cam = wh.camera
+    const t = wh.controls.target
+    const rel = cam.position.clone().sub(t)
+    const st = wh.embedState()
+    return {
+      camera: st.camera,
+      followDistance: st.followDistance,
+      dist: +rel.length().toFixed(3),
+      dir: rel.clone().normalize().toArray().map((v) => +v.toFixed(4)),
+      pos: cam.position.toArray().map((v) => +v.toFixed(3)),
+      cx: +wh.character.root.position.x.toFixed(3),
+      cz: +wh.character.root.position.z.toFixed(3),
+      mode: wh.character.mode,
+      paused: st.paused,
+    }
+  })
+  const followBefore = await readFollowCam()
+  await page.mouse.move(720, 300)
+  await page.mouse.down()
+  await page.mouse.move(830, 340, { steps: 10 })
+  await page.mouse.up()
+  await sleep(350)
+  const followDrag = await readFollowCam()
+  const followDot = followBefore.dir.reduce((s, v, i) => s + v * followDrag.dir[i], 0)
+  const followCharMoved = Math.hypot(followDrag.cx - followBefore.cx, followDrag.cz - followBefore.cz)
+  check(
+    '跟随人物时左键拖动 → 围绕人物旋转视角，不改变机位模式、不触发走路',
+    followBefore.camera === 'follow' && followDrag.camera === 'follow' && followDot < 0.995 && Math.abs(followDrag.dist - followBefore.dist) < 0.15 && followCharMoved < 0.05,
+    JSON.stringify({ before: followBefore, after: followDrag, dot: +followDot.toFixed(4), charMoved: +followCharMoved.toFixed(3) }),
+  )
+
+  await page.mouse.move(720, 320)
+  for (let i = 0; i < 16; i++) await page.mouse.wheel(0, -240)
+  await sleep(350)
+  const followZoomMin = await readFollowCam()
+  check(
+    '跟随人物时滚轮拉近 → 镜头距人物最小 1 米（不再拉近）',
+    followZoomMin.camera === 'follow' && followZoomMin.followDistance >= 0.999 && followZoomMin.followDistance <= 1.01 && followZoomMin.dist >= 0.98 && followZoomMin.dist <= 1.06,
+    JSON.stringify({ followDistance: followZoomMin.followDistance, dist: followZoomMin.dist }),
+  )
+  await page.mouse.move(720, 320)
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 240)
+  await sleep(300)
+  const followZoomOut = await readFollowCam()
+  check(
+    '跟随人物时滚轮拉远 → 镜头距人物变大（仍保持跟随）',
+    followZoomOut.camera === 'follow' && followZoomOut.dist > followZoomMin.dist + 1.5,
+    JSON.stringify({ minDist: followZoomMin.dist, outDist: followZoomOut.dist, followDistance: followZoomOut.followDistance }),
+  )
 
   await page.click('#whale-scene-exit')
   await page.waitForFunction(() => document.documentElement.dataset.whaleSceneOnly === 'off', null, { timeout: 3000 })

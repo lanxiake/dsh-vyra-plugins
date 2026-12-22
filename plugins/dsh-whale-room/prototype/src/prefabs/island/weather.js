@@ -68,6 +68,7 @@ export function createWeather({ start = 'fair', auto = true } = {}) {
   let autoOn = auto !== false;
   let timer = 58 + Math.random() * 30; // 开场先稳定一阵，方便看默认海景
   let localTime = 0;
+  let nightAmt = 0; // v0.14：宿主夜间（DSH 深色主题）时自动天气偏向晴朗，避免星空被阴雨遮没
 
   let windAng = 0.9;
   let pendingRainbow = false;
@@ -94,6 +95,13 @@ export function createWeather({ start = 'fair', auto = true } = {}) {
   }
 
   function nextWeather() {
+    // v0.14：夜里自动轮换只放晴 / 微风，偶尔薄云；雨雷雾飓风龙卷留给白天或用户手动切换
+    if (nightAmt > 0.55) {
+      const roll = Math.random();
+      const n = roll < 0.62 ? 'clear' : roll < 0.94 ? 'fair' : 'overcast';
+      setWeather(n);
+      return n;
+    }
     const opts = WEATHER_NEXT[targetName] || ['fair'];
     let n = opts[Math.floor(Math.random() * opts.length)];
     // 龙卷 / 飓风保持稀有：自动轮换时大概率降级成普通雨/多云
@@ -149,6 +157,10 @@ export function createWeather({ start = 'fair', auto = true } = {}) {
     autoOn = !!v;
     if (autoOn) timer = 40 + Math.random() * 26;
     return autoOn;
+  }
+
+  function setNight(v) {
+    nightAmt = clamp01(v ?? 0);
   }
 
   /**
@@ -235,6 +247,7 @@ export function createWeather({ start = 'fair', auto = true } = {}) {
     setWeather,
     nextWeather,
     setAuto,
+    setNight,
     triggerRainbow,
     triggerLightning,
     getInfo,

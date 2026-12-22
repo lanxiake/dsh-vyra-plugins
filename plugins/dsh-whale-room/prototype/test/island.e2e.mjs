@@ -1147,6 +1147,74 @@ try {
     JSON.stringify(nightState),
   );
 
+  // v0.14：球体月亮 + 月面贴图 / 银河贴图分辨率 / 3D 闪星数量 / 夜晚天气自动偏好
+  const nightLook = await page.evaluate(() => {
+    const atmo = window.__whale.world.sky.group;
+    const moon = atmo.children[4];
+    const nightSky = atmo.children[2];
+    const stars = atmo.children[3];
+    const weather = window.__whale.world.weather;
+    weather.setNight(1);
+    const seq = [];
+    for (let i = 0; i < 14; i++) seq.push(weather.nextWeather());
+    weather.setWeather('clear', { snap: true });
+    return {
+      moonType: moon.type,
+      moonGeo: moon.geometry?.type,
+      moonMap: [moon.material?.map?.image?.width, moon.material?.map?.image?.height],
+      skyMap: [nightSky.material?.map?.image?.width, nightSky.material?.map?.image?.height],
+      starCount: stars.geometry?.attributes?.position?.count,
+      weatherSeq: seq,
+      followMin: window.__whale.controls.minDistance,
+    };
+  });
+  check(
+    'v0.14 夜空：月亮是球体 Mesh + 1024×512 月面等距贴图，银河是贴图云带 + 3D 闪星（≥900 颗），不再是平面贴片/稀疏短划',
+    nightLook.moonType === 'Mesh' && nightLook.moonGeo === 'SphereGeometry' && nightLook.moonMap[0] === 1024 && nightLook.moonMap[1] === 512 && nightLook.skyMap[0] === 3072 && nightLook.skyMap[1] === 1024 && nightLook.starCount >= 900,
+    JSON.stringify(nightLook),
+  );
+  check(
+    'v0.14 夜间自动天气偏向晴/微风（偶尔薄云），不自动切到雨/雾/雷暴/龙卷',
+    nightLook.weatherSeq.every((n) => n === 'clear' || n === 'fair' || n === 'overcast') && nightLook.weatherSeq.includes('clear'),
+    JSON.stringify(nightLook.weatherSeq),
+  );
+
+  // v0.14：宽高比自适应 —— 4:3 屏幕下竖 FOV 自动加大，月亮仍在画面内
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.waitForTimeout(350);
+  const aspect43 = await page.evaluate(() => {
+    const w = window.__whale;
+    w.setTimeOfDay('night');
+    const moon = w.world.sky.parts.moon;
+    const v = moon.position.clone().project(w.camera);
+    return { aspect: +w.camera.aspect.toFixed(3), fov: +w.camera.fov.toFixed(1), moonX: +v.x.toFixed(2), moonVisible: moon.visible && moon.material.opacity > 0.9 };
+  });
+  check(
+    'v0.14 窄屏自适应：4:3 下 FOV 自动增大（约 54°），月亮完整留在画面内',
+    aspect43.aspect === 1.333 && aspect43.fov > 50 && aspect43.fov <= 72 && Math.abs(aspect43.moonX) < 0.95 && aspect43.moonVisible,
+    JSON.stringify(aspect43),
+  );
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(300);
+
+  // v0.14：可行走范围扩大到全岛与环岛浅水边，深水 / 泻湖仍不可走
+  const walkRange = await page.evaluate(() => {
+    const b = window.__whale.world.bounds ?? window.__whale.world.def.bounds;
+    const ok = (x, z) => !!b.constrain(x, z);
+    return {
+      oldEdgeOutside: ok(-1.5, 23.0),
+      westShallow: ok(-9.6, 14.9),
+      northBeach: ok(10.2, 11.2),
+      deepSea: ok(-11, 10),
+      lagoon: ok(14.6, 19.6),
+    };
+  });
+  check(
+    'v0.14 可行走范围：放开到全岛沙滩与环岛浅水边（旧边界外 / 西岸浅水 / 北岸沙滩可站），深水与泻湖仍阻挡',
+    walkRange.oldEdgeOutside && walkRange.westShallow && walkRange.northBeach && !walkRange.deepSea && !walkRange.lagoon,
+    JSON.stringify(walkRange),
+  );
+
   await page.evaluate((prev) => {
     window.__whale.setWeather('fair', { snap: true });
     window.__whale.setWeatherAuto(true);

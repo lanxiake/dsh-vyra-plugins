@@ -246,7 +246,7 @@ async function start() {
     }
     store.patch({ sceneOnly: next }, { persist: false })
     if (silent) return
-    if (next) toast.show('已隐去工作界面 · 现在可用 WASD / 点击场景 / 拖动调整固定视角', 2600)
+    if (next) toast.show('已隐去工作界面 · 现在可用 WASD / 点击场景 / 拖动旋转与滚轮缩放（固定与跟随均可）', 2600)
     else toast.show('已返回工作界面', 1400)
   }
 
