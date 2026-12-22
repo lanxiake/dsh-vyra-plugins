@@ -46,18 +46,55 @@ function aloeFallback(kit, scale = 1) {
   return g;
 }
 
+/* ------------------------------------------------------------ 冲浪板 + 救生圈架（v6：泻湖远岸右侧） */
+
+function surfboard(kit) {
+  const g = new THREE.Group();
+  // 板身：上尖下圆，用拉伸的圆角轮廓
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.23, 0.05);
+  shape.lineTo(-0.23, 1.25);
+  shape.quadraticCurveTo(-0.2, 1.62, 0, 1.78);
+  shape.quadraticCurveTo(0.2, 1.62, 0.23, 1.25);
+  shape.lineTo(0.23, 0.05);
+  shape.quadraticCurveTo(0.22, -0.02, 0, -0.02);
+  shape.quadraticCurveTo(-0.22, -0.02, -0.23, 0.05);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.06, bevelEnabled: false, curveSegments: 10 });
+  geo.translate(0, 0, -0.03);
+  part(g, geo, kit.mat(0x3f9fd0, { roughness: 0.45 }), [0, 0, 0]);
+  // 白色中线 + 尾鳍
+  part(g, new THREE.BoxGeometry(0.07, 1.62, 0.066), kit.mat(0xfffaf0, { roughness: 0.5 }), [0, 0.83, 0]);
+  part(g, new THREE.ConeGeometry(0.07, 0.2, 4), kit.mat(0x2b7fb0), [0, 0.14, -0.07], [-Math.PI / 2, 0, 0], [0.5, 1, 1]);
+  return g;
+}
+
+function lifeRingStand(kit) {
+  const g = new THREE.Group();
+  const wood = kit.mat(0xe2c8a0);
+  const woodDark = kit.mat(0xc4a67c);
+  for (const x of [-0.36, 0.36]) part(g, new THREE.BoxGeometry(0.08, 1.02, 0.08), wood, [x, 0.51, 0]);
+  part(g, new THREE.BoxGeometry(0.9, 0.08, 0.1), woodDark, [0, 1.0, 0]);
+  part(g, new THREE.BoxGeometry(0.8, 0.06, 0.08), woodDark, [0, 0.22, 0]);
+  // 救生圈：白色圈 + 四段珊瑚红
+  const ring = new THREE.Group();
+  ring.position.set(0, 0.66, 0.09);
+  part(ring, new THREE.TorusGeometry(0.29, 0.085, 8, 24), kit.mat(0xfffaf0, { roughness: 0.6 }));
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    part(ring, new THREE.TorusGeometry(0.29, 0.09, 8, 6, 0.5), kit.mat(0xe8674f, { roughness: 0.6 }), [0, 0, 0], [0, 0, a - 0.25]);
+  }
+  g.add(ring);
+  return g;
+}
+
 export function createBeachProps(kit) {
   const g = new THREE.Group();
   const hasScallop = hasIslandModel('scallop');
   const hasStarfish = hasIslandModel('starfish');
-  const hasRockL = hasIslandModel('rockLarge');
-  const hasRockS = hasIslandModel('rockSmall');
 
-  /* ---------- 贝壳：三组，沿前景与角落成组摆放 ---------- */
+  /* ---------- 贝壳：前景一组（v6：栈道右侧沙地） ---------- */
   const shellGroups = [
-    [[10.05, 23.02, 0.95], [10.42, 23.14, 0.7], [9.68, 23.12, 0.62], [10.86, 22.86, 0.58], [11.32, 22.72, 0.5]],
-    [[1.52, 19.95, 0.8], [1.74, 20.24, 0.55], [1.32, 20.18, 0.48]],
-    [[12.18, 21.66, 0.72], [15.52, 19.26, 0.66], [15.84, 18.62, 0.52], [14.42, 17.62, 0.46]],
+    [[7.82, 27.22, 0.95], [8.16, 27.36, 0.72], [7.58, 27.42, 0.62], [8.42, 27.12, 0.55]],
   ];
   const shellColors = [0xffe0d6, 0xfff2e0, 0xf8dde4, 0xfdeacc, 0xffe9d2];
   let idx = 0;
@@ -73,7 +110,7 @@ export function createBeachProps(kit) {
     }
   }
   // 海螺
-  for (const [x, z, s, ry] of [[10.82, 23.08, 0.84, 0.4], [1.92, 20.04, 0.62, 1.9], [15.2, 19.82, 0.7, 2.6]]) {
+  for (const [x, z, s, ry] of [[8.02, 27.52, 0.84, 0.4]]) {
     const conch = instantiateIslandModel('conch');
     if (!conch) break;
     conch.position.set(x, heightAt(x, z) + 0.01, z);
@@ -84,7 +121,7 @@ export function createBeachProps(kit) {
   }
 
   /* ---------- 海星 ---------- */
-  for (const [x, z, s, ry] of [[10.68, 23.28, 0.62, 0.3]]) {
+  for (const [x, z, s, ry] of [[8.32, 27.3, 0.62, 0.3]]) {
     const star = hasStarfish ? instantiateIslandModel('starfish') : starfishFallback(kit, 0xf08c63);
     star.position.set(x, heightAt(x, z) + 0.018, z);
     star.rotation.y = ry;
@@ -93,32 +130,36 @@ export function createBeachProps(kit) {
     g.add(star);
   }
 
-  /* ---------- 角落礁石 ---------- */
+  /* ---------- 礁石：前景右下大岩石 + 厨房左侧两块小石头（v6） ---------- */
   const rockSpots = [
-    [0.85, 21.1, 'rockL', 0.82, 0.4], [0.68, 20.62, 'rockS', 0.72, 1.6],
-    [15.72, 20.35, 'rockL', 0.7, 2.2], [15.32, 20.62, 'rockS', 0.68, 0.7],
-    [1.58, 17.4, 'rockS', 0.58, 2.8], [15.9, 16.1, 'rockS', 0.52, 1.1],
+    [12.94, 27.18, 'rockSmall', 1.5, 1.2], [13.72, 27.36, 'rockLarge', 0.9, 0.3],
+    [3.13, 24.73, 'rockSmall', 0.8, 2.4], [3.66, 24.88, 'rockLarge', 0.62, 0.9],
   ];
   for (const [x, z, key, s, ry] of rockSpots) {
-    const model = instantiateIslandModel(key === 'rockL' ? 'rockLarge' : 'rockSmall');
+    const model = instantiateIslandModel(key === 'rockLarge' ? 'rockLarge' : 'rockSmall');
     if (model) {
       model.position.set(x, heightAt(x, z) - 0.04, z);
       model.rotation.y = ry;
       model.scale.setScalar(s);
       g.add(model);
-    } else if (key === 'rockL' && hasRockL) {
-      /* 已在上方实例化 */
-    } else if (key === 'rockS' && hasRockS) {
-      /* 已在上方实例化 */
     } else {
       part(g, new THREE.DodecahedronGeometry(0.26 * s, 0), kit.mat(0xa9aaa4, { roughness: 0.95 }), [x, heightAt(x, z) + 0.08, z], [rnd(), ry, rnd()], [1.2, 0.75, 1]);
     }
   }
 
-  /* ---------- 多肉 / 沙草：靠花架、厨房、码头入口少量点缀 ---------- */
+  /* ---------- 冲浪板 + 救生圈架（泻湖远岸） ---------- */
+  const board = surfboard(kit);
+  board.position.set(16.75, heightAt(16.75, 13.51) - 0.12, 13.51);
+  board.rotation.set(-0.16, 0.35, 0.08);
+  g.add(board);
+  const ringStand = lifeRingStand(kit);
+  ringStand.position.set(17.17, heightAt(17.17, 14.61) - 0.03, 14.61);
+  ringStand.rotation.y = -0.2;
+  g.add(ringStand);
+
+  /* ---------- 多肉 / 沙草：少量点缀在道具与步道旁 ---------- */
   const plants = [
-    [4.15, 20.45, 0.95], [8.0, 19.15, 0.75], [7.18, 22.62, 0.85],
-    [11.72, 17.35, 0.8], [12.2, 18.15, 0.62], [14.92, 19.98, 0.7],
+    [2.25, 23.75, 0.9], [7.75, 23.5, 0.75], [9.95, 21.05, 0.7], [12.45, 21.3, 0.8], [5.0, 24.5, 0.7],
   ];
   for (let i = 0; i < plants.length; i++) {
     const [x, z, s] = plants[i];
@@ -129,7 +170,7 @@ export function createBeachProps(kit) {
     g.add(p);
   }
   // 少量卵石
-  for (const [x, z] of [[2.6, 19.8], [4.8, 21.7], [12.9, 18.0], [15.0, 20.55], [10.1, 18.2]]) {
+  for (const [x, z] of [[2.6, 23.3], [8.9, 26.2], [12.6, 26.4], [15.4, 20.9], [10.1, 20.2]]) {
     part(g, new THREE.SphereGeometry(0.09 + rnd() * 0.04, 6, 4), kit.mat(0xc9c4b8, { roughness: 0.95 }), [x, heightAt(x, z) + 0.03, z], [rnd(), rnd(), rnd()], [1.3, 0.55, 1]);
   }
   return g;

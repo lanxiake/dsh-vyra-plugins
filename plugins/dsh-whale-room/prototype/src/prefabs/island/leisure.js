@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { part, rnd, clamp } from '../kit.js';
+import { instantiateIslandModel } from './assets.js';
 
 const WOOD_LIGHT = 0xe8cc9e;
 const WOOD_MID = 0xd5b07e;
@@ -40,55 +41,60 @@ export function beachKitchen(_def, kit) {
   const metal = kit.mat(0x8c98a3, { roughness: 0.42, metalness: 0.45 });
   const darkMetal = kit.mat(0x4f5860, { roughness: 0.5, metalness: 0.35 });
 
-  const W = 2.75;
-  const D = 0.92;
+  const W = 2.1;
+  const D = 0.8;
   const H = 0.9;
+  const topY = H + 0.13; // 台面顶
 
-  /* ---------- 柜体 + 台面 ---------- */
+  /* ---------- 长台：柜体 + 石台面 ---------- */
   part(g, new THREE.BoxGeometry(W, H, D), light, [0, H / 2 + 0.04, 0]);
-  part(g, new THREE.BoxGeometry(W + 0.1, 0.09, D + 0.1), stone, [0, H + 0.085, 0]);
+  part(g, new THREE.BoxGeometry(W + 0.08, 0.09, D + 0.08), stone, [0, H + 0.085, 0]);
   part(g, new THREE.BoxGeometry(W + 0.04, 0.07, D + 0.04), mid, [0, 0.04, 0]);
   // 正面开放储物格（面向 +z）
-  for (const x of [-0.86, 0, 0.86]) {
-    part(g, new THREE.BoxGeometry(0.72, 0.52, 0.035), kit.mat(0xb99362, { roughness: 0.9 }), [x, 0.46, D / 2 + 0.005]);
+  for (const x of [-0.52, 0.52]) {
+    part(g, new THREE.BoxGeometry(0.84, 0.52, 0.035), kit.mat(0xb99362, { roughness: 0.9 }), [x, 0.46, D / 2 + 0.005]);
     for (let s = 0; s < 2; s++) {
-      part(g, new THREE.BoxGeometry(0.64, 0.045, 0.09), white, [x, 0.32 + s * 0.3, D / 2 + 0.045]);
+      part(g, new THREE.BoxGeometry(0.76, 0.045, 0.09), white, [x, 0.32 + s * 0.3, D / 2 + 0.045]);
     }
-    // 木柜门框
-    part(g, new THREE.BoxGeometry(0.76, 0.58, 0.045), mid, [x, 0.48, D / 2 - 0.005]);
+    part(g, new THREE.BoxGeometry(0.88, 0.58, 0.045), mid, [x, 0.48, D / 2 - 0.005]);
   }
-  // 格子里的罐子 / 碗 / 小盆栽
-  const jarColors = [0xe6a05a, 0x88b78c, 0xd7c6aa, 0x7ab8c9, 0xf0c777];
-  for (let i = 0; i < 5; i++) {
-    const x = -1.12 + i * 0.29;
+  // 格子里的罐子 / 碗
+  const jarColors = [0xe6a05a, 0x88b78c, 0xd7c6aa, 0x7ab8c9];
+  for (let i = 0; i < 4; i++) {
+    const x = -0.85 + i * 0.24;
     const s = 0.9 + (i % 2) * 0.2;
     part(g, new THREE.CylinderGeometry(0.08 * s, 0.085 * s, 0.22 * s, 8), kit.mat(jarColors[i]), [x, 0.26, D / 2 + 0.08]);
     part(g, new THREE.CylinderGeometry(0.09 * s, 0.09 * s, 0.035, 8), kit.mat(0x9b6d48), [x, 0.39 + (s - 0.9) * 0.1, D / 2 + 0.08]);
   }
-  for (let i = 0; i < 3; i++) {
-    part(g, new THREE.CylinderGeometry(0.11, 0.09, 0.14, 8), kit.mat([0xe7b069, 0xf3e3c1, 0xcf7f63][i]), [-0.84 + i * 0.84, 0.64, D / 2 + 0.08]);
+  for (let i = 0; i < 2; i++) {
+    part(g, new THREE.CylinderGeometry(0.11, 0.09, 0.14, 8), kit.mat([0xe7b069, 0xcf7f63][i]), [0.3 + i * 0.42, 0.64, D / 2 + 0.08]);
   }
 
-  /* ---------- 台面左侧：小烤炉 ---------- */
+  /* ---------- 左端：披萨烤炉柜（独立朝向，炉口面向镜头） ---------- */
   const oven = new THREE.Group();
-  oven.position.set(-0.9, H + 0.13, -0.08);
-  part(oven, new THREE.BoxGeometry(0.62, 0.42, 0.5), darkMetal, [0, 0.21, 0]);
-  part(oven, new THREE.CylinderGeometry(0.31, 0.31, 0.5, 14, 1, false, 0, Math.PI), darkMetal, [0, 0.42, 0], [0, 0, 0], [1, 0.45, 0.8]);
-  // 炉口与暖光
-  part(oven, new THREE.PlaneGeometry(0.42, 0.24), kit.mat(0x1c1714, { roughness: 0.95 }), [0, 0.16, 0.254]);
+  oven.position.set(-1.52, 0, -0.05);
+  oven.rotation.y = 1.118;
+  part(oven, new THREE.BoxGeometry(0.98, 0.5, 0.9), light, [0, 0.29, 0]);
+  part(oven, new THREE.BoxGeometry(1.04, 0.07, 0.96), stone, [0, 0.575, 0]);
+  part(oven, new THREE.BoxGeometry(0.84, 0.34, 0.04), kit.mat(0xb99362, { roughness: 0.9 }), [0, 0.3, 0.455]);
+  part(oven, new THREE.BoxGeometry(0.76, 0.04, 0.09), white, [0, 0.3, 0.49]);
+  // 炉体：深色拱顶 + 炉口 + 炉火 + 烟囱
+  part(oven, new THREE.BoxGeometry(0.86, 0.34, 0.76), darkMetal, [0, 0.78, 0]);
+  part(oven, new THREE.SphereGeometry(0.43, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), darkMetal, [0, 0.95, 0], [0, 0, 0], [1, 0.72, 0.9]);
+  part(oven, new THREE.PlaneGeometry(0.44, 0.26), kit.mat(0x1c1714, { roughness: 0.95 }), [0, 0.8, 0.386]);
   const ovenGlowMat = new THREE.MeshBasicMaterial({ color: 0xff9a45, transparent: true, opacity: 0.9, toneMapped: false });
-  part(oven, new THREE.PlaneGeometry(0.34, 0.16), ovenGlowMat, [0, 0.15, 0.258]);
+  part(oven, new THREE.PlaneGeometry(0.36, 0.18), ovenGlowMat, [0, 0.79, 0.39]);
   const emberMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.9, toneMapped: false });
-  part(oven, new THREE.SphereGeometry(0.07, 6, 4), emberMat, [-0.08, 0.13, 0.26], [0, 0, 0], [1.3, 0.5, 0.3]);
-  part(oven, new THREE.SphereGeometry(0.055, 6, 4), emberMat, [0.07, 0.13, 0.26], [0, 0, 0], [1.3, 0.5, 0.3]);
-  part(oven, new THREE.BoxGeometry(0.36, 0.035, 0.04), metal, [0, 0.34, 0.27]);
-  part(oven, new THREE.BoxGeometry(0.16, 0.09, 0.4), dark, [0.36, 0.26, 0]);
-  part(oven, new THREE.BoxGeometry(0.04, 0.34, 0.3), dark, [0.26, 0.2, 0]);
+  part(oven, new THREE.SphereGeometry(0.07, 6, 4), emberMat, [-0.08, 0.73, 0.395], [0, 0, 0], [1.3, 0.5, 0.3]);
+  part(oven, new THREE.SphereGeometry(0.055, 6, 4), emberMat, [0.07, 0.73, 0.395], [0, 0, 0], [1.3, 0.5, 0.3]);
+  part(oven, new THREE.BoxGeometry(0.36, 0.035, 0.04), metal, [0, 0.94, 0.4]);
+  part(oven, new THREE.CylinderGeometry(0.07, 0.08, 0.34, 8), darkMetal, [0.2, 1.32, -0.18]);
   g.add(oven);
 
-  /* ---------- 台面中间：汤锅 + 蒸汽 ---------- */
+  /* ---------- 长台左段：汤锅 + 蒸汽 ---------- */
+  const potX = -0.55;
   const pot = new THREE.Group();
-  pot.position.set(-0.12, H + 0.13, -0.12);
+  pot.position.set(potX, topY, -0.1);
   part(pot, new THREE.CylinderGeometry(0.2, 0.2, 0.25, 16), darkMetal, [0, 0.125, 0]);
   part(pot, new THREE.TorusGeometry(0.205, 0.02, 5, 18), metal, [0, 0.25, 0], [Math.PI / 2, 0, 0]);
   part(pot, new THREE.CylinderGeometry(0.185, 0.185, 0.03, 16), metal, [0, 0.275, 0]);
@@ -99,45 +105,44 @@ export function beachKitchen(_def, kit) {
   const steamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, depthWrite: false, toneMapped: false });
   const steam = [];
   for (let i = 0; i < 3; i++) {
-    const s = part(g, new THREE.SphereGeometry(0.1, 6, 5), steamMat, [-0.12, H + 0.52, -0.12]);
+    const s = part(g, new THREE.SphereGeometry(0.1, 6, 5), steamMat, [potX, topY + 0.4, -0.1]);
     s.userData.noCast = true;
     s.userData.noReceive = true;
     s.userData.phase = i / 3;
     steam.push(s);
   }
 
-  /* ---------- 台面右侧：切菜板 / 蔬果 / 水果碗 / 饮料 ---------- */
-  part(g, new THREE.BoxGeometry(0.56, 0.045, 0.38), kit.mat(0xd7b280, { roughness: 0.85 }), [0.5, H + 0.16, 0.04], [0, 0.08, 0]);
+  /* ---------- 长台中右段：切菜板 / 蔬果 / 水果碗 / 饮料 ---------- */
+  part(g, new THREE.BoxGeometry(0.5, 0.045, 0.34), kit.mat(0xd7b280, { roughness: 0.85 }), [0.08, topY + 0.03, 0.04], [0, 0.08, 0]);
   // 菜刀
-  part(g, new THREE.BoxGeometry(0.26, 0.025, 0.08), metal, [0.44, H + 0.19, 0.02], [0, 0.18, 0]);
-  part(g, new THREE.BoxGeometry(0.14, 0.045, 0.06), dark, [0.68, H + 0.19, 0.03], [0, 0.18, 0]);
+  part(g, new THREE.BoxGeometry(0.24, 0.025, 0.08), metal, [0.03, topY + 0.06, 0.02], [0, 0.18, 0]);
+  part(g, new THREE.BoxGeometry(0.13, 0.045, 0.06), dark, [0.25, topY + 0.06, 0.03], [0, 0.18, 0]);
   // 蔬菜碎
-  for (const [x, z, c] of [[0.32, 0.08, 0x74a95e], [0.42, -0.02, 0xe1684f], [0.58, 0.1, 0xf0b24d], [0.52, -0.05, 0x74a95e]]) {
-    part(g, new THREE.SphereGeometry(0.045, 6, 4), kit.mat(c), [x, H + 0.19, z], [rnd(), rnd(), rnd()], [1.2, 0.6, 1]);
+  for (const [x, z, c] of [[-0.08, 0.08, 0x74a95e], [0.02, -0.02, 0xe1684f], [0.16, 0.1, 0xf0b24d], [0.1, -0.05, 0x74a95e]]) {
+    part(g, new THREE.SphereGeometry(0.045, 6, 4), kit.mat(c), [x, topY + 0.06, z], [rnd(), rnd(), rnd()], [1.2, 0.6, 1]);
   }
   // 水果碗
   const bowl = new THREE.Group();
-  bowl.position.set(1.02, H + 0.13, -0.1);
-  part(bowl, new THREE.CylinderGeometry(0.25, 0.16, 0.14, 14), kit.mat(0xf7f1e5, { roughness: 0.5 }), [0, 0.07, 0]);
+  bowl.position.set(0.66, topY, -0.06);
+  part(bowl, new THREE.CylinderGeometry(0.23, 0.15, 0.13, 14), kit.mat(0xf7f1e5, { roughness: 0.5 }), [0, 0.065, 0]);
   const fruits = [
-    [0, 0.18, 0, 0.1, 0xffa73f], [-0.13, 0.16, 0.04, 0.085, 0xf5d04c], [0.12, 0.16, 0.03, 0.088, 0xe9654f],
-    [0.02, 0.15, -0.11, 0.08, 0x8fbf62], [-0.08, 0.15, -0.08, 0.075, 0xffbe5c],
+    [0, 0.17, 0, 0.095, 0xffa73f], [-0.12, 0.15, 0.04, 0.08, 0xf5d04c], [0.11, 0.15, 0.03, 0.082, 0xe9654f],
+    [0.02, 0.14, -0.1, 0.075, 0x8fbf62], [-0.07, 0.14, -0.07, 0.07, 0xffbe5c],
   ];
   for (const [x, y, z, r, c] of fruits) {
     part(bowl, new THREE.SphereGeometry(r, 8, 6), kit.mat(c, { roughness: 0.6 }), [x, y, z], [rnd(), rnd(), rnd()]);
   }
-  part(bowl, new THREE.CylinderGeometry(0.015, 0.015, 0.08, 4), kit.mat(0x6c4a2f), [0.12, 0.26, 0.03], [0.2, 0, 0.3]);
   g.add(bowl);
-  // 饮料瓶 / 玻璃杯 / 小调料罐
-  for (const [x, z, c, h] of [[0.02, -0.3, 0x9bd4c0, 0.3], [0.2, -0.32, 0xf2c66f, 0.24], [0.36, -0.28, 0xd9785f, 0.2]]) {
-    part(g, new THREE.CylinderGeometry(0.045, 0.05, h, 8), kit.mat(c, { roughness: 0.25, metalness: 0.05 }), [x, H + 0.13 + h / 2, z]);
-    part(g, new THREE.CylinderGeometry(0.03, 0.03, 0.05, 6), kit.mat(0x9b6d48), [x, H + 0.13 + h + 0.025, z]);
+  // 饮料瓶 / 调料罐
+  for (const [x, z, c, h] of [[-0.2, -0.3, 0x9bd4c0, 0.3], [-0.04, -0.32, 0xf2c66f, 0.24], [0.12, -0.28, 0xd9785f, 0.2]]) {
+    part(g, new THREE.CylinderGeometry(0.045, 0.05, h, 8), kit.mat(c, { roughness: 0.25, metalness: 0.05 }), [x, topY + h / 2, z]);
+    part(g, new THREE.CylinderGeometry(0.03, 0.03, 0.05, 6), kit.mat(0x9b6d48), [x, topY + h + 0.025, z]);
   }
-  part(g, new THREE.CylinderGeometry(0.055, 0.045, 0.16, 10), kit.mat(0xdff3ef, { transparent: true, opacity: 0.55, roughness: 0.1 }), [0.88, H + 0.21, 0.3]);
-  part(g, new THREE.CylinderGeometry(0.012, 0.012, 0.2, 4), kit.mat(0xe36b5a), [0.9, H + 0.3, 0.3], [0.2, 0, 0.35]);
+  part(g, new THREE.CylinderGeometry(0.055, 0.045, 0.16, 10), kit.mat(0xdff3ef, { transparent: true, opacity: 0.55, roughness: 0.1 }), [0.42, topY + 0.08, 0.26]);
+  part(g, new THREE.CylinderGeometry(0.012, 0.012, 0.2, 4), kit.mat(0xe36b5a), [0.44, topY + 0.17, 0.26], [0.2, 0, 0.35]);
   // 台面小盆栽
   const herb = new THREE.Group();
-  herb.position.set(-0.44, H + 0.13, -0.28);
+  herb.position.set(-0.9, topY, 0.2);
   part(herb, new THREE.CylinderGeometry(0.075, 0.06, 0.14, 8), kit.mat(0xd58c6d), [0, 0.07, 0]);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -145,23 +150,29 @@ export function beachKitchen(_def, kit) {
   }
   g.add(herb);
 
-  // 小木凳（左前方）
-  const stool = new THREE.Group();
-  stool.position.set(-1.72, 0.02, 0.55);
-  part(stool, new THREE.CylinderGeometry(0.21, 0.21, 0.07, 10), light, [0, 0.42, 0]);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.6;
-    part(stool, new THREE.BoxGeometry(0.055, 0.42, 0.055), mid, [Math.cos(a) * 0.14, 0.21, Math.sin(a) * 0.14], [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12]);
+  // 方凳（在烤炉与长台转角前方）
+  const stool = instantiateIslandModel('stool');
+  if (stool) {
+    stool.position.set(-1.0, 0.02, 0.98);
+    stool.rotation.y = 0.5;
+    stool.scale.setScalar(1.05);
+    g.add(stool);
+  } else {
+    const s = new THREE.Group();
+    s.position.set(-1.0, 0.02, 0.98);
+    part(s, new THREE.BoxGeometry(0.42, 0.06, 0.42), light, [0, 0.42, 0]);
+    for (const x of [-0.16, 0.16]) {
+      for (const z of [-0.16, 0.16]) part(s, new THREE.BoxGeometry(0.05, 0.4, 0.05), mid, [x, 0.2, z]);
+    }
+    g.add(s);
   }
-  part(stool, new THREE.BoxGeometry(0.34, 0.04, 0.05), dark, [0, 0.14, 0]);
-  g.add(stool);
 
   // 台面角落小暖灯（夜晚）
   const lampCoreMat = new THREE.MeshBasicMaterial({ color: 0xffd69a, toneMapped: false });
-  part(g, new THREE.CylinderGeometry(0.04, 0.05, 0.1, 8), dark, [-1.28, H + 0.18, 0.28]);
-  part(g, new THREE.SphereGeometry(0.075, 7, 5), lampCoreMat, [-1.28, H + 0.28, 0.28]);
+  part(g, new THREE.CylinderGeometry(0.04, 0.05, 0.1, 8), dark, [0.92, topY + 0.05, 0.26]);
+  part(g, new THREE.SphereGeometry(0.075, 7, 5), lampCoreMat, [0.92, topY + 0.15, 0.26]);
   const warmLight = new THREE.PointLight(0xffb86b, 0, 7, 2);
-  warmLight.position.set(-0.6, H + 0.8, 0.35);
+  warmLight.position.set(-0.4, topY + 0.8, 0.35);
   g.add(warmLight);
 
   let night = 0;
@@ -173,7 +184,7 @@ export function beachKitchen(_def, kit) {
   g.userData.animate = (t) => {
     for (const s of steam) {
       const q = (t * 0.22 + s.userData.phase) % 1;
-      s.position.set(-0.12 + Math.sin(t * 1.5 + q * 6) * 0.07, H + 0.45 + q * 0.55, -0.12 + Math.cos(t * 1.1 + q * 4) * 0.05);
+      s.position.set(potX + Math.sin(t * 1.5 + q * 6) * 0.07, topY + 0.32 + q * 0.55, -0.1 + Math.cos(t * 1.1 + q * 4) * 0.05);
       s.scale.setScalar(0.6 + q * 1.4);
       s.material.opacity = 0.26 * (1 - q);
     }
@@ -195,10 +206,10 @@ export function fishingPier(_def, kit) {
   const ropeMat = kit.mat(ROPE, { roughness: 0.95 });
   const metal = kit.mat(0x8d99a4, { roughness: 0.45, metalness: 0.4 });
 
-  const deckY = 0.55;
+  const deckY = 0.42;
   const deckW = 1.34;
-  const len = 4.55;
-  const plankCount = 15;
+  const len = 5.1;
+  const plankCount = 17;
   /* ---------- 桥面木板 ---------- */
   for (let i = 0; i < plankCount; i++) {
     const z = 0.15 + (i / (plankCount - 1)) * len;
@@ -215,11 +226,11 @@ export function fishingPier(_def, kit) {
     part(g, new THREE.BoxGeometry(0.11, 0.13, len + 0.5), dark, [x, deckY - 0.09, 0.15 + len / 2]);
   }
   // 入口两级台阶
-  part(g, new THREE.BoxGeometry(1.25, 0.07, 0.34), mid, [0, 0.34, -0.12]);
-  part(g, new THREE.BoxGeometry(1.25, 0.07, 0.34), light, [0, 0.17, -0.42]);
+  part(g, new THREE.BoxGeometry(1.25, 0.07, 0.34), mid, [0, 0.27, -0.12]);
+  part(g, new THREE.BoxGeometry(1.25, 0.07, 0.34), light, [0, 0.13, -0.42]);
 
   /* ---------- 桥桩 ---------- */
-  const postZ = [0.22, 1.5, 2.78, 4.18];
+  const postZ = [0.22, 1.65, 3.1, 4.7];
   for (const z of postZ) {
     for (const x of [-0.64, 0.64]) {
       part(g, new THREE.CylinderGeometry(0.085, 0.1, 1.75, 8), dark, [x, -0.05, z]);
@@ -228,14 +239,14 @@ export function fishingPier(_def, kit) {
   }
   // 栏杆（靠岸端 + 两侧，尽头留空钓鱼）
   for (const x of [-0.64, 0.64]) {
-    for (const z of [0.22, 1.5, 2.78]) {
+    for (const z of [0.22, 1.65, 3.1]) {
       part(g, new THREE.CylinderGeometry(0.045, 0.055, 0.85, 6), mid, [x, deckY + 0.44, z]);
     }
     // 扶手绳/木杆（两段）
-    cylinderBetween(g, [x, deckY + 0.84, 0.22], [x, deckY + 0.82, 1.5], 0.035, ropeMat, 6);
-    cylinderBetween(g, [x, deckY + 0.82, 1.5], [x, deckY + 0.8, 2.78], 0.035, ropeMat, 6);
-    cylinderBetween(g, [x, deckY + 0.45, 0.22], [x, deckY + 0.45, 1.5], 0.022, ropeMat, 5);
-    cylinderBetween(g, [x, deckY + 0.45, 1.5], [x, deckY + 0.45, 2.78], 0.022, ropeMat, 5);
+    cylinderBetween(g, [x, deckY + 0.84, 0.22], [x, deckY + 0.82, 1.65], 0.035, ropeMat, 6);
+    cylinderBetween(g, [x, deckY + 0.82, 1.65], [x, deckY + 0.8, 3.1], 0.035, ropeMat, 6);
+    cylinderBetween(g, [x, deckY + 0.45, 0.22], [x, deckY + 0.45, 1.65], 0.022, ropeMat, 5);
+    cylinderBetween(g, [x, deckY + 0.45, 1.65], [x, deckY + 0.45, 3.1], 0.022, ropeMat, 5);
   }
   // 入口两侧立柱
   part(g, new THREE.CylinderGeometry(0.07, 0.08, 1.0, 7), mid, [-0.64, deckY + 0.42, 0.22]);
@@ -243,7 +254,7 @@ export function fishingPier(_def, kit) {
 
   /* ---------- 救生圈（挂在左侧栏杆） ---------- */
   const ring = new THREE.Group();
-  ring.position.set(-0.71, deckY + 0.5, 1.75);
+  ring.position.set(-0.71, deckY + 0.5, 1.9);
   ring.rotation.y = Math.PI / 2;
   part(ring, new THREE.TorusGeometry(0.2, 0.065, 7, 20), kit.mat(0xf8f3e8, { roughness: 0.75 }), [0, 0, 0]);
   for (let i = 0; i < 4; i++) {
@@ -254,7 +265,7 @@ export function fishingPier(_def, kit) {
 
   /* ---------- 尽头：鱼竿 / 鱼线 / 浮漂 / 水波 ---------- */
   const rodGroup = new THREE.Group();
-  rodGroup.position.set(0.34, deckY + 0.08, 3.95);
+  rodGroup.position.set(0.34, deckY + 0.08, 4.5);
   const rodMat = kit.mat(0x6b4f35, { roughness: 0.55 });
   const rodGeo = new THREE.CylinderGeometry(0.014, 0.035, 2.8, 6);
   rodGeo.translate(0, 1.4, 0);
@@ -263,8 +274,8 @@ export function fishingPier(_def, kit) {
   part(rodGroup, new THREE.CylinderGeometry(0.025, 0.025, 0.14, 6), kit.mat(0xd8b06b, { roughness: 0.5 }), [0.02, 0.15, 0.06], [0.86, 0, -0.12]);
   g.add(rodGroup);
   // 竿尖 ≈ local ( -0.32? let's compute approximate: rotation affects, but set line endpoints visually )
-  const tipLocal = [-0.3, deckY + 2.35, 5.95];
-  const bobberPos = [0.22, -0.03, 6.15];
+  const tipLocal = [-0.3, deckY + 2.35, 6.5];
+  const bobberPos = [0.22, -0.03, 6.7];
   cylinderBetween(g, tipLocal, [bobberPos[0] + 0.02, bobberPos[1] + 0.12, bobberPos[2] - 0.03], 0.008, kit.mat(0xe9eef2, { roughness: 0.5 }), 4);
   const bobber = new THREE.Group();
   bobber.position.set(...bobberPos);
@@ -282,7 +293,7 @@ export function fishingPier(_def, kit) {
 
   /* ---------- 木桶 / 折叠小凳 ---------- */
   const bucket = new THREE.Group();
-  bucket.position.set(-0.28, deckY + 0.04, 3.5);
+  bucket.position.set(-0.28, deckY + 0.04, 3.95);
   part(bucket, new THREE.CylinderGeometry(0.2, 0.17, 0.34, 12, 1, false), mid, [0, 0.17, 0]);
   part(bucket, new THREE.CylinderGeometry(0.205, 0.205, 0.035, 12), dark, [0, 0.28, 0]);
   part(bucket, new THREE.CylinderGeometry(0.175, 0.175, 0.035, 12), dark, [0, 0.06, 0]);
@@ -293,7 +304,7 @@ export function fishingPier(_def, kit) {
   g.add(bucket);
 
   const stool = new THREE.Group();
-  stool.position.set(0.12, deckY + 0.04, 3.28);
+  stool.position.set(0.12, deckY + 0.04, 3.7);
   part(stool, new THREE.BoxGeometry(0.42, 0.045, 0.32), light, [0, 0.38, 0]);
   for (const x of [-0.16, 0.16]) {
     cylinderBetween(stool, [x, 0.36, -0.12], [x, 0, 0.14], 0.025, metal, 5);
@@ -364,12 +375,14 @@ export function loungeSet(_def, kit) {
   seat.position.set(0, 0.42, 0.22);
   part(seat, new THREE.BoxGeometry(0.68, 0.12, 1.1), cream, [0, 0.08, 0]);
   part(seat, new THREE.BoxGeometry(0.72, 0.05, 1.12), mid, [0, 0.0, 0]);
+  for (let i = 0; i < 4; i++) part(seat, new THREE.BoxGeometry(0.07, 0.122, 1.1), kit.mat(0xeadfc8, { roughness: 0.92 }), [-0.24 + i * 0.16, 0.08, 0]);
   chair.add(seat);
   const back = new THREE.Group();
   back.position.set(0, 0.5, -0.45);
   back.rotation.x = -0.58;
   part(back, new THREE.BoxGeometry(0.68, 1.05, 0.12), cream, [0, 0.5, 0]);
   part(back, new THREE.BoxGeometry(0.72, 1.08, 0.05), mid, [0, 0.5, -0.075]);
+  for (let i = 0; i < 4; i++) part(back, new THREE.BoxGeometry(0.07, 1.05, 0.122), kit.mat(0xeadfc8, { roughness: 0.92 }), [-0.24 + i * 0.16, 0.5, 0]);
   // 靠背木条
   for (let i = 0; i < 4; i++) part(back, new THREE.BoxGeometry(0.08, 0.99, 0.05), mid, [-0.31 + i * 0.206, 0.5, -0.11]);
   // 小枕头
@@ -384,7 +397,7 @@ export function loungeSet(_def, kit) {
 
   /* ---------- 小圆几 + 饮料 ---------- */
   const table = new THREE.Group();
-  table.position.set(1.04, 0, -0.05);
+  table.position.set(-1.17, 0, 0.42);
   part(table, new THREE.CylinderGeometry(0.34, 0.34, 0.06, 14), light, [0, 0.56, 0]);
   part(table, new THREE.CylinderGeometry(0.045, 0.06, 0.52, 6), mid, [0, 0.28, 0]);
   part(table, new THREE.CylinderGeometry(0.24, 0.26, 0.045, 12), dark, [0, 0.025, 0]);
@@ -403,7 +416,7 @@ export function loungeSet(_def, kit) {
 
   /* ---------- 木吉他（靠在木桩上） ---------- */
   const guitar = new THREE.Group();
-  guitar.position.set(-0.95, 0, -0.18);
+  guitar.position.set(0.37, 0, 0.44);
   guitar.rotation.set(0.08, 0.2, -0.28);
   const gwood = kit.mat(0xd99a5d, { roughness: 0.62 });
   const gdark = kit.mat(0x8d5a36, { roughness: 0.66 });
@@ -420,13 +433,13 @@ export function loungeSet(_def, kit) {
     cylinderBetween(guitar, [-0.025 + i * 0.025, 0.4, 0.085], [-0.02 + i * 0.02, 1.5, 0.01], 0.004, kit.mat(0xf0eadc), 4);
   }
   // 木桩（吉他靠着的木墩）
-  part(g, new THREE.CylinderGeometry(0.18, 0.2, 0.42, 9), mid, [-1.18, 0.21, -0.28]);
-  part(g, new THREE.CylinderGeometry(0.19, 0.19, 0.05, 9), light, [-1.18, 0.44, -0.28]);
+  part(g, new THREE.CylinderGeometry(0.18, 0.2, 0.42, 9), mid, [1.01, 0.21, 0.92]);
+  part(g, new THREE.CylinderGeometry(0.19, 0.19, 0.05, 9), light, [1.01, 0.44, 0.92]);
   g.add(guitar);
 
   /* ---------- 野餐篮 + 水果 ---------- */
   const basket = new THREE.Group();
-  basket.position.set(0.55, 0, 1.02);
+  basket.position.set(1.53, 0, 1.09);
   part(basket, new THREE.CylinderGeometry(0.26, 0.22, 0.28, 10), kit.mat(0xd7b280, { roughness: 0.92 }), [0, 0.14, 0]);
   part(basket, new THREE.TorusGeometry(0.24, 0.03, 5, 14, Math.PI), kit.mat(0xc49a67, { roughness: 0.9 }), [0, 0.3, 0], [0, 0, 0]);
   part(basket, new THREE.TorusGeometry(0.2, 0.022, 5, 14, Math.PI), kit.mat(0xb98c5a, { roughness: 0.9 }), [0, 0.4, 0]);
@@ -437,10 +450,10 @@ export function loungeSet(_def, kit) {
 
   // 小暖灯在桌边（夜晚）
   const lampCoreMat = new THREE.MeshBasicMaterial({ color: 0xffd28a, toneMapped: false });
-  part(g, new THREE.CylinderGeometry(0.03, 0.045, 0.11, 6), dark, [1.04, 0.63, 0.2]);
-  part(g, new THREE.SphereGeometry(0.065, 7, 5), lampCoreMat, [1.04, 0.75, 0.2]);
+  part(g, new THREE.CylinderGeometry(0.03, 0.045, 0.11, 6), dark, [-1.17, 0.63, 0.67]);
+  part(g, new THREE.SphereGeometry(0.065, 7, 5), lampCoreMat, [-1.17, 0.75, 0.67]);
   const nightLight = new THREE.PointLight(0xffbe74, 0, 6.5, 2);
-  nightLight.position.set(1.04, 0.95, 0.2);
+  nightLight.position.set(-1.17, 0.95, 0.67);
   g.add(nightLight);
 
   let night = 0;
@@ -535,27 +548,29 @@ export function campfire(_def, kit) {
 
   /* ---------- 原木坐凳 ---------- */
   const seatA = new THREE.Group();
-  seatA.position.set(-1.18, 0, -0.28);
-  seatA.rotation.y = 0.55;
-  part(seatA, new THREE.CylinderGeometry(0.25, 0.27, 1.35, 10), logMat, [0, 0.26, 0], [0, 0, Math.PI / 2]);
-  part(seatA, new THREE.CylinderGeometry(0.255, 0.255, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [0.68, 0.26, 0], [0, 0, Math.PI / 2]);
-  part(seatA, new THREE.CylinderGeometry(0.255, 0.255, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [-0.68, 0.26, 0], [0, 0, Math.PI / 2]);
+  seatA.position.set(-1.02, 0, -0.05);
+  seatA.rotation.y = -1.62;
+  part(seatA, new THREE.CylinderGeometry(0.185, 0.2, 1.15, 10), logMat, [0, 0.2, 0], [0, 0, Math.PI / 2]);
+  part(seatA, new THREE.CylinderGeometry(0.19, 0.19, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [0.58, 0.2, 0], [0, 0, Math.PI / 2]);
+  part(seatA, new THREE.CylinderGeometry(0.19, 0.19, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [-0.58, 0.2, 0], [0, 0, Math.PI / 2]);
   g.add(seatA);
 
   const seatB = new THREE.Group();
-  seatB.position.set(0.55, 0, 1.36);
-  seatB.rotation.y = 0.9;
-  part(seatB, new THREE.CylinderGeometry(0.24, 0.26, 1.25, 10), logLight, [0, 0.25, 0], [0, 0, Math.PI / 2]);
-  part(seatB, new THREE.CylinderGeometry(0.245, 0.245, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [0.63, 0.25, 0], [0, 0, Math.PI / 2]);
-  part(seatB, new THREE.CylinderGeometry(0.245, 0.245, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [-0.63, 0.25, 0], [0, 0, Math.PI / 2]);
+  seatB.position.set(0.35, 0, 1.13);
+  seatB.rotation.y = 0.3;
+  part(seatB, new THREE.CylinderGeometry(0.18, 0.195, 1.1, 10), logLight, [0, 0.195, 0], [0, 0, Math.PI / 2]);
+  part(seatB, new THREE.CylinderGeometry(0.185, 0.185, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [0.555, 0.195, 0], [0, 0, Math.PI / 2]);
+  part(seatB, new THREE.CylinderGeometry(0.185, 0.185, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [-0.555, 0.195, 0], [0, 0, Math.PI / 2]);
   g.add(seatB);
 
-  // 小木墩（放杯子/小灯）
-  const stump = new THREE.Group();
-  stump.position.set(1.08, 0, 0.32);
-  part(stump, new THREE.CylinderGeometry(0.24, 0.27, 0.44, 10), mid(), [0, 0.22, 0]);
-  part(stump, new THREE.CylinderGeometry(0.245, 0.245, 0.05, 10), light(), [0, 0.45, 0]);
-  g.add(stump);
+  // 第三根原木（靠远侧）
+  const seatC = new THREE.Group();
+  seatC.position.set(-0.29, 0, -1.26);
+  seatC.rotation.y = -2.92;
+  part(seatC, new THREE.CylinderGeometry(0.18, 0.195, 1.05, 10), logLight, [0, 0.195, 0], [0, 0, Math.PI / 2]);
+  part(seatC, new THREE.CylinderGeometry(0.185, 0.185, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [0.53, 0.195, 0], [0, 0, Math.PI / 2]);
+  part(seatC, new THREE.CylinderGeometry(0.185, 0.185, 0.045, 10), kit.mat(0xd7b58b, { roughness: 0.85 }), [-0.53, 0.195, 0], [0, 0, Math.PI / 2]);
+  g.add(seatC);
 
   const fireLight = new THREE.PointLight(0xff9a4d, 1.4, 9, 2);
   fireLight.position.set(0, 0.75, 0);

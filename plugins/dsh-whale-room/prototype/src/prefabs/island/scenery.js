@@ -76,8 +76,9 @@ function makeSailboat(kit) {
   part(g, new THREE.BoxGeometry(0.8, 0.4, 0.56), deck, [-0.85, 0.62, 0]);
   // 桅杆 + 主帆 + 前帆
   part(g, new THREE.CylinderGeometry(0.045, 0.055, 3.3, 5), kit.mat(0xb98a5e), [0.25, 2.0, 0]);
-  part(g, new THREE.ConeGeometry(1.15, 2.5, 4), sail, [0.62, 2.05, 0], [0, 0, 0], [0.16, 1, 1]);
-  part(g, new THREE.ConeGeometry(0.75, 1.75, 4), sail, [-0.5, 1.6, 0], [0, 0, 0], [0.16, 1, 1]);
+  // 帆面是船首尾方向（x）的薄三角，侧看是完整三角帆：主帆在桅后、前帆在桅前
+  part(g, new THREE.ConeGeometry(0.75, 3.0, 4), sail, [-0.5, 2.25, 0], [0, 0, 0], [1, 1, 0.12]);
+  part(g, new THREE.ConeGeometry(0.45, 2.1, 4), sail, [0.72, 1.75, 0], [0, 0, 0], [1, 1, 0.12]);
   part(g, new THREE.ConeGeometry(0.22, 0.5, 4), red, [0.05, 3.72, 0], [0, 0, -Math.PI / 2], [0.2, 1, 1]);
   g.userData.noCast = true;
   return g;
@@ -149,11 +150,10 @@ export function createScenery(kit, status = {}) {
   const cloudMats = [];
   if (!hasSkyPanorama) {
     const cloudSpots = [
-      [makeCloud(kit, 1.5), -50.9, 13.1, -11.9],
-      [makeCloud(kit, 0.9), -49.8, 9.8, -28.4],
-      [makeCloud(kit, 1.25), -22.8, 15.4, -42.5],
-      [makeCloud(kit, 1.3), -3.2, 15.6, -46.2],
-      [makeCloud(kit, 0.75), 6.7, 11.7, -60.9],
+      [makeCloud(kit, 1.5), -46, 16, -87],
+      [makeCloud(kit, 1.1), -16, 17, -87],
+      [makeCloud(kit, 1.3), 23, 16, -87],
+      [makeCloud(kit, 0.9), 55, 15, -87],
     ];
     for (const [c, x, y, z] of cloudSpots) {
       c.position.set(x, y, z);
@@ -169,8 +169,8 @@ export function createScenery(kit, status = {}) {
   /* ---------- 海鸥群（偶发：44s 一轮，飞 24s，从右上天际斜飞到左中） ---------- */
   const GULL_PERIOD = 44;
   const GULL_TRAVEL = 24;
-  const gullStart = new THREE.Vector3(2.3, 9.7, -12.9);
-  const gullEnd = new THREE.Vector3(-24.3, 5.9, 5.0);
+  const gullStart = new THREE.Vector3(26, 11.5, -22);
+  const gullEnd = new THREE.Vector3(-22, 8.5, -8);
   const gullFormation = [
     [0, 0, 0], [-1.4, 0.5, 0.9], [-2.8, -0.25, 1.5], [-4.2, 0.35, 2.1], [-2.0, 1.0, 2.0],
   ];
@@ -183,18 +183,17 @@ export function createScenery(kit, status = {}) {
     return gl;
   });
 
-  /* ---------- 帆船（横渡：90s 一轮，航行 56s） ---------- */
-  const BOAT_PERIOD = 90;
-  const BOAT_TRAVEL = 56;
-  const boatStart = new THREE.Vector3(2, 0, -8);
-  const boatEnd = new THREE.Vector3(-92, 0, -24);
-  const boatDir = new THREE.Vector3().subVectors(boatEnd, boatStart);
+  /* ---------- 帆船（v6：始终停在画面中右的海面上，缓慢往返） ---------- */
+  const BOAT_PERIOD = 120;
+  const boatHome = new THREE.Vector3(11.5, 0, -42);
+  const BOAT_SWING = 4.5;
   const boat = makeSailboat(kit);
-  boat.visible = false;
+  boat.scale.setScalar(1.2);
+  boat.visible = true;
   g.add(boat);
 
   /* ---------- 鲸鱼喷水（运行中更勤快） ---------- */
-  const whaleHome = new THREE.Vector3(-27.6, waterY, -6.8);
+  const whaleHome = new THREE.Vector3(-18, waterY, -14);
   const whale = makeWhale(kit);
   whale.group.position.copy(whaleHome);
   whale.group.visible = false;
@@ -202,8 +201,8 @@ export function createScenery(kit, status = {}) {
 
   /* ---------- 跃鱼 ---------- */
   const jumpers = [
-    { mesh: makeJumper(kit, 0xffb37a), x: 2.0, z: -0.4, period: 11, offset: 2.5, dir: 0.5 },
-    { mesh: makeJumper(kit, 0x8fd6e6), x: 8.0, z: 0.6, period: 14, offset: 8.0, dir: -0.8 },
+    { mesh: makeJumper(kit, 0xffb37a), x: 16.6, z: 18.6, period: 11, offset: 2.5, dir: 0.5 },
+    { mesh: makeJumper(kit, 0x8fd6e6), x: 3.0, z: -6.0, period: 14, offset: 8.0, dir: -0.8 },
   ];
   for (const j of jumpers) g.add(j.mesh);
 
@@ -253,16 +252,17 @@ export function createScenery(kit, status = {}) {
       for (const gl of gulls) gl.visible = false;
     }
 
-    // 帆船
-    const bp = (t % BOAT_PERIOD) / BOAT_TRAVEL;
-    if (bp <= 1) {
+    // 帆船：在画面内缓慢往返，两端平滑掉头（船头默认朝 +x）
+    {
+      const ph = (t % BOAT_PERIOD) / BOAT_PERIOD;
+      const s = Math.sin(ph * Math.PI * 2);
+      const turn = (a, b) => smooth(clamp01((ph - a) / (b - a)));
+      const heading = Math.PI * (turn(0.2, 0.3) + turn(0.7, 0.8));
       boat.visible = true;
-      boat.position.set(boatStart.x + boatDir.x * bp, waterY + 0.18 + Math.sin(t * 1.3) * 0.08, boatStart.z + boatDir.z * bp);
-      boat.rotation.y = Math.atan2(-boatDir.z, boatDir.x);
+      boat.position.set(boatHome.x + s * BOAT_SWING, waterY + 0.18 + Math.sin(t * 1.3) * 0.08, boatHome.z + s * 0.6);
+      boat.rotation.y = heading;
       boat.rotation.z = Math.sin(t * 1.1) * 0.05;
       boat.rotation.x = Math.sin(t * 0.9 + 1) * 0.04;
-    } else {
-      boat.visible = false;
     }
 
     // 鲸鱼喷水

@@ -88,10 +88,10 @@ export function pergola(_def, kit) {
   const metal = kit.mat(0xb8c2cb, { roughness: 0.4, metalness: 0.4 });
 
   /* ---------- 平台（浅色木板，四面通透） ---------- */
-  const deckW = 4.8;
-  const deckD = 3.9;
+  const deckW = 5.5;
+  const deckD = 3.8;
   const deckTop = 0.14;
-  const planks = 11;
+  const planks = 13;
   for (let i = 0; i < planks; i++) {
     const w = deckW / planks - 0.025;
     const x = -deckW / 2 + (i + 0.5) * (deckW / planks);
@@ -108,52 +108,51 @@ export function pergola(_def, kit) {
   part(g, new THREE.BoxGeometry(deckW + 0.1, 0.16, 0.16), dark, [0, 0.06, -deckD / 2]);
   part(g, new THREE.BoxGeometry(0.16, 0.16, deckD), dark, [deckW / 2, 0.06, 0]);
   part(g, new THREE.BoxGeometry(0.16, 0.16, deckD), dark, [-deckW / 2, 0.06, 0]);
-  // 正面小台阶
-  part(g, new THREE.BoxGeometry(1.9, 0.08, 0.52), light, [0.35, 0.05, deckD / 2 + 0.33]);
-  part(g, new THREE.BoxGeometry(1.9, 0.06, 0.32), mid, [0.35, 0.015, deckD / 2 + 0.72]);
+  // 正面小台阶（对着中央栈道）
+  part(g, new THREE.BoxGeometry(1.9, 0.08, 0.52), light, [0.5, 0.05, deckD / 2 + 0.33]);
+  part(g, new THREE.BoxGeometry(1.9, 0.06, 0.32), mid, [0.5, 0.015, deckD / 2 + 0.72]);
 
-  /* ---------- 四面镂空花架：立柱 + 顶梁 + 格栅（无任何封闭背板/木墙） ---------- */
-  const postX = 2.08;
-  const postZ = 1.58;
+  /* ---------- 四面镂空花架：粗立柱 + 柱帽 + 斜撑 + 顶梁 + 格栅（无任何封闭背板/木墙/矮横梁） ---------- */
+  const postX = 2.39;
+  const postZ = 1.455;
   const postH = 3.02;
   const postBase = deckTop;
   for (const x of [-postX, postX]) {
     for (const z of [-postZ, postZ]) {
-      part(g, new THREE.BoxGeometry(0.22, postH, 0.22), light, [x, postBase + postH / 2, z]);
-      // 柱脚小石墩
-      part(g, new THREE.BoxGeometry(0.3, 0.12, 0.3), kit.mat(0xcfc5b2, { roughness: 0.95 }), [x, postBase + 0.06, z]);
+      part(g, new THREE.BoxGeometry(0.28, postH, 0.28), light, [x, postBase + postH / 2, z]);
+      // 柱脚小石墩 + 柱帽
+      part(g, new THREE.BoxGeometry(0.38, 0.12, 0.38), kit.mat(0xcfc5b2, { roughness: 0.95 }), [x, postBase + 0.06, z]);
+      part(g, new THREE.BoxGeometry(0.44, 0.16, 0.44), mid, [x, postBase + postH - 0.06, z]);
+      // 柱顶 45° 斜撑（沿两个方向各一根，镂空不挡视线）
+      const sx = x > 0 ? -1 : 1;
+      const sz = z > 0 ? -1 : 1;
+      part(g, new THREE.BoxGeometry(0.13, 1.0, 0.13), mid, [x + sx * 0.36, postBase + postH - 0.42, z], [0, 0, sx * 0.78]);
+      part(g, new THREE.BoxGeometry(0.13, 1.0, 0.13), mid, [x, postBase + postH - 0.42, z + sz * 0.36], [-sz * 0.78, 0, 0]);
     }
   }
   // 顶部四边梁
   const beamY = postBase + postH + 0.02;
   for (const z of [-postZ, postZ]) {
-    part(g, new THREE.BoxGeometry(postX * 2 + 0.5, 0.2, 0.2), light, [0, beamY, z]);
+    part(g, new THREE.BoxGeometry(postX * 2 + 0.6, 0.24, 0.24), light, [0, beamY, z]);
   }
   for (const x of [-postX, postX]) {
-    part(g, new THREE.BoxGeometry(0.2, 0.18, postZ * 2 + 0.28), mid, [x, beamY - 0.02, 0]);
-  }
-  // 侧向矮横梁（镂空，不挡视线）
-  for (const x of [-postX, postX]) {
-    part(g, new THREE.BoxGeometry(0.13, 0.13, postZ * 2), mid, [x, postBase + 1.78, 0]);
-  }
-  for (const z of [-postZ, postZ]) {
-    part(g, new THREE.BoxGeometry(postX * 2, 0.12, 0.13), mid, [0, postBase + 1.78, z]);
+    part(g, new THREE.BoxGeometry(0.24, 0.2, postZ * 2 + 0.3), mid, [x, beamY - 0.02, 0]);
   }
   // 顶部落叶格栅（沿 Z 方向的木条）
-  for (let i = 0; i < 7; i++) {
-    const x = -1.9 + (i / 6) * 3.8;
-    part(g, new THREE.BoxGeometry(0.12, 0.11, postZ * 2 + 0.46), i % 2 ? light : mid, [x, beamY + 0.14, 0]);
+  for (let i = 0; i < 9; i++) {
+    const x = -2.2 + (i / 8) * 4.4;
+    part(g, new THREE.BoxGeometry(0.13, 0.12, postZ * 2 + 0.5), i % 2 ? light : mid, [x, beamY + 0.17, 0]);
   }
   // 格栅下两根横撑
-  for (const z of [-0.75, 0.75]) {
-    part(g, new THREE.BoxGeometry(postX * 2, 0.09, 0.1), mid, [0, beamY + 0.05, z]);
+  for (const z of [-0.7, 0.7]) {
+    part(g, new THREE.BoxGeometry(postX * 2, 0.09, 0.1), mid, [0, beamY + 0.06, z]);
   }
 
   /* ---------- 藤蔓 + 花（只爬柱子和顶梁，保持四面通透） ---------- */
   const vine = new THREE.Group();
   // 顶部藤蔓沿横梁走向
   for (let i = 0; i < 14; i++) {
-    const x = -2.0 + (i / 13) * 4.0;
+    const x = -2.3 + (i / 13) * 4.6;
     addLeafCluster(vine, kit, x, beamY + 0.2 + (rnd() - 0.5) * 0.12, postZ + 0.08 + (rnd() - 0.5) * 0.18, 0.3, 3);
     addLeafCluster(vine, kit, x + 0.18, beamY + 0.18 + (rnd() - 0.5) * 0.12, -postZ - 0.05 + (rnd() - 0.5) * 0.15, 0.28, 3);
     if (i % 2 === 0) addFlower(vine, kit, x + 0.08, beamY + 0.32 + rnd() * 0.1, postZ + 0.12, rnd());
@@ -169,7 +168,7 @@ export function pergola(_def, kit) {
     }
   }
   // 顶梁垂下的藤条
-  for (const [vx, len] of [[-1.45, 0.95], [-0.35, 0.72], [0.85, 1.05], [1.65, 0.82]]) {
+  for (const [vx, len] of [[-1.95, 1.0], [-0.9, 0.72], [0.2, 0.95], [1.3, 0.8]]) {
     for (let k = 0; k < 4; k++) {
       addLeafCluster(vine, kit, vx + Math.sin(k * 1.4) * 0.08, beamY - 0.15 - (k / 4) * len, postZ + 0.1, 0.12, 1);
     }
@@ -220,9 +219,9 @@ export function pergola(_def, kit) {
 
   /* ---------- 工作台 + 靠背椅 ---------- */
   const desk = new THREE.Group();
-  desk.position.set(-0.35, deckTop, -0.62);
+  desk.position.set(-0.9, deckTop, 0.74);
   const deskW = 2.05;
-  const deskD = 0.82;
+  const deskD = 0.7;
   const deskH = 0.86;
   part(desk, new THREE.BoxGeometry(deskW, 0.1, deskD), white, [0, deskH, 0]);
   part(desk, new THREE.BoxGeometry(deskW + 0.04, 0.05, deskD + 0.04), mid, [0, deskH - 0.08, 0]);
@@ -240,7 +239,7 @@ export function pergola(_def, kit) {
 
   // 笔记本电脑
   const laptop = new THREE.Group();
-  laptop.position.set(-0.3, deskH + 0.06, -0.05);
+  laptop.position.set(-0.38, deskH + 0.06, -0.05);
   part(laptop, new THREE.BoxGeometry(0.62, 0.035, 0.42), kit.mat(0xd9dee4, { roughness: 0.45, metalness: 0.3 }), [0, 0.018, 0]);
   const screenCv = document.createElement('canvas');
   screenCv.width = 192;
@@ -275,28 +274,40 @@ export function pergola(_def, kit) {
   laptop.add(lid);
   desk.add(laptop);
 
-  // 便签本 / 马克杯 / 笔筒 / 小书
-  part(desk, new THREE.BoxGeometry(0.3, 0.025, 0.22), kit.mat(0xfff2cf), [0.45, deskH + 0.06, 0.05], [0, 0.22, 0]);
-  part(desk, new THREE.CylinderGeometry(0.06, 0.055, 0.12, 8), kit.mat(0xf5efe4), [0.84, deskH + 0.11, -0.05]);
-  part(desk, new THREE.TorusGeometry(0.045, 0.013, 5, 10, Math.PI), kit.mat(0xf5efe4), [0.9, deskH + 0.13, -0.05], [0, 0, -Math.PI / 2]);
-  part(desk, new THREE.CylinderGeometry(0.075, 0.065, 0.17, 8), kit.mat(0xe7a35c), [-0.86, deskH + 0.14, -0.22]);
+  // 桌面从左到右：台灯（独立物件）· 笔记本 · 笔筒 · 漂流瓶（独立物件）· 小钟 · 杯子 · 盆栽
+  part(desk, new THREE.CylinderGeometry(0.075, 0.065, 0.17, 8), kit.mat(0xe7a35c), [0.02, deskH + 0.14, -0.2]);
   const penColors = [0x5aa6d8, 0xe36b5b, 0x7fc28a];
   for (let i = 0; i < 3; i++) {
     part(
       desk,
       new THREE.CylinderGeometry(0.012, 0.012, 0.24, 5),
       kit.mat(penColors[i]),
-      [-0.86 + (i - 1) * 0.03, deskH + 0.28, -0.22 + (i % 2) * 0.02],
+      [0.02 + (i - 1) * 0.03, deskH + 0.28, -0.2 + (i % 2) * 0.02],
       [(i - 1) * 0.16, 0, (i - 1) * 0.14],
     );
   }
-  part(desk, new THREE.BoxGeometry(0.32, 0.07, 0.24), kit.mat(0x7fae86), [-0.38, deskH + 0.095, -0.26], [0, -0.12, 0]);
-  part(desk, new THREE.BoxGeometry(0.29, 0.055, 0.21), kit.mat(0xf0c777), [-0.39, deskH + 0.16, -0.26], [0, 0.08, 0]);
+  // 小圆钟（蓝色表盘 + 白色指针）
+  const clock = new THREE.Group();
+  clock.position.set(0.42, deskH + 0.05, -0.22);
+  clock.rotation.y = -0.2;
+  part(clock, new THREE.CylinderGeometry(0.09, 0.09, 0.05, 16), kit.mat(0x4a90c2), [0, 0.12, 0], [Math.PI / 2, 0, 0]);
+  part(clock, new THREE.CylinderGeometry(0.075, 0.075, 0.052, 16), kit.mat(0xfdfbf5), [0, 0.12, 0.002], [Math.PI / 2, 0, 0]);
+  part(clock, new THREE.BoxGeometry(0.008, 0.06, 0.006), kit.mat(0x2b3a4a), [0, 0.145, 0.03]);
+  part(clock, new THREE.BoxGeometry(0.045, 0.008, 0.006), kit.mat(0x2b3a4a), [0.02, 0.12, 0.03]);
+  part(clock, new THREE.BoxGeometry(0.07, 0.03, 0.06), kit.mat(0x4a90c2), [0, 0.015, 0]);
+  desk.add(clock);
+  // 杯子
+  part(desk, new THREE.CylinderGeometry(0.06, 0.055, 0.12, 8), kit.mat(0xf5efe4), [0.62, deskH + 0.11, -0.05]);
+  part(desk, new THREE.TorusGeometry(0.045, 0.013, 5, 10, Math.PI), kit.mat(0xf5efe4), [0.68, deskH + 0.13, -0.05], [0, 0, -Math.PI / 2]);
+  // 小书
+  part(desk, new THREE.BoxGeometry(0.26, 0.06, 0.2), kit.mat(0x7fae86), [-0.62, deskH + 0.085, -0.24], [0, -0.12, 0]);
+  part(desk, new THREE.BoxGeometry(0.24, 0.05, 0.18), kit.mat(0xf0c777), [-0.62, deskH + 0.14, -0.24], [0, 0.08, 0]);
   g.add(desk);
 
-  // 靠背椅（面向工作台）
+  // 靠背椅（在书桌右端前方，略微转向笔记本）
   const chair = new THREE.Group();
-  chair.position.set(-0.35, deckTop, 0.38);
+  chair.position.set(-0.38, deckTop, 1.58);
+  chair.rotation.y = 0.6;
   const seatY = 0.56;
   part(chair, new THREE.BoxGeometry(0.54, 0.08, 0.5), light, [0, seatY, 0]);
   part(chair, new THREE.BoxGeometry(0.48, 0.04, 0.44), kit.mat(0xf7e0b7), [0, seatY + 0.06, 0]);
@@ -313,19 +324,19 @@ export function pergola(_def, kit) {
   }
   g.add(chair);
 
-  // 台面上一个小多肉（不抢台灯位置）
+  // 台面右端的小盆栽
   const pot = new THREE.Group();
-  pot.position.set(0.12, deskH + 0.05, -0.25);
-  part(pot, new THREE.CylinderGeometry(0.1, 0.075, 0.16, 8), kit.mat(0xeff3ea), [0, 0.08, 0]);
+  pot.position.set(0.85, deskH + 0.05, -0.2);
+  part(pot, new THREE.CylinderGeometry(0.1, 0.075, 0.16, 8), kit.mat(0xd58c6d), [0, 0.08, 0]);
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
     part(pot, new THREE.ConeGeometry(0.055, 0.19, 5), kit.mat(i % 2 ? LEAF_A : LEAF_B), [Math.cos(a) * 0.06, 0.23, Math.sin(a) * 0.06], [Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55]);
   }
   desk.add(pot);
 
-  // 角落的小木箱 / 花盆（丰富生活感，不挡过道）
+  // 后左角的小木箱（收在书桌后面，不挡过道）
   const crate = new THREE.Group();
-  crate.position.set(1.66, deckTop, -1.12);
+  crate.position.set(-2.05, deckTop, -1.35);
   part(crate, new THREE.BoxGeometry(0.62, 0.42, 0.46), mid, [0, 0.21, 0]);
   part(crate, new THREE.BoxGeometry(0.66, 0.06, 0.5), dark, [0, 0.44, 0]);
   part(crate, new THREE.BoxGeometry(0.66, 0.06, 0.5), dark, [0, 0.03, 0]);
@@ -333,10 +344,10 @@ export function pergola(_def, kit) {
   part(crate, new THREE.BoxGeometry(0.05, 0.42, 0.5), deep, [0.26, 0.22, 0]);
   g.add(crate);
 
-  // 平台边缘小盆栽
-  for (const [px, pz, s] of [[-2.15, 1.85, 0.9], [2.12, 1.82, 0.85], [-2.18, -1.9, 0.8]]) {
+  // 平台边缘小盆栽（[x, y, z, 缩放]）
+  for (const [px, py, pz, s] of [[2.25, deckTop, 1.75, 0.9], [2.62, deckTop, 1.2, 0.8], [-2.2, deckTop, 1.75, 0.85], [-2.25, deckTop, -1.75, 0.8]]) {
     const p = new THREE.Group();
-    p.position.set(px, 0.02, pz);
+    p.position.set(px, py, pz);
     p.scale.setScalar(s);
     part(p, new THREE.CylinderGeometry(0.16, 0.12, 0.28, 8), kit.mat(0xd58c6d), [0, 0.14, 0]);
     for (let i = 0; i < 6; i++) {
@@ -345,6 +356,26 @@ export function pergola(_def, kit) {
     }
     g.add(p);
   }
+
+  // 平台左侧沙地上的小矮凳 + 两盆绿植（v6：花架左后方）
+  const bench = new THREE.Group();
+  bench.position.set(-3.3, 0, 0.5);
+  part(bench, new THREE.BoxGeometry(1.2, 0.07, 0.42), mid, [0, 0.4, 0]);
+  for (const x of [-0.48, 0.48]) {
+    for (const z of [-0.14, 0.14]) part(bench, new THREE.BoxGeometry(0.07, 0.38, 0.07), light, [x, 0.19, z]);
+  }
+  for (const [bx, s] of [[-0.3, 0.9], [0.32, 0.75]]) {
+    const p = new THREE.Group();
+    p.position.set(bx, 0.435, 0);
+    p.scale.setScalar(s);
+    part(p, new THREE.CylinderGeometry(0.15, 0.11, 0.26, 8), kit.mat(0xd58c6d), [0, 0.13, 0]);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      part(p, new THREE.ConeGeometry(0.07, 0.36, 4), kit.mat(i % 2 ? LEAF_A : LEAF_C), [Math.cos(a) * 0.09, 0.39, Math.sin(a) * 0.09], [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4]);
+    }
+    bench.add(p);
+  }
+  g.add(bench);
 
   /* ---------- 夜间灯光 ---------- */
   let night = 0;
@@ -366,8 +397,8 @@ export function pergola(_def, kit) {
 
 function makeHologramContent() {
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 350;
+  canvas.width = 496;
+  canvas.height = 400;
   const ctx = canvas.getContext('2d');
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -401,8 +432,8 @@ function makeHologramContent() {
     lastKey = key;
     lastDraw = now;
 
-    const w = 640;
-    const h = 350;
+    const w = 496;
+    const h = 400;
     drawPanelBackground(ctx, w, h, 'rgba(8, 42, 82, 0.84)');
 
     // 顶部标题 + 运行灯
@@ -418,90 +449,73 @@ function makeHologramContent() {
     ctx.arc(w - 36, 34, 8, 0, Math.PI * 2);
     ctx.fill();
 
-    // 左侧：最多 4 个 Agent 头像卡（2x2）
-    const cardW = 132;
-    const cardH = 108;
+    // 上半部：最多 4 个 Agent 行（头像 + 名称 + 状态 + 迷你进度条）
     for (let i = 0; i < 4; i++) {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const x = 28 + col * (cardW + 14);
-      const y = 68 + row * (cardH + 14);
+      const x = 26;
+      const y = 60 + i * 60;
+      const cardW = w - 52;
+      const cardH = 52;
       const agent = agents[i];
       ctx.fillStyle = agent ? 'rgba(100, 215, 255, 0.2)' : 'rgba(100, 215, 255, 0.07)';
       ctx.strokeStyle = agent?.state === 'running' ? 'rgba(130, 240, 255, 0.9)' : 'rgba(120, 200, 235, 0.32)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(x, y, cardW, cardH, 14);
+      ctx.roundRect(x, y, cardW, cardH, 12);
       ctx.fill();
       ctx.stroke();
       if (agent) {
         const active = agent.state === 'running';
-        avatar(x + 36, y + 42, 20, active ? '#6be4ff' : '#7b9cb8', active);
+        avatar(x + 28, y + 26, 17, active ? '#6be4ff' : '#7b9cb8', active);
         ctx.fillStyle = active ? '#e6faff' : 'rgba(205, 228, 244, 0.72)';
-        ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText(String(agent.name ?? `A${i + 1}`).slice(0, 4), x + 65, y + 36);
+        ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(String(agent.name ?? `A${i + 1}`).slice(0, 12), x + 56, y + 23);
         ctx.font = '500 12px "Segoe UI", system-ui, sans-serif';
         ctx.fillStyle = active ? '#7ff0c3' : 'rgba(190, 220, 240, 0.55)';
-        ctx.fillText(active ? 'RUNNING' : 'IDLE', x + 65, y + 55);
+        ctx.fillText(active ? 'RUNNING' : 'IDLE', x + 56, y + 41);
         // 迷你进度条
         ctx.fillStyle = 'rgba(130, 225, 255, 0.2)';
-        ctx.fillRect(x + 16, y + 78, cardW - 32, 6);
+        ctx.fillRect(x + 150, y + 23, cardW - 172, 7);
         ctx.fillStyle = active ? '#79e9ff' : 'rgba(150, 200, 230, 0.45)';
-        ctx.fillRect(x + 16, y + 78, (cardW - 32) * (active ? 0.62 + 0.2 * Math.sin(now / 500) : 0.25), 6);
+        ctx.fillRect(x + 150, y + 23, (cardW - 172) * (active ? 0.62 + 0.2 * Math.sin(now / 500) : 0.25), 7);
       } else {
         ctx.strokeStyle = 'rgba(140, 210, 240, 0.35)';
         ctx.beginPath();
-        ctx.arc(x + cardW / 2, y + cardH / 2, 18, 0, Math.PI * 2);
+        ctx.arc(x + cardW / 2, y + cardH / 2, 14, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
-    // 右侧：运行状态条 + 任务计数
-    const rx = 330;
+    // 下半部：任务计数柱 + 脉冲折线
     ctx.fillStyle = 'rgba(160, 230, 255, 0.18)';
-    ctx.fillRect(rx, 68, w - rx - 28, 1.5);
-    const total = Math.max(1, agents.length);
-    const rows = 3;
-    for (let i = 0; i < rows; i++) {
-      const y = 96 + i * 42;
-      ctx.fillStyle = 'rgba(130, 225, 255, 0.25)';
-      ctx.beginPath();
-      ctx.arc(rx + 10, y, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(130, 225, 255, 0.18)';
-      ctx.fillRect(rx + 28, y - 6, w - rx - 76, 12);
-      const frac =
-        i === 0 ? running / total : i === 1 ? clamp((tasks.doing ?? 0) / Math.max(1, (tasks.doing ?? 0) + (tasks.todo ?? 0) + (tasks.done ?? 0)), 0, 1) : clamp((tasks.done ?? 0) / Math.max(1, (tasks.doing ?? 0) + (tasks.todo ?? 0) + (tasks.done ?? 0)), 0, 1);
-      const grad = ctx.createLinearGradient(rx + 28, 0, rx + 28 + (w - rx - 76), 0);
-      grad.addColorStop(0, i === 1 ? '#7ff0c3' : '#6fe2ff');
-      grad.addColorStop(1, i === 2 ? '#ffd68a' : '#a8f1ff');
-      ctx.fillStyle = grad;
-      ctx.fillRect(rx + 28, y - 6, Math.max(10, (w - rx - 76) * frac), 12);
+    ctx.fillRect(26, 308, w - 52, 1.5);
+    const counts = [tasks.doing ?? 0, tasks.todo ?? 0, tasks.done ?? 0];
+    const cols = ['#7ff0c3', '#6fe2ff', '#ffd68a'];
+    const max = Math.max(1, ...counts);
+    for (let i = 0; i < 3; i++) {
+      const x = 30 + i * 34;
+      const bh = 8 + (counts[i] / max) * 50;
+      ctx.fillStyle = 'rgba(120, 200, 225, 0.18)';
+      ctx.fillRect(x, 380 - 58, 20, 58);
+      ctx.fillStyle = cols[i];
+      ctx.fillRect(x, 380 - bh, 20, bh);
     }
-
-    // 底部：脉冲折线 + 小柱状图
+    const rx = 150;
     ctx.strokeStyle = 'rgba(130, 238, 255, 0.85)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    for (let i = 0; i <= 48; i++) {
-      const x = rx + i * ((w - rx - 46) / 48);
-      const y = 252 + Math.sin(i * 0.55 + now / 650) * (status.busy ? 17 : 6) * Math.sin((i / 48) * Math.PI);
+    for (let i = 0; i <= 44; i++) {
+      const x = rx + i * ((w - rx - 30) / 44);
+      const y = 346 + Math.sin(i * 0.55 + now / 650) * (status.busy ? 18 : 6) * Math.sin((i / 44) * Math.PI);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
-
-    for (let i = 0; i < 6; i++) {
-      const x = rx + 8 + i * 24;
-      const hbar = 10 + ((i * 17 + (tasks.doing ?? 0) * 9) % 28);
+    for (let i = 0; i < 9; i++) {
+      const x = rx + 4 + i * 34;
+      const hbar = 6 + ((i * 17 + (tasks.doing ?? 0) * 9) % 22);
       ctx.fillStyle = i % 2 ? 'rgba(120, 220, 255, 0.5)' : 'rgba(255, 200, 130, 0.6)';
-      ctx.fillRect(x, 326 - hbar, 12, hbar);
+      ctx.fillRect(x, 386 - hbar, 12, hbar);
     }
-
-    // 底部横线装饰
-    ctx.fillStyle = 'rgba(150, 235, 255, 0.2)';
-    ctx.fillRect(28, 306, 250, 1.5);
-    ctx.fillRect(28, 320, 180, 1.5);
     texture.needsUpdate = true;
   };
 
@@ -525,7 +539,7 @@ export function hologram(_def, kit, ctx = {}) {
 
   // 光晕背板（半透明屏）
   const screenGroup = new THREE.Group();
-  screenGroup.position.set(0, 1.62, 0);
+  screenGroup.position.set(0, 1.1, 0);
   screenGroup.rotation.x = 0.06;
   root.add(screenGroup);
 
@@ -540,8 +554,8 @@ export function hologram(_def, kit, ctx = {}) {
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const screenW = 3.0;
-  const screenH = 1.62;
+  const screenW = 1.7;
+  const screenH = 1.37;
   const screen = part(screenGroup, new THREE.PlaneGeometry(screenW, screenH), screenMat, [0, 0, 0]);
   screen.renderOrder = 8;
   screen.userData.noCast = true;
@@ -584,8 +598,8 @@ export function hologram(_def, kit, ctx = {}) {
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  const beamGeo = new THREE.CylinderGeometry(0.22, 1.08, 0.86, 24, 1, true);
-  const beam = part(root, beamGeo, beamMat, [0, 0.68, 0]);
+  const beamGeo = new THREE.CylinderGeometry(0.2, 0.7, 0.26, 24, 1, true);
+  const beam = part(root, beamGeo, beamMat, [0, 0.34, 0]);
   beam.userData.noCast = true;
   beam.userData.noReceive = true;
   beam.renderOrder = 6;
@@ -603,7 +617,7 @@ export function hologram(_def, kit, ctx = {}) {
   screenGroup.add(frame);
 
   const glowLight = new THREE.PointLight(0x6edcff, 2.2, 6.5, 2);
-  glowLight.position.set(0, 1.6, 0.35);
+  glowLight.position.set(0, 1.1, 0.35);
   root.add(glowLight);
 
   let night = 0;
@@ -617,7 +631,7 @@ export function hologram(_def, kit, ctx = {}) {
 
   g.userData.animate = (t) => {
     content.draw(status);
-    screenGroup.position.y = 1.62 + Math.sin(t * 1.35) * 0.025;
+    screenGroup.position.y = 1.1 + Math.sin(t * 1.35) * 0.02;
     sceneScan(scan, t, gy);
     emitterMat.opacity = 0.78 + Math.sin(t * 3.1) * 0.16;
     glowLight.intensity = (1.8 + night * 2.6) * (0.94 + Math.sin(t * 2.7) * 0.06);

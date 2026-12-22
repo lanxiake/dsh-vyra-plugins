@@ -8,16 +8,14 @@ import { part, rnd } from '../kit.js';
 import { heightAt } from './terrain.js';
 
 const PATHS = [
-  // 主干：前景 → 岛中央
-  [[11.95, 23.35], [11.55, 22.15], [10.7, 21.1], [9.9, 20.0], [9.35, 18.9], [8.95, 17.95]],
-  // 主干 → 花架工位平台
-  [[9.9, 20.0], [9.1, 19.85], [8.35, 19.75], [7.7, 19.75]],
-  // 主干 → 海边厨房
-  [[10.7, 21.1], [9.65, 21.8], [8.6, 22.15], [7.95, 22.3]],
+  // 主干：前景 → 岛中央 → 花架工位平台台阶
+  [[10.5, 27.8], [9.6, 25.4], [9.0, 22.9], [8.1, 21.6], [6.95, 20.6]],
   // 主干 → 钓鱼码头入口
-  [[9.9, 20.0], [10.65, 19.0], [11.15, 18.0], [11.3, 17.15]],
-  // 主干 → 篝火 / 躺椅休闲区
-  [[11.55, 22.15], [12.55, 21.35], [13.5, 20.55], [14.2, 19.75]],
+  [[9.0, 22.7], [9.7, 21.7], [10.26, 20.84]],
+  // 主干 → 海边厨房右端
+  [[9.6, 25.4], [8.2, 26.0], [6.95, 26.6]],
+  // 厨房 → 前景左下
+  [[6.95, 26.6], [6.2, 27.2], [5.63, 27.9]],
 ];
 
 const WOOD_A = 0xe6c89a;
@@ -43,10 +41,10 @@ export function createBoardwalk(kit) {
       const y = heightAt(p.x, p.z) + 0.022;
       const plank = part(
         g,
-        new THREE.BoxGeometry(0.62 + rnd() * 0.04, 0.065, 0.25 + rnd() * 0.025),
+        new THREE.BoxGeometry(1.26 + rnd() * 0.06, 0.065, 0.27 + rnd() * 0.02),
         i % 3 === 0 ? matB : matA,
-        [p.x + (rnd() - 0.5) * 0.03, y, p.z],
-        [0, Math.atan2(tan.x, tan.z) + (rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.025],
+        [p.x + (rnd() - 0.5) * 0.04, y, p.z],
+        [0, Math.atan2(tan.x, tan.z) + (rnd() - 0.5) * 0.05, (rnd() - 0.5) * 0.02],
       );
       plank.castShadow = false;
       plank.receiveShadow = true;
@@ -57,7 +55,7 @@ export function createBoardwalk(kit) {
       const tan = curve.getTangent(u);
       part(
         g,
-        new THREE.BoxGeometry(0.68, 0.05, 0.08),
+        new THREE.BoxGeometry(1.34, 0.05, 0.08),
         matEdge,
         [p.x, heightAt(p.x, p.z) + 0.012, p.z],
         [0, Math.atan2(tan.x, tan.z), 0],

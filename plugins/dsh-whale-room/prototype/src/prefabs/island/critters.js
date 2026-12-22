@@ -106,12 +106,27 @@ function makePlanktonTexture() {
 
 /* ------------------------------------------------------------ 泻湖与小生物 */
 
+/** 沿泻湖倾斜方向（skew）拉伸后的单位圆 / 圆环，放在泻湖中心 */
+function shearedDisc(r0, r1, segs = 48) {
+  const geo = r0 > 0 ? new THREE.RingGeometry(r0, r1, segs) : new THREE.CircleGeometry(r1, segs);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * POOL.rx;
+    const z = p.getZ(i) * POOL.rz;
+    p.setXYZ(i, x, 0, z + x * POOL.skew);
+  }
+  p.needsUpdate = true;
+  geo.computeBoundingSphere();
+  return geo;
+}
+
 export function createCritters(kit, status = {}) {
   const g = new THREE.Group();
 
   /* ---------- 泻湖水面 ---------- */
-  const poolGeo = new THREE.CircleGeometry(1, 40);
-  poolGeo.rotateX(-Math.PI / 2);
+  // 水面铺到 1.25（略大于水线 1.19），外缘被沙面自然遮住，不露出硬边
+  const poolGeo = shearedDisc(0, 1.25);
   const poolMat = new THREE.MeshStandardMaterial({
     color: 0x7fe0d8,
     transparent: true,
@@ -122,16 +137,13 @@ export function createCritters(kit, status = {}) {
   });
   const pool = new THREE.Mesh(poolGeo, poolMat);
   pool.position.set(POOL.x, POOL.waterY, POOL.z);
-  pool.scale.set(POOL.rx * 1.03, 1, POOL.rz * 1.03);
   pool.userData.noCast = true;
   pool.renderOrder = 2;
   g.add(pool);
   // 泻湖边一圈浅色水线
-  const rimGeo = new THREE.RingGeometry(0.95, 1.0, 40);
-  rimGeo.rotateX(-Math.PI / 2);
+  const rimGeo = shearedDisc(1.165, 1.205);
   const rim = new THREE.Mesh(rimGeo, kit.flat(0xffffff, { transparent: true, opacity: 0.4, depthWrite: false }));
   rim.position.set(POOL.x, POOL.waterY + 0.012, POOL.z);
-  rim.scale.set(POOL.rx * 1.05, 1, POOL.rz * 1.05);
   rim.userData.noCast = true;
   rim.userData.noReceive = true;
   rim.renderOrder = 3;
@@ -139,17 +151,19 @@ export function createCritters(kit, status = {}) {
 
   /* ---------- 小鱼（每个槽位对应一个子 Agent） ---------- */
   const fishList = [];
-  // 空闲时的停靠点（靠泻湖岸边、从画面上能看清）
+  // 空闲时的停靠点（靠泻湖近岸一侧、从画面上能看清；泻湖归一化坐标 u、v）
   const REST_SPOTS = [
-    [16.6, 14.6],
-    [13.0, 14.9],
-    [15.2, 12.0],
-    [17.0, 12.6],
+    [-0.5, 0.74],
+    [-0.12, 0.82],
+    [0.3, 0.72],
+    [0.62, 0.6],
   ];
   for (let i = 0; i < MAX_AGENTS; i++) {
     const f = makeFish(kit, FISH_COLORS[i]);
     f.scale.setScalar(FISH_SCALE);
     const rest = REST_SPOTS[i % REST_SPOTS.length];
+    const restX = POOL.x + rest[0] * POOL.rx;
+    const restZ = POOL.z + rest[1] * POOL.rz + rest[0] * POOL.rx * POOL.skew;
     f.userData = {
       slot: i,
       // 巡游椭圆半径与相位
@@ -158,8 +172,8 @@ export function createCritters(kit, status = {}) {
       speed: 0.8 + i * 0.13,
       phase: i * 1.9 + 0.4,
       // 空闲时的停靠点
-      restX: rest[0],
-      restZ: rest[1],
+      restX,
+      restZ,
       x: POOL.x + Math.cos(i * 1.9) * POOL.rx * 0.4,
       z: POOL.z + Math.sin(i * 1.9) * POOL.rz * 0.4,
       yaw: 0,
@@ -202,8 +216,8 @@ export function createCritters(kit, status = {}) {
   /* ---------- 沙滩上的两只小虾 ---------- */
   const shrimp = [];
   const shrimpSpot = [
-    { x: 9.9, z: 18.55, phase: 0.4 },
-    { x: 13.1, z: 16.3, phase: 2.3 },
+    { x: 9.6, z: 22.9, phase: 0.4 },
+    { x: 11.4, z: 26.6, phase: 2.3 },
   ];
   for (const s of shrimpSpot) {
     const sh = makeShrimp(kit);
@@ -221,8 +235,9 @@ export function createCritters(kit, status = {}) {
   for (let i = 0; i < planktonCount; i++) {
     const a = (i * 2.399) % (Math.PI * 2);
     const r = 0.25 + ((i * 37) % 100) / 100 * 0.95;
-    planktonPos[i * 3] = POOL.x + Math.cos(a) * POOL.rx * r * 0.92;
-    planktonPos[i * 3 + 2] = POOL.z + Math.sin(a) * POOL.rz * r * 0.88;
+    const px = POOL.x + Math.cos(a) * POOL.rx * r * 0.92;
+    planktonPos[i * 3] = px;
+    planktonPos[i * 3 + 2] = POOL.z + Math.sin(a) * POOL.rz * r * 0.88 + (px - POOL.x) * POOL.skew;
     planktonPos[i * 3 + 1] = POOL.waterY + 0.05 + ((i * 13) % 10) * 0.004;
   }
   const planktonGeo = new THREE.BufferGeometry();
@@ -246,7 +261,7 @@ export function createCritters(kit, status = {}) {
 
   /* ---------- 寄居蟹（黄昏 / 夜晚出来在沙滩活动） ---------- */
   const crabs = [];
-  for (const [x, z, phase] of [[10.5, 18.1, 0.3], [13.15, 18.35, 2.1]]) {
+  for (const [x, z, phase] of [[9.0, 23.6, 0.3], [11.8, 25.4, 2.1]]) {
     const c = makeCrab(kit);
     c.position.set(x, heightAt(x, z) + 0.015, z);
     c.scale.setScalar(1.25);
@@ -299,7 +314,7 @@ export function createCritters(kit, status = {}) {
       if (running) {
         const a = t * u.speed + u.phase;
         tx = POOL.x + Math.cos(a) * u.ax;
-        tz = POOL.z + Math.sin(a) * u.az;
+        tz = POOL.z + Math.sin(a) * u.az + (tx - POOL.x) * POOL.skew;
         yaw = Math.atan2(-Math.sin(a) * u.ax, Math.cos(a) * u.az);
         ty += Math.sin(t * 3 + u.phase) * 0.02 + 0.02;
       } else {

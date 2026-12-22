@@ -312,31 +312,21 @@ export function lamp(_def, kit, ctx = {}) {
   return g;
 }
 
-/* ------------------------------------------------------------ 工具箱 / 矮柜 */
+/* ------------------------------------------------------------ 工具箱（红色金属工具箱，v6） */
 
-const BOX = {
-  default: { body: 0xb9855a, lid: 0x8c5e3c, door: 0xa9774f, top: 0xd2a273, box: 0xd49a63 },
-  beach: { body: 0xe3cca6, lid: 0xc4a87e, door: 0xd9c09a, top: 0xefe0c4, box: 0xe9d4b0 },
-};
-
-export function toolbox(def, kit) {
+export function toolbox(_def, kit) {
   const g = new THREE.Group();
-  const P = def?.palette === 'beach' ? BOX.beach : BOX.default;
-  const wood = kit.mat(P.body);
-  const woodDark = kit.mat(P.lid);
-  // 矮柜
-  part(g, new THREE.BoxGeometry(1.2, 0.72, 0.62), wood, [0, 0.36, 0]);
-  part(g, new THREE.BoxGeometry(1.3, 0.07, 0.7), kit.mat(P.top), [0, 0.76, 0]);
-  part(g, new THREE.BoxGeometry(0.52, 0.56, 0.04), kit.mat(P.door), [-0.3, 0.38, 0.32]);
-  part(g, new THREE.BoxGeometry(0.52, 0.56, 0.04), kit.mat(P.door), [0.3, 0.38, 0.32]);
-  part(g, new THREE.SphereGeometry(0.04, 6, 5), kit.mat(0xd9a441), [-0.12, 0.38, 0.35]);
-  part(g, new THREE.SphereGeometry(0.04, 6, 5), kit.mat(0xd9a441), [0.12, 0.38, 0.35]);
-  // 小木盒
-  part(g, new THREE.BoxGeometry(0.52, 0.26, 0.38), kit.mat(P.box), [-0.15, 0.93, 0]);
-  part(g, new THREE.BoxGeometry(0.56, 0.07, 0.42), woodDark, [-0.15, 1.1, 0]);
-  part(g, new THREE.BoxGeometry(0.08, 0.1, 0.04), kit.mat(0xd9a441), [-0.15, 0.99, 0.2]);
-  // 小册子
-  part(g, new THREE.BoxGeometry(0.24, 0.34, 0.05), kit.mat(0xfffaf0), [0.32, 0.97, 0.05], [0, 0.1, -0.16]);
-  part(g, new THREE.BoxGeometry(0.26, 0.36, 0.012), kit.mat(0x8fae7e), [0.32, 0.97, 0.08], [0, 0.1, -0.16]);
+  const red = kit.mat(0xd9483b, { roughness: 0.45, metalness: 0.25 });
+  const redDark = kit.mat(0xb93a30, { roughness: 0.5, metalness: 0.25 });
+  const dark = kit.mat(0x3a3f47, { roughness: 0.6, metalness: 0.3 });
+  const metal = kit.mat(0xc9d1d9, { roughness: 0.35, metalness: 0.6 });
+  // 箱体 + 箱盖
+  part(g, new THREE.BoxGeometry(0.66, 0.24, 0.32), red, [0, 0.12, 0]);
+  part(g, new THREE.BoxGeometry(0.68, 0.1, 0.34), redDark, [0, 0.29, 0]);
+  // 提手
+  part(g, new THREE.BoxGeometry(0.3, 0.035, 0.05), dark, [0, 0.4, 0]);
+  for (const x of [-0.13, 0.13]) part(g, new THREE.BoxGeometry(0.035, 0.07, 0.05), dark, [x, 0.365, 0]);
+  // 锁扣
+  for (const x of [-0.2, 0.2]) part(g, new THREE.BoxGeometry(0.07, 0.1, 0.02), metal, [x, 0.235, 0.172]);
   return g;
 }

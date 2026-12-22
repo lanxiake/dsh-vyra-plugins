@@ -304,11 +304,22 @@ export function createCharacter() {
       }
       faceTowards(Math.atan2(nx, nz), dt);
       const pos = root.position;
+      const px = pos.x;
+      const pz = pos.z;
       pos.x += nx * state.walkSpeed * dt;
       pos.z += nz * state.walkSpeed * dt;
       if (bounds) {
         pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
         pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
+        if (bounds.constrain && !bounds.constrain(pos.x, pos.z)) {
+          // 被挡住时沿障碍滑动：分别尝试只动 x / 只动 z
+          if (bounds.constrain(pos.x, pz)) pos.z = pz;
+          else if (bounds.constrain(px, pos.z)) pos.x = px;
+          else {
+            pos.x = px;
+            pos.z = pz;
+          }
+        }
       }
       state.phase += dt * state.walkSpeed;
     } else if (state.mode === 'walk' && state.manual) {
@@ -339,13 +350,26 @@ export function createCharacter() {
       } else {
         faceTowards(Math.atan2(dx, dz), dt);
         const step = Math.min(dist, state.walkSpeed * dt);
-        pos.x += (dx / dist) * step;
-        pos.z += (dz / dist) * step;
-        if (bounds) {
-          pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
-          pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
+        const nx = pos.x + (dx / dist) * step;
+        const nz = pos.z + (dz / dist) * step;
+        if (bounds?.constrain && !bounds.constrain(nx, nz)) {
+          // 目标不可达（被障碍挡住）：停下回待机
+          state.mode = 'idle';
+          state.walkTarget = null;
+          state.walkDone = null;
+          state.idleT = 0;
+          state.nextIdleAt = 8 + Math.random() * 8;
+          document.body.dataset.walking = 'false';
+          play(DEFAULT_CLIP, { fade: 0.22 });
+        } else {
+          pos.x = nx;
+          pos.z = nz;
+          if (bounds) {
+            pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
+            pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
+          }
+          state.phase += dt * state.walkSpeed;
         }
-        state.phase += dt * state.walkSpeed;
       }
     }
 

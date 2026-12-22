@@ -13,7 +13,7 @@
  */
 export const CHARACTER_MANIFEST = {
   modelPath: 'assets/character/whale_chibi_anim.glb',
-  height: 2.15,
+  height: 1.56,
   clips: {
     IDLE: 'Chibi_Idle',
     WALK: 'Chibi_Walk',

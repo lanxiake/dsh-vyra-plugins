@@ -1,8 +1,8 @@
 /**
- * 晴海无人小岛 · 沙滩地形（B″ 海滩工位）
+ * 晴海无人小岛 · 沙滩地形（v0.8 对齐 v6 原型）
  *
- * 岛体是一个大椭圆：相机站在岛的南侧高处朝西北俯看，
- * 画面里从下到上依次是：前景大沙滩（工位 + 吊床）→ 右侧泻湖 → 浅海（低多边形碎面）→ 开阔大海 → 天际线。
+ * 岛体是一个超椭圆（n≈2.4 的圆角矩形）：相机站在岛的南侧、头顶约 3.4 的高度正对北俯看，
+ * 画面里从下到上依次是：前景大沙滩（厨房 / 花架 / 栈道 / 篝火休闲区）→ 右侧大泻湖 → 远岸 → 浅海 → 开阔大海 → 天际线。
  * 地形用一张 heightfield 网格 + 顶点色：湿沙 → 干沙（带波纹色带）→ 泻湖洼地。
  */
 
@@ -10,26 +10,31 @@ import * as THREE from 'three';
 import { getIslandTexture } from './assets.js';
 
 export const ISLAND = {
-  cx: 5.2,
-  cz: 16.2,
-  rx: 14.0,
-  rz: 9.4,
+  cx: 9.5,
+  cz: 20.5,
+  rx: 18.5,
+  rz: 22,
+  // 超椭圆指数：2 = 椭圆，>2 逐渐接近圆角矩形（远岸更平直、两侧收得更晚）
+  n: 2.4,
+  // 岛体沿 x 方向的整体倾斜：远岸从左后方斜向右前方（对齐 v6 原型里海岛的走向）
+  shear: 0.3,
   waterY: -0.62,
-  // 地形网格覆盖范围（比椭圆略大一圈）
-  minX: -9.4,
-  maxX: 20.4,
-  minZ: 6.2,
-  maxZ: 26.4,
-  segX: 72,
-  segZ: 50,
+  // 地形网格覆盖范围（比岛体略大一圈）
+  minX: -11,
+  maxX: 30,
+  minZ: -10,
+  maxZ: 51,
+  segX: 100,
+  segZ: 150,
 };
 
-/** 右侧泻湖（地形在这里挖一个浅洼，右端与外海相接；critters 往里面放水和小鱼） */
+/** 右中大泻湖（地形在这里挖一个浅洼；critters 往里面放水和小鱼）。skew 让泻湖沿 x 方向微微倾斜 */
 export const POOL = {
-  x: 14.2,
-  z: 13.4,
-  rx: 4.8,
-  rz: 2.2,
+  x: 14.6,
+  z: 17.6,
+  rx: 3.28,
+  rz: 3.95,
+  skew: 0.25,
   floorY: -0.44,
   waterY: -0.06,
 };
@@ -37,14 +42,34 @@ export const POOL = {
 const smooth = (t) => t * t * (3 - 2 * t);
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
-/** 归一化的椭圆距离：1.0 = 岸线，<1 在岛上，>1 在海里 */
+/** 归一化的超椭圆距离：1.0 = 岛体轮廓，<1 在岛上，>1 在海里；水线约在 1.03 */
 export function islandDist(x, z) {
-  return Math.hypot((x - ISLAND.cx) / ISLAND.rx, (z - ISLAND.cz) / ISLAND.rz);
+  const ax = Math.abs((x - ISLAND.cx) / ISLAND.rx);
+  const az = Math.abs((z - ISLAND.cz - (x - ISLAND.cx) * ISLAND.shear) / ISLAND.rz);
+  return Math.pow(Math.pow(ax, ISLAND.n) + Math.pow(az, ISLAND.n), 1 / ISLAND.n);
 }
 
-/** 泻湖归一化距离：1.0 = 池边 */
+/** 超椭圆轮廓上某个极角对应的点（scale = 归一化距离 d） */
+export function islandPoint(theta, scale = 1) {
+  const c = Math.cos(theta);
+  const s = Math.sin(theta);
+  const e = 2 / ISLAND.n;
+  const x = ISLAND.cx + ISLAND.rx * scale * Math.sign(c) * Math.pow(Math.abs(c), e);
+  const z = ISLAND.cz + ISLAND.rz * scale * Math.sign(s) * Math.pow(Math.abs(s), e) + (x - ISLAND.cx) * ISLAND.shear;
+  return [x, z];
+}
+
+/** 泻湖归一化距离：1.0 = 洼地边缘；水面与沙面的交线约在 1.19 */
 export function poolDist(x, z) {
-  return Math.hypot((x - POOL.x) / POOL.rx, (z - POOL.z) / POOL.rz);
+  const dx = x - POOL.x;
+  const dz = z - POOL.z - dx * POOL.skew;
+  return Math.hypot(dx / POOL.rx, dz / POOL.rz);
+}
+
+/** 泻湖局部坐标 → 世界坐标（u、v 为单位圆内的归一化坐标） */
+export function poolPoint(u, v) {
+  const dx = u * POOL.rx;
+  return [POOL.x + dx, POOL.z + v * POOL.rz + dx * POOL.skew];
 }
 
 /** 地形高度（世界 y） */
@@ -86,8 +111,8 @@ function colorAt(x, z, h) {
   const streak = 0.5 + 0.5 * Math.sin(x * 0.9 + z * 0.35) * Math.cos(z * 0.7 - x * 0.2);
   _c.multiplyScalar(0.955 + wave * 0.042 + streak * 0.026);
   // 泻湖底：青绿色浅水底（让水面下透出绿松石色）
-  if (d < 0.94 && poolDist(x, z) < 1.06) {
-    const k = clamp01((1.06 - poolDist(x, z)) / 0.3);
+  if (d < 0.94 && poolDist(x, z) < 1.24) {
+    const k = clamp01((1.24 - poolDist(x, z)) / 0.3);
     _c.lerp(C_POOL, 0.6 + k * 0.3);
   }
   return _c;

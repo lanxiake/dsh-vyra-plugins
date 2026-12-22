@@ -480,7 +480,7 @@ function handleDockItem(item) {
   if (entry) {
     const def = entry.def;
     const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-    character.walkTo(stand, () => character.wave(0.8));
+    navWalk(stand, () => character.wave(0.8));
   }
   setDockExpanded(false);
 }
@@ -822,6 +822,25 @@ function pickGround() {
 /* ============================================================ 交互 */
 
 /**
+ * 人物寻路：直线被泻湖拦住时沿水线外侧 / 桥头绕行（途经点依次走）；走不到就不动。
+ * 场景没有提供 bounds.route 时退化为直线行走。
+ */
+function navWalk(target, done) {
+  if (!target) return false;
+  const pos = character.root.position;
+  const route = world?.def.bounds?.route?.({ x: pos.x, z: pos.z }, target) ?? [];
+  if (route === null) return false;
+  const legs = [...route, target];
+  const next = (i) => {
+    if (i >= legs.length) return;
+    if (i === legs.length - 1) character.walkTo(legs[i], done);
+    else character.walkTo(legs[i], () => next(i + 1));
+  };
+  next(0);
+  return true;
+}
+
+/**
  * 点击物件 / Dock 菜单项。
  * 立即响应（默认）：先打开面板（或切换场景），人物再走过去挥手，不让用户等。
  * options.instant === false 时退化为旧行为（先走到再打开）。
@@ -834,7 +853,7 @@ function handleObjectClick(id, options = {}) {
   const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
   if (options.instant === false) {
     closePanel();
-    character.walkTo(stand, () => {
+    navWalk(stand, () => {
       character.wave(1.0, () => {
         if (def.action?.type === 'switchScene') {
           switchScene(def.action.scene);
@@ -853,7 +872,7 @@ function handleObjectClick(id, options = {}) {
   }
   openPanel(def);
   // 面板已经开了，人物同时走过去挥个手（纯氛围，不阻塞交互）
-  character.walkTo(stand, () => character.wave(0.9));
+  navWalk(stand, () => character.wave(0.9));
 }
 
 function handleClickAt() {
@@ -874,8 +893,9 @@ function handleClickAt() {
   if (!ground) return;
   const b = world.def.bounds;
   if (ground.x < b.minX || ground.x > b.maxX || ground.z < b.minZ || ground.z > b.maxZ) return;
+  if (b.constrain && !b.constrain(ground.x, ground.z)) return;
   closePanel();
-  character.walkTo({ x: ground.x, z: ground.z });
+  navWalk({ x: ground.x, z: ground.z });
 }
 
 /* ============================================================ 嵌入模式（宿主通过 postMessage 驱动） */
@@ -1112,7 +1132,7 @@ function embedFocusProp(id, options = {}) {
     return;
   }
   const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-  character.walkTo(stand, () => character.wave(0.9));
+  navWalk(stand, () => character.wave(0.9));
 }
 
 /** 宿主转发来的点击（背景 iframe 不接收指针）：坐标为 iframe 视口 CSS 像素 */
@@ -1140,7 +1160,8 @@ function embedClick(x, y) {
   if (!ground) return;
   const b = world.def.bounds;
   if (ground.x < b.minX || ground.x > b.maxX || ground.z < b.minZ || ground.z > b.maxZ) return;
-  character.walkTo({ x: ground.x, z: ground.z });
+  if (b.constrain && !b.constrain(ground.x, ground.z)) return;
+  navWalk({ x: ground.x, z: ground.z });
 }
 
 function embedKey(code, down) {
@@ -1168,7 +1189,7 @@ function embedRest() {
   }
   const def = entry.def;
   const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-  character.walkTo(stand, () => character.wave(0.7));
+  navWalk(stand, () => character.wave(0.7));
 }
 
 function setupEmbedBridge() {
@@ -1462,6 +1483,7 @@ function eligibleActivities() {
     const a = entry.def.activity;
     if (!a || typeof a.x !== 'number' || typeof a.z !== 'number') continue;
     if (a.x < b.minX || a.x > b.maxX || a.z < b.minZ || a.z > b.maxZ) continue;
+    if (b.constrain && !b.constrain(a.x, a.z)) continue;
     if (phase && a.hours && !a.hours.includes(phase)) continue;
     list.push({ objectId: entry.def.id, ...a });
   }
@@ -1481,17 +1503,16 @@ function tryIdleLife() {
   const activities = eligibleActivities().filter((a) => Math.hypot(a.x - cur.x, a.z - cur.z) > 1.2);
   if (activities.length && Math.random() < 0.55) {
     const a = activities[Math.floor(Math.random() * activities.length)];
-    character.walkTo({ x: a.x, z: a.z }, () => {
+    const started = navWalk({ x: a.x, z: a.z }, () => {
       if (!state.panelOpen && !state.switching && character.mode === 'idle') setActivity(a);
     });
-    return true;
+    if (started) return true;
   }
   const spots = world.def.lifeSpots;
   if (!spots?.length) return false;
   const options = spots.filter((s) => Math.hypot(s.x - cur.x, s.z - cur.z) > 1.5);
   if (!options.length) return false;
-  character.walkTo(options[Math.floor(Math.random() * options.length)]);
-  return true;
+  return navWalk(options[Math.floor(Math.random() * options.length)]);
 }
 
 function clampTarget() {
@@ -1504,7 +1525,7 @@ function clampTarget() {
   const padZ = state.mode === 'follow' ? 0 : 8;
   _prevTarget.copy(controls.target);
   controls.target.x = clamp(controls.target.x, b.minX - padX, b.maxX + padX);
-  controls.target.y = clamp(controls.target.y, 0.3, 4.6);
+  controls.target.y = clamp(controls.target.y, -2, 4.6);
   controls.target.z = clamp(controls.target.z, b.minZ - padZ, b.maxZ + padZ);
   _delta.copy(controls.target).sub(_prevTarget);
   camera.position.add(_delta);
@@ -1536,6 +1557,15 @@ function animate() {
     for (const fn of world.animatables) fn(time);
     updateKeyboardMove();
     character.update(dt, time, world.def.bounds);
+    // 人物贴地：沙面 / 花架平台 / 栈桥桥面之间平滑过渡
+    {
+      const gb = world.def.bounds;
+      const cp = character.root.position;
+      if (gb?.ground) {
+        const gy = gb.ground(cp.x, cp.z) + 0.02;
+        cp.y += (gy - cp.y) * (1 - Math.exp(-dt * 14));
+      }
+    }
 
     // 空闲时自己散步到生活点（不控制时自由活动）
     if (time > nextLifeAt) {

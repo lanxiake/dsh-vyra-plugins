@@ -272,12 +272,11 @@ function makeNightSkyTexture() {
   return tex;
 }
 
-function makeNightSkyMesh(texture, radius = 86) {
+function makeNightSkyMesh(texture, radius = 86, band = 0.24, base = 0.48) {
   const geo = new THREE.SphereGeometry(radius, 48, 24);
   const uv = geo.attributes.uv;
-  const band = 0.24;
   for (let i = 0; i < uv.count; i++) {
-    uv.setY(i, Math.min(1, Math.max(0, (uv.getY(i) - 0.48) / band)));
+    uv.setY(i, Math.min(1, Math.max(0, (uv.getY(i) - base) / band)));
   }
   uv.needsUpdate = true;
   const mat = new THREE.MeshBasicMaterial({
@@ -349,7 +348,9 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   /* ---------- 白天：全景天空（失败回退渐变天穹） ---------- */
   let daySky;
   if (skyTexture) {
-    daySky = makeSkyPanorama(skyTexture);
+    // 半径取 760：天空球必须大于海面可见范围，否则它会挡住远处海面，地平线被压低到 249px（v6 为 212px）。
+    // band/base 按「相机偏离球心 12.5」把旧半径 88 的观感换算回来，天空云层观感保持不变。
+    daySky = makeSkyPanorama(skyTexture, 760, 0.15, 0.4895);
     daySky.material.transparent = true;
     daySky.material.opacity = 1;
   } else {
@@ -379,7 +380,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   g.add(sunHalo);
 
   /* ---------- 夜晚：银河星空 / 月亮 / 海面月光 ---------- */
-  const nightSky = makeNightSkyMesh(makeNightSkyTexture());
+  const nightSky = makeNightSkyMesh(makeNightSkyTexture(), 750, 0.172, 0.4717);
   g.add(nightSky);
 
   const starTex = makeStarTexture();

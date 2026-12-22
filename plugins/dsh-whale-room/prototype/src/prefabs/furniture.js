@@ -231,36 +231,88 @@ export function memoBoard(def, kit, ctx = {}) {
   return g;
 }
 
-/* ------------------------------------------------------------ 小鱼缸 */
+/* ------------------------------------------------------------ 便签本（放在书桌上；进行中任务 = 亮色便签） */
+
+export function memoPad(_def, kit, ctx = {}) {
+  const g = new THREE.Group();
+  part(g, new THREE.BoxGeometry(0.36, 0.014, 0.27), kit.mat(0xe7a35c), [0, 0.007, 0]);
+  part(g, new THREE.BoxGeometry(0.34, 0.03, 0.25), kit.mat(0xfff2cf), [0, 0.028, 0]);
+  for (let i = 0; i < 6; i++) {
+    part(g, new THREE.TorusGeometry(0.014, 0.004, 4, 8), kit.mat(0x8f9ba5), [-0.125 + i * 0.05, 0.045, -0.125], [0, Math.PI / 2, 0]);
+  }
+  // 铅笔
+  part(g, new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6), kit.mat(0xf2b441), [0.21, 0.012, 0.02], [Math.PI / 2, 0, 0.5]);
+  // 底衬便签（淡色，表示历史 / 已完成任务）
+  for (const [x, z, c, r] of [[-0.09, 0.04, 0xf3e6c4, 0.08], [0.03, 0.05, 0xf0dfe1, -0.06], [0.1, -0.04, 0xe1ecdf, 0.1]]) {
+    part(g, new THREE.BoxGeometry(0.085, 0.006, 0.085), kit.mat(c), [x, 0.046, z], [0, r, 0]);
+  }
+  // 「进行中」亮色便签：数量 = status.tasks.doing（最多 4 张）
+  const doingSpots = [
+    [-0.09, 0.04, 0xf2b441, 0.08],
+    [0.03, 0.05, 0xff8fa3, -0.06],
+    [0.1, -0.04, 0x8fd4ff, 0.1],
+    [0.1, 0.06, 0x9be3a8, -0.08],
+  ];
+  const activeNotes = doingSpots.map(([x, z, c, r], i) => {
+    const n = part(g, new THREE.BoxGeometry(0.1, 0.008, 0.1), kit.mat(c), [x, 0.052 + i * 0.002, z], [0, r, 0]);
+    n.visible = i < 1;
+    return n;
+  });
+
+  g.userData.animate = () => {
+    const doing = Math.max(0, Math.min(4, ctx.status?.tasks?.doing ?? 0));
+    for (let i = 0; i < activeNotes.length; i++) activeNotes[i].visible = i < doing;
+  };
+  g.userData.activeNotes = activeNotes;
+  return g;
+}
+
+/* ------------------------------------------------------------ 潮池鱼缸（v6：浅木色双格柜 + 藤编收纳筐 + 玻璃缸） */
 
 export function fishTank(_def, kit) {
   const g = new THREE.Group();
-  const tankBase = kit.mat(_def?.palette === 'beach' ? 0xcbb28c : 0x8c5e3c);
-  // 底座
-  part(g, new THREE.BoxGeometry(0.86, 0.07, 0.5), tankBase, [0, 0.035, 0]);
-  // 玻璃缸
-  part(g, new THREE.BoxGeometry(0.8, 0.52, 0.44), kit.mat(0xcfeaf2, { transparent: true, opacity: 0.22, roughness: 0.15, metalness: 0.05 }), [0, 0.33, 0]);
-  // 水
-  part(g, new THREE.BoxGeometry(0.72, 0.38, 0.38), kit.mat(0x8fd0e6, { transparent: true, opacity: 0.45 }), [0, 0.27, 0]);
-  // 缸底石子
-  for (const [x, c] of [[-0.24, 0xe8b04a], [-0.08, 0xd97a5a], [0.1, 0x8fae7e], [0.24, 0x9ec5e8]]) {
-    part(g, new THREE.SphereGeometry(0.05, 6, 5), kit.mat(c), [x, 0.1, 0.08]);
+  const wood = kit.mat(0xe6cda6);
+  const woodLight = kit.mat(0xf0dcb8);
+  const woodDark = kit.mat(0xc4a87e);
+  const W = 1.16;
+  const D = 0.6;
+  const H = 0.74;
+  // 柜体：底板 / 顶板 / 三块立板 / 背板
+  part(g, new THREE.BoxGeometry(W, 0.05, D), wood, [0, 0.025, 0]);
+  part(g, new THREE.BoxGeometry(W + 0.04, 0.06, D + 0.04), woodLight, [0, H - 0.03, 0]);
+  for (const x of [-W / 2 + 0.03, 0, W / 2 - 0.03]) part(g, new THREE.BoxGeometry(0.06, H - 0.1, D), wood, [x, H / 2, 0]);
+  part(g, new THREE.BoxGeometry(W, H - 0.1, 0.04), woodDark, [0, H / 2, -D / 2 + 0.02]);
+  // 两个收纳筐
+  for (const x of [-0.29, 0.29]) {
+    part(g, new THREE.BoxGeometry(0.44, 0.34, 0.42), kit.mat(0xd9b98c, { roughness: 0.95 }), [x, 0.23, 0.03]);
+    part(g, new THREE.BoxGeometry(0.46, 0.05, 0.44), kit.mat(0xc9a877, { roughness: 0.95 }), [x, 0.41, 0.03]);
   }
-  // 两条小鱼
+  // 玻璃缸 + 水
+  part(g, new THREE.BoxGeometry(0.98, 0.5, 0.46), kit.mat(0xcfeaf2, { transparent: true, opacity: 0.22, roughness: 0.15, metalness: 0.05 }), [0, H + 0.27, 0]);
+  part(g, new THREE.BoxGeometry(0.92, 0.36, 0.4), kit.mat(0x8fd0e6, { transparent: true, opacity: 0.45 }), [0, H + 0.21, 0]);
+  // 缸底石子 + 水草
+  for (const [x, c] of [[-0.3, 0xe8b04a], [-0.12, 0xd97a5a], [0.1, 0x8fae7e], [0.3, 0x9ec5e8]]) {
+    part(g, new THREE.SphereGeometry(0.05, 6, 5), kit.mat(c), [x, H + 0.07, 0.06]);
+  }
+  for (const [x, h] of [[-0.36, 0.24], [-0.28, 0.18], [0.34, 0.22]]) {
+    part(g, new THREE.ConeGeometry(0.035, h, 4), kit.mat(0x5fae7a), [x, H + 0.04 + h / 2, -0.1]);
+  }
+  // 三条小鱼
   const fish = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const f = new THREE.Group();
-    const body = part(f, new THREE.SphereGeometry(0.075, 8, 6), kit.mat(i ? 0xf2b441 : 0xd97a5a), [0, 0, 0]);
+    const color = [0xf2b441, 0xd97a5a, 0xfffaf0][i];
+    const body = part(f, new THREE.SphereGeometry(0.07, 8, 6), kit.mat(color), [0, 0, 0]);
     body.scale.set(1.4, 0.8, 0.7);
-    part(f, new THREE.ConeGeometry(0.055, 0.11, 4), kit.mat(i ? 0xf2b441 : 0xd97a5a), [-0.12, 0, 0], [0, 0, Math.PI / 2]);
-    f.userData.phase = i * Math.PI;
+    part(f, new THREE.ConeGeometry(0.05, 0.1, 4), kit.mat(color), [-0.11, 0, 0], [0, 0, Math.PI / 2]);
+    f.userData.phase = i * 2.1;
     fish.push(f);
     g.add(f);
   }
   // 气泡
   const bubbles = [];
   for (let i = 0; i < 4; i++) {
-    const b = part(g, new THREE.SphereGeometry(0.018, 5, 4), kit.flat(0xffffff, { transparent: true, opacity: 0.6 }), [0.25, 0.2, 0.12]);
+    const b = part(g, new THREE.SphereGeometry(0.018, 5, 4), kit.flat(0xffffff, { transparent: true, opacity: 0.6 }), [0.25, H + 0.2, 0.12]);
     b.userData.phase = i / 4;
     bubbles.push(b);
   }
@@ -268,12 +320,12 @@ export function fishTank(_def, kit) {
   g.userData.animate = (t) => {
     for (const f of fish) {
       const p = t * 0.8 + f.userData.phase;
-      f.position.set(Math.sin(p) * 0.22, 0.28 + Math.sin(p * 1.7) * 0.06, 0.02 + Math.cos(p * 1.3) * 0.06);
+      f.position.set(Math.sin(p) * 0.3, H + 0.24 + Math.sin(p * 1.7) * 0.07, 0.02 + Math.cos(p * 1.3) * 0.08);
       f.rotation.y = Math.cos(p) >= 0 ? 0 : Math.PI;
     }
     for (const b of bubbles) {
       const q = (t * 0.3 + b.userData.phase) % 1;
-      b.position.set(0.25 + Math.sin(t * 2 + b.userData.phase * 8) * 0.03, 0.12 + q * 0.4, 0.12);
+      b.position.set(0.25 + Math.sin(t * 2 + b.userData.phase * 8) * 0.03, H + 0.1 + q * 0.36, 0.12);
       b.scale.setScalar(0.6 + q * 0.8);
     }
   };

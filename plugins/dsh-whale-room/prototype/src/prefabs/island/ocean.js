@@ -16,12 +16,36 @@ const SIZE = 480;
 const SEG = 96;
 
 /* 近景碎面层覆盖范围与网格步长（步长越小碎面越密） */
-const NEAR = { minX: -16, maxX: 42, minZ: -36, maxZ: 22, step: 0.92 };
+const NEAR = { minX: -28, maxX: 48, minZ: -32, maxZ: 50, step: 0.92 };
+
+/** 沿岛体超椭圆轮廓的环形面片（r0、r1 为归一化距离；缩放后贴合岸线，含岛体 shear） */
+function islandRingGeo(r0, r1, segs = 192) {
+  const pos = [];
+  const idx = [];
+  const e = 2 / ISLAND.n;
+  const k = (ISLAND.rx / ISLAND.rz) * (ISLAND.shear ?? 0);
+  for (let i = 0; i <= segs; i++) {
+    const th = (i / segs) * Math.PI * 2;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    const ux = Math.sign(c) * Math.pow(Math.abs(c), e);
+    const uz = Math.sign(s) * Math.pow(Math.abs(s), e) + ux * k;
+    pos.push(ux * r0, 0, uz * r0, ux * r1, 0, uz * r1);
+    if (i < segs) {
+      const a = i * 2;
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
 
 const cShallow = new THREE.Color(0xcdf6ee);
 const cMid = new THREE.Color(0x8ae6de);
 const cDeep = new THREE.Color(0x55d0d8);
-const cFar = new THREE.Color(0x35b3d2);
+const cFar = new THREE.Color(0x46b4cd);
 
 /** 远海平滑底色（两层共用，保证边界处颜色一致） */
 function farColor(x, z, out) {
@@ -168,6 +192,15 @@ export function createOcean(kit) {
   ocean.userData.noCast = true;
   g.add(ocean);
 
+  /* ---------- 天际线外延层：把海面推到相机远裁面，地平线落在真实无穷远处 ---------- */
+  const skirt = new THREE.Mesh(
+    new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
+    kit.mat(cFar, { roughness: 0.22, metalness: 0.1, fog: false }),
+  );
+  skirt.position.set(0, waterY - 0.03, 0);
+  skirt.userData.noCast = true;
+  g.add(skirt);
+
   /* ---------- 近景碎面层（低多边形三角面） ---------- */
   const nearGeo = createNearLayer();
   const nearPos = nearGeo.attributes.position;
@@ -216,7 +249,7 @@ export function createOcean(kit) {
     fog: true,
   });
   const streakSpots = [
-    [-16, -9, 16, 2.0], [-4, -16, 20, 2.4], [8, -11, 14, 1.8], [-24, -22, 18, 2.2], [2, -27, 22, 2.6],
+    [-4, -8, 16, 2.0], [22, -14, 20, 2.4], [10, -24, 16, 1.8], [-16, -20, 18, 2.2], [34, -32, 22, 2.6],
   ];
   for (let i = 0; i < streakSpots.length; i++) {
     const [x, z, w, h] = streakSpots[i];
@@ -236,8 +269,8 @@ export function createOcean(kit) {
   let guard = 0;
   while (glints.length < 26 && guard < 500) {
     guard++;
-    const x = -34 + rnd() * 50;
-    const z = -44 + rnd() * 34;
+    const x = -30 + rnd() * 80;
+    const z = -46 + rnd() * 42;
     if (islandDist(x, z) < 1.12) continue;
     const gl = part(g, new THREE.SphereGeometry(0.06, 5, 4), glintMat, [x, waterY + 0.085, z]);
     gl.userData.phase = glints.length * 1.37;
@@ -246,9 +279,8 @@ export function createOcean(kit) {
     glints.push(gl);
   }
 
-  /* ---------- 沿岸浪花圈（椭圆环，收细、变淡） ---------- */
-  const ringGeo = new THREE.RingGeometry(1.0, 1.02, 128);
-  ringGeo.rotateX(-Math.PI / 2);
+  /* ---------- 沿岸浪花圈（沿超椭圆岸线的环，收细、变淡） ---------- */
+  const ringGeo = islandRingGeo(1.0, 1.02);
   const foams = [];
   for (let i = 0; i < 3; i++) {
     const mat = kit.flat(0xffffff, { transparent: true, opacity: 0.35, depthWrite: false });
@@ -261,8 +293,7 @@ export function createOcean(kit) {
     foams.push(ring);
     g.add(ring);
   }
-  const shoreGeo = new THREE.RingGeometry(1.0, 1.034, 128);
-  shoreGeo.rotateX(-Math.PI / 2);
+  const shoreGeo = islandRingGeo(1.0, 1.034);
   const shoreFoam = new THREE.Mesh(
     shoreGeo,
     kit.flat(0xffffff, { transparent: true, opacity: 0.55, depthWrite: false }),

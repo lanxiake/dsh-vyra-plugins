@@ -7,12 +7,12 @@
  * 脚本会自己探活 / 启动 prototype/serve.mjs（127.0.0.1:5190），跑完把自己起的服务器关掉。
  *
  * 验证点：
- *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；工位、吊床、传送门都在
+ *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；8 个工位物件 + 6 个海岛生活道具都在（v6 对齐后共 14 个物件）
  *   1b. 真实 GLB 角色（大肥鱼 Chibi 骨骼模型，11 段动画 + 弹簧骨 + 表情）就位、待机姿势正确；悬停/点击角色立即开面板并挥手
  *   1c. 右上角透明浮窗 HUD：时间（HH:MM + 秒 + 日期星期 + 今日进度）实时走动；今日待办列表可勾选联动；默认 35% 透明底；
  *       3 块 3D 状态立牌（clock / calendar / todos）已移除
  *   2. 点「展开 ▴」→ Dock 变成多排卡片（副标题出现）；再点「收起 ▾」回到单排
- *   3. 点「收起工位」→ 沙滩工位整体收起（10 个 office 物件隐藏），吊床 / 传送门仍在；
+ *   3. 点「收起工位」→ 沙滩工位整体收起（8 个 office 物件隐藏），海岛生活道具仍在；
  *      「展开工位」→ 工位恢复（缩放回 1）
  *   4. 工位收起时点 Dock 里的办公物件 → 自动展开工位 → 面板立即打开（不等角色走过去）
  *   4b. 居中模态弹窗 + 界面透明度滑块（默认 35%，--ui-alpha / whale.uiAlpha 持久化，弹窗 / Dock / 浮窗同步）
@@ -81,6 +81,25 @@ page.on('console', (m) => {
   if (m.type() === 'error') errors.push('console: ' + m.text());
 });
 page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+
+/**
+ * 截图落盘：Windows 上编辑器 / git diff / 同步盘可能短暂占用目标文件（open 报 UNKNOWN），
+ * 失败后重试几次，不让一次文件占用把整条 e2e 中断。
+ */
+async function shot(name) {
+  const target = resolve(SHOTS, name);
+  let lastError = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      await page.screenshot({ path: target });
+      return;
+    } catch (err) {
+      lastError = err;
+      await sleep(600);
+    }
+  }
+  throw lastError;
+}
 
 /** Dock 里每个按钮的顶部位置（去重后的行数） */
 const dockRows = () =>
@@ -160,7 +179,7 @@ try {
   }));
   check('悬停角色光标变 pointer（拾取代理命中）', cursorHover === 'pointer', cursorHover);
   check('点角色立即打开对话面板并挥手（Chibi_Wave）', charClick.title.includes('大肥鱼') && (charClick.mode === 'wave' || charClick.clip === 'Chibi_Wave'), JSON.stringify(charClick));
-  await page.screenshot({ path: resolve(SHOTS, 'island-character.png') });
+  await shot('island-character.png');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 5000 });
   await page.waitForFunction(() => window.__whale.character.mode === 'idle', null, { timeout: 6000 });
@@ -188,16 +207,16 @@ try {
   check('Dock 默认单排（全部底栏按钮顶部对齐）', (await dockRows()) === 1);
 
   const OFFICE_IDS = ['desk', 'lamp', 'bottle', 'fishtank', 'toolbox', 'memo', 'hologram', 'cart'];
-  const LIFE_IDS = ['tide', 'beach-kitchen', 'fishing-pier', 'lounge', 'campfire', 'hammock', 'portal-sea'];
+  const LIFE_IDS = ['tide', 'beach-kitchen', 'fishing-pier', 'lounge', 'campfire', 'hammock'];
   const snap0 = await officeSnapshot();
   check(
-    '8 个花架工位物件（花架工位 / 台灯 / 漂流瓶 / 鱼缸 / 工具箱 / 告示牌 / 全息屏 / 小推车）都在且可见',
+    '8 个花架工位物件（花架工位 / 台灯 / 漂流瓶 / 鱼缸 / 工具箱 / 便签本 / 全息屏 / 小推车）都在且可见',
     Object.keys(snap0.office).length === 8 && OFFICE_IDS.every((id) => snap0.office[id]?.visible),
     Object.keys(snap0.office).join(','),
   );
   check(
-    '海岛生活道具（潮汐站 / 厨房 / 钓鱼码头 / 躺椅 / 篝火 / 吊床 / 玻璃海传送门）可见',
-    LIFE_IDS.every((id) => snap0.other[id]?.visible) && Object.keys(snap0.other).length === 7,
+    '6 个海岛生活道具（潮汐站 / 厨房 / 钓鱼码头 / 躺椅 / 篝火 / 吊床）可见',
+    LIFE_IDS.every((id) => snap0.other[id]?.visible) && Object.keys(snap0.other).length === 6,
     Object.keys(snap0.other).join(','),
   );
   check(
@@ -205,8 +224,9 @@ try {
     ['clock', 'calendar', 'todos'].every((id) => !snap0.office[id] && !snap0.other[id]) && !dockIds.includes('clock') && !dockIds.includes('calendar') && !dockIds.includes('todos'),
   );
   check(
-    '天空之城已移除：场景只剩 island / glass-water，小岛只保留玻璃海传送门',
-    await page.evaluate(() => Object.keys(window.__whale.SCENES).sort().join(',') === 'glass-water,island' && !window.__whale.SCENES.sky && !window.__whale.world.byId.has('portal')),
+    '天空之城已移除：场景只剩 island / glass-water；v6 没有 3D 传送门，玻璃海入口保留在 Dock「更多」里',
+    await page.evaluate((ids) => Object.keys(window.__whale.SCENES).sort().join(',') === 'glass-water,island' && !window.__whale.SCENES.sky
+      && !window.__whale.world.byId.has('portal') && !window.__whale.world.byId.has('portal-sea') && ids.includes('portal-sea'), dockIds),
   );
 
   /* 1c. 右上角透明浮窗 HUD：时间 + 今日待办（默认 35% 透明底） */
@@ -269,8 +289,8 @@ try {
       && hudToggle2.state === 'todo' && hudToggle2.counts === '1 进行中 · 2 待办 · 1 完成',
     `${JSON.stringify(hudToggle1)} → ${JSON.stringify(hudToggle2)}`,
   );
-  await page.screenshot({ path: resolve(SHOTS, 'island-hud.png') });
-  await page.screenshot({ path: resolve(SHOTS, 'island-beach.png') });
+  await shot('island-hud.png');
+  await shot('island-beach.png');
 
   /* 2. Dock「更多」原地向上浮出 4 个鲸屋自有项，不改底栏尺寸位置 */
   const moreBefore = await page.evaluate(() => {
@@ -308,7 +328,7 @@ try {
       && JSON.stringify(moreOpen.dock) === JSON.stringify(moreBefore.dock) && JSON.stringify(moreOpen.wrap) === JSON.stringify(moreBefore.wrap),
     JSON.stringify(moreOpen),
   );
-  await page.screenshot({ path: resolve(SHOTS, 'island-dock-more.png') });
+  await shot('island-dock-more.png');
 
   // 点浮层里的自有项 → 打开对应弹窗并自动收起
   await page.click('.whale-dock-extra .dock-own-item[data-id="lamp"]');
@@ -349,10 +369,10 @@ try {
   const snapFold = await officeSnapshot();
   check('点「收起工位」→ body[data-office=folded]', (await page.evaluate(() => document.body.dataset.office)) === 'folded');
   check('8 个工位物件全部收起隐藏', Object.keys(snapFold.office).length === 8 && Object.values(snapFold.office).every((v) => !v.visible));
-  check('海岛生活道具 / 吊床 / 玻璃海传送门不受影响', LIFE_IDS.every((id) => snapFold.other[id]?.visible));
+  check('海岛生活道具（6 个）不受影响', LIFE_IDS.every((id) => snapFold.other[id]?.visible));
   check('按钮文案变为「展开工位」', (await page.evaluate(() => document.querySelector('#office-btn').textContent)).includes('展开'));
   check('收起后没有残留名牌', await page.evaluate(() => ![...document.querySelectorAll('.label')].some((l) => l.style.display !== 'none' && l.dataset.id === 'desk')));
-  await page.screenshot({ path: resolve(SHOTS, 'island-office-folded.png') });
+  await shot('island-office-folded.png');
 
   /* 4. 工位收起时点 Dock 的办公物件 → 自动展开 + 面板立即打开（不必等角色走过去） */
   const clickAt = Date.now();
@@ -369,7 +389,7 @@ try {
     return { visible: e.group.visible, scale: +e.group.scale.x.toFixed(3), base: e.def.scale ?? 1 };
   });
   check('「展开工位」→ 工位恢复原尺寸', deskBack.visible && Math.abs(deskBack.scale - deskBack.base) < 0.02, JSON.stringify(deskBack));
-  await page.screenshot({ path: resolve(SHOTS, 'island-panel.png') });
+  await shot('island-panel.png');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 5000 });
   check('Esc 关闭面板', true);
@@ -447,7 +467,7 @@ try {
       && Math.abs(alphaInfo.hudAlpha - 0.55) < 0.02,
     JSON.stringify(alphaInfo),
   );
-  await page.screenshot({ path: resolve(SHOTS, 'island-panel-alpha.png') });
+  await shot('island-panel-alpha.png');
   await page.evaluate(() => {
     localStorage.removeItem('whale.uiAlpha');
     window.__whale.setPanelAlpha(0.35, { persist: false });
@@ -500,7 +520,7 @@ try {
     '预览侧栏可切换文件（theme.js）',
     await page.evaluate(() => document.getElementById('panel').dataset.file === 'theme' && document.querySelector('#panel .dsh-code').textContent.includes('createThemeController')),
   );
-  await page.screenshot({ path: resolve(SHOTS, 'island-file-preview.png') });
+  await shot('island-file-preview.png');
   await page.mouse.click(40, 405); // 点遮罩关闭
   await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 3000 });
   check('点遮罩关闭弹窗', true);
@@ -566,7 +586,7 @@ try {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(250);
   check('待办可新增', await page.evaluate(() => window.__whale.state.status.todos.length === 5 && document.querySelectorAll('#panel .dsh-todo-row').length === 5));
-  await page.screenshot({ path: resolve(SHOTS, 'island-todos-panel.png') });
+  await shot('island-todos-panel.png');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(320);
 
@@ -681,13 +701,16 @@ try {
   );
   check('场景时间回调已接入（天空/海洋/生态 + 花架灯串/全息屏/潮汐塔/厨房/码头/休闲区/篝火）', timeCheck.handlers >= 7, `handlers=${timeCheck.handlers}`);
 
-  /* 4h. v0.7 全息投影屏 / 活动锚点 / 海岛生活道具交互 */
+  /* 4h. v0.8 全息投影屏 / 活动锚点 / 绕泻湖寻路 / 海岛生活道具交互 */
   const v07Info = await page.evaluate(() => {
     const w = window.__whale;
     const h = w.world.byId.get('hologram').group.userData.hologram;
     const b = w.world.def.bounds;
     const acts = w.world.objects.map((o) => ({ id: o.def.id, a: o.def.activity })).filter((x) => x.a);
     const inBounds = acts.filter(({ a }) => a.x >= b.minX && a.x <= b.maxX && a.z >= b.minZ && a.z <= b.maxZ);
+    const fish = acts.find(({ id }) => id === 'fishing-pier')?.a;
+    const spawn = w.SCENES.island.spawn;
+    const route = fish && b.route ? b.route({ x: spawn.x, z: spawn.z }, { x: fish.x, z: fish.z }) : undefined;
     return {
       holo: {
         has: !!h,
@@ -702,17 +725,24 @@ try {
       inBounds: inBounds.length,
       kinds: [...new Set(acts.map(({ a }) => a.kind))].sort().join(','),
       hoursOk: acts.every(({ a }) => Array.isArray(a.hours) && a.hours.length > 0 && typeof a.kind === 'string' && typeof a.facing === 'number'),
+      route: route === undefined ? 'none' : route === null ? 'null' : route.length,
+      lagoon: b.route ? b.route({ x: spawn.x, z: spawn.z }, { x: 14.6, z: 17.6 }) === null : false,
     };
   });
   check(
-    '全息投影屏：3.0×1.62 悬浮屏 + 640×350 CanvasTexture + 半透明（不遮鱼缸/人物）',
-    v07Info.holo.has && v07Info.holo.screenW === 3.0 && v07Info.holo.screenH === 1.62 && v07Info.holo.canvasW === 640 && v07Info.holo.canvasH === 350 && v07Info.holo.opacity >= 0.9,
+    '全息投影屏：1.7×1.37 悬浮屏 + 496×400 CanvasTexture + 半透明（v6 尺寸，不遮鱼缸/人物）',
+    v07Info.holo.has && v07Info.holo.screenW === 1.7 && v07Info.holo.screenH === 1.37 && v07Info.holo.canvasW === 496 && v07Info.holo.canvasH === 400 && v07Info.holo.opacity >= 0.9,
     JSON.stringify(v07Info.holo),
   );
   check(
-    '15 个场景物件中 14 个带活动锚点（工种/朝向/时段/容量；13 个在人物可达边界内）',
-    v07Info.total === 15 && v07Info.acts === 14 && v07Info.inBounds >= 12 && v07Info.hoursOk && ['browse', 'cook', 'fire', 'fishing', 'read', 'rest', 'touch', 'watch', 'work'].every((k) => v07Info.kinds.includes(k)),
+    '14 个场景物件全部带活动锚点（工种/朝向/时段/容量），且都在人物可达边界内',
+    v07Info.total === 14 && v07Info.acts === 14 && v07Info.inBounds === 14 && v07Info.hoursOk && ['browse', 'cook', 'fire', 'fishing', 'read', 'rest', 'touch', 'watch', 'work'].every((k) => v07Info.kinds.includes(k)),
     `total=${v07Info.total} acts=${v07Info.acts} inBounds=${v07Info.inBounds} kinds=${v07Info.kinds}`,
+  );
+  check(
+    '绕泻湖寻路：去钓鱼先经桥头再上桥；点进泻湖水里走不到',
+    v07Info.route === 1 && v07Info.lagoon === true,
+    `route=${v07Info.route} lagoon=${v07Info.lagoon}`,
   );
 
   const idleActivity = await page.evaluate(async () => {
@@ -938,7 +968,7 @@ try {
   const s2 = await readStatus();
   check('全部空闲 → 状态点变空闲、子 Agent 徽标隐藏、busy=false', s2.text === '空闲 · Agent 0 · 任务 0' && s2.dotIdle && s2.runningBadge === '' && s2.busy === false, s2.text);
   check('全息投影屏画布随运行状态实时重绘（卡片状态 / 计数变化）', s1.holo !== s0.holo && s2.holo !== s1.holo, `hash ${s0.holo} → ${s1.holo} → ${s2.holo}`);
-  if (process.argv.includes('--shots-idle')) await page.screenshot({ path: resolve(SHOTS, 'island-idle.png') });
+  if (process.argv.includes('--shots-idle')) await shot('island-idle.png');
 
   /* 6. 控制台错误 */
   check('全程无控制台错误', errors.length === 0, errors.join(' | '));

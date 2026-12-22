@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.7 海岛慢生活）
+# 鲸屋 3D 原型 · 晴海小岛（v0.8 对齐 v6 原型）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -7,19 +7,19 @@
 ```bash
 node prototype/serve.mjs                      # http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs   # 重建玻璃海场景页（改过 scenes/glass-water/src/ 之后）
-node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（74 项；自己探活 / 启动服务器）
+node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（75 项；自己探活 / 启动服务器）
 node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 ```
 
-## v0.7 晴海小岛能验证什么
+## v0.8 晴海小岛能验证什么
 
 | 区域 | 说明 |
 |---|---|
-| 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸、告示牌、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区** 与「玻璃海传送门」。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景）。 |
+| 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`，v0.8 按该图逐项对齐（差异清单 `docs/island-redesign/v8-alignment-checklist.md`）。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸柜、桌上便签本、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区**、冲浪板与救生圈木架。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景；玻璃海入口在宿主 Dock「更多」里，场景内不再有 3D 传送门）。 |
 | 画面素材 | 沿用 v0.6 的 13 个 GLB + 4 张贴图（Blender 4.2 + ComfyUI + Poly Haven CC0，见下节）；新增的花架、全息屏、潮汐风车、厨房、栈桥、躺椅、篝火、木栈道、银河/星座/月亮/萤火为程序化 Three.js 模型，预加载失败时自动回退程序化几何与渐变天穹。 |
 | 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。 |
-| 全息投影屏 | 悬浮在花架工作台旁面向工位，`3.0 × 1.62` 半透明深蓝 CanvasTexture（640×350）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
-| 交互与活动 | `world.objects` 15 个物件，14 个带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。 |
+| 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
+| 交互与活动 | `world.objects` 14 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。 |
 | 独立预览 UI | 居中模态弹窗（DSH 原生风、默认 35% 透明底、头部透明度滑块）、右上角透明浮窗（时钟/日历/待办）、DSH 原生风对话与文件预览、底部 Dock 单排 +「更多」向上浮层（8 个原生项 + 4 个自有项）、WASD 移动。嵌入模式下这些 UI 全部隐藏，由宿主运行时接管。 |
 | 角色 | 真实 3D 骨骼角色（大肥鱼 · 鲸鱼女仆 Chibi 版）。模型路径单一来源 `shared/character/manifest.js`；`GLTFLoader` + `AnimationMixer` + 弹簧骨 + 表情时间轴 + 卡通渐变材质；待机/行走/挥手 11 段动作；`body[data-character=loading\|ready\|error]`。玻璃海船长共用同一套角色套件。 |
 | 相机 | 嵌入模式默认**固定机位**（不跟随人物）；隐去工作界面后固定机位可按住拖动旋转、滚轮缩放、双击复位，自定义视角由宿主按场景持久化。用户操作人物（WASD / 点击 / 道具）后自动切为跟随并持续到手动切回。独立预览保留左键旋转/滚轮缩放/右键平移（按 F 切自由模式）。 |
@@ -32,7 +32,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 | 花架工位（书桌 + 椅子） | `chat` / `work` | 对话 |
 | 漂流瓶 | `sessions.new` | 新会话 |
 | 潮汐风车信息塔 | `sessions.list` / `watch` | 历史会话 · 潮汐风车运行信息 |
-| 告示牌（软木板） | `tasks.list` / `read` | 任务便签 |
+| 桌上便签本（`memo-pad`） | `tasks.list` / `read` | 任务便签 |
 | 全息投影屏 | `agents.list` / `work` | 子 Agent · 实时 Agent 状态投影 |
 | 工具箱 | `settings.open` | DSH 设置 |
 | 小推车 | `plugins.market` / `touch` | 插件市场 |
@@ -42,7 +42,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 | 钓鱼栈桥 | `island.fishing` / `fishing` | 钓鱼码头（垂钓） |
 | 躺椅 / 吊床 | `room.rest` / `rest` | 躺椅休闲角 / 休息角 |
 | 篝火角 | `island.campfire` / `fire` | 围炉夜话 |
-| 玻璃海传送门 | `switchScene` → 玻璃海适配器 | 晴海小岛 ↔ 玻璃海（左下角返回） |
+| 玻璃海 | 入口在宿主 Dock「更多」→「玻璃海」（场景内无 3D 传送门） | 晴海小岛 ↔ 玻璃海（左下角返回） |
 
 ## 目录
 
@@ -52,7 +52,7 @@ serve.mjs                  本地静态服务器
 shots/                     e2e 自动更新的验证截图（island-* / mock-dsh-* / glass-water-* / dsh-whale-room-*）
 src/main.js                引擎、OrbitControls、拾取、弹窗接线、Dock、工位折叠、WASD、空闲活动调度、时间与主题
 src/time-of-day.js         四时段定义 / 本地时间解析 / 主题覆盖 / 插值
-src/scenes.js              场景数据：island 晴海小岛（office 8 + life 7 物件、14 活动锚点、bounds、spawn、固定机位）
+src/scenes.js              场景数据：island 晴海小岛（office 8 + life 6 物件、14 活动锚点、bounds + 绕泻湖寻路、spawn、固定机位）
 src/prefabs.js             prefab 注册表 + 场景构建
 src/prefabs/island.js      小岛装配 + 动画调度 + 时间回调
 src/prefabs/island/terrain.js      沙岛地形高度场
@@ -77,7 +77,7 @@ src/embed.js               嵌入桥
 src/icons.js               Dock 图标（宿主运行时也动态 import 这一份，单一图源）
 src/adapters/glass-water.js 玻璃海适配器（iframe 生命周期 + postMessage）
 scenes/glass-water/        独立页面场景《玻璃海》源码 + build.mjs + 产物 index.html
-test/                      island.e2e.mjs（74 项）/ glass-water.e2e.mjs（18 项）
+test/                      island.e2e.mjs（75 项）/ glass-water.e2e.mjs（18 项）
 vendor/                    Three.js r170 + addons
 assets/character/          whale_chibi_anim.glb（10.8MB）+ NOTICE.md（CC BY-NC-SA 4.0，仅限非商业用途）
 assets/island/             13 个 GLB + 4 张贴图 + NOTICE.md

@@ -45,18 +45,18 @@ export function islandShell(_def, kit, ctx = {}) {
   g.add(createBeachProps(kit));
   g.add(createBoardwalk(kit));
 
-  /* ---------- 右侧两棵椰树（近景大椰树斜倚向左 + 中景椰树）；GLB 模型按新尺寸缩放 ---------- */
+  /* ---------- 右侧两棵椰树（近景大椰树斜倚向左 + 泻湖右岸的小椰树）；GLB 模型按 v6 画面尺寸缩放 ---------- */
   const glbPalm = hasIslandModel('palm');
   const palmNear = palm({}, kit);
-  palmNear.position.set(16.25, 0.02, 16.7);
-  palmNear.rotation.set(0, -2.62, -0.27);
-  palmNear.scale.setScalar(glbPalm ? 0.88 : 1.38);
+  palmNear.position.set(14.69, 0.02, 24.23);
+  palmNear.rotation.set(0, 2.84, -0.27);
+  palmNear.scale.setScalar(glbPalm ? 0.84 : 1.0);
   g.add(palmNear);
 
   const palmFar = palm({}, kit);
-  palmFar.position.set(16.3, 0.02, 12.2);
-  palmFar.rotation.set(0, -2.2, -0.14);
-  palmFar.scale.setScalar(glbPalm ? 0.62 : 0.8);
+  palmFar.position.set(17.93, 0.02, 18.92);
+  palmFar.rotation.set(0, 2.9, -0.12);
+  palmFar.scale.setScalar(glbPalm ? 0.52 : 0.5);
   g.add(palmFar);
 
   /* ---------- 小生物（状态联动、昼夜生态）与远景 ---------- */
@@ -88,16 +88,16 @@ export function hammock(_def, kit) {
   const wood = kit.mat(0xe2c8a0);
   const woodDark = kit.mat(0xc4a67c);
   // 两根浅色木柱（带顶球和绑绳）
-  for (const x of [-1.7, 1.7]) {
+  for (const x of [-1.45, 1.45]) {
     part(g, new THREE.CylinderGeometry(0.11, 0.15, 2.4, 7), wood, [x, 1.2, 0], [0, 0, x * 0.03]);
-    part(g, new THREE.SphereGeometry(0.16, 7, 5), woodDark, [x * 1.036, 2.42, 0]);
+    part(g, new THREE.SphereGeometry(0.16, 7, 5), woodDark, [x * 1.042, 2.42, 0]);
     part(g, new THREE.CylinderGeometry(0.145, 0.145, 0.05, 7), woodDark, [x, 1.72, 0]);
   }
   // 吊床布：一张连续的下垂曲面（象牙白，无条纹）
   const cloth = new THREE.Group();
-  const CLOTH_L = 2.82;
+  const CLOTH_L = 2.42;
   const CLOTH_W = 1.08;
-  const sagY = (x) => 1.86 - 0.75 * (1 - (x / 1.45) ** 2);
+  const sagY = (x) => 1.86 - 0.75 * (1 - (x / 1.21) ** 2);
   const clothMat = new THREE.MeshStandardMaterial({
     color: 0xfff9ee,
     roughness: 0.92,
@@ -115,14 +115,14 @@ export function hammock(_def, kit) {
   clothMesh.receiveShadow = true;
   cloth.add(clothMesh);
   // 两端木撑杆（沿 z 方向的木棍）+ 吊绳
-  for (const x of [-1.42, 1.42]) {
+  for (const x of [-1.2, 1.2]) {
     part(cloth, new THREE.CylinderGeometry(0.038, 0.038, CLOTH_W + 0.16, 6), woodDark, [x, sagY(x), 0], [Math.PI / 2, 0, 0]);
   }
-  part(cloth, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 4), wood, [-1.55, 1.93, 0], [0, 0, -0.95]);
-  part(cloth, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 4), wood, [1.55, 1.93, 0], [0, 0, 0.95]);
+  part(cloth, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 4), wood, [-1.32, 1.93, 0], [0, 0, -0.95]);
+  part(cloth, new THREE.CylinderGeometry(0.022, 0.022, 0.42, 4), wood, [1.32, 1.93, 0], [0, 0, 0.95]);
   // 枕头（奶油黄 + 纯白）
-  part(cloth, new THREE.SphereGeometry(0.22, 8, 6), kit.mat(0xffe6a8), [0.78, 1.38, 0.05], [0, 0, 0], [1.1, 0.52, 1.2]);
-  part(cloth, new THREE.SphereGeometry(0.18, 8, 6), kit.mat(0xffffff), [-0.55, 1.27, -0.05], [0, 0, 0], [1.05, 0.48, 1.1]);
+  part(cloth, new THREE.SphereGeometry(0.22, 8, 6), kit.mat(0xffe6a8), [0.62, 1.38, 0.05], [0, 0, 0], [1.1, 0.52, 1.2]);
+  part(cloth, new THREE.SphereGeometry(0.18, 8, 6), kit.mat(0xffffff), [-0.45, 1.27, -0.05], [0, 0, 0], [1.05, 0.48, 1.1]);
   g.add(cloth);
 
   g.userData.animate = (t) => {

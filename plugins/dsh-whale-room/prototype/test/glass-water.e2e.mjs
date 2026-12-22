@@ -81,17 +81,22 @@ try {
   await page.waitForFunction(() => document.body.dataset.ready === 'true', null, { timeout: 60000 });
   await page.waitForTimeout(700);
   check('首屏进入 island', (await page.evaluate(() => window.__whale.state.sceneId)) === 'island');
-  check('岛上有玻璃海传送门', await page.evaluate(() => !!window.__whale.world?.byId.get('portal-sea')));
+  check(
+    '玻璃海入口在 Dock「更多」浮层里（v6 原型没有 3D 传送门）',
+    await page.evaluate(() => !!document.querySelector('#whale-dock-extra .dock-own-item[data-id="portal-sea"]') && !window.__whale.world?.byId.has('portal-sea')),
+  );
   await page.screenshot({ path: resolve(SHOTS, 'island-sea-portal.png') });
 
-  /* 2. 点传送门名牌 → 走过去 → 招手 → 切换 */
-  await page.evaluate(() => document.querySelector('.label[data-id="portal-sea"]').click());
+  /* 2. 点「更多」→「玻璃海」→ 切换 */
+  await page.click('#dock-more');
+  await page.waitForTimeout(350);
+  await page.click('.whale-dock-extra .dock-own-item[data-id="portal-sea"]');
   await page.waitForFunction(
     () => window.__whale.state.sceneId === 'glass-water' && window.__whale.state.switching === false,
     null,
     { timeout: 20000 },
   );
-  check('点传送门后切到 glass-water', true);
+  check('点 Dock「玻璃海」后切到 glass-water', true);
 
   /* 3. 适配器场景就位 */
   const adapterState = await page.evaluate(() => window.__whale.adapters['glass-water'].state);

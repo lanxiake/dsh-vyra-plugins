@@ -63,7 +63,7 @@ async function loadTexture(key, relativePath) {
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.ClampToEdgeWrapping;
   }
-  if (key === 'sand') texture.repeat.set(4.2, 2.9);
+  if (key === 'sand') texture.repeat.set(5.0, 7.4);
   if (key === 'fabric') texture.repeat.set(2.2, 2.2);
   textures.set(key, texture);
 }
