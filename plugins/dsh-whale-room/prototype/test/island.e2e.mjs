@@ -1186,6 +1186,49 @@ try {
     nightLook.moonType === 'Mesh' && nightLook.moonGeo === 'SphereGeometry' && nightLook.moonMap[0] === 1024 && nightLook.moonMap[1] === 512 && nightLook.skyMap[0] === 3072 && nightLook.skyMap[1] === 1024 && nightLook.starCount >= 900,
     JSON.stringify(nightLook),
   );
+  // v0.16：月亮缩小 + 绘本风暖奶油月面 + 银河改为插画式柔和云带（不再是大写实月盘 / 过曝白斑贴图）
+  const nightStyle = await page.evaluate(() => {
+    const atmo = window.__whale.world.sky.group;
+    const moon = atmo.children[4];
+    const halo = atmo.children[7];
+    const sky = atmo.children[2];
+    const cv = document.createElement('canvas');
+    cv.width = 64;
+    cv.height = 32;
+    const cx = cv.getContext('2d');
+    cx.drawImage(moon.material.map.image, 0, 0, 64, 32);
+    const md = cx.getImageData(32, 16, 1, 1).data;
+    const sc = document.createElement('canvas');
+    sc.width = 384;
+    sc.height = 128;
+    const sx = sc.getContext('2d');
+    sx.drawImage(sky.material.map.image, 0, 0, 384, 128);
+    const d = sx.getImageData(0, 0, 384, 128).data;
+    let white = 0;
+    let bright = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] > 232 && d[i + 1] > 232 && d[i + 2] > 232) white++;
+      if (Math.max(d[i], d[i + 1], d[i + 2]) > 170) bright++;
+    }
+    const n = d.length / 4;
+    return {
+      moonRadius: moon.geometry.parameters.radius,
+      moonCenter: [md[0], md[1], md[2]],
+      haloScale: Math.max(halo.scale.x, halo.scale.y),
+      skyWhiteFrac: +(white / n).toFixed(4),
+      skyBrightFrac: +(bright / n).toFixed(4),
+    };
+  });
+  check(
+    'v0.16 夜空风格化：月亮缩到 3.4（约 0.59 倍）+ 暖奶油月面（中心 R−B ≥ 25）+ 月晕 23，不再是大写实月盘',
+    nightStyle.moonRadius === 3.4 && nightStyle.haloScale <= 26 && nightStyle.moonCenter[0] - nightStyle.moonCenter[2] >= 25,
+    JSON.stringify(nightStyle),
+  );
+  check(
+    'v0.16 银河改为插画式柔和云带：贴图无大面积过曝白（<1%），亮部占比 0.5%~6% 仍清晰可见',
+    nightStyle.skyWhiteFrac < 0.01 && nightStyle.skyBrightFrac > 0.005 && nightStyle.skyBrightFrac < 0.06,
+    JSON.stringify({ white: nightStyle.skyWhiteFrac, bright: nightStyle.skyBrightFrac }),
+  );
   check(
     'v0.14 夜间自动天气偏向晴/微风（偶尔薄云），不自动切到雨/雾/雷暴/龙卷',
     nightLook.weatherSeq.every((n) => n === 'clear' || n === 'fair' || n === 'overcast') && nightLook.weatherSeq.includes('clear'),

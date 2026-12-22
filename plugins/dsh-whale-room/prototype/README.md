@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.15 沙丘观星木阁 + 夜景重做 + 跟随镜头旋转缩放 + 全岛可行走）
+# 鲸屋 3D 原型 · 晴海小岛（v0.16 绘本风月亮 + 插画式银河 + 沙丘观星木阁）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -7,7 +7,7 @@
 ```bash
 node prototype/serve.mjs                      # http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs   # 重建玻璃海场景页（改过 scenes/glass-water/src/ 之后）
-node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（93 项；自己探活 / 启动服务器）
+node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（95 项；自己探活 / 启动服务器）
 node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 ```
 
@@ -17,7 +17,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 |---|---|
 | 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`，v0.8 按该图逐项对齐（差异清单 `docs/island-redesign/v8-alignment-checklist.md`）。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸柜、桌上便签本、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区**、冲浪板与救生圈木架。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景；玻璃海入口在宿主 Dock「更多」里，场景内不再有 3D 传送门）。 |
 | 画面素材 | v0.6 的 13 个 GLB（椰树 / 遮阳伞 / 贝壳 / 海星 / 礁石 / 多肉 / 木箱 / 筐 / 凳 / 推车等，Blender 4.2 + ComfyUI + Poly Haven CC0）+ **v0.10 的 13 个主角物件 GLB**（花架 / 台灯 / 漂流瓶 / 便签本 / 鱼缸 / 工具箱 / 全息底座 / 潮汐站 / 厨房 / 栈桥 / 休闲角 / 篝火 / 吊床，Blender 5.2 重制，见 `docs/island-redesign/v10-blender-assets.md`）+ **v0.15 新建筑 B 案 `stargazer.glb`**（沙丘观星木阁，28,738 tris / 8 可动节点，见 `docs/island-redesign/v15-stargazer-pavilion.md`）+ 10 张贴图（v0.6 4 张 + v0.11 6 张细节贴图：木纹 / 藤编 / 条纹布 / 热带印花 / 花砖 / 水磨石，盒投影 UV 挂进 GLB 材质）；木栈道、银河 / 星座 / 月亮 / 萤火仍为程序化；新 GLB 预加载失败时逐件回退旧程序化几何。 |
-| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。**v0.12 起** `atmosphere.js` 在等距虚拟画布上重画银河/星云/星座（避免横向拉伸）、680 颗 Shader 闪烁星、512² 月面 + 月晕、7 片近地平线流云、2 条周期流星；`ocean.js` 涌浪带强弱包络，夜间水痕压暗；`scenery.js` 重做鼓风弧线帆船 + 夜间暖色船灯 + 尾迹、盘旋风掠翼海鸥与 9 片远海碎浪；`furniture.js` 椰叶绕树冠 pivot 随风摆动；`main.js` 叠加日光方位漂移与云影光强呼吸。详见 `docs/island-redesign/v12-night-nature-motion.md`。**v0.13 起** 暂停动画只冻结时间/动画而相机仍可旋转缩放；夜空改为主画布全分辨率圆星点 + 柔和银河 + 星座，新增偶发流星与流星雨、行星；`wind.js` 共享风场驱动海浪 / 椰叶 / 风铃 / 船；`weather.js` + `weather-fx.js` 迁入玻璃海完整天气模型（8 预设 + 自动渐变 + 斜雨幕 / 涟漪 / 闪电 / 彩虹 / 雾团 / 龙卷 / 落花瓣），并接入背景、雾、曝光与灯光；`scenery.js` 新增海豚 / 鱼群 / 钓舟 / 彩鸟 / 蝴蝶 / 停栖鸥。详见 `docs/island-redesign/v13-weather-stars-visitors.md`。**v0.14 起** 夜景改为 1024×512 球体月亮 Mesh（onBeforeCompile 球面边缘压暗）+ 分形噪声银河云带贴图（细碎星尘 / 暖核 / 暗尘）+ 920 颗 3D 闪星，删除被球面压成横向短划的主画布星点；窄屏（<16:9）FOV 自适应（上限 72°）；夜间自动天气偏晴；跟随人物可拖动旋转 / 滚轮缩放且最近 1m；可行走范围扩至全岛沙滩与环岛浅水（islandDist ≤ 1.062）。详见 `docs/island-redesign/v14-stars-follow-camera-walk-range.md`；新建筑概念见 `v14-buildings-proposal.md`。**v0.15 起** 新建筑 B 案「沙丘观星木阁」落地：圆形架高木平台 + 两级短台阶 + 贝壳状镂空木格穹顶（含交错斜编织条）+ 黄铜天窗环 + 可转动黄铜望远镜 + 星图桌罗盘 + 坐垫 + 暖灯串 + 月牙 + 壳片风铃；圆形甲板 / 台阶可真实行走，16 个碰撞体，观星活动锚点（golden / night），512² Canvas 星图缓慢旋转、望远镜扫掠、风铃随风、夜间发光联动，专属面板可触发流星雨。详见 `docs/island-redesign/v15-stargazer-pavilion.md`。 |
+| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。**v0.12 起** `atmosphere.js` 在等距虚拟画布上重画银河/星云/星座（避免横向拉伸）、680 颗 Shader 闪烁星、512² 月面 + 月晕、7 片近地平线流云、2 条周期流星；`ocean.js` 涌浪带强弱包络，夜间水痕压暗；`scenery.js` 重做鼓风弧线帆船 + 夜间暖色船灯 + 尾迹、盘旋风掠翼海鸥与 9 片远海碎浪；`furniture.js` 椰叶绕树冠 pivot 随风摆动；`main.js` 叠加日光方位漂移与云影光强呼吸。详见 `docs/island-redesign/v12-night-nature-motion.md`。**v0.13 起** 暂停动画只冻结时间/动画而相机仍可旋转缩放；夜空改为主画布全分辨率圆星点 + 柔和银河 + 星座，新增偶发流星与流星雨、行星；`wind.js` 共享风场驱动海浪 / 椰叶 / 风铃 / 船；`weather.js` + `weather-fx.js` 迁入玻璃海完整天气模型（8 预设 + 自动渐变 + 斜雨幕 / 涟漪 / 闪电 / 彩虹 / 雾团 / 龙卷 / 落花瓣），并接入背景、雾、曝光与灯光；`scenery.js` 新增海豚 / 鱼群 / 钓舟 / 彩鸟 / 蝴蝶 / 停栖鸥。详见 `docs/island-redesign/v13-weather-stars-visitors.md`。**v0.14 起** 夜景改为 1024×512 球体月亮 Mesh（onBeforeCompile 球面边缘压暗）+ 分形噪声银河云带贴图（细碎星尘 / 暖核 / 暗尘）+ 920 颗 3D 闪星，删除被球面压成横向短划的主画布星点；窄屏（<16:9）FOV 自适应（上限 72°）；夜间自动天气偏晴；跟随人物可拖动旋转 / 滚轮缩放且最近 1m；可行走范围扩至全岛沙滩与环岛浅水（islandDist ≤ 1.062）。详见 `docs/island-redesign/v14-stars-follow-camera-walk-range.md`；新建筑概念见 `v14-buildings-proposal.md`。**v0.15 起** 新建筑 B 案「沙丘观星木阁」落地：圆形架高木平台 + 两级短台阶 + 贝壳状镂空木格穹顶（含交错斜编织条）+ 黄铜天窗环 + 可转动黄铜望远镜 + 星图桌罗盘 + 坐垫 + 暖灯串 + 月牙 + 壳片风铃；圆形甲板 / 台阶可真实行走，16 个碰撞体，观星活动锚点（golden / night），512² Canvas 星图缓慢旋转、望远镜扫掠、风铃随风、夜间发光联动，专属面板可触发流星雨。详见 `docs/island-redesign/v15-stargazer-pavilion.md`。**v0.16 起** 夜景改走绘本风：月亮缩到 3.4（约 0.59 倍）+ 暖奶油月面贴图 + 暖色月晕 + 暖珍珠月光倒影；银河弃用 fBm 噪声贴图，改为三层柔和笔触铺出的插画式星带（蓝紫雾 / 薰衣草 / 冰蓝 / 暖杏丝带 + 断续暗尘 + 细碎星尘 + 手绘四角小星）；3D 闪星大星 / 中星占比与光晕收敛。详见 `docs/island-redesign/v16-moon-milkyway-style.md`。 |
 | 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
 | 交互与活动 | `world.objects` 15 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch / stargaze`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。**v0.11 起** `src/collision.js` 给 13 件物件加圆形 / 旋转盒碰撞体：`world.collision` 提供 `blockedAt / nearestFree / overlapsAt / route`（网格 A* + 视线拉直），人物移动用 `slideMove` 贴边滑行，点寻路与点击落点自动避障；工位折叠时碰撞体同步失效。 |
 | 独立预览 UI | 居中模态弹窗（DSH 原生风、默认 35% 透明底、头部透明度滑块）、右上角透明浮窗（时钟/日历/待办）、DSH 原生风对话与文件预览、底部 Dock 单排 +「更多」向上浮层（8 个原生项 + 4 个自有项）、WASD 移动。嵌入模式下这些 UI 全部隐藏，由宿主运行时接管。 |
@@ -81,7 +81,7 @@ src/embed.js               嵌入桥
 src/icons.js               Dock 图标（宿主运行时也动态 import 这一份，单一图源）
 src/adapters/glass-water.js 玻璃海适配器（iframe 生命周期 + postMessage）
 scenes/glass-water/        独立页面场景《玻璃海》源码 + build.mjs + 产物 index.html
-test/                      island.e2e.mjs（93 项）/ glass-water.e2e.mjs（18 项）
+test/                      island.e2e.mjs（95 项）/ glass-water.e2e.mjs（18 项）
 vendor/                    Three.js r170 + addons
 assets/character/          whale_chibi_anim.glb（10.8MB）+ NOTICE.md（CC BY-NC-SA 4.0，仅限非商业用途）
 assets/island/             27 个 GLB（v0.6 13 件 + v0.10 13 件 + v0.15 观星木阁）+ 10 张贴图 + v10-manifest.json + NOTICE.md

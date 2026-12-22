@@ -63,20 +63,21 @@ function makeGlowTexture() {
   return tex;
 }
 
-/** 月亮外圈柔光（单独一层 Sprite，叠加在月盘后面）。 */
+/** 月亮外圈柔光（v0.16：暖奶油色 + 淡紫晕边，叠在风格化月盘后面）。 */
 function makeMoonHaloTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const ctx = c.getContext('2d');
   const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
-  // v0.14：中间挖空（月盘占 Sprite 半径约 27.6%），只留外圈月晕，避免把球体月面细节洗白
-  g.addColorStop(0, 'rgba(214,230,255,0)');
-  g.addColorStop(0.23, 'rgba(214,230,255,0)');
-  g.addColorStop(0.29, 'rgba(186,212,255,0.42)');
-  g.addColorStop(0.4, 'rgba(150,186,255,0.24)');
-  g.addColorStop(0.6, 'rgba(118,158,242,0.1)');
-  g.addColorStop(0.82, 'rgba(96,138,232,0.03)');
-  g.addColorStop(1, 'rgba(90,130,230,0)');
+  // 月盘约占 Sprite 半宽 29%（环向 0.29）：从月缘起连续衰减，内圈不挖硬边、不形成亮环
+  g.addColorStop(0, 'rgba(255,232,184,0)');
+  g.addColorStop(0.2, 'rgba(255,232,184,0.04)');
+  g.addColorStop(0.285, 'rgba(255,224,166,0.42)');
+  g.addColorStop(0.35, 'rgba(255,206,144,0.27)');
+  g.addColorStop(0.48, 'rgba(238,190,206,0.13)');
+  g.addColorStop(0.68, 'rgba(156,158,238,0.05)');
+  g.addColorStop(0.86, 'rgba(124,134,224,0.015)');
+  g.addColorStop(1, 'rgba(110,122,220,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
@@ -94,138 +95,95 @@ function makeMoonTexture() {
   c.height = H;
   const ctx = c.getContext('2d');
   const r = makeRand(55221);
-  // 球体正面朝向相机时看到的是 u≈0.5 区域（见 createAtmosphere 里 moon.rotation.y = -π/2）
   const cx = W * 0.5;
   const cy = H * 0.5;
-
-  // 1. 月面底色：暖白，带轻微明暗起伏
-  ctx.fillStyle = '#ece6d6';
-  ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 90; i++) {
-    const x = r() * W;
-    const y = r() * H;
-    const rad = 20 + r() * 110;
-    const warm = r() < 0.55;
-    const rg = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    rg.addColorStop(0, warm ? `rgba(255,252,242,${0.06 + r() * 0.09})` : `rgba(150,162,184,${0.035 + r() * 0.055})`);
-    rg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.arc(x, y, rad, 0, TAU);
-    ctx.fill();
-  }
-
-  // 2. 月海：正面集中成几大片（雨海 / 静海 / 澄海 / 危海……）+ 零散暗斑，避免卡通圆点感
-  const maria = [
-    [cx - 104, cy - 58, 78, 56, -0.35],
-    [cx - 24, cy - 84, 74, 50, 0.15],
-    [cx + 42, cy - 28, 92, 74, -0.2],
-    [cx + 130, cy + 6, 56, 48, 0.4],
-    [cx - 58, cy + 12, 62, 48, -0.5],
-    [cx + 4, cy + 34, 52, 42, 0.2],
-    [cx + 86, cy + 64, 42, 32, -0.1],
-    [cx - 150, cy - 4, 40, 30, 0.3],
-    [cx + 148, cy - 40, 34, 26, 0.1],
-    [cx - 8, cy - 132, 32, 22, 0],
-    [cx + 56, cy - 112, 26, 20, 0.2],
-  ];
-  for (const [mx, my, rx, ry, rot] of maria) {
+  const blob = (x, y, rx, ry, rot, rgb, alpha) => {
     ctx.save();
-    ctx.translate(mx, my);
+    ctx.translate(x, y);
     ctx.rotate(rot);
     ctx.scale(1, ry / rx);
-    const g = ctx.createRadialGradient(-rx * 0.12, -ry * 0.1, 2, 0, 0, rx);
-    g.addColorStop(0, 'rgba(64,80,112,0.72)');
-    g.addColorStop(0.45, 'rgba(78,94,126,0.58)');
-    g.addColorStop(0.8, 'rgba(100,116,146,0.28)');
-    g.addColorStop(1, 'rgba(112,128,156,0)');
+    const g = ctx.createRadialGradient(-rx * 0.1, -rx * 0.12, rx * 0.05, 0, 0, rx);
+    g.addColorStop(0, `rgba(${rgb},${alpha})`);
+    g.addColorStop(0.56, `rgba(${rgb},${alpha * 0.62})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(0, 0, rx, 0, TAU);
     ctx.fill();
     ctx.restore();
-  }
-  // 月海内部细碎纹理（用更实的深斑打散，避免糊成一团）
-  for (let i = 0; i < 180; i++) {
-    const a = r() * TAU;
-    const d = Math.pow(r(), 0.75) * 190;
-    const x = cx + Math.cos(a) * d * 1.15;
-    const y = cy + Math.sin(a) * d * 0.72;
-    const rad = 3 + r() * 15;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, rad);
-    g.addColorStop(0, r() < 0.7 ? `rgba(70,86,118,${0.14 + r() * 0.18})` : `rgba(236,230,214,${0.08 + r() * 0.1})`);
-    g.addColorStop(1, 'rgba(86,100,128,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, rad, 0, TAU);
-    ctx.fill();
-  }
+  };
 
-  // 3. 环形山：暗坑底 + 亮环壁（正面更密）
-  for (let i = 0; i < 240; i++) {
-    let x;
-    let y;
-    if (i < 170) {
-      x = cx + (r() * 2 - 1) * 250;
-      y = cy + (r() * 2 - 1) * 172;
-    } else {
-      x = r() * W;
-      y = r() * H;
-    }
-    const cr = 2 + Math.pow(r(), 2.05) * 13;
-    ctx.fillStyle = `rgba(76,90,116,${0.16 + r() * 0.18})`;
+  // 1. 奶油底色 + 右上柔光 / 下缘暖金（绘本质感，不加月壤噪点）
+  ctx.fillStyle = '#f4ddb0';
+  ctx.fillRect(0, 0, W, H);
+  let g = ctx.createRadialGradient(cx + 120, cy - 140, 30, cx + 40, cy, 450);
+  g.addColorStop(0, 'rgba(255,247,226,1)');
+  g.addColorStop(0.42, 'rgba(252,234,196,0.72)');
+  g.addColorStop(1, 'rgba(244,214,166,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, 'rgba(255,248,230,0)');
+  g.addColorStop(0.58, 'rgba(244,214,166,0)');
+  g.addColorStop(1, 'rgba(204,144,86,0.42)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. 风格化「月海」：暖杏 / 蜂蜜色的柔和云团（绘本笔触，不写实）
+  blob(cx - 78, cy + 42, 150, 100, -0.32, '196,140,82', 0.72);
+  blob(cx - 42, cy + 76, 88, 54, -0.15, '178,118,64', 0.46);
+  blob(cx - 114, cy - 70, 72, 52, 0.22, '206,152,94', 0.58);
+  blob(cx + 112, cy + 10, 80, 58, 0.18, '204,148,90', 0.6);
+  blob(cx + 20, cy - 112, 48, 32, -0.1, '216,164,106', 0.44);
+  blob(cx + 92, cy + 96, 46, 30, 0.3, '188,128,74', 0.48);
+  // 月海里的奶油色旋涡高光，让大色块透气不沉闷
+  blob(cx - 10, cy + 20, 82, 52, -0.22, '255,244,214', 0.58);
+  blob(cx + 70, cy - 40, 46, 30, 0.1, '255,240,206', 0.36);
+
+  // 3. 手绘感奶油色云纹：几笔弧线，像绘本里的月面纹路
+  ctx.lineCap = 'round';
+  const arcs = [
+    [-132, 4, 34, 0.18, 1.12, 0.78],
+    [-60, 86, 26, 0.36, 1.18, 0.66],
+    [52, 58, 38, -0.42, 1.0, 0.66],
+    [126, -10, 24, 0.22, 1.12, 0.56],
+    [-16, -90, 22, 0.42, 1.02, 0.5],
+    [8, 12, 30, 0.05, 1.3, 0.62],
+  ];
+  for (const [ox, oy, rad, a0, span, alpha] of arcs) {
+    ctx.strokeStyle = `rgba(255,246,224,${alpha})`;
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.ellipse(x, y, cr, cr * (0.72 + r() * 0.34), r() * TAU, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = `rgba(255,252,240,${0.24 + r() * 0.24})`;
-    ctx.lineWidth = Math.max(0.6, cr * 0.2);
+    ctx.arc(cx + ox, cy + oy, rad, Math.PI * (a0 - span * 0.5), Math.PI * (a0 + span * 0.5));
+    ctx.stroke();
+  }
+  // 小环形山（只画暖影弧 + 亮弧，不画写实暗坑）
+  for (const [ox, oy, rad] of [[-46, 16, 27], [72, 88, 21], [118, -62, 17]]) {
+    ctx.strokeStyle = 'rgba(172,108,56,0.52)';
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.arc(x - cr * 0.12, y - cr * 0.1, cr * 0.96, Math.PI * 0.95, Math.PI * 1.95);
+    ctx.arc(cx + ox, cy + oy, rad, Math.PI * 0.12, Math.PI * 1.05);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,246,224,0.88)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx + ox - 2, cy + oy - 2, rad, Math.PI * 1.08, Math.PI * 1.98);
     ctx.stroke();
   }
 
-  // 4. 第谷环形山（正面右下）与哥白尼环形山（正面左中）亮斑 + 放射纹
-  {
-    const tx = cx + 78;
-    const ty = cy + 92;
-    const tg = ctx.createRadialGradient(tx, ty, 0, tx, ty, 26);
-    tg.addColorStop(0, 'rgba(255,255,250,0.9)');
-    tg.addColorStop(0.28, 'rgba(255,251,238,0.45)');
-    tg.addColorStop(1, 'rgba(255,248,230,0)');
-    ctx.fillStyle = tg;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 26, 0, TAU);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,252,242,0.34)';
-    ctx.lineWidth = 1.8;
-    for (let i = 0; i < 30; i++) {
-      const a = (i / 26) * TAU + r() * 0.15;
-      const len = 38 + r() * 76;
-      ctx.beginPath();
-      ctx.moveTo(tx + Math.cos(a) * 6, ty + Math.sin(a) * 6);
-      ctx.lineTo(tx + Math.cos(a) * len, ty + Math.sin(a) * len);
-      ctx.stroke();
-    }
-  }
-  {
-    const tx = cx - 62;
-    const ty = cy + 34;
-    const g = ctx.createRadialGradient(tx, ty, 0, tx, ty, 20);
-    g.addColorStop(0, 'rgba(255,253,244,0.62)');
-    g.addColorStop(1, 'rgba(255,250,235,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(tx, ty, 20, 0, TAU);
-    ctx.fill();
-  }
-
-  // 5. 月壤细颗粒
-  for (let i = 0; i < 14000; i++) {
+  // 4. 很轻的暖色纸纹 + 边缘暖晕（防色带，不引入写实噪点）
+  for (let i = 0; i < 1400; i++) {
     const x = r() * W;
     const y = r() * H;
-    ctx.fillStyle = r() > 0.5 ? `rgba(255,255,250,${0.03 + r() * 0.06})` : `rgba(84,98,126,${0.03 + r() * 0.06})`;
-    ctx.fillRect(x, y, 1.2, 1.2);
+    ctx.fillStyle = r() > 0.5 ? `rgba(255,250,236,${0.025 + r() * 0.03})` : `rgba(190,130,74,${0.018 + r() * 0.026})`;
+    ctx.fillRect(x, y, 1.4, 1.4);
   }
+  g = ctx.createRadialGradient(cx, cy, 130, cx, cy, 500);
+  g.addColorStop(0, 'rgba(214,156,96,0)');
+  g.addColorStop(0.72, 'rgba(214,156,96,0.06)');
+  g.addColorStop(1, 'rgba(198,136,80,0.26)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -246,9 +204,9 @@ function makeMoonlightTexture() {
     const alpha = (0.05 + 0.16 * (1 - i / 26)) * (0.6 + 0.4 * Math.sin(i * 1.7));
     const w = 128 * taper * 0.8;
     const grad = ctx.createLinearGradient(64 - w / 2, 0, 64 + w / 2, 0);
-    grad.addColorStop(0, 'rgba(210,230,255,0)');
-    grad.addColorStop(0.5, `rgba(232,242,255,${alpha})`);
-    grad.addColorStop(1, 'rgba(210,230,255,0)');
+    grad.addColorStop(0, 'rgba(255,226,180,0)');
+    grad.addColorStop(0.5, `rgba(255,240,208,${alpha})`);
+    grad.addColorStop(1, 'rgba(255,226,180,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(64 - w / 2, y, w, 22 + (i % 3) * 6);
   }
@@ -323,186 +281,159 @@ function makeNightSkyTexture() {
     ctx.fillRect(0, 0, W, H);
   }
 
-  /* ---- 2. 银河层（等距虚拟画布 W×VH，横向平铺 ×3） ---- */
+  /* ---- 2. 银河层（v0.16：插画式「星之河」——柔和笔触云带替代逐像素噪声贴图，横向平铺 ×3） ---- */
   const layer = document.createElement('canvas');
   layer.width = W;
   layer.height = VH;
   const g = layer.getContext('2d');
   g.globalCompositeOperation = 'lighter';
 
-  // 2a. 银河主体（v0.14：半分辨率逐像素分形噪声 → 柔和云雾带 / 暖色银核 / 暗尘裂缝，像天文摄影里的银河而非白斑）
-  {
-    const NG = 64;
-    const grid = new Float32Array(NG * NG);
-    for (let i = 0; i < grid.length; i++) grid[i] = r();
-    const vnoise = (x, y) => {
-      const xi = Math.floor(x);
-      const yi = Math.floor(y);
-      const xf = x - xi;
-      const yf = y - yi;
-      const u = xf * xf * (3 - 2 * xf);
-      const v = yf * yf * (3 - 2 * yf);
-      const x0 = ((xi % NG) + NG) % NG;
-      const y0 = ((yi % NG) + NG) % NG;
-      const x1 = (x0 + 1) % NG;
-      const y1 = (y0 + 1) % NG;
-      const a = grid[y0 * NG + x0];
-      const b = grid[y0 * NG + x1];
-      const c = grid[y1 * NG + x0];
-      const d = grid[y1 * NG + x1];
-      return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-    };
-    const fbm = (x, y, oct) => {
-      let sum = 0;
-      let amp = 0.55;
-      let fx = x;
-      let fy = y;
-      let norm = 0;
-      for (let o = 0; o < oct; o++) {
-        sum += vnoise(fx, fy) * amp;
-        norm += amp;
-        fx *= 2.03;
-        fy *= 2.03;
-        amp *= 0.5;
-      }
-      return sum / norm;
-    };
-    const LW = 1536;
-    const LH = 132;
-    const lc = document.createElement('canvas');
-    lc.width = LW;
-    lc.height = LH;
-    const lg = lc.getContext('2d');
-    const img = lg.createImageData(LW, LH);
-    const data = img.data;
-    const coreX = W * GALAXY_CORE_U;
-    for (let py = 0; py < LH; py++) {
-      for (let px = 0; px < LW; px++) {
-        const vx = (px + 0.5) * 2;
-        const vy = (py + 0.5) * 2;
-        const bulge = galaxyBulge(vx);
-        const gy = galaxyY(vx);
-        const dy = vy - gy;
-        const n1 = fbm(vx * 0.0072, vy * 0.03, 3);
-        const n2 = fbm(vx * 0.028 + 13.7, vy * 0.028 + 5.1, 3);
-        const wCore = 9.5 + bulge * 6.5;
-        const wHalo = 24 + bulge * 8;
-        const gCore = Math.exp(-(dy * dy) / (2 * wCore * wCore));
-        const gHalo = Math.exp(-(dy * dy) / (2 * wHalo * wHalo));
-        // 云带：宽幅柔光 × 分形扰动（明暗云团）
-        let dens = (gCore * 0.5 + gHalo * 0.17) * (0.28 + 0.95 * n1) * (0.5 + 0.62 * n2);
-        // 银核：暖色、更亮更密的扁椭圆；用 n2 打散层次，避免均匀白斑
-        const coreDens = bulge * Math.exp(-(dy * dy) / (2 * 8.5 * 8.5)) * (0.36 + 0.5 * n2) * 0.62;
-        // 暗尘裂缝：沿银道中线偏下蜿蜒的暗带 + 分叉碎云
-        const laneCenter = 3 + 5.4 * Math.sin(vx * 0.011 + 0.6) + 2.4 * Math.sin(vx * 0.027 + 2.1);
-        const laneDy = dy - laneCenter - (n1 - 0.5) * 5;
-        const lane = Math.exp(-(laneDy * laneDy) / (2 * 3.4 * 3.4)) * (0.35 + 0.75 * n2);
-        dens += coreDens;
-        dens *= 1 - Math.min(0.66, lane * 0.7);
-        dens *= 0.86;
-        if (dens <= 0.002) continue;
-        // 冷暖配色：蓝紫云带 + 暖金核心 + 青蓝丝状冷区
-        const warm = Math.min(1, 0.16 + bulge * 0.72 + (n2 - 0.5) * 0.34);
-        const coolShift = (n1 - 0.5) * 0.35;
-        const R = 112 + warm * 138 + coolShift * 12;
-        const G = 146 + warm * 72 - coolShift * 10;
-        const B = 238 - warm * 50 + coolShift * 18;
-        const k = (py * LW + px) * 4;
-        data[k] = Math.max(0, Math.min(255, R));
-        data[k + 1] = Math.max(0, Math.min(255, G));
-        data[k + 2] = Math.max(0, Math.min(255, B));
-        data[k + 3] = Math.max(0, Math.min(255, dens * 255));
-      }
+  // 沿银道缓慢起伏的中心线与宽度（默认视图下从左上斜向右侧，核心在右侧略微加宽）
+  const ribbonY = (x) => galaxyY(x) + Math.sin(x * 0.0042 + 0.7) * 4.6 + Math.sin(x * 0.0105 + 2.2) * 1.9;
+  const ribbonW = (x) => 10 + galaxyBulge(x) * 7.0 + Math.sin(x * 0.0031 + 1.4) * 2.0;
+  const tangent = (x) => Math.atan2(ribbonY(x + 18) - ribbonY(x - 18), 36);
+  const puff = (c2, x, y, rad, rgb, alpha, squash = 1, rot = 0) => {
+    c2.save();
+    c2.translate(x, y);
+    if (squash !== 1) {
+      c2.rotate(rot);
+      c2.scale(1, squash);
     }
-    lg.putImageData(img, 0, 0);
-    g.drawImage(lc, 0, 0, W, VH);
-    // 银核再叠一层很淡的椭圆柔光（让核心有整体辉光，但仍保留内部纹理）
+    const rg = c2.createRadialGradient(0, 0, 0, 0, 0, rad);
+    rg.addColorStop(0, `rgba(${rgb},${alpha})`);
+    rg.addColorStop(0.55, `rgba(${rgb},${alpha * 0.46})`);
+    rg.addColorStop(1, `rgba(${rgb},0)`);
+    c2.fillStyle = rg;
+    c2.beginPath();
+    c2.arc(0, 0, rad, 0, TAU);
+    c2.fill();
+    c2.restore();
+  };
+
+  // 2a. 半分辨率云带画布：三层柔和笔触（外圈蓝紫雾 → 中层薰衣草 / 冰蓝丝带 → 核心暖杏）再轻微模糊
+  {
+    const PW = 1536;
+    const PH = 132;
+    const pc = document.createElement('canvas');
+    pc.width = PW;
+    pc.height = PH;
+    const pg = pc.getContext('2d');
+    pg.globalCompositeOperation = 'lighter';
+    // 外层蓝紫雾：大而柔，铺出银河的“空气感”
+    const haloCols = ['62,78,200', '88,88,230', '54,128,214', '112,92,224'];
+    for (let i = 0; i < 240; i++) {
+      const vx = r() * W;
+      const b = galaxyBulge(vx);
+      const vy = ribbonY(vx) + gauss(r) * (17 + b * 5);
+      const rad = (22 + r() * 34 + b * 10) * 0.5;
+      puff(pg, vx * 0.5, vy * 0.5, rad, haloCols[Math.floor(r() * haloCols.length)], 0.036 + r() * 0.032);
+    }
+    // 中层丝带：沿银道方向拉长的蓝紫 / 薰衣草 / 冰蓝笔触，靠近核心掺暖杏色
+    const ribbonCols = ['132,138,246', '168,150,246', '116,180,244', '184,158,240', '136,178,250'];
+    for (let i = 0; i < 380; i++) {
+      const vx = r() * W;
+      const b = galaxyBulge(vx);
+      const vy = ribbonY(vx) + gauss(r) * (ribbonW(vx) * 0.55);
+      const rad = (12 + r() * 22 + b * 6) * 0.5;
+      const nearCore = r() < 0.14 + b * 0.4;
+      const rgb = nearCore ? (r() < 0.55 ? '255,206,164' : '255,226,190') : ribbonCols[Math.floor(r() * ribbonCols.length)];
+      puff(pg, vx * 0.5, vy * 0.5, rad, rgb, (nearCore ? 0.06 : 0.042) + r() * 0.04, 0.6, tangent(vx));
+    }
+    // 细丝高光：更窄更亮的丝缕，让云带像一条流动的星河而不是一团雾
+    for (let i = 0; i < 170; i++) {
+      const vx = r() * W;
+      const b = galaxyBulge(vx);
+      const vy = ribbonY(vx) + gauss(r) * (2.2 + b * 2.8);
+      const rad = (14 + r() * 26 + b * 14) * 0.5;
+      const warm = b > 0.16 && r() < 0.55;
+      const rgb = warm ? '255,232,200' : r() < 0.5 ? '224,228,255' : '196,210,255';
+      puff(pg, vx * 0.5, vy * 0.5, rad, rgb, 0.022 + r() * 0.022, 0.22, tangent(vx));
+    }
     g.save();
-    g.translate(coreX, galaxyY(coreX));
-    g.scale(1, 0.32);
-    const cg = g.createRadialGradient(0, 0, 0, 0, 0, 150);
-    cg.addColorStop(0, 'rgba(255,238,214,0.2)');
-    cg.addColorStop(0.4, 'rgba(255,224,192,0.09)');
-    cg.addColorStop(1, 'rgba(190,200,255,0)');
+    g.filter = 'blur(1.6px)';
+    g.drawImage(pc, 0, 0, W, VH);
+    g.restore();
+  }
+  // 2b. 银核：一小团很淡的暖色椭圆辉光，不抢戏
+  {
+    const coreX = W * GALAXY_CORE_U;
+    g.save();
+    g.translate(coreX, ribbonY(coreX));
+    g.scale(1, 0.3);
+    const cg = g.createRadialGradient(0, 0, 0, 0, 0, 118);
+    cg.addColorStop(0, 'rgba(255,230,204,0.12)');
+    cg.addColorStop(0.45, 'rgba(255,216,186,0.05)');
+    cg.addColorStop(1, 'rgba(170,180,255,0)');
     g.fillStyle = cg;
     g.beginPath();
-    g.arc(0, 0, 150, 0, TAU);
+    g.arc(0, 0, 118, 0, TAU);
     g.fill();
     g.restore();
   }
-
-  // 2b. 彩色星云团（低饱和点缀，压在云带里）
-  const nebulaCols = ['150,118,190', '92,158,182', '214,168,140', '108,132,206'];
-  for (let i = 0; i < 34; i++) {
-    const nearCore = r() < 0.6;
-    const x = nearCore ? W * GALAXY_CORE_U + gauss(r) * W * 0.1 : r() * W;
-    const y = galaxyY(x) + gauss(r) * 16;
-    const rad = 8 + r() * 22;
-    const col = nebulaCols[Math.floor(r() * nebulaCols.length)];
-    const rg = g.createRadialGradient(x, y, 0, x, y, rad);
-    rg.addColorStop(0, `rgba(${col},${0.035 + r() * 0.04})`);
-    rg.addColorStop(1, `rgba(${col},0)`);
-    g.fillStyle = rg;
-    g.beginPath();
-    g.arc(x, y, rad, 0, TAU);
-    g.fill();
+  // 2c. 细碎星尘（只做“撒了一把糖霜”的颗粒感，不再堆大白点） + 少量手绘四角小星
+  {
+    const tints = ['#ffffff', '#eef3ff', '#dfe8ff', '#fff4e0'];
+    for (let i = 0; i < 980; i++) {
+      const x = r() * W;
+      const y = ribbonY(x) + gauss(r) * (ribbonW(x) * 0.95);
+      if (y < 2 || y > VH - 2) continue;
+      const size = 0.28 + Math.pow(r(), 2.4) * 0.42;
+      g.globalAlpha = 0.13 + r() * 0.27;
+      g.fillStyle = tints[Math.floor(r() * tints.length)];
+      g.beginPath();
+      g.arc(x, y, size, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 16; i++) {
+      const x = r() * W;
+      const y = ribbonY(x) + gauss(r) * (ribbonW(x) * 0.5);
+      if (y < 7 || y > VH - 7) continue;
+      const s = 1.8 + r() * 1.4;
+      g.strokeStyle = r() < 0.35 ? 'rgba(255,238,208,0.5)' : 'rgba(222,234,255,0.48)';
+      g.lineWidth = 0.36;
+      g.beginPath();
+      g.moveTo(x - s, y);
+      g.lineTo(x + s, y);
+      g.moveTo(x, y - s * 0.7);
+      g.lineTo(x, y + s * 0.7);
+      g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.78)';
+      g.beginPath();
+      g.arc(x, y, 0.6, 0, TAU);
+      g.fill();
+    }
   }
-
-  // 2c. 银河贴图里的细碎星尘（虚拟画布画小圆，球面上是正圆；做成细密颗粒而不是大颗白点）
-  const bandTints = ['#ffffff', '#f3f7ff', '#e4edff', '#fff8ea', '#ffefd6'];
-  for (let i = 0; i < 17000; i++) {
-    const x = r() * W;
-    const bulge = galaxyBulge(x);
-    const y = galaxyY(x) + gauss(r) * (10 + bulge * 6.5);
-    const size = 0.06 + Math.pow(r(), 3) * 0.16 * (0.8 + bulge * 0.4);
-    g.globalAlpha = 0.1 + r() * 0.3;
-    g.fillStyle = r() < 0.25 ? bandTints[Math.floor(r() * bandTints.length)] : '#ffffff';
-    g.beginPath();
-    g.arc(x, y, size, 0, TAU);
-    g.fill();
-  }
-  g.globalAlpha = 1;
-
-  // 2d. 银河核心 / 云带里的少量清晰星点（仍保持小颗粒，3D 闪星才是真正亮星）
-  for (let i = 0; i < 520; i++) {
-    const x = i < 320 ? W * GALAXY_CORE_U + gauss(r) * W * 0.085 : r() * W;
-    const bulge = galaxyBulge(x);
-    const y = galaxyY(x) + gauss(r) * (7.5 + bulge * 4.5);
-    g.globalAlpha = 0.2 + r() * 0.36;
-    g.fillStyle = r() < 0.4 ? '#fff0d6' : r() < 0.7 ? '#e8f0ff' : '#ffffff';
-    g.beginPath();
-    g.arc(x, y, 0.13 + Math.pow(r(), 2.4) * 0.32, 0, TAU);
-    g.fill();
-  }
-  g.globalAlpha = 1;
 
   ctx.globalCompositeOperation = 'lighter';
   for (const dx of [-W, 0, W]) ctx.drawImage(layer, dx, 0, W, H);
 
-  /* ---- 3. 银河暗尘裂缝（虚拟画布上画深色软笔触，再整幅压回主画布 ×3） ---- */
-  const dust = document.createElement('canvas');
-  dust.width = W;
-  dust.height = VH;
-  const dctx = dust.getContext('2d');
-  for (let k = 0; k < 3; k++) {
-    const laneOff = (k - 1) * 5.2 + (r() - 0.5) * 2;
-    for (let i = 0; i < 260; i++) {
-      const x = (i / 260) * W + (r() - 0.5) * 10;
-      const wobble = Math.sin((i / 260) * 10 + k * 2.1) * 4.2 + Math.sin((i / 260) * 25 + k) * 1.8;
-      const y = galaxyY(x) + laneOff + wobble + gauss(r) * 2.2;
-      const rad = 1.6 + r() * 4.8;
-      const rg = dctx.createRadialGradient(x, y, 0, x, y, rad);
-      rg.addColorStop(0, 'rgba(4,8,24,0.2)');
-      rg.addColorStop(0.6, 'rgba(4,8,24,0.09)');
-      rg.addColorStop(1, 'rgba(4,8,24,0)');
+  /* ---- 3. 银河暗尘带（沿银道下方蜿蜒的柔和暗纹：断断续续的深蓝软笔触，给云带一点呼吸感） ---- */
+  {
+    const dust = document.createElement('canvas');
+    dust.width = W;
+    dust.height = VH;
+    const dctx = dust.getContext('2d');
+    for (let i = 0; i < 140; i++) {
+      const vx = (i / 140) * W + (r() - 0.5) * 18;
+      const gap = Math.sin(vx * 0.0072 + 1.1) * 0.5 + 0.5;
+      if (gap < 0.24) continue;
+      const w = ribbonW(vx);
+      const laneY = ribbonY(vx) + w * 0.32 + Math.sin(vx * 0.012 + 0.6) * 2.6 + gauss(r) * 1.8;
+      if (laneY < 2 || laneY > VH - 2) continue;
+      const rad = (2.6 + r() * 5.4) * (0.6 + gap * 0.7);
+      const rg = dctx.createRadialGradient(vx, laneY, 0, vx, laneY, rad);
+      rg.addColorStop(0, `rgba(4,8,26,${0.16 + 0.16 * gap})`);
+      rg.addColorStop(0.6, `rgba(4,8,26,${0.07 + 0.07 * gap})`);
+      rg.addColorStop(1, 'rgba(4,8,26,0)');
       dctx.fillStyle = rg;
       dctx.beginPath();
-      dctx.arc(x, y, rad, 0, TAU);
+      dctx.arc(vx, laneY, rad, 0, TAU);
       dctx.fill();
     }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const dx of [-W, 0, W]) ctx.drawImage(dust, dx, 0, W, H);
   }
-  ctx.globalCompositeOperation = 'source-over';
-  for (const dx of [-W, 0, W]) ctx.drawImage(dust, dx, 0, W, H);
 
   /* ---- 4. 前景星图（等距虚拟画布：清晰星点 / 光晕 / 星芒 / 星座 / 地平线薄云） ---- */
   const fg = document.createElement('canvas');
@@ -729,9 +660,10 @@ function makeTwinkleStars() {
     positions[i * 3 + 1] = Math.sin(el) * radius;
     positions[i * 3 + 2] = Math.sin(az) * Math.cos(el) * radius;
     const roll = rand();
-    const big = roll > 0.972;
-    const mid = !big && roll > 0.905;
-    sizes[i] = big ? 4.6 + rand() * 1.8 : mid ? 2.4 + rand() * 1.1 : 1.0 + Math.pow(rand(), 1.5) * 1.45;
+    // v0.16：收敛「大白球」——大星只留约 1.4%，中等星约 4.6%，多数是细小亮星
+    const big = roll > 0.986;
+    const mid = !big && roll > 0.94;
+    sizes[i] = big ? 3.8 + rand() * 1.0 : mid ? 2.0 + rand() * 0.7 : 0.85 + Math.pow(rand(), 1.5) * 1.15;
     phases[i] = rand() * TAU;
     speeds[i] = 0.45 + rand() * 2.1;
     const tintRoll = rand();
@@ -797,9 +729,9 @@ function makeTwinkleStars() {
         float d = length(p);
         if (d > 0.5) discard;
         float core = smoothstep(0.26, 0.02, d);
-        float halo = exp(-d * d * 22.0) * 0.36;
+        float halo = exp(-d * d * 22.0) * 0.27;
         float cross = exp(-abs(p.x) * 42.0) * exp(-abs(p.y) * 9.0) + exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 9.0);
-        float spike = cross * 0.36 * vBig;
+        float spike = cross * 0.3 * vBig;
         float a = (core + halo * (1.0 - vBig) + spike) * vAlpha;
         // 低空星的轻微色散：边缘略带冷暖色边
         vec3 col = vColor * (1.0 + core * 0.28);
@@ -1368,14 +1300,14 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const { points: twinkleStars, mat: starMat } = makeTwinkleStars();
   g.add(twinkleStars); // children[3]
 
-  // v0.14：月亮改成真实球体 Mesh + 等距月面贴图（不再是平面 Sprite 贴片）
-  const moonRadius = 5.8;
+  // v0.16：保留球体 Mesh + 等距贴图，但半径缩到 3.5（≈0.6 倍），贴图改为绘本风奶油月亮
+  const moonRadius = 3.4;
   const moonTex = makeMoonTexture();
   const moon = new THREE.Mesh(
     new THREE.SphereGeometry(moonRadius, 56, 36),
     new THREE.MeshBasicMaterial({
       map: moonTex,
-      color: new THREE.Color(0.66, 0.63, 0.57),
+      color: new THREE.Color(0.86, 0.82, 0.74),
       transparent: true,
       opacity: 0,
       depthWrite: false,
@@ -1389,7 +1321,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoonN = normalize(normalMatrix * normal);\nvMoonV = normalize(-(modelViewMatrix * vec4(position, 1.0)).xyz);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMoonN;\nvarying vec3 vMoonV;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\ndiffuseColor.rgb *= 0.42 + 0.58 * pow(moonMu, 0.5);');
+      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\ndiffuseColor.rgb *= 0.72 + 0.28 * pow(moonMu, 0.75);');
   };
   moon.position.set(-25, 11.6, -55);
   moon.rotation.y = -Math.PI / 2; // 让月面贴图 u≈0.5 的月海正面朝向岛南侧默认机位
@@ -1435,7 +1367,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const moonHalo = new THREE.Sprite(moonHaloMat);
   moonHalo.position.copy(moon.position);
   moonHalo.position.z -= 1.2;
-  moonHalo.scale.set(42, 42, 1);
+  moonHalo.scale.set(23, 23, 1);
   moonHalo.visible = false;
   moonHalo.renderOrder = -8;
   moonHalo.userData.noCast = true;
@@ -1521,7 +1453,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     moonHalo.visible = moon.visible;
     moonHaloMat.opacity = n * moonVis * 0.7;
     moonReflection.visible = moon.visible;
-    moonReflectionMat.opacity = n * moonVis * 0.46;
+    moonReflectionMat.opacity = n * moonVis * 0.36;
     for (const p of planets.items) {
       p.mat.color.set(p.def.color);
       p.mat.opacity = n > 0.02 ? n * starVis * p.def.opacity : 0;
@@ -1593,7 +1525,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
       if (moon.visible) {
         moon.material.opacity = n * moonVis * (0.97 + Math.sin(t * 0.7) * 0.03);
         moonHaloMat.opacity = n * moonVis * (0.78 + Math.sin(t * 0.55) * 0.1);
-        moonReflectionMat.opacity = n * moonVis * (0.4 + Math.sin(t * 1.3) * 0.08);
+        moonReflectionMat.opacity = n * moonVis * (0.32 + Math.sin(t * 1.3) * 0.07);
         moonReflection.rotation.y = 0.5 + Math.sin(t * 0.35) * 0.06;
         moonReflection.scale.x = 1 + Math.sin(t * 0.9) * 0.08;
       }
