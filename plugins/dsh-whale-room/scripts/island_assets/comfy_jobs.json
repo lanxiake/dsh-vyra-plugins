@@ -35,6 +35,51 @@
       "height": 768,
       "seed": 2026122104,
       "filenamePrefix": "whale_room/island_raw/sky_panorama_raw"
+    },
+    {
+      "id": "wood_honey_raw",
+      "prompt": "seamless tileable warm honey teak wood texture, soft medium golden brown wood grain with gentle flowing grain lines and fine pores, evenly lit flat pastel stylized game material, no shadows, no knots, no objects, no text, top-down flat view, high resolution",
+      "negative": "text, watermark, logo, seams, border, dark black, furniture, planks gaps, shadows, harsh contrast, high saturation",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122201,
+      "filenamePrefix": "whale_room/island_raw/wood_honey_raw"
+    },
+    {
+      "id": "wicker_weave_raw",
+      "prompt": "seamless tileable natural rattan wicker weave texture, warm honey beige woven basket pattern, clean interlaced strands over and under, soft even flat lighting, stylized pastel game material, no shadows, no rim, no objects, no text, top-down flat view, high resolution",
+      "negative": "text, watermark, logo, seams, border, holes, dark shadows, metal, plastic, harsh contrast, saturated colors",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122202,
+      "filenamePrefix": "whale_room/island_raw/wicker_weave_raw"
+    },
+    {
+      "id": "fabric_tropical_raw",
+      "prompt": "seamless tileable tropical leaf print cotton fabric, warm cream ivory background with scattered hand painted palm leaves and monstera leaves and small frangipani flowers in muted sage green, soft teal and warm sand tones, flat textile print, evenly lit, no shadows, no folds, no text, top-down flat view, high resolution",
+      "negative": "text, watermark, logo, seams, border, dark colors, neon, stripes, folds, shadows, harsh contrast, photographic",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122204,
+      "filenamePrefix": "whale_room/island_raw/fabric_tropical_raw"
+    },
+    {
+      "id": "tile_mediterranean_raw",
+      "prompt": "seamless tileable hand painted mediterranean ceramic tile pattern, clean grid of square cream tiles with simple cobalt blue and terracotta orange botanical and geometric motifs, thin soft grout lines, flat top-down even lighting, pastel stylized game material, no text, high resolution",
+      "negative": "text, watermark, logo, 3d perspective, shadows, broken tiles, dark background, photo, harsh contrast, cluttered, asymmetric grid",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122205,
+      "filenamePrefix": "whale_room/island_raw/tile_mediterranean_raw"
+    },
+    {
+      "id": "terrazzo_raw",
+      "prompt": "seamless tileable cream terrazzo stone texture, warm ivory base with fine subtle chips of terracotta, sand beige, pale sage green and pearl white, smooth matte polished surface, evenly lit flat top-down view, clean minimalist game material, no text, high resolution",
+      "negative": "text, watermark, logo, seams, border, dark black, big stones, shadows, glossy reflections, harsh contrast",
+      "width": 1024,
+      "height": 1024,
+      "seed": 2026122206,
+      "filenamePrefix": "whale_room/island_raw/terrazzo_raw"
     }
   ]
 }

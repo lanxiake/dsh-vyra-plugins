@@ -770,6 +770,71 @@ try {
     JSON.stringify(idleActivity),
   );
 
+  /* 4h2. v0.11 物件碰撞（角色不可穿模）+ 摆放编辑碰撞 */
+  const collisionInfo = await page.evaluate(() => {
+    const w = window.__whale;
+    const col = w.world.collision;
+    const b = w.world.bounds;
+    const desk = w.world.byId.get('desk');
+    const table = col.shapesOfEntry(desk)[0];
+    const kitchen = w.world.byId.get('beach-kitchen');
+    const kx = kitchen.def.position[0];
+    const kz = kitchen.def.position[2];
+    const free = col.nearestFree(kx, kz, { bounds: b });
+    const anchorsBlocked = w.world.objects
+      .filter((o) => (o.def.stand && col.blockedAt(o.def.stand.x, o.def.stand.z)) || (o.def.activity && col.blockedAt(o.def.activity.x, o.def.activity.z)))
+      .map((o) => o.def.id);
+    const route = col.route({ x: 8.84, z: 20.42 }, { x: kx, z: kz }, b) ?? [];
+    return {
+      deskBlocked: col.blockedAt(table.x, table.z),
+      kitchenBlocked: col.blockedAt(kx, kz),
+      anchorsBlocked,
+      freeOk: !!free && !col.blockedAt(free.x, free.z) && !!b.constrain(free.x, free.z),
+      routeLegs: route.length,
+      legsClear: route.every((p) => !!b.constrain(p.x, p.z)),
+      conflictDesk: w.placeConflict('toolbox', table.x, table.z),
+      conflictFree: w.placeConflict('toolbox', 9.3, 25.3),
+    };
+  });
+  check(
+    'v0.11 物件碰撞：工作台/厨房柜体挡人、14 个物件锚点不落在碰撞体里、终点落在物件里自动吸附空位',
+    collisionInfo.deskBlocked && collisionInfo.kitchenBlocked && collisionInfo.anchorsBlocked.length === 0 && collisionInfo.freeOk && collisionInfo.legsClear && collisionInfo.routeLegs > 0,
+    JSON.stringify(collisionInfo),
+  );
+  check(
+    'v0.11 摆放编辑碰撞：拖到别的物件上判定冲突（返回冲突物件 id），空地不冲突',
+    collisionInfo.conflictDesk === 'desk' && collisionInfo.conflictFree === null,
+    JSON.stringify({ desk: collisionInfo.conflictDesk, free: collisionInfo.conflictFree }),
+  );
+
+  const walkAround = await page.evaluate(async () => {
+    const w = window.__whale;
+    const col = w.world.collision;
+    const k = w.world.byId.get('beach-kitchen');
+    const tx = k.def.position[0];
+    const tz = k.def.position[2];
+    w.character.stop();
+    w.character.root.position.set(8.84, 0, 20.42);
+    await new Promise((r) => setTimeout(r, 100));
+    const started = w.navWalk({ x: tx, z: tz });
+    let bad = 0;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 8000) {
+      await new Promise((r) => setTimeout(r, 80));
+      const p = w.character.root.position;
+      if (col.blockedAt(p.x, p.z)) bad++;
+      if (w.character.mode === 'idle' && !w.character.state.walkTarget) break;
+    }
+    const p = w.character.root.position;
+    w.character.stop();
+    return { started, bad, distToKitchen: +Math.hypot(p.x - tx, p.z - tz).toFixed(2), mode: w.character.mode };
+  });
+  check(
+    'v0.11 碰撞寻路：点厨房柜体中心 → 自动绕到柜前空位，全程不进入碰撞体',
+    walkAround.started && walkAround.bad === 0 && walkAround.distToKitchen < 2 && walkAround.mode === 'idle',
+    JSON.stringify(walkAround),
+  );
+
   // 海岛生活道具可点击 → 对应能力面板
   const lifePanels = [
     ['tide', '潮汐运行信息站', '风车信息塔'],

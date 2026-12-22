@@ -38,7 +38,7 @@ Poly Haven 资产全部以 **CC0 1.0 Universal**（公有领域贡献）发布�
 
 由 `scripts/island_assets/blender52/`（`propkit.py` + `props_workstation.py` + `props_leisure.py` + `build_v10_props.py`，
 Blender 5.2 后台 Python，从零建模、纯材质 PBR 无外部贴图）生成；`.blend` 源文件在 `assets-src/blender/`，
-面数 / 节点 / 材质清单在 `v10-manifest.json`。全部为本仓库原创资产：
+面数 / 节点 / 材质清单在 `v10-manifest.json`。v0.11 起 `propkit.py` 在建模时自动生成盒投影 UV（`UVMap`，1 UV 单位 = 1 米），13 件 GLB 均已重出并带 `TEXCOORD_0`，用于挂载下方细节贴图。全部为本仓库原创资产：
 
 | 输出文件 | 说明 | 面数 |
 |---|---|---|
@@ -68,6 +68,12 @@ Blender 5.2 后台 Python，从零建模、纯材质 PBR 无外部贴图）生�
 | `textures/wood_light.png` | 浅桦木纹可平铺贴图（512×512） |
 | `textures/fabric_cream.png` | 奶油帆布织纹可平铺贴图（512×512） |
 | `textures/sky_panorama.png` | 晴空 + 暖色地平线 + 柔和云层天空全景（1536×768） |
+| `textures/wood_honey.png` | v0.11 蜜色木纹可平铺贴图（512×512，中 / 深木色材质挂图） |
+| `textures/wicker_weave.png` | v0.11 藤编可平铺贴图（512×512，收纳筐 / 篮盖） |
+| `textures/fabric_tropical.png` | v0.11 奶油底热带叶 + 鸡蛋花印花布（512×512，抱枕 / 靠垫） |
+| `textures/tile_mediterranean.png` | v0.11 蓝 / 橙手绘花砖可平铺贴图（512×512，厨房抽屉侧面） |
+| `textures/terrazzo.png` | v0.11 奶油底水磨石可平铺贴图（512×512，厨房台面） |
+| `textures/fabric_stripe.png` | v0.11 海滨条纹布（512×512；由 `postprocess_textures.py` 的 `make_fabric_stripe()` 以 `fabric_cream.png` 织纹为底程序合成，非 AI 直出） |
 
 > 复现：在插件根执行 `node scripts/island_assets/generate_comfy_textures.mjs` 生成 `textures/raw/` 原图，
 > 再执行 `E:\ComfyUI_windows_portable\python_embeded\python.exe scripts/island_assets/postprocess_textures.py` 生成上述成品；

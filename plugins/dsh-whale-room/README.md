@@ -1,9 +1,19 @@
-# dsh-whale-room · 鲸屋 v0.10.0（真背景 3D 皮肤 · 海岛慢生活）
+# dsh-whale-room · 鲸屋 v0.11.0（真背景 3D 皮肤 · 海岛慢生活）
 
 把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
 DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
 （默认 15%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
 不碰 `layer-1/2/3`，对话框依旧不透明；侧栏 / 宿主浮窗玻璃底用 `+0.10 / +0.20 / +0.30` 联动）。交互始终使用 DSH 原生界面与原生服务。
+
+## v0.11「物件碰撞 + 细节贴图」更新
+
+给晴海小岛 13 件主角物件加上碰撞逻辑避免穿模，并把木纹 / 藤编 / 条纹布 / 热带印花 / 水磨石 / 手绘花砖等精细花色改用贴图表现。逐项记录见 `docs/island-redesign/v11-collision-textures.md`。
+
+- **碰撞与寻路**：新增纯 JS 模块 `prototype/src/collision.js`（圆 / 旋转盒碰撞体、16 方向 `nearestFree` 吸附、网格 A* + 视线拉直 `route`）；13 件物件配置 `colliders`，工位折叠时碰撞体同步失效；`character.js` 新增 `slideMove` 贴边滑行，`main.js` 点击寻路改走 `collision.route`，角色被压进碰撞体时自动挪出。
+- **摆放编辑拦截**：拖动物件与已有物件重叠时拒绝落位，选框变红并提示冲突物件名。
+- **盒投影 UV**：`propkit.py` 给 13 件 GLB 自动生成 `UVMap`（1 UV 单位 = 1 米），重出全部模型（三角面仍 40 352）。
+- **新贴图**：ComfyUI（Qwen-Image 2.1 Turbo）生成蜜色木纹、藤编、热带印花、手绘花砖、水磨石 5 张，程序合成条纹布 1 张；`manifest.js` 新增 `ISLAND_PBR_MATERIAL_TEXTURES` 按 GLB 材质名挂图（46 个材质实例命中），`assets.js` 按 repeat 克隆缓存贴图。
+- **测试**：插件单测 15/15、原型 `island.e2e` 78/78、`glass-water.e2e` 18/18、模拟 DSH 90/90，`build-client --check` 同步。
 
 ## v0.10「Blender 重制主角物件」更新
 

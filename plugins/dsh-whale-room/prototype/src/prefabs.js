@@ -23,6 +23,7 @@ import {
 } from './prefabs/furniture.js';
 import { pergola, hologram, tideStation } from './prefabs/island/workstation.js';
 import { beachKitchen, fishingPier, loungeSet, campfire } from './prefabs/island/leisure.js';
+import { createCollision } from './collision.js';
 
 export { createKit };
 
@@ -174,5 +175,13 @@ export function buildScene(def, registries = {}) {
     obj.receiveShadow = !obj.userData.noReceive;
   });
 
-  return { def, group, objects, byId, kit, animatables, timeHandlers, lighting };
+  // v0.11 物件碰撞：地形约束（水线）+ 物件碰撞体合并成运行期 bounds（不改写共享的 def.bounds）
+  let bounds = null;
+  let collision = null;
+  if (def.bounds) {
+    collision = createCollision(def, objects, def.bounds.constrain ?? null);
+    bounds = { ...def.bounds, constrain: (x, z) => collision.constrain(x, z) };
+  }
+
+  return { def, group, objects, byId, kit, animatables, timeHandlers, lighting, bounds, collision };
 }

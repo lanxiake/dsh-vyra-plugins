@@ -12,6 +12,7 @@ import {
   ISLAND_ASSET_ROOT,
   ISLAND_MATERIAL_TEXTURES,
   ISLAND_MODELS,
+  ISLAND_PBR_MATERIAL_TEXTURES,
   ISLAND_PBR_MODELS,
   ISLAND_TEXTURES,
   ISLAND_TILEABLE_TEXTURES,
@@ -21,6 +22,7 @@ const PROTOTYPE_ROOT = new URL('../../../', import.meta.url);
 
 const models = new Map();
 const textures = new Map();
+const glbTextureVariants = new Map(); // `${key}@${repeat}` → GLB 专用克隆（flipY=false + 独立 repeat）
 let loaded = false;
 let preloadPromise = null;
 
@@ -41,6 +43,41 @@ function tuneMaterial(material) {
   }
 }
 
+/**
+ * GLB 专用贴图变体：glTF 的 UV 原点在左上、UV 以米为单位，所以克隆一份 flipY=false 的贴图并按每米平铺次数设 repeat。
+ * 共享同一张底图（image），不重复加载文件。
+ */
+function glbTexture(key, repeat) {
+  const cacheKey = `${key}@${repeat}`;
+  const cached = glbTextureVariants.get(cacheKey);
+  if (cached) return cached;
+  const base = textures.get(key);
+  if (!base) return null;
+  const clone = base.clone();
+  clone.name = `island-glb:${key}`;
+  clone.flipY = false;
+  clone.wrapS = THREE.RepeatWrapping;
+  clone.wrapT = THREE.RepeatWrapping;
+  clone.repeat.set(repeat, repeat);
+  clone.offset.set(0, 0);
+  clone.needsUpdate = true;
+  glbTextureVariants.set(cacheKey, clone);
+  return clone;
+}
+
+/** v0.10 Blender GLB 材质：按材质名挂细节/花色贴图（保留 GLB 的 PBR / 透明 / 自发光属性） */
+function tunePbrMaterial(material) {
+  if (!material) return;
+  const spec = ISLAND_PBR_MATERIAL_TEXTURES[material.name];
+  if (!spec) return;
+  const map = glbTexture(spec.texture, spec.repeat ?? 1);
+  if (!map) return;
+  material.map = map;
+  material.color.set(spec.tint ?? 0xffffff);
+  if (spec.roughness !== undefined) material.roughness = spec.roughness;
+  material.needsUpdate = true;
+}
+
 function tuneModel(root, key) {
   const pbr = ISLAND_PBR_MODELS.has(key);
   root.traverse((child) => {
@@ -51,6 +88,7 @@ function tuneModel(root, key) {
       const transparent = materials.some((m) => m && (m.transparent || m.depthWrite === false));
       child.castShadow = !transparent;
       child.receiveShadow = !transparent;
+      for (const material of materials) tunePbrMaterial(material);
       return;
     }
     child.castShadow = true;
@@ -103,7 +141,9 @@ export function preloadIslandAssets() {
         console.warn(`[island-assets] 模型加载失败 ${key}：`, error);
       }
     });
-    await Promise.all([...textureJobs, ...modelJobs]);
+    // 先等贴图就绪再加载模型：tuneModel 里要按材质名挂贴图（贴图缺失会静默不挂）
+    await Promise.all(textureJobs);
+    await Promise.all(modelJobs);
     loaded = true;
   })();
   return preloadPromise;

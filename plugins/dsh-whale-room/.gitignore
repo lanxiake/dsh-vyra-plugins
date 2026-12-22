@@ -40,3 +40,6 @@ __pycache__/
 /prototype/shots/micro-*.png
 # Blender 自动备份
 *.blend1
+
+# ComfyUI 原始生成图（中间产物，可由 generate_comfy_textures.mjs + postprocess_textures.py 复现）
+/prototype/assets/island/textures/raw/

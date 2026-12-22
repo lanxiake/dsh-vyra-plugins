@@ -115,6 +115,20 @@ class Builder:
         # 局部（three.js 坐标）→ 栈空间 → Blender 空间：world_b = RX90 · (stack_js · p_js)
         m = RX90 @ self._stack[-1]
         bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+        # v0.11：按世界坐标做盒投影 UV（1 UV 单位 = 1 米），供 three.js 按材质名挂细节/花色贴图
+        bm.normal_update()
+        uv_layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
+        for f in bm.faces:
+            nx, ny, nz = abs(f.normal.x), abs(f.normal.y), abs(f.normal.z)
+            for loop in f.loops:
+                co = loop.vert.co
+                if nz >= nx and nz >= ny:
+                    u, v = co.x, co.y
+                elif ny >= nx:
+                    u, v = co.x, co.z
+                else:
+                    u, v = co.y, co.z
+                loop[uv_layer].uv = (u, v)
         if bevel_origin is not None:
             # 以真实世界坐标的原始尺寸估算倒角宽度（栈里带缩放时用）
             pass

@@ -45,6 +45,35 @@ const HIT_PROXY_HEIGHT = CHARACTER_HEIGHT;
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+/** 撞到障碍（水线 / 物件碰撞体）时依次尝试的滑动偏转角（先小角度贴边滑，再大角度绕开） */
+const SLIDE_ANGLES = [Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3, Math.PI / 2, -Math.PI / 2];
+
+/**
+ * 带滑动的位移：先试完整位移，被挡住就把位移旋转 ±30° / ±60° / ±90° 再试（任意朝向的碰撞面都能贴边滑）。
+ * @returns {boolean} 是否至少移动了一部分
+ */
+function slideMove(pos, dx, dz, bounds) {
+  const tryMove = (mx, mz) => {
+    let x = pos.x + mx;
+    let z = pos.z + mz;
+    if (bounds) {
+      if (Number.isFinite(bounds.minX)) x = clamp(x, bounds.minX, bounds.maxX);
+      if (Number.isFinite(bounds.minZ)) z = clamp(z, bounds.minZ, bounds.maxZ);
+    }
+    if (bounds?.constrain && !bounds.constrain(x, z)) return false;
+    pos.x = x;
+    pos.z = z;
+    return true;
+  };
+  if (tryMove(dx, dz)) return true;
+  for (const a of SLIDE_ANGLES) {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    if (tryMove(dx * c - dz * s, dx * s + dz * c)) return true;
+  }
+  return false;
+}
+
 export function createCharacter() {
   const root = new THREE.Group();
   root.name = 'whale-chibi';
@@ -304,23 +333,8 @@ export function createCharacter() {
       }
       faceTowards(Math.atan2(nx, nz), dt);
       const pos = root.position;
-      const px = pos.x;
-      const pz = pos.z;
-      pos.x += nx * state.walkSpeed * dt;
-      pos.z += nz * state.walkSpeed * dt;
-      if (bounds) {
-        pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
-        pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
-        if (bounds.constrain && !bounds.constrain(pos.x, pos.z)) {
-          // 被挡住时沿障碍滑动：分别尝试只动 x / 只动 z
-          if (bounds.constrain(pos.x, pz)) pos.z = pz;
-          else if (bounds.constrain(px, pos.z)) pos.x = px;
-          else {
-            pos.x = px;
-            pos.z = pz;
-          }
-        }
-      }
+      // 被挡住时沿障碍切向滑动（不再只试 x/z 两轴，任意朝向的物件碰撞面都能贴边滑）
+      slideMove(pos, nx * state.walkSpeed * dt, nz * state.walkSpeed * dt, bounds);
       state.phase += dt * state.walkSpeed;
     } else if (state.mode === 'walk' && state.manual) {
       // 松开 WASD：停在原地回待机
@@ -350,10 +364,9 @@ export function createCharacter() {
       } else {
         faceTowards(Math.atan2(dx, dz), dt);
         const step = Math.min(dist, state.walkSpeed * dt);
-        const nx = pos.x + (dx / dist) * step;
-        const nz = pos.z + (dz / dist) * step;
-        if (bounds?.constrain && !bounds.constrain(nx, nz)) {
-          // 目标不可达（被障碍挡住）：停下回待机
+        const moved = slideMove(pos, (dx / dist) * step, (dz / dist) * step, bounds);
+        if (!moved) {
+          // 完全被障碍挡住（无滑动空间）：停下回待机
           state.mode = 'idle';
           state.walkTarget = null;
           state.walkDone = null;
@@ -362,12 +375,6 @@ export function createCharacter() {
           document.body.dataset.walking = 'false';
           play(DEFAULT_CLIP, { fade: 0.22 });
         } else {
-          pos.x = nx;
-          pos.z = nz;
-          if (bounds) {
-            pos.x = clamp(pos.x, bounds.minX, bounds.maxX);
-            pos.z = clamp(pos.z, bounds.minZ, bounds.maxZ);
-          }
           state.phase += dt * state.walkSpeed;
         }
       }

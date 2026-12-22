@@ -828,10 +828,18 @@ function pickGround() {
  */
 function navWalk(target, done) {
   if (!target) return false;
+  const bounds = world?.bounds ?? world?.def?.bounds;
   const pos = character.root.position;
-  const route = world?.def.bounds?.route?.({ x: pos.x, z: pos.z }, target) ?? [];
-  if (route === null) return false;
-  const legs = [...route, target];
+  let legs;
+  if (world?.collision?.route) {
+    // 障碍感知寻路：泻湖水线 + 栈桥 + 物件碰撞体一起绕（终点落在物件/水里时先吸附到最近空位）
+    legs = world.collision.route({ x: pos.x, z: pos.z }, target, bounds);
+    if (!legs || !legs.length) return false;
+  } else {
+    const route = bounds?.route?.({ x: pos.x, z: pos.z }, target) ?? [];
+    if (route === null) return false;
+    legs = [...route, target];
+  }
   const next = (i) => {
     if (i >= legs.length) return;
     if (i === legs.length - 1) character.walkTo(legs[i], done);
@@ -892,11 +900,13 @@ function handleClickAt() {
   }
   const ground = pickGround();
   if (!ground) return;
-  const b = world.def.bounds;
+  const b = world.bounds ?? world.def.bounds;
   if (ground.x < b.minX || ground.x > b.maxX || ground.z < b.minZ || ground.z > b.maxZ) return;
-  if (b.constrain && !b.constrain(ground.x, ground.z)) return;
+  // 点到物件脚下 / 水边：吸附到最近空位再走；没有空位就不动
+  const free = world.collision ? world.collision.nearestFree(ground.x, ground.z, { bounds: b }) : (b.constrain && !b.constrain(ground.x, ground.z) ? null : ground);
+  if (!free) return;
   closePanel();
-  navWalk({ x: ground.x, z: ground.z });
+  navWalk(free);
 }
 
 /* ============================================================ 嵌入模式（宿主通过 postMessage 驱动） */
@@ -1159,10 +1169,11 @@ function embedClick(x, y) {
   }
   const ground = pickGround();
   if (!ground) return;
-  const b = world.def.bounds;
+  const b = world.bounds ?? world.def.bounds;
   if (ground.x < b.minX || ground.x > b.maxX || ground.z < b.minZ || ground.z > b.maxZ) return;
-  if (b.constrain && !b.constrain(ground.x, ground.z)) return;
-  navWalk({ x: ground.x, z: ground.z });
+  const free = world.collision ? world.collision.nearestFree(ground.x, ground.z, { bounds: b }) : (b.constrain && !b.constrain(ground.x, ground.z) ? null : ground);
+  if (!free) return;
+  navWalk(free);
 }
 
 function embedKey(code, down) {
@@ -1235,6 +1246,7 @@ const layoutEdit = {
   drag: null,
   box: null,
   saved: {},
+  conflict: null, // 拖动中与其它物件碰撞冲突的物件 id（选框变红、拒绝落位）
 };
 
 function loadLayoutAll() {
@@ -1293,6 +1305,8 @@ function refreshEditBox() {
     return;
   }
   box.setFromObject(entry.group);
+  // 拖到别的物件碰撞体上：选框变红提示（不落位，避免物件互相穿模）
+  box.material.color.setHex(layoutEdit.conflict ? 0xff5d5d : 0x4aa8ff);
   box.visible = true;
 }
 
@@ -1325,6 +1339,7 @@ function applyLayoutEntry(entry, data) {
 /** 场景挂载后：记录每个物件的原始值，并套用本地保存的手动摆放 */
 function initLayoutForScene() {
   layoutEdit.selected = null;
+  layoutEdit.conflict = null;
   if (layoutEdit.box) layoutEdit.box.visible = false;
   if (layoutEdit.drag) layoutEdit.drag = null;
   if (!world?.objects?.length) {
@@ -1429,6 +1444,7 @@ function setLayoutEdit(on) {
     return;
   }
   layoutEdit.on = next;
+  layoutEdit.conflict = null;
   document.body.dataset.editing = next ? 'true' : 'false';
   selectEntry(null);
   if (next) {
@@ -1611,6 +1627,18 @@ window.addEventListener('pointermove', (e) => {
         nx = Math.round(nx * 100) / 100;
         nz = Math.round(nz * 100) / 100;
       }
+      // 物件碰撞：拖到别的物件碰撞体上时拒绝落位（选框变红 + 提示），松手前一直停在最后合法位置
+      const conflict = world.collision?.overlapsAt(g.entry, nx, nz) ?? null;
+      if (conflict) {
+        layoutEdit.conflict = conflict;
+        refreshEditBox();
+        if (placeNameEl) {
+          const otherName = String(world.byId.get(conflict)?.def.label ?? conflict).split(' · ')[0];
+          placeNameEl.textContent = `会和「${otherName}」重叠，换个位置`;
+        }
+        return;
+      }
+      layoutEdit.conflict = null;
       moveEntryTo(g.entry, nx, nz);
     }
     return;
@@ -1649,6 +1677,7 @@ window.addEventListener('pointerup', (e) => {
   if (layoutEdit.drag) {
     const entry = layoutEdit.drag.entry;
     layoutEdit.drag = null;
+    layoutEdit.conflict = null;
     controls.enabled = true;
     canvas.style.cursor = 'move';
     commitEntry(entry);
@@ -1916,7 +1945,7 @@ let lastUserActionAt = 0;
 // 当前时段、当前场景可到达的活动锚点（工位/厨房/潮汐塔/篝火/吊床…，都在活动边界内）
 function eligibleActivities() {
   if (!world) return [];
-  const b = world.def.bounds;
+  const b = world.bounds ?? world.def.bounds;
   if (!b) return [];
   const phase = timeSystemReady ? timeState.phase : null;
   const list = [];
@@ -1960,7 +1989,7 @@ function clampTarget() {
   if (!world) return;
   // 固定机位：目标点由场景默认构图 / 自定义视角决定，不能被人物活动边界裁掉
   if (embed.active && embedCameraMode === 'fixed') return;
-  const b = world.def.bounds;
+  const b = world.bounds ?? world.def.bounds;
   // 自由环绕时放宽目标范围（场景默认构图的目标点可在活动边界之外，如小岛构图中心在海面侧）
   const padX = state.mode === 'follow' ? 0 : 6;
   const padZ = state.mode === 'follow' ? 0 : 8;
@@ -1997,10 +2026,22 @@ function animate() {
     updateFolds(dt);
     for (const fn of world.animatables) fn(time);
     updateKeyboardMove();
-    character.update(dt, time, world.def.bounds);
+    const liveBounds = world.bounds ?? world.def.bounds;
+    character.update(dt, time, liveBounds);
+    // 人物卡在物件碰撞体里（工位展开 / 摆放编辑把物件拖到脚边）→ 自动挪到最近的空位
+    if (world.collision) {
+      const cp = character.root.position;
+      if (world.collision.blockedAt(cp.x, cp.z)) {
+        const free = world.collision.nearestFree(cp.x, cp.z, { bounds: liveBounds });
+        if (free) {
+          cp.x = free.x;
+          cp.z = free.z;
+        }
+      }
+    }
     // 人物贴地：沙面 / 花架平台 / 栈桥桥面之间平滑过渡
     {
-      const gb = world.def.bounds;
+      const gb = liveBounds;
       const cp = character.root.position;
       if (gb?.ground) {
         const gy = gb.ground(cp.x, cp.z) + 0.02;
@@ -2097,6 +2138,12 @@ window.__whale = {
   TIME_PHASE_LABELS,
   switchScene,
   tryIdleLife,
+  navWalk,
+  // 摆放编辑碰撞：把物件挪到 (x,z) 是否与其它物件重叠（返回冲突物件 id 或 null）
+  placeConflict: (id, x, z) => {
+    const entry = world?.byId.get(id);
+    return entry ? (world.collision?.overlapsAt(entry, x, z) ?? null) : null;
+  },
   SCENES,
   // 界面 / 弹窗 / 浮窗控制（测试 & 宿主联调用）
   theme,

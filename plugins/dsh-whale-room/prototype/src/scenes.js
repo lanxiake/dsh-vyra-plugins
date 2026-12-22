@@ -158,6 +158,10 @@ export const SCENES = {
     },
     // 角色活动范围：前景沙滩（花架工位 ↔ 厨房 ↔ 中央步道 ↔ 篝火休闲区）↔ 远岸沙滩，不下海、不进泻湖
     bounds: { ...BOUNDS, constrain: walkable, ground: groundY, route: routeVia },
+    // 场景级静态碰撞（不在物件列表里的树干等）；物件自身的碰撞体写在各物件 colliders（局部坐标）
+    staticColliders: [
+      { x: 13.97, z: 24.91, r: 0.26 }, // 近景大椰树干（吊床右端也系在这棵树上）
+    ],
     spawn: { x: 8.84, z: 20.42 },
     // 机位：南侧、头顶高度正对北俯看（海平线约 23%）；跟随模式的目标点 = spawn
     camera: { position: [9, 3.4, 33], target: [9, -0.66, 13.4] },
@@ -166,7 +170,7 @@ export const SCENES = {
       { x: 9.0, z: 22.9 },
       { x: 6.4, z: 22.6 },
       { x: 11.2, z: 23.3 },
-      { x: 12.6, z: 24.2 },
+      { x: 9.3, z: 25.3 },
     ],
     shell: { prefab: 'island-shell' },
     objects: [
@@ -181,7 +185,18 @@ export const SCENES = {
         rotation: PERGOLA.rot,
         labelOffset: [0, 3.5, 0],
         stand: pw(0.9, 2.7),
-        activity: { kind: 'work', ...pw(0.3, 1.0), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
+        activity: { kind: 'work', ...pw(0.6, 1.05), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
+        // 花架工位碰撞体（局部坐标）：工作台 / 靠背椅 / 后左角木箱 / 沙地小矮凳 / 四根立柱
+        colliders: [
+          { type: 'box', x: -0.9, z: 0.74, hw: 1.03, hd: 0.36 },
+          { type: 'box', x: -0.38, z: 1.58, hw: 0.34, hd: 0.34, rot: 0.6 },
+          { type: 'box', x: -2.05, z: -1.35, hw: 0.34, hd: 0.26 },
+          { type: 'box', x: -3.3, z: 0.5, hw: 0.62, hd: 0.24 },
+          { type: 'circle', x: -2.39, z: -1.455, r: 0.23 },
+          { type: 'circle', x: 2.39, z: -1.455, r: 0.23 },
+          { type: 'circle', x: -2.39, z: 1.455, r: 0.23 },
+          { type: 'circle', x: 2.39, z: 1.455, r: 0.23 },
+        ],
       },
       {
         id: 'lamp',
@@ -206,7 +221,7 @@ export const SCENES = {
         scale: 0.7,
         labelOffset: [0.05, 0.7, 0],
         stand: pw(-0.2, 2.7),
-        activity: { kind: 'touch', ...pw(-0.95, 1.6), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
+        activity: { kind: 'touch', ...pw(-1.15, 1.6), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
       },
       {
         id: 'memo',
@@ -231,6 +246,7 @@ export const SCENES = {
         labelOffset: [0, 1.65, 0],
         stand: pw(1.6, 2.7),
         activity: { kind: 'watch', ...pw(1.55, 1.05), facing: -3.04, hours, capacity: 1 },
+        colliders: [{ type: 'box', x: 0, z: 0, hw: 0.6, hd: 0.33 }],
       },
       {
         id: 'toolbox',
@@ -243,7 +259,8 @@ export const SCENES = {
         rotation: PERGOLA.rot + 0.25,
         labelOffset: [0, 0.75, 0],
         stand: pw(-1.75, 2.75),
-        activity: { kind: 'touch', ...pw(-1.75, 2.2), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
+        activity: { kind: 'touch', ...pw(-1.75, 2.38), facing: PERGOLA.rot + Math.PI, hours, capacity: 1 },
+        colliders: [{ type: 'box', x: 0, z: 0, hw: 0.35, hd: 0.18 }],
       },
 
       /* ---------- 状态与运行信息道具 ---------- */
@@ -258,6 +275,7 @@ export const SCENES = {
         labelOffset: [0, 2.3, 0],
         stand: pw(1.2, 2.7),
         activity: { kind: 'watch', ...pw(1.2, 0.2), facing: -2.81, hours, capacity: 1 },
+        colliders: [{ type: 'box', x: 0, z: 0, hw: 0.46, hd: 0.33 }],
       },
       {
         id: 'tide',
@@ -270,6 +288,7 @@ export const SCENES = {
         labelOffset: [0, 3.4, 0],
         stand: { x: 3.05, z: 22.9 },
         activity: { kind: 'read', x: 2.92, z: 22.95, facing: -2.9, hours, capacity: 1 },
+        colliders: [{ type: 'circle', x: 0, z: 0, r: 0.58 }],
       },
       {
         id: 'cart',
@@ -284,6 +303,7 @@ export const SCENES = {
         labelOffset: [0, 1.25, 0],
         stand: { x: 9.85, z: 23.0 },
         activity: { kind: 'browse', x: 9.9, z: 22.95, facing: 2.67, hours, capacity: 1 },
+        colliders: [{ type: 'box', x: 0.165, z: 0, hw: 1.095, hd: 0.53 }],
       },
 
       /* ---------- 海岛慢生活场景道具 ---------- */
@@ -295,8 +315,13 @@ export const SCENES = {
         position: at(6.36, 25.5, 0.04),
         rotation: -0.696,
         labelOffset: [0, 1.7, 0],
-        stand: { x: 5.57, z: 26.6 },
-        activity: { kind: 'cook', x: 5.57, z: 26.6, facing: 2.52, hours: ['dawn', 'day', 'golden', 'night'], capacity: 1 },
+        stand: { x: 5.5, z: 26.93 },
+        activity: { kind: 'cook', x: 5.5, z: 26.93, facing: 2.52, hours: ['dawn', 'day', 'golden', 'night'], capacity: 1 },
+        // 柜体台面 + 前方小凳（局部坐标）
+        colliders: [
+          { type: 'box', x: -0.06, z: 0, hw: 1.31, hd: 0.44 },
+          { type: 'circle', x: 0.26, z: 1.1, r: 0.28 },
+        ],
       },
       {
         id: 'fishing-pier',
@@ -317,8 +342,17 @@ export const SCENES = {
         position: at(13.53, 24.5),
         rotation: -1.45,
         labelOffset: [0, 1.35, 0],
-        stand: { x: 12.9, z: 24.95 },
-        activity: { kind: 'rest', x: 13.3, z: 24.95, facing: -1.45, hours: ['day', 'golden'], capacity: 1 },
+        stand: { x: 14.7, z: 24.35 },
+        activity: { kind: 'rest', x: 14.63, z: 24.4, facing: -1.48, hours: ['day', 'golden'], capacity: 1 },
+        // 躺椅 + 小圆几 + 木桩/吉他 + 野餐篮（局部坐标）
+        colliders: [
+          { type: 'box', x: 0, z: -0.05, hw: 0.42, hd: 0.78 },
+          { type: 'circle', x: -0.49, z: 0.76, r: 0.34 },
+          { type: 'circle', x: 0.9, z: 0.06, r: 0.24 },
+          { type: 'circle', x: 1.3, z: 0.42, r: 0.22 },
+          { type: 'circle', x: 0.84, z: 0.5, r: 0.22 },
+          { type: 'circle', x: 1.7, z: 0.3, r: 0.28 },
+        ],
       },
       {
         id: 'campfire',
@@ -328,8 +362,15 @@ export const SCENES = {
         position: at(11.87, 25.23),
         rotation: 0.2,
         labelOffset: [0, 1.3, 0],
-        stand: { x: 11.0, z: 24.4 },
-        activity: { kind: 'fire', x: 11.0, z: 24.5, facing: 0.87, hours: ['golden', 'night'], capacity: 2 },
+        stand: { x: 10.98, z: 23.37 },
+        activity: { kind: 'fire', x: 11.08, z: 23.45, facing: 0.42, hours: ['golden', 'night'], capacity: 2 },
+        // 石圈火塘 + 三根原木坐凳（局部坐标）
+        colliders: [
+          { type: 'circle', x: 0, z: 0, r: 0.78 },
+          { type: 'box', x: -0.25, z: -1.28, hw: 0.73, hd: 0.18, rot: 0.1 },
+          { type: 'box', x: -1.13, z: 0.05, hw: 0.68, hd: 0.18, rot: -0.45 },
+          { type: 'box', x: 0.3, z: 1.05, hw: 0.89, hd: 0.19, rot: 0.45 },
+        ],
       },
       {
         id: 'hammock',
@@ -339,8 +380,10 @@ export const SCENES = {
         position: [13.2, 0.03, 23.8],
         rotation: -0.96,
         labelOffset: [0, 2.3, 0],
-        stand: { x: 12.3, z: 23.7 },
-        activity: { kind: 'rest', x: 12.5, z: 23.6, facing: -0.96, hours: ['day', 'golden', 'night'], capacity: 1 },
+        stand: { x: 12.05, z: 23.25 },
+        activity: { kind: 'rest', x: 12.0, z: 23.2, facing: 1.107, hours: ['day', 'golden', 'night'], capacity: 1 },
+        // 吊床布面 + 两端立柱（局部坐标）
+        colliders: [{ type: 'box', x: 0, z: 0, hw: 1.42, hd: 0.36 }],
       },
     ],
   },
