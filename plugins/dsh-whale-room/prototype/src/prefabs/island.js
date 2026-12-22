@@ -26,6 +26,9 @@ import { createCritters } from './island/critters.js';
 import { createScenery } from './island/scenery.js';
 import { createAtmosphere } from './island/atmosphere.js';
 import { createBoardwalk } from './island/boardwalk.js';
+import { createWeather } from './island/weather.js';
+import { createWeatherFx } from './island/weather-fx.js';
+import { islandWind } from './island/wind.js';
 
 /* ------------------------------------------------------------ 场景外壳 */
 
@@ -65,20 +68,44 @@ export function islandShell(_def, kit, ctx = {}) {
   const scenery = createScenery(kit, status);
   g.add(scenery.group);
 
-  g.userData.animate = (t) => {
+  /* ---------- v0.13：开船游戏天气模型 + 共享风场 + 雨幕/彩虹/海雾/落花/龙卷特效 ---------- */
+  const weather = createWeather({ start: 'fair', auto: true });
+  const weatherFx = createWeatherFx(kit, islandWind);
+  g.add(weatherFx.group);
+
+  const syncWeather = () => {
+    const wx = weather.state;
+    atmosphere.setWeather(wx);
+    ocean.setWeather(wx);
+    scenery.setWeather(wx);
+    weatherFx.setWeather(wx);
+  };
+  syncWeather();
+
+  g.userData.animate = (t, dt = 0) => {
+    weather.update(dt, t);
+    syncWeather();
     palmNear.userData.animate?.(t);
     palmFar.userData.animate?.(t);
-    atmosphere.animate(t);
+    atmosphere.animate(t, dt);
     ocean.animate(t);
-    critters.animate(t);
-    scenery.animate(t);
+    critters.animate(t, dt);
+    scenery.animate(t, dt);
+    weatherFx.animate(t);
   };
   g.userData.time = (state = {}) => {
     atmosphere.setTime(state);
     ocean.setTime(state);
     critters.setTime(state);
     scenery.setTime(state);
+    weatherFx.setTime(state);
   };
+
+  g.userData.weather = weather;
+  g.userData.sky = atmosphere;
+  g.userData.weatherFx = weatherFx;
+  g.userData.scenery = scenery;
+  g.userData.ocean = ocean;
 
   return g;
 }

@@ -289,39 +289,69 @@ function refreshTimePhase(instant = false) {
   }
 }
 
+/* v0.13：天气模型对时间氛围的调制（阴云压暗、暴雨雾化、雷电闪亮、饱和度收敛） */
+const WX_STORM_FOG = new THREE.Color(0x6a7884);
+const WX_STORM_BG = new THREE.Color(0x596773);
+const WX_STORM_HEMI = new THREE.Color(0x8d99a6);
+const WX_STORM_DIR = new THREE.Color(0xb7c2cc);
+const _wxTmpA = new THREE.Color();
+const _wxTmpB = new THREE.Color();
+const wxc = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
 /** 将当前插值后的时间氛围应用到灯光 / 天空 / 雾 / 曝光 / Bloom / 调色 / prefab */
 function applyTimeRuntime() {
   if (!world || !timeState.current) return;
   const rt = timeState.current;
   const targetPreset = TIME_PRESETS[timeState.phase] ?? TIME_PRESETS.day;
-  if (scene.background?.isColor) scene.background.copy(rt.bg);
-  else scene.background = rt.bg.clone();
+  // 天气因子：无天气模块时全部为 0 / 1，保持 v0.12 行为
+  const wx = world.weather?.state;
+  const wGray = wxc(wx?.gray ?? 0, 0, 1);
+  const wDark = wxc(wx?.dark ?? 0, 0, 1);
+  const wRain = wxc(wx?.rain ?? 0, 0, 1);
+  const wFlash = wxc(wx?.flash ?? 0, 0, 1);
+  const wFogMul = Math.max(0.4, wx?.fogMul ?? 1);
+  const wStorm = wxc(wGray * 0.62 + wDark * 0.6, 0, 1);
+  const wLum = 1 - wDark * 0.36 - wGray * 0.15 - wRain * 0.02 + wFlash * 0.5;
+
+  // 背景：阴雨时向冷灰蓝收，夜里再压暗，保持深夜不泛紫
+  _wxTmpA.copy(WX_STORM_BG).multiplyScalar(1 - rt.night * 0.58);
+  _wxTmpB.copy(rt.bg).lerp(_wxTmpA, wStorm * 0.45);
+  if (wFlash > 0.01) _wxTmpB.lerp(_wxTmpA.setRGB(0.82, 0.88, 0.96), wFlash * 0.28);
+  if (scene.background?.isColor) scene.background.copy(_wxTmpB);
+  else scene.background = _wxTmpB.clone();
+
   if (scene.fog?.isFogExp2) {
-    scene.fog.color.copy(rt.fog);
-    scene.fog.density = rt.fogDensity;
+    _wxTmpA.copy(rt.fog).lerp(WX_STORM_FOG, wStorm * 0.55);
+    scene.fog.color.copy(_wxTmpA);
+    scene.fog.density = rt.fogDensity * (1 + wGray * 0.8 + Math.max(0, wFogMul - 1) * 0.5 + wDark * 0.35);
   }
-  renderer.toneMappingExposure = rt.exposure;
-  bloomPass.strength = rt.bloomStrength;
-  bloomPass.threshold = rt.bloomThreshold;
+  renderer.toneMappingExposure = Math.max(0.25, rt.exposure * wLum);
+  bloomPass.strength = rt.bloomStrength * (1 + wFlash * 0.35);
+  bloomPass.threshold = rt.bloomThreshold * Math.max(0.62, 1 - wFlash * 0.3);
   const gu = GradeShader.uniforms;
-  gu.uSaturation.value = rt.saturation;
-  gu.uContrast.value = rt.contrast;
-  gu.uVignette.value = rt.vignette;
+  gu.uSaturation.value = rt.saturation * (1 - wGray * 0.32 - wDark * 0.1);
+  gu.uContrast.value = rt.contrast * (1 + wGray * 0.06);
+  gu.uVignette.value = Math.min(0.92, rt.vignette + wGray * 0.07);
   gu.uTint.value.copy(rt.tint);
 
   const l = world.lighting;
   if (l) {
     if (l.hemi) {
-      l.hemi.color.copy(rt.hemiSky);
+      _wxTmpA.copy(rt.hemiSky).lerp(WX_STORM_HEMI, wStorm * 0.42);
+      l.hemi.color.copy(_wxTmpA);
       l.hemi.groundColor.copy(rt.hemiGround);
-      l.hemi.intensity = rt.hemiIntensity;
+      l.hemi.intensity = rt.hemiIntensity * (1 - wGray * 0.3 - wDark * 0.16 + wFlash * 0.5);
     }
     // v0.12：日光随时间缓慢漂移（影子跟着滑动）+ 云影般的光强起伏；夜晚幅度收敛，只留很轻的月光呼吸
     const tLight = performance.now() / 1000;
     const dayAmp = 1 - rt.night * 0.6;
     if (l.dir) {
-      l.dir.color.copy(rt.dirColor);
-      l.dir.intensity = rt.dirIntensity * (0.955 + 0.045 * Math.sin(tLight * 0.11) + 0.022 * Math.sin(tLight * 0.37 + 1.3));
+      _wxTmpA.copy(rt.dirColor).lerp(WX_STORM_DIR, wStorm * 0.48);
+      l.dir.color.copy(_wxTmpA);
+      l.dir.intensity =
+        rt.dirIntensity *
+        (0.955 + 0.045 * Math.sin(tLight * 0.11) + 0.022 * Math.sin(tLight * 0.37 + 1.3)) *
+        (1 - wGray * 0.55 - wDark * 0.35 + wFlash * 0.65);
       const bp = l.dir.userData.basePos;
       if (bp) {
         l.dir.position.set(
@@ -333,7 +363,7 @@ function applyTimeRuntime() {
     }
     if (l.fill) {
       l.fill.color.copy(rt.fillColor);
-      l.fill.intensity = rt.fillIntensity * (0.965 + 0.035 * Math.sin(tLight * 0.09 + 2.1));
+      l.fill.intensity = rt.fillIntensity * (0.965 + 0.035 * Math.sin(tLight * 0.09 + 2.1)) * (1 - wGray * 0.28 - wDark * 0.15 + wFlash * 0.4);
       const fbp = l.fill.userData.basePos;
       if (fbp) {
         l.fill.position.set(
@@ -344,9 +374,9 @@ function applyTimeRuntime() {
       }
     }
     if (l.hemi) {
-      l.hemi.color.copy(rt.hemiSky);
+      l.hemi.color.copy(_wxTmpA.copy(rt.hemiSky).lerp(WX_STORM_HEMI, wStorm * 0.42));
       l.hemi.groundColor.copy(rt.hemiGround);
-      l.hemi.intensity = rt.hemiIntensity * (0.98 + 0.02 * Math.sin(tLight * 0.08 + 0.7));
+      l.hemi.intensity = rt.hemiIntensity * (0.98 + 0.02 * Math.sin(tLight * 0.08 + 0.7)) * (1 - wGray * 0.3 - wDark * 0.16 + wFlash * 0.5);
     }
   }
   const palette = { ...targetPreset, skyTint: rt.skyTint.getHex() };
@@ -937,6 +967,10 @@ function handleClickAt() {
 
 const embedMoveKeys = new Set();
 let embedPaused = false;
+let pausedNeedRender = false; // v0.13：暂停动画时只在相机变化 / 尺寸变化时重绘
+let pausedResumeGuard = false; // 下一帧恢复渲染时把动画时钟接回原帧，避免暂停时长造成跳帧
+const _pausedCamPos = new THREE.Vector3();
+const _pausedCamQuat = new THREE.Quaternion();
 let embedRestUntil = 0;
 
 /* ---------- 嵌入模式镜头：默认固定机位；用户操作人物后自动跟随并持续，直到宿主手动切回 ---------- */
@@ -1086,7 +1120,7 @@ function setEmbedFixedView(msg) {
 
 /** 固定机位拖动旋转：dx/dy 为指针位移增量（px）；不触发角色走动 / 自动跟随。 */
 function embedOrbitCamera(dx, dy) {
-  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || embedPaused || state.switching) return;
+  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || state.switching) return;
   if (!ensureEmbedOrbitBase()) return;
   const ddx = Number(dx);
   const ddy = Number(dy);
@@ -1099,7 +1133,7 @@ function embedOrbitCamera(dx, dy) {
 
 /** 固定机位滚轮缩放：deltaY < 0 拉近，> 0 拉远；不改变朝向。 */
 function embedOrbitZoom(deltaY) {
-  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || embedPaused || state.switching) return;
+  if (!embed.active || embedCameraMode !== 'fixed' || !world || activeAdapter() || state.switching) return;
   const base = ensureEmbedOrbitBase();
   if (!base) return;
   const raw = Number(deltaY);
@@ -1236,7 +1270,10 @@ function setupEmbedBridge() {
   embed.on('status', (msg) => {
     if (msg.status && typeof msg.status === 'object') setStatus(msg.status);
   });
-  embed.on('pause', (msg) => { embedPaused = !!msg.paused; });
+  embed.on('pause', (msg) => {
+    embedPaused = !!msg.paused;
+    if (embedPaused) pausedNeedRender = true;
+  });
   embed.on('office', (msg) => setOffice(msg.open !== false));
   embed.on('click', (msg) => embedClick(msg.x, msg.y));
   embed.on('key', (msg) => embedKey(msg.code, msg.down));
@@ -2033,12 +2070,76 @@ function resize() {
   composer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  pausedNeedRender = true;
 }
 window.addEventListener('resize', resize);
 
+/** 相机更新：机位切换 tween / 固定机位拖拽平滑 / 跟随人物。暂停动画时也调用，保证可移动相机。 */
+function stepEmbedCamera(dt) {
+  if (!world) return;
+  if (cameraTween) {
+    cameraTween.t = Math.min(1, cameraTween.t + dt / cameraTween.dur);
+    const e = cameraTween.t * cameraTween.t * (3 - 2 * cameraTween.t);
+    camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, e);
+    controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, e);
+    if (cameraTween.t >= 1) cameraTween = null;
+  } else if (embed.active && embedCameraMode === 'fixed' && embedOrbit) {
+    // 固定机位自定义视角：平滑跟随用户拖动 / 滚轮后的期望球坐标
+    _embedOrbitOffset.copy(camera.position).sub(controls.target);
+    _embedOrbitSpherical.setFromVector3(_embedOrbitOffset);
+    const k = 1 - Math.exp(-dt * 12);
+    const dTheta = wrapAngle(embedOrbit.theta - _embedOrbitSpherical.theta);
+    _embedOrbitSpherical.theta += dTheta * k;
+    _embedOrbitSpherical.phi += (embedOrbit.phi - _embedOrbitSpherical.phi) * k;
+    _embedOrbitSpherical.radius += (embedOrbit.radius - _embedOrbitSpherical.radius) * k;
+    _embedOrbitSpherical.makeSafe();
+    camera.position.setFromSpherical(_embedOrbitSpherical).add(controls.target);
+    camera.lookAt(controls.target);
+  } else if (state.mode === 'follow') {
+    _prevTarget.copy(controls.target);
+    _desired.set(character.root.position.x, 1.15, character.root.position.z);
+    const k = 1 - Math.exp(-dt * 4.5);
+    controls.target.lerp(_desired, k);
+    _delta.copy(controls.target).sub(_prevTarget);
+    camera.position.add(_delta);
+  }
+  clampTarget();
+}
+
+/** 宿主「暂停动画」：不推进时间 / 动效 / 角色，但相机仍可拖动、缩放、切机位；相机静止时不重绘省资源 */
+function renderPausedFrame(dt) {
+  if (!world || activeAdapter()) return;
+  stepEmbedCamera(dt);
+  controls.update();
+  const moved =
+    camera.position.distanceToSquared(_pausedCamPos) > 1e-8 ||
+    camera.quaternion.angleTo(_pausedCamQuat) > 1e-4;
+  if (!moved && !pausedNeedRender) return;
+  updateLabels();
+  if (layoutEdit.on && layoutEdit.selected) refreshEditBox();
+  composer.render();
+  _pausedCamPos.copy(camera.position);
+  _pausedCamQuat.copy(camera.quaternion);
+  pausedNeedRender = false;
+}
+
+let lastFrameWall = performance.now();
 function animate() {
   requestAnimationFrame(animate);
-  if (embed.active && embedPaused) return; // 宿主「暂停动画」：停在当前帧，不空转渲染
+  const nowWall = performance.now();
+  const wallDt = Math.min(0.05, Math.max(0, (nowWall - lastFrameWall) / 1000));
+  lastFrameWall = nowWall;
+  if (embed.active && embedPaused) {
+    // v0.13：暂停只冻结动画画面，相机仍可移动 / 旋转 / 缩放（见 renderPausedFrame）
+    pausedResumeGuard = true;
+    renderPausedFrame(wallDt);
+    return;
+  }
+  if (pausedResumeGuard) {
+    // 冻结期间不让 clock.elapsedTime 前进：恢复时从暂停那一帧继续播，不跳帧
+    pausedResumeGuard = false;
+    clock.oldTime = performance.now();
+  }
   const dt = Math.min(0.05, clock.getDelta());
   const time = clock.elapsedTime;
 
@@ -2048,7 +2149,7 @@ function animate() {
   if (world) {
     updateTime(dt, time);
     updateFolds(dt);
-    for (const fn of world.animatables) fn(time);
+    for (const fn of world.animatables) fn(time, dt);
     updateKeyboardMove();
     const liveBounds = world.bounds ?? world.def.bounds;
     character.update(dt, time, liveBounds);
@@ -2079,33 +2180,7 @@ function animate() {
       if (time - lastUserActionAt > 6) tryIdleLife();
     }
 
-    if (cameraTween) {
-      cameraTween.t = Math.min(1, cameraTween.t + dt / cameraTween.dur);
-      const e = cameraTween.t * cameraTween.t * (3 - 2 * cameraTween.t);
-      camera.position.lerpVectors(cameraTween.fromPos, cameraTween.toPos, e);
-      controls.target.lerpVectors(cameraTween.fromTarget, cameraTween.toTarget, e);
-      if (cameraTween.t >= 1) cameraTween = null;
-    } else if (embed.active && embedCameraMode === 'fixed' && embedOrbit && world) {
-      // 固定机位自定义视角：平滑跟随用户拖动 / 滚轮后的期望球坐标
-      _embedOrbitOffset.copy(camera.position).sub(controls.target);
-      _embedOrbitSpherical.setFromVector3(_embedOrbitOffset);
-      const k = 1 - Math.exp(-dt * 12);
-      const dTheta = wrapAngle(embedOrbit.theta - _embedOrbitSpherical.theta);
-      _embedOrbitSpherical.theta += dTheta * k;
-      _embedOrbitSpherical.phi += (embedOrbit.phi - _embedOrbitSpherical.phi) * k;
-      _embedOrbitSpherical.radius += (embedOrbit.radius - _embedOrbitSpherical.radius) * k;
-      _embedOrbitSpherical.makeSafe();
-      camera.position.setFromSpherical(_embedOrbitSpherical).add(controls.target);
-      camera.lookAt(controls.target);
-    } else if (state.mode === 'follow') {
-      _prevTarget.copy(controls.target);
-      _desired.set(character.root.position.x, 1.15, character.root.position.z);
-      const k = 1 - Math.exp(-dt * 4.5);
-      controls.target.lerp(_desired, k);
-      _delta.copy(controls.target).sub(_prevTarget);
-      camera.position.add(_delta);
-    }
-    clampTarget();
+    stepEmbedCamera(dt);
   }
 
   controls.update();
@@ -2160,6 +2235,27 @@ window.__whale = {
   getTimeState,
   timePhases: TIME_PRESETS,
   TIME_PHASE_LABELS,
+  // v0.13：天气模型 / 流星 / 星空调试接口
+  setWeather: (name, opts = {}) => {
+    const ok = world?.weather?.setWeather(name, opts) ?? false;
+    if (ok) applyTimeRuntime();
+    return ok;
+  },
+  getWeatherState: () => world?.weather?.getInfo?.() ?? null,
+  setWeatherAuto: (v) => world?.weather?.setAuto?.(v) ?? false,
+  nextWeather: () => world?.weather?.nextWeather?.() ?? null,
+  triggerRainbow: (seconds = 24) => {
+    world?.weather?.triggerRainbow?.(seconds);
+    return true;
+  },
+  triggerLightning: () => {
+    world?.weather?.triggerLightning?.();
+    return true;
+  },
+  weatherPresets: () => (world?.weather ? Object.fromEntries(Object.entries(world.weather.presets).map(([k, v]) => [k, v.label])) : {}),
+  triggerMeteorShower: (duration = 12, count = 24, opts) => !!world?.sky?.triggerMeteorShower?.(duration, count, opts),
+  triggerMeteor: (opts) => !!world?.sky?.triggerMeteor?.(opts),
+  getMeteorState: () => world?.sky?.getMeteorState?.() ?? null,
   switchScene,
   tryIdleLife,
   navWalk,

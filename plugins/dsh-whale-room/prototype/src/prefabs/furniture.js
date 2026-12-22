@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { part, rnd } from './kit.js';
 import { instantiateIslandModel } from './island/assets.js';
+import { islandWind } from './island/wind.js';
 
 /* ------------------------------------------------------------ 书架 */
 
@@ -507,12 +508,15 @@ export function palm(_def, kit) {
     }
     if (leaves.length) {
       g.userData.animate = (t) => {
-        const gust = 1 + Math.sin(t * 0.23) * 0.35 + Math.sin(t * 0.61 + 1.2) * 0.18;
+        // v0.13：椰叶摆动接入共享风场 —— 风越大摆得越厉害，并顺风微微压弯
+        const w = islandWind.sample(t);
+        const windK = 0.35 + w.speed * 1.45;
+        const gust = (1 + Math.sin(t * 0.23) * 0.35 + Math.sin(t * 0.61 + 1.2) * 0.18) * windK;
         for (const l of leaves) {
           const s = Math.sin(t * l.speed + l.phase);
           const s2 = Math.sin(t * l.speed * 2.2 + l.phase * 1.6);
-          l.pivot.rotation.x = (s * 0.75 + s2 * 0.25) * l.amp * gust;
-          l.pivot.rotation.z = (Math.cos(t * l.speed * 0.83 + l.phase) * 0.8 + s2 * 0.2) * l.amp * 0.9 * gust;
+          l.pivot.rotation.x = (s * 0.75 + s2 * 0.25) * l.amp * gust + w.x * 0.034;
+          l.pivot.rotation.z = (Math.cos(t * l.speed * 0.83 + l.phase) * 0.8 + s2 * 0.2) * l.amp * 0.9 * gust - w.z * 0.034;
         }
       };
     }
@@ -577,6 +581,13 @@ export function palm(_def, kit) {
     part(crown, new THREE.SphereGeometry(0.12, 6, 5), kit.mat(0x7a5236), [dx, -0.2, dz]);
   }
   g.add(crown);
+  g.userData.animate = (t) => {
+    // 回退程序化椰树：整簇树冠随共享风场轻摆
+    const w = islandWind.sample(t);
+    const windK = 0.4 + w.speed * 1.3;
+    crown.rotation.z = Math.sin(t * 0.85) * 0.045 * windK + w.x * 0.03;
+    crown.rotation.x = Math.cos(t * 0.65) * 0.035 * windK - w.z * 0.03;
+  };
   return g;
 }
 

@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.12 夜景精细化 + 自然动效）
+# 鲸屋 3D 原型 · 晴海小岛（v0.13 暂停相机 + 真实夜空流星 + 天气与风场生态）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -7,7 +7,7 @@
 ```bash
 node prototype/serve.mjs                      # http://127.0.0.1:5190/
 node prototype/scenes/glass-water/build.mjs   # 重建玻璃海场景页（改过 scenes/glass-water/src/ 之后）
-node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（78 项；自己探活 / 启动服务器）
+node prototype/test/island.e2e.mjs            # 晴海小岛 e2e（84 项；自己探活 / 启动服务器）
 node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 ```
 
@@ -17,7 +17,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 |---|---|
 | 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`，v0.8 按该图逐项对齐（差异清单 `docs/island-redesign/v8-alignment-checklist.md`）。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸柜、桌上便签本、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区**、冲浪板与救生圈木架。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景；玻璃海入口在宿主 Dock「更多」里，场景内不再有 3D 传送门）。 |
 | 画面素材 | v0.6 的 13 个 GLB（椰树 / 遮阳伞 / 贝壳 / 海星 / 礁石 / 多肉 / 木箱 / 筐 / 凳 / 推车等，Blender 4.2 + ComfyUI + Poly Haven CC0）+ **v0.10 的 13 个主角物件 GLB**（花架 / 台灯 / 漂流瓶 / 便签本 / 鱼缸 / 工具箱 / 全息底座 / 潮汐站 / 厨房 / 栈桥 / 休闲角 / 篝火 / 吊床，Blender 5.2 重制，见 `docs/island-redesign/v10-blender-assets.md`）+ 10 张贴图（v0.6 4 张 + v0.11 6 张细节贴图：木纹 / 藤编 / 条纹布 / 热带印花 / 花砖 / 水磨石，盒投影 UV 挂进 GLB 材质）；木栈道、银河 / 星座 / 月亮 / 萤火仍为程序化；新 GLB 预加载失败时逐件回退旧程序化几何。 |
-| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。**v0.12 起** `atmosphere.js` 在等距虚拟画布上重画银河/星云/星座（避免横向拉伸）、680 颗 Shader 闪烁星、512² 月面 + 月晕、7 片近地平线流云、2 条周期流星；`ocean.js` 涌浪带强弱包络，夜间水痕压暗；`scenery.js` 重做鼓风弧线帆船 + 夜间暖色船灯 + 尾迹、盘旋风掠翼海鸥与 9 片远海碎浪；`furniture.js` 椰叶绕树冠 pivot 随风摆动；`main.js` 叠加日光方位漂移与云影光强呼吸。详见 `docs/island-redesign/v12-night-nature-motion.md`。 |
+| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。**v0.12 起** `atmosphere.js` 在等距虚拟画布上重画银河/星云/星座（避免横向拉伸）、680 颗 Shader 闪烁星、512² 月面 + 月晕、7 片近地平线流云、2 条周期流星；`ocean.js` 涌浪带强弱包络，夜间水痕压暗；`scenery.js` 重做鼓风弧线帆船 + 夜间暖色船灯 + 尾迹、盘旋风掠翼海鸥与 9 片远海碎浪；`furniture.js` 椰叶绕树冠 pivot 随风摆动；`main.js` 叠加日光方位漂移与云影光强呼吸。详见 `docs/island-redesign/v12-night-nature-motion.md`。**v0.13 起** 暂停动画只冻结时间/动画而相机仍可旋转缩放；夜空改为主画布全分辨率圆星点 + 柔和银河 + 星座，新增偶发流星与流星雨、行星；`wind.js` 共享风场驱动海浪 / 椰叶 / 风铃 / 船；`weather.js` + `weather-fx.js` 迁入玻璃海完整天气模型（8 预设 + 自动渐变 + 斜雨幕 / 涟漪 / 闪电 / 彩虹 / 雾团 / 龙卷 / 落花瓣），并接入背景、雾、曝光与灯光；`scenery.js` 新增海豚 / 鱼群 / 钓舟 / 彩鸟 / 蝴蝶 / 停栖鸥。详见 `docs/island-redesign/v13-weather-stars-visitors.md`。 |
 | 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
 | 交互与活动 | `world.objects` 14 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。**v0.11 起** `src/collision.js` 给 13 件物件加圆形 / 旋转盒碰撞体：`world.collision` 提供 `blockedAt / nearestFree / overlapsAt / route`（网格 A* + 视线拉直），人物移动用 `slideMove` 贴边滑行，点寻路与点击落点自动避障；工位折叠时碰撞体同步失效。 |
 | 独立预览 UI | 居中模态弹窗（DSH 原生风、默认 35% 透明底、头部透明度滑块）、右上角透明浮窗（时钟/日历/待办）、DSH 原生风对话与文件预览、底部 Dock 单排 +「更多」向上浮层（8 个原生项 + 4 个自有项）、WASD 移动。嵌入模式下这些 UI 全部隐藏，由宿主运行时接管。 |
@@ -58,13 +58,16 @@ src/prefabs.js             prefab 注册表 + 场景构建
 src/prefabs/island.js      小岛装配 + 动画调度 + 时间回调
 src/prefabs/island/terrain.js      沙岛地形高度场
 src/prefabs/island/ocean.js        远海 + 近景低多边形碎面海
-src/prefabs/island/atmosphere.js   白昼天空全景/太阳光晕 + 夜晚银河星座/月亮/萤火
+src/prefabs/island/atmosphere.js   白昼天空全景/太阳光晕 + 夜晚银河星座/月亮/萤火 + 行星/流星雨/阴云
+src/prefabs/island/weather.js     天气模型（8 预设、自动轮换、平滑渐变、闪电/彩虹/龙卷计时）
+src/prefabs/island/weather-fx.js  世界坐标雨幕/落地涟漪/彩虹拱/海雾/落花瓣/龙卷漏斗 + 闪电提亮
+src/prefabs/island/wind.js        共享风场（基础风 + 阵风包络 + 天气风速/风向）
 src/prefabs/island/boardwalk.js    木栈道
 src/prefabs/island/workstation.js  花架工位 / 全息投影屏 / 潮汐风车信息塔
 src/prefabs/island/leisure.js      海边厨房 / 钓鱼栈桥 / 躺椅 / 篝火 / 吊床
 src/prefabs/island/beach-props.js  贝壳 / 海星 / 礁石 / 多肉 / 木箱 / 花箱 / 藤篮 / 木凳（GLB 优先）
 src/prefabs/island/critters.js     泻湖小鱼（Agent 状态）/ 小虾 / 浮游生物
-src/prefabs/island/scenery.js      海鸥 / 帆船 / 鲸鱼喷水 / 跃鱼
+src/prefabs/island/scenery.js      海鸥 / 帆船 / 鲸鱼喷水 / 跃鱼 / 海豚群 / 鱼群 / 钓鱼小木船 / 彩鸟 / 蝴蝶 / 停栖鸥
 src/prefabs/island/assets.js       岛屿 GLB / 贴图预加载与回退、材质调校
 src/prefabs/island/status-props.js 已废弃占位（无引用）
 src/prefabs/sky.js                 已移除场景的遗留文件（无引用）
@@ -78,7 +81,7 @@ src/embed.js               嵌入桥
 src/icons.js               Dock 图标（宿主运行时也动态 import 这一份，单一图源）
 src/adapters/glass-water.js 玻璃海适配器（iframe 生命周期 + postMessage）
 scenes/glass-water/        独立页面场景《玻璃海》源码 + build.mjs + 产物 index.html
-test/                      island.e2e.mjs（78 项）/ glass-water.e2e.mjs（18 项）
+test/                      island.e2e.mjs（84 项）/ glass-water.e2e.mjs（18 项）
 vendor/                    Three.js r170 + addons
 assets/character/          whale_chibi_anim.glb（10.8MB）+ NOTICE.md（CC BY-NC-SA 4.0，仅限非商业用途）
 assets/island/             26 个 GLB（v0.6 13 件 + v0.10 13 件）+ 10 张贴图 + v10-manifest.json + NOTICE.md
@@ -116,7 +119,7 @@ E:/ComfyUI_windows_portable/python_embeded/python.exe scripts/island_assets/post
 - 宿主 → 原型：`mode / scene / status / pause / office / click{x,y} / key{code,down} / keys-clear / prop{id} / rest / camera{mode} / reset-camera / camera-view{scene,view,animate} / camera-orbit{dx,dy} / camera-zoom{deltaY} / theme{dark,tokens}`。
 - 原型 → 宿主：`ready / scene / camera{camera,mode,auto} / camera-view{scene,view} / activity{kind,...}`。
 - 固定机位视角范围：`yaw ±π`、`pitch ±π/2`、`zoom 0.5–1.7`（相对默认构图）。
-- `window.__whale` 调试接口：`setTimeOfDay / getTimeState / TIME_PHASE_LABELS / setStatus / tryIdleLife / embedState / embedOrbitCamera / embedZoom / setEmbedFixedView / setNativeTheme / character / state.activity / world.objects / world.timeHandlers / world.byId / world.bounds / world.collision / navWalk / placeConflict`。
+- `window.__whale` 调试接口：`setTimeOfDay / getTimeState / TIME_PHASE_LABELS / setWeather / getWeatherState / setWeatherAuto / nextWeather / weatherPresets / triggerRainbow / triggerLightning / triggerMeteor / triggerMeteorShower / getMeteorState / setStatus / tryIdleLife / embedState / embedOrbitCamera / embedZoom / setEmbedFixedView / setNativeTheme / character / state.activity / world.objects / world.weather / world.sky / world.byId / world.bounds / world.collision / navWalk / placeConflict`。
 - 独立打开（不带 `?embed=1`）时保留原型自身 UI；嵌入模式隐藏自身 UI，只作背景与 3D 反馈。
 
 ## 已知简化

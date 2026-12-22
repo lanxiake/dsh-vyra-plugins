@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { part, rnd, clamp } from '../kit.js';
 import { instantiateIslandModel } from './assets.js';
+import { islandWind } from './wind.js';
 
 const WOOD_LIGHT = 0xe8cc9e;
 const WOOD_MID = 0xd5b07e;
@@ -1073,17 +1074,26 @@ function buildTideStationOverlay(g, ctx, model) {
     glowLight.intensity = night * 3.2;
   };
 
-  g.userData.animate = (t) => {
+  // v0.13：风车 / 风速杯 / 风铃改为由共享风场驱动（风大转得快、风铃摆得欢）
+  let windPhase = 0;
+  let lastT = null;
+  g.userData.animate = (t, dt) => {
+    const d = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : lastT == null ? 0 : Math.min(0.1, Math.max(0, t - lastT));
+    lastT = t;
+    const w = islandWind.sample(t);
+    const windK = 0.38 + w.speed * 1.35;
     content.draw(status);
     const busy = status.busy !== false;
-    if (wheel) wheel.rotation.z = t * (busy ? 1.55 : 0.55);
-    if (cupHead) cupHead.rotation.y = t * (busy ? 2.1 : 0.8);
+    windPhase += d * (busy ? 1.55 : 0.55) * windK;
+    if (wheel) wheel.rotation.z = windPhase;
+    if (cupHead) cupHead.rotation.y = windPhase * 1.35;
     if (fish) fish.rotation.y = Math.sin(t * 0.55) * 0.5 + 0.2;
-    if (vane) vane.rotation.y = Math.sin(t * 0.3) * 0.4;
+    if (vane) vane.rotation.y = Math.sin(t * 0.3) * 0.34 + Math.sin(w.dir * 2.0) * 0.16;
     if (needle) needle.rotation.z = Math.sin(t * 0.7) * 0.55;
+    const chimeAmp = 0.1 + w.speed * 0.19;
     for (const p of chimePieces) {
-      p.piece.rotation.z = Math.sin(t * 2.2 + p.phase) * 0.18;
-      p.piece.rotation.x = Math.sin(t * 1.7 + p.phase * 0.7) * 0.12;
+      p.piece.rotation.z = Math.sin(t * 2.2 + p.phase) * chimeAmp + Math.sin(t * 5.1 + p.phase * 1.7) * 0.035 * w.speed;
+      p.piece.rotation.x = Math.sin(t * 1.7 + p.phase * 0.7) * (chimeAmp * 0.7) + Math.cos(t * 4.3 + p.phase) * 0.025 * w.speed;
     }
     glowLight.intensity = night * 3.2 * (0.92 + Math.sin(t * 4.1) * 0.08);
   };
@@ -1299,17 +1309,25 @@ export function tideStation(_def, kit, ctx = {}) {
     glowLight.intensity = night * 3.2;
   };
 
-  g.userData.animate = (t) => {
+  let windPhase = 0;
+  let lastT = null;
+  g.userData.animate = (t, dt) => {
+    const d = Number.isFinite(dt) ? Math.min(0.1, Math.max(0, dt)) : lastT == null ? 0 : Math.min(0.1, Math.max(0, t - lastT));
+    lastT = t;
+    const w = islandWind.sample(t);
+    const windK = 0.38 + w.speed * 1.35;
     content.draw(status);
     const busy = status.busy !== false;
-    wheel.rotation.z = t * (busy ? 1.55 : 0.55);
-    cupHead.rotation.y = t * (busy ? 2.1 : 0.8);
+    windPhase += d * (busy ? 1.55 : 0.55) * windK;
+    wheel.rotation.z = windPhase;
+    cupHead.rotation.y = windPhase * 1.35;
     fish.rotation.y = Math.sin(t * 0.55) * 0.5 + 0.2;
-    vane.rotation.y = Math.sin(t * 0.3) * 0.4;
+    vane.rotation.y = Math.sin(t * 0.3) * 0.34 + Math.sin(w.dir * 2.0) * 0.16;
     needle.rotation.z = Math.sin(t * 0.7) * 0.55;
+    const chimeAmp = 0.1 + w.speed * 0.19;
     for (const p of chimePieces) {
-      p.piece.rotation.z = Math.sin(t * 2.2 + p.phase) * 0.18;
-      p.piece.rotation.x = Math.sin(t * 1.7 + p.phase * 0.7) * 0.12;
+      p.piece.rotation.z = Math.sin(t * 2.2 + p.phase) * chimeAmp + Math.sin(t * 5.1 + p.phase * 1.7) * 0.035 * w.speed;
+      p.piece.rotation.x = Math.sin(t * 1.7 + p.phase * 0.7) * (chimeAmp * 0.7) + Math.cos(t * 4.3 + p.phase) * 0.025 * w.speed;
     }
     glowLight.intensity = night * 3.2 * (0.92 + Math.sin(t * 4.1) * 0.08);
   };

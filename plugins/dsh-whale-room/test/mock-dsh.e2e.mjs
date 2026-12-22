@@ -1023,18 +1023,42 @@ try {
     JSON.stringify({ near: camResetNear, resetCharMoved: +resetCharMoved.toFixed(2), toast: resetToast }),
   )
 
-  // 7.1 暂停动画是瞬态：在场景里拖视角 / 按 WASD 会自动恢复，不会看起来像卡死
+  // 7.1 v0.13 暂停动画：画面与动画冻结，但相机仍可拖动 / 滚轮移动且不解除暂停
   await whaleRoom(() => window.__WHALE_ROOM__.store.patch({ paused: true }))
   await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === true, null, { timeout: 3000 })
+  const pausedDrag0 = await readFrameCam()
   await page.mouse.move(720, 360)
   await page.mouse.down()
   await page.mouse.move(780, 380, { steps: 6 })
   await page.mouse.up()
+  await sleep(450)
+  const pausedDrag1 = await readFrameCam()
+  const pausedDragState = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
+  check(
+    '暂停动画时拖动固定机位 → 视角旋转但动画保持暂停',
+    pausedDragState === true && pausedDrag1.camera === 'fixed' && Math.abs(pausedDrag1.view.yaw - pausedDrag0.view.yaw) > 0.03,
+    JSON.stringify({ pausedDragState, yaw0: pausedDrag0.view.yaw, yaw1: pausedDrag1.view.yaw }),
+  )
+  const pausedZoom0 = await readFrameCam()
+  await page.mouse.move(720, 360)
+  await page.mouse.wheel(0, -240)
+  await sleep(450)
+  const pausedZoom1 = await readFrameCam()
+  const pausedZoomState = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
+  check(
+    '暂停动画时滚轮 → 相机拉近但动画保持暂停',
+    pausedZoomState === true && pausedZoom1.camera === 'fixed' && pausedZoom1.view.zoom < pausedZoom0.view.zoom - 0.01,
+    JSON.stringify({ pausedZoomState, zoom0: pausedZoom0.view.zoom, zoom1: pausedZoom1.view.zoom }),
+  )
+  check(
+    '暂停动画时相机实际位置随拖动 / 缩放变化（正常重绘冻结帧）',
+    pausedDrag1.pos.some((v, i) => Math.abs(v - pausedDrag0.pos[i]) > 0.01) || Math.abs(pausedDrag1.view.zoom - pausedDrag0.view.zoom) > 0.01,
+    JSON.stringify({ before: pausedDrag0.pos.map((v) => +v.toFixed(2)), after: pausedDrag1.pos.map((v) => +v.toFixed(2)) }),
+  )
+  // 恢复动画 → 双击重置固定视角，回到基准构图再测 WASD 自动恢复
+  await whaleRoom(() => window.__WHALE_ROOM__.store.patch({ paused: false }))
   await page.waitForFunction(() => window.__WHALE_ROOM__.store.get().paused === false && document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === false, null, { timeout: 3000 })
-  await sleep(250)
-  const resumeDrag = await readFrameCam()
-  const pausedNow = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
-  check('暂停动画时拖动固定机位 → 自动恢复动画并旋转视角', pausedNow === false && resumeDrag.camera === 'fixed' && Math.abs(resumeDrag.view.yaw) > 0.03, JSON.stringify({ pausedNow, view: resumeDrag.view }))
+  await sleep(150)
   await page.mouse.dblclick(720, 360, { delay: 50 })
   await page.waitForFunction(() => !window.__WHALE_ROOM__.store.get().fixedCameraViews?.island, null, { timeout: 3000 })
   await sleep(900)
@@ -1042,6 +1066,13 @@ try {
   await whaleRoom(() => window.__WHALE_ROOM__.store.patch({ paused: true }))
   await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === true, null, { timeout: 3000 })
   const resumeBefore = await frameEval((w) => ({ x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z }))
+  await sleep(350)
+  const stillBefore = await frameEval((w) => ({ x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z }))
+  check(
+    '暂停动画且无输入时角色 / 画面保持冻结',
+    Math.hypot(stillBefore.x - resumeBefore.x, stillBefore.z - resumeBefore.z) < 0.01,
+    JSON.stringify({ before: resumeBefore, still: stillBefore }),
+  )
   await page.keyboard.down('w')
   await sleep(650)
   await page.keyboard.up('w')

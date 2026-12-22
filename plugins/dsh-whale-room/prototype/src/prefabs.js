@@ -122,6 +122,7 @@ export function buildScene(def, registries = {}) {
   const animatables = [];
   const timeHandlers = [];
 
+  let shellNode = null;
   if (def.shell) {
     const builder = prefabs[def.shell.prefab];
     if (builder) {
@@ -130,6 +131,7 @@ export function buildScene(def, registries = {}) {
       if (typeof shell.userData.animate === 'function') animatables.push(shell.userData.animate);
       if (typeof shell.userData.time === 'function') timeHandlers.push(shell.userData.time);
       group.add(shell);
+      shellNode = shell;
     }
   }
 
@@ -186,5 +188,19 @@ export function buildScene(def, registries = {}) {
     bounds = { ...def.bounds, constrain: (x, z) => collision.constrain(x, z) };
   }
 
-  return { def, group, objects, byId, kit, animatables, timeHandlers, lighting, bounds, collision };
+  return {
+    def,
+    group,
+    objects,
+    byId,
+    kit,
+    animatables,
+    timeHandlers,
+    lighting,
+    bounds,
+    collision,
+    shell: shellNode,
+    weather: shellNode?.userData.weather ?? null,
+    sky: shellNode?.userData.sky ?? null,
+  };
 }

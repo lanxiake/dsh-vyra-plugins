@@ -353,7 +353,7 @@ try {
   await page.evaluate(() => document.body.click());
   await page.waitForTimeout(180);
   check('点浮层外部收起「更多」', (await page.evaluate(() => document.getElementById('dock').dataset.expanded)) === 'false');
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(420);
 
   /* 3. 工位整体收起 / 展开 */
   await page.click('#office-btn');
@@ -1034,6 +1034,125 @@ try {
   check('全部空闲 → 状态点变空闲、子 Agent 徽标隐藏、busy=false', s2.text === '空闲 · Agent 0 · 任务 0' && s2.dotIdle && s2.runningBadge === '' && s2.busy === false, s2.text);
   check('全息投影屏画布随运行状态实时重绘（卡片状态 / 计数变化）', s1.holo !== s0.holo && s2.holo !== s1.holo, `hash ${s0.holo} → ${s1.holo} → ${s2.holo}`);
   if (process.argv.includes('--shots-idle')) await shot('island-idle.png');
+
+  /* 5b. v0.13：天气模型（雨天 / 雷暴 / 彩虹）+ 真实夜空流星雨 + 访客生态（海豚 / 鱼群 / 彩鸟 / 蝴蝶 / 停栖鸥） */
+  const prevTimeOverride = await page.evaluate(() => window.__whale.getTimeState().override);
+  await page.evaluate(() => {
+    window.__whale.setWeatherAuto(false);
+    window.__whale.setTimeOfDay('day');
+    window.__whale.setWeather('fair', { snap: true });
+  });
+  await page.waitForTimeout(650);
+
+  const readWx = () =>
+    page.evaluate(() => {
+      const w = window.__whale;
+      const scene = w.world.group.parent;
+      const fx = w.world.shell.userData.weatherFx.parts;
+      const v = w.world.shell.userData.scenery.group.userData.visitors;
+      return {
+        wx: w.getWeatherState(),
+        exposure: w.renderer.toneMappingExposure,
+        fogDensity: scene.fog.density,
+        rainVisible: fx.rain.visible,
+        rainOpacity: fx.rain.material.uniforms.uOpacity.value,
+        rainLen: fx.rain.material.uniforms.uLen.value,
+        rainbowVisible: fx.rainbow.mesh.visible,
+        rainbowOpacity: fx.rainbow.mat.uniforms.uOpacity.value,
+        counts: {
+          dolphin: v.dolphins.length,
+          fish: v.fishSchool.length,
+          birds: v.songbirds.length,
+          bfly: v.butterflies.length,
+          gulls: v.perchedGulls.length,
+          fishOn: v.fishSchool.filter((f) => f.mesh.visible).length,
+          birdsOn: v.songbirds.filter((s) => s.mesh.visible).length,
+          bflyOn: v.butterflies.filter((s) => s.mesh.visible).length,
+          gullsOn: v.perchedGulls.filter((s) => s.mesh.visible).length,
+        },
+        fishPos: v.fishSchool[0].mesh.position.toArray(),
+        birdPos: v.songbirds[0].mesh.position.toArray(),
+        bflyPos: v.butterflies[0].mesh.position.toArray(),
+      };
+    });
+
+  const wFair = await readWx();
+  check(
+    '天气模型接入：默认晴好（fair），雨幕/彩虹隐藏，5 类访客生态就位',
+    wFair.wx.name === 'fair' && !wFair.rainVisible && !wFair.rainbowVisible &&
+      wFair.counts.dolphin === 3 && wFair.counts.fish === 7 && wFair.counts.birds === 4 && wFair.counts.bfly === 7 && wFair.counts.gulls === 3 &&
+      wFair.counts.fishOn === 7 && wFair.counts.birdsOn === 4 && wFair.counts.bflyOn === 7 && wFair.counts.gullsOn === 3,
+    JSON.stringify({ name: wFair.wx.name, counts: wFair.counts }),
+  );
+  await page.waitForTimeout(700);
+  const wFair2 = await readWx();
+  const fishMoved = Math.hypot(wFair2.fishPos[0] - wFair.fishPos[0], wFair2.fishPos[2] - wFair.fishPos[2]);
+  const birdMoved = Math.hypot(wFair2.birdPos[0] - wFair.birdPos[0], wFair2.birdPos[1] - wFair.birdPos[1], wFair2.birdPos[2] - wFair.birdPos[2]);
+  const bflyMoved = Math.hypot(wFair2.bflyPos[0] - wFair.bflyPos[0], wFair2.bflyPos[1] - wFair.bflyPos[1], wFair2.bflyPos[2] - wFair.bflyPos[2]);
+  check(
+    '访客生态在动：鱼群巡游 / 彩鸟跳飞 / 蝴蝶翩飞',
+    fishMoved > 0.12 && birdMoved > 0.015 && bflyMoved > 0.12,
+    `fish=${fishMoved.toFixed(2)} bird=${birdMoved.toFixed(3)} bfly=${bflyMoved.toFixed(2)}`,
+  );
+
+  await page.evaluate(() => window.__whale.setWeather('rain', { snap: true }));
+  await page.waitForTimeout(700);
+  const wRain = await readWx();
+  check(
+    '切到雨天：世界坐标雨幕出现、曝光变暗、雾更浓',
+    wRain.wx.name === 'rain' && wRain.rainVisible && wRain.rainOpacity > 0.2 && wRain.exposure < wFair2.exposure * 0.95 && wRain.fogDensity > wFair2.fogDensity * 1.3,
+    JSON.stringify({ rain: wRain.rainVisible, op: +wRain.rainOpacity.toFixed(2), exp: [wFair2.exposure.toFixed(2), wRain.exposure.toFixed(2)], fog: [wFair2.fogDensity.toFixed(4), wRain.fogDensity.toFixed(4)] }),
+  );
+
+  await page.evaluate(() => window.__whale.setWeather('storm', { snap: true }));
+  await page.waitForTimeout(500);
+  const wStorm = await readWx();
+  check(
+    '切到雷暴：比雨天更暗、雨丝被风吹斜拉长（风场驱动）',
+    wStorm.wx.name === 'storm' && wStorm.rainVisible && wStorm.rainLen > wRain.rainLen + 0.1 && wStorm.exposure < wRain.exposure * 0.97 && wStorm.wx.dark >= 0.3,
+    JSON.stringify({ len: [wRain.rainLen.toFixed(2), wStorm.rainLen.toFixed(2)], exp: [wRain.exposure.toFixed(2), wStorm.exposure.toFixed(2)], dark: wStorm.wx.dark }),
+  );
+
+  await page.evaluate(() => {
+    window.__whale.setWeather('fair', { snap: true });
+    window.__whale.triggerRainbow(20);
+  });
+  await page.waitForTimeout(900);
+  const wRb = await readWx();
+  check(
+    '手动触发彩虹：白天海上出现半透明彩虹拱',
+    wRb.rainbowVisible && wRb.rainbowOpacity > 0.08 && wRb.wx.rainbow > 0.1,
+    `vis=${wRb.rainbowVisible} opacity=${wRb.rainbowOpacity.toFixed(2)} amt=${wRb.wx.rainbow.toFixed(2)}`,
+  );
+
+  await page.evaluate(() => {
+    window.__whale.setTimeOfDay('night');
+    window.__whale.setWeather('clear', { snap: true });
+    window.__whale.triggerMeteorShower(8, 22);
+  });
+  await page.waitForTimeout(1350);
+  const nightState = await page.evaluate(() => {
+    const atmo = window.__whale.world.shell.userData.sky.group;
+    const fx = window.__whale.world.shell.userData.weatherFx.parts;
+    return {
+      nightSky: atmo.children[2].visible && atmo.children[2].material.opacity > 0.9,
+      meteor: window.__whale.getMeteorState(),
+      rainbowVisible: fx.rainbow.mesh.visible,
+      meteorVisible: atmo.children[9]?.visible,
+    };
+  });
+  check(
+    '夜晚真实星空 + 触发流星雨：夜天可见、流星雨激活并已有流星划过、彩虹夜间隐去',
+    nightState.nightSky && nightState.meteor.showerActive && nightState.meteor.active >= 1 && nightState.meteor.spawned >= 1 && nightState.meteor.pool >= 20 && !nightState.rainbowVisible && nightState.meteorVisible === true,
+    JSON.stringify(nightState),
+  );
+
+  await page.evaluate((prev) => {
+    window.__whale.setWeather('fair', { snap: true });
+    window.__whale.setWeatherAuto(true);
+    window.__whale.setTimeOfDay(prev);
+  }, prevTimeOverride);
+  await page.waitForTimeout(400);
 
   /* 6. 控制台错误 */
   check('全程无控制台错误', errors.length === 0, errors.join(' | '));

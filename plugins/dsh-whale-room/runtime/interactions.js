@@ -131,7 +131,11 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
 
   /* ---------- 键盘（WASD） ---------- */
 
-  /** 任何进入场景的用户操作都先通知宿主（例如「暂停动画」状态下自动恢复，保证操作永远有反馈）。 */
+  /**
+   * 操作人物 / 与场景交互时通知宿主（暂停动画状态下自动恢复，保证操作永远有反馈）。
+   * 注意：固定机位拖动旋转与滚轮缩放只是移动相机，不调用它 —— v0.13 起暂停动画时相机仍可自由移动，
+   * 不能因为看风景就把动画解除暂停。
+   */
   const noteUserInteract = () => {
     try {
       onUserInteract?.()
@@ -180,7 +184,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
     if (!isSceneTarget(event)) return
     if (!isFixedCamera()) return
     if (gesture) return
-    noteUserInteract()
+    // v0.13：拖动相机不解除「暂停动画」（暂停时画面冻结但视角可自由移动）
     gesture = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -226,7 +230,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
   const onWheel = (event) => {
     if (!isSceneTarget(event)) return
     if (!isFixedCamera()) return
-    noteUserInteract()
+    // v0.13：滚轮缩放相机同样不解除「暂停动画」
     event.preventDefault()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
     backdrop.cameraZoom(event.deltaY * unit)

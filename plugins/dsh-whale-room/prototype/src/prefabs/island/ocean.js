@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { part, rnd, clamp } from '../kit.js';
 import { ISLAND, POOL, islandDist, poolDist, heightAt } from './terrain.js';
+import { islandWind } from './wind.js';
 
 const SIZE = 480;
 const SEG = 96;
@@ -315,57 +316,81 @@ export function createOcean(kit) {
   };
   const animate = (t) => {
     // v0.12：涌浪有一阵一阵的强弱变化（像远处涌来的长浪），不是恒定振幅
+    // v0.13：叠加共享风场与天气 waves —— 起风 / 暴雨时浪更高更碎，无风晴天更平缓
     const swell = 1 + Math.sin(t * 0.17) * 0.2 + Math.sin(t * 0.061 + 1.4) * 0.1;
+    const w = islandWind.sample(t);
+    const waveMul = clamp(0.55 + wx.waves * 0.32 + w.speed * 0.25, 0.5, 2.15);
+    const chop = clamp((waveMul - 0.95) * 0.9, 0, 1.1);
+    const ampAll = swell * waveMul;
     for (let i = 0; i < arr.length; i += 3) {
       const x = base[i];
       const z = base[i + 2];
       const r = islandDist(x, z);
       const k = clamp((r - 1.03) / 0.4, 0, 1);
-      const amp = (0.012 + k * 0.085) * swell;
+      const amp = (0.012 + k * 0.085) * ampAll;
       arr[i + 1] =
-        amp * (Math.sin(x * 0.33 + t * 0.8) + Math.sin(z * 0.27 + t * 0.6) + 0.45 * Math.sin((x + z) * 0.17 + t * 0.42));
+        amp *
+        (Math.sin(x * 0.33 + t * 0.8) +
+          Math.sin(z * 0.27 + t * 0.6) +
+          0.45 * Math.sin((x + z) * 0.17 + t * 0.42) +
+          chop * 0.3 * Math.sin(x * 0.71 + z * 0.53 + t * 1.25));
     }
     pos.needsUpdate = true;
 
     // 近景碎面：三角面作为一个整体上下起伏，保持低多边形硬边
     for (let i = 0; i < nearArr.length; i += 3) {
-      nearArr[i + 1] = waveY(nearBase[i], nearBase[i + 2], t) * swell;
+      nearArr[i + 1] = waveY(nearBase[i], nearBase[i + 2], t) * ampAll * (1 + chop * 0.18 * Math.sin(nearBase[i] * 0.6 + nearBase[i + 2] * 0.5 + t * 1.3));
     }
     nearPos.needsUpdate = true;
 
     for (let i = 0; i < glints.length; i++) {
       const gl = glints[i];
-      const s = 0.35 + Math.max(0, Math.sin(t * 1.9 + gl.userData.phase)) * 1.55;
+      const s = (0.35 + Math.max(0, Math.sin(t * 1.9 + gl.userData.phase)) * 1.55) * (0.85 + waveMul * 0.15);
       gl.scale.setScalar(s);
     }
+    const foamK = 1 + Math.max(0, wx.waves - 0.95) * 0.55;
     for (let i = 0; i < foams.length; i++) {
       const ring = foams[i];
-      const q = (t * 0.1 + ring.userData.offset) % 1;
-      const s = 1.025 + q * 0.07;
+      const q = (t * (0.1 + chop * 0.05) + ring.userData.offset) % 1;
+      const s = 1.025 + q * (0.07 + chop * 0.03);
       ring.scale.set(rx * s, 1, rz * s);
-      ring.material.opacity = (1 - q) * 0.35;
+      ring.material.opacity = Math.min(0.75, (1 - q) * 0.35 * foamK);
     }
-    shoreFoam.material.opacity = 0.42 + Math.sin(t * 1.1) * 0.12;
-    const sf = 1.02 + Math.sin(t * 1.1) * 0.003;
+    shoreFoam.material.opacity = Math.min(0.85, (0.42 + Math.sin(t * (1.1 + chop * 0.8)) * (0.12 + chop * 0.05)) * foamK);
+    const sf = 1.02 + Math.sin(t * (1.1 + chop * 0.7)) * (0.003 + chop * 0.002);
     shoreFoam.scale.set(rx * sf, 1, rz * sf);
     for (let i = 0; i < streaks.length; i++) {
       streaks[i].position.x += Math.sin(t * 0.11 + streaks[i].userData.phase) * 0.003;
       streaks[i].position.z += Math.cos(t * 0.09 + streaks[i].userData.phase) * 0.002;
     }
-    streakMat.opacity = Math.max(0.05, 0.2 - night * 0.11 + Math.sin(t * 0.5) * 0.04);
+    const flash = clamp(wx.flash ?? 0, 0, 1);
+    streakMat.opacity = Math.max(0.04, (0.2 - night * 0.11) * (1 - clamp(wx.gray ?? 0, 0, 1) * 0.5) + Math.sin(t * 0.5) * 0.04 + flash * 0.25);
   };
 
   let night = 0;
-  const setTime = (state = {}) => {
-    night = clamp(state.night ?? 0, 0, 1);
-    const k = 1 - night * 0.42;
-    ocean.material.color.setRGB(k, k + night * 0.02, k + night * 0.12);
-    nearMat.color.setRGB(k, k + night * 0.04, k + night * 0.15);
-    glintMat.color.setRGB(1 + night * 0.3, 1 + night * 0.2, 1 + night * 0.05).multiplyScalar(1.5 + night * 0.45);
-    streakMat.opacity = 0.2 - night * 0.11;
+  let wx = { waves: 0.98, wind: 0.56, gray: 0.04, rain: 0, dark: 0, flash: 0 };
+  const applyTint = () => {
+    const dark = clamp(wx.dark ?? 0, 0, 1);
+    const gray = clamp(wx.gray ?? 0, 0, 1);
+    const flash = clamp(wx.flash ?? 0, 0, 1);
+    const storm = 1 - dark * 0.3 + flash * 0.12;
+    const k = (1 - night * 0.42) * storm;
+    ocean.material.color.setRGB(k * (1 - gray * 0.1), k + night * 0.02, k + night * 0.12 + gray * 0.025);
+    nearMat.color.setRGB(k * (1 - gray * 0.08), k + night * 0.04, k + night * 0.15 + gray * 0.025);
+    glintMat.color.setRGB(1 + night * 0.3, 1 + night * 0.2, 1 + night * 0.05).multiplyScalar((1.5 + night * 0.45) * (1 - gray * 0.35 + flash * 0.5));
+    streakMat.opacity = Math.max(0.04, (0.2 - night * 0.11) * (1 - gray * 0.5));
     // 夜里把水痕压暗成蓝灰月光色，避免亮白横条太扎眼
     streakMat.color.setRGB(1 - night * 0.5, 1 - night * 0.42, 1 - night * 0.25);
   };
+  const setTime = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    applyTint();
+  };
+  const setWeather = (next) => {
+    if (!next) return;
+    wx = next;
+    applyTint();
+  };
 
-  return { group: g, animate, setTime };
+  return { group: g, animate, setTime, setWeather };
 }

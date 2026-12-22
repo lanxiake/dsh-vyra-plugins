@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { clamp } from '../kit.js';
 import { makeSky, makeSkyPanorama } from '../room.js';
 import { ISLAND } from './terrain.js';
+import { islandWind } from './wind.js';
 
 const TAU = Math.PI * 2;
 
@@ -295,7 +296,11 @@ function makeNightSkyTexture() {
   c.height = H;
   const ctx = c.getContext('2d');
   const r = makeRand(986317);
-  const STAR_TINTS = ['#ffffff', '#e4eeff', '#c4d9ff', '#fff3dd', '#ffe2c4', '#d8e6ff'];
+  // v0.13：按真实恒星光谱型调色（O/B 蓝白、A 白、F 暖白、G 黄白、K 橙、M 红橙），不再一片死白
+  const STAR_TINTS = [
+    '#ffffff', '#f4f8ff', '#dfeaff', '#b9d0ff', '#9dbdff',
+    '#fff8ea', '#ffefd2', '#ffe2ba', '#ffd0a0', '#ffbe92',
+  ];
 
   /* ---- 1. 夜空底色：顶部深空靛蓝 → 地平线偏亮蓝紫（主画布全分辨率） ---- */
   const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -327,14 +332,14 @@ function makeNightSkyTexture() {
   g.globalCompositeOperation = 'lighter';
 
   // 2a. 宽幅柔和星云辉光（蓝紫 / 淡青 / 暖核）
-  for (let i = 0; i < 190; i++) {
+  for (let i = 0; i < 130; i++) {
     const x = r() * W;
     const bulge = galaxyBulge(x);
     const y = galaxyY(x) + gauss(r) * (10.5 + bulge * 7);
-    const rad = 12 + r() * 25 + bulge * 12;
+    const rad = 14 + r() * 26 + bulge * 12;
     const warm = r() < 0.2 + bulge * 0.28;
-    const col = warm ? '255,206,164' : r() < 0.45 ? '128,158,255' : '104,190,238';
-    const alpha = 0.035 + r() * 0.055 + bulge * 0.025;
+    const col = warm ? '255,220,188' : r() < 0.45 ? '146,170,240' : '126,186,224';
+    const alpha = 0.028 + r() * 0.04 + bulge * 0.02;
     const rg = g.createRadialGradient(x, y, 0, x, y, rad);
     rg.addColorStop(0, `rgba(${col},${alpha})`);
     rg.addColorStop(0.45, `rgba(${col},${alpha * 0.5})`);
@@ -345,16 +350,16 @@ function makeNightSkyTexture() {
     g.fill();
   }
 
-  // 2b. 彩色星云团（品红 / 青绿 / 琥珀，低饱和点缀）
-  const nebulaCols = ['196,120,232', '96,210,224', '255,176,128', '120,150,255'];
-  for (let i = 0; i < 42; i++) {
+  // 2b. 彩色星云团（低饱和点缀）
+  const nebulaCols = ['188,148,214', '130,196,208', '240,196,168', '140,164,238'];
+  for (let i = 0; i < 26; i++) {
     const nearCore = r() < 0.6;
     const x = nearCore ? W * GALAXY_CORE_U + gauss(r) * W * 0.1 : r() * W;
     const y = galaxyY(x) + gauss(r) * 15;
-    const rad = 4.5 + r() * 11;
+    const rad = 5 + r() * 12;
     const col = nebulaCols[Math.floor(r() * nebulaCols.length)];
     const rg = g.createRadialGradient(x, y, 0, x, y, rad);
-    rg.addColorStop(0, `rgba(${col},${0.09 + r() * 0.08})`);
+    rg.addColorStop(0, `rgba(${col},${0.055 + r() * 0.05})`);
     rg.addColorStop(1, `rgba(${col},0)`);
     g.fillStyle = rg;
     g.beginPath();
@@ -362,14 +367,15 @@ function makeNightSkyTexture() {
     g.fill();
   }
 
-  // 2c. 银河星云：一万多颗细碎星点（密度沿带中心最高）
-  for (let i = 0; i < 9200; i++) {
+  // 2c. 银河星云细碎星点（v0.13 调柔：小半径 + 低饱和，避免拉伸后变成彩色碎纸）
+  const bandTints = ['#ffffff', '#f4f8ff', '#e6eeff', '#fff8ea', '#ffefd6'];
+  for (let i = 0; i < 3800; i++) {
     const x = r() * W;
     const bulge = galaxyBulge(x);
     const y = galaxyY(x) + gauss(r) * (9 + bulge * 5.5);
-    const size = 0.14 + Math.pow(r(), 3.2) * 0.62 * (0.8 + bulge * 0.45);
-    g.globalAlpha = 0.16 + r() * 0.54;
-    g.fillStyle = r() < 0.72 ? '#ffffff' : STAR_TINTS[Math.floor(r() * STAR_TINTS.length)];
+    const size = 0.07 + Math.pow(r(), 3.2) * 0.28 * (0.8 + bulge * 0.35);
+    g.globalAlpha = 0.12 + r() * 0.38;
+    g.fillStyle = r() < 0.28 ? bandTints[Math.floor(r() * bandTints.length)] : '#ffffff';
     g.beginPath();
     g.arc(x, y, size, 0, TAU);
     g.fill();
@@ -377,13 +383,13 @@ function makeNightSkyTexture() {
   g.globalAlpha = 1;
 
   // 2d. 银河核心额外亮斑（更暖更密）
-  for (let i = 0; i < 560; i++) {
+  for (let i = 0; i < 190; i++) {
     const x = W * GALAXY_CORE_U + gauss(r) * W * 0.07;
     const y = galaxyY(x) + gauss(r) * (6.5 + galaxyBulge(x) * 4);
-    g.globalAlpha = 0.35 + r() * 0.55;
+    g.globalAlpha = 0.26 + r() * 0.4;
     g.fillStyle = r() < 0.45 ? '#fff1d8' : '#ffffff';
     g.beginPath();
-    g.arc(x, y, 0.16 + Math.pow(r(), 2) * 0.55, 0, TAU);
+    g.arc(x, y, 0.09 + Math.pow(r(), 2) * 0.28, 0, TAU);
     g.fill();
   }
   g.globalAlpha = 1;
@@ -461,38 +467,8 @@ function makeNightSkyTexture() {
     f.fill();
   };
 
-  // 4a. 全天天区星（偏重默认机位可见区域 + 银河带附近）
-  for (let i = 0; i < 2400; i++) {
-    const inView = i < 1350;
-    let x;
-    if (inView) x = W * 0.75 + (r() - 0.5) * W * 0.38;
-    else x = r() * W;
-    if (x < 0) x += W;
-    if (x >= W) x -= W;
-    const nearBand = r() < 0.36;
-    const y = nearBand ? galaxyY(x) + gauss(r) * 16 : Math.pow(r(), 0.85) * VH * 0.95;
-    const yy = clamp(y, 2, VH * 0.96);
-    const mag = Math.pow(r(), 4.6);
-    const rad = 0.16 + mag * 0.95;
-    f.globalAlpha = 0.35 + r() * 0.55 + mag * 0.1;
-    f.fillStyle = STAR_TINTS[Math.floor(r() * STAR_TINTS.length)];
-    f.beginPath();
-    f.arc(x, yy, rad, 0, TAU);
-    f.fill();
-  }
-  f.globalAlpha = 1;
-
-  // 4b. 全天最亮的几十颗（光晕，极少数带十字星芒）
-  for (let i = 0; i < 44; i++) {
-    const inView = i < 32;
-    let x = inView ? W * 0.75 + (r() - 0.5) * W * 0.32 : r() * W;
-    if (x < 30) x += 60;
-    if (x > W - 30) x -= 60;
-    const y = 14 + Math.pow(r(), 0.9) * (VH * 0.72);
-    const rad = 0.5 + r() * 0.36;
-    const tint = r() < 0.4 ? 'rgba(208,228,255,0.9)' : r() < 0.65 ? 'rgba(255,238,208,0.9)' : 'rgba(255,214,180,0.85)';
-    drawBrightStar(x, y, rad, tint, i % 7 === 0);
-  }
+  // 4a/4b. v0.13：虚拟画布高度只有 264、会被纵向拉伸 ~5.8 倍，细小星点会被拉成椭圆；
+  // 因此前景普通星 / 亮星改到主画布全分辨率绘制（见第 6b 段），这里只保留星座连线、节点与地平线薄云。
 
   /* ---- 5. 星座（细线极淡 + 节点为真实亮星） ---- */
   const drawConstellation = (pts, lines, alpha = 0.18, bright = []) => {
@@ -590,6 +566,80 @@ function makeNightSkyTexture() {
   ctx.globalCompositeOperation = 'source-over';
   for (const dx of [-W, 0, W]) ctx.drawImage(fg, dx, 0, W, H);
 
+  /* ---- 6b. v0.13：前景星点直接在主画布（全分辨率）绘制 —— 正圆星点、柔和光晕，不再被纵向拉伸 ---- */
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  const bandFinalY = (x) => (galaxyY(x) / VH) * H;
+  const fgTints = ['#ffffff', '#f6f9ff', '#e6efff', '#fff9ec', '#fff1d8', '#ffe6c8'];
+  // 全天普通星：多数落在默认机位前方扇区，约 38% 沿银河带分布
+  for (let i = 0; i < 2500; i++) {
+    const inView = i < 1650;
+    let x;
+    if (inView) x = W * 0.75 + (r() - 0.5) * W * 0.38;
+    else x = r() * W;
+    if (x < 0) x += W;
+    if (x >= W) x -= W;
+    const onBand = r() < 0.38;
+    const bulge = galaxyBulge(x);
+    const y = onBand
+      ? clamp(bandFinalY(x) + gauss(r) * (0.032 * H + bulge * 0.022 * H), 4, H * 0.95)
+      : clamp(Math.pow(r(), 0.86) * H * 0.94, 4, H * 0.95);
+    const mag = Math.pow(r(), 3.8);
+    const rad = 0.6 + mag * 1.85;
+    ctx.globalAlpha = 0.16 + r() * 0.42 + mag * 0.24;
+    ctx.fillStyle = fgTints[Math.floor(r() * fgTints.length)];
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, TAU);
+    ctx.fill();
+  }
+  // 暗弱星尘：增加天空纵深
+  for (let i = 0; i < 950; i++) {
+    const x = r() * W;
+    const y = clamp(Math.pow(r(), 0.9) * H * 0.95, 3, H * 0.95);
+    ctx.globalAlpha = 0.07 + r() * 0.15;
+    ctx.fillStyle = fgTints[Math.floor(r() * fgTints.length)];
+    ctx.beginPath();
+    ctx.arc(x, y, 0.35 + r() * 0.55, 0, TAU);
+    ctx.fill();
+  }
+  // 亮星：少量带柔光晕，极少数加细十字星芒
+  for (let i = 0; i < 40; i++) {
+    const inView = i < 30;
+    const x = inView ? W * 0.75 + (r() - 0.5) * W * 0.34 : r() * W;
+    const y = clamp(0.05 * H + Math.pow(r(), 0.9) * H * 0.72, 20, H * 0.8);
+    const rad = 1.45 + r() * 1.15;
+    const spike = i % 7 === 0;
+    const glowR = rad * (spike ? 8.5 : 6.0);
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, glowR);
+    rg.addColorStop(0, 'rgba(255,255,255,0.92)');
+    rg.addColorStop(0.16, 'rgba(222,236,255,0.5)');
+    rg.addColorStop(0.42, 'rgba(170,202,255,0.12)');
+    rg.addColorStop(1, 'rgba(130,170,255,0)');
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(x, y, glowR, 0, TAU);
+    ctx.fill();
+    if (spike) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(232,242,255,0.42)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(x - rad * 7.5, y);
+      ctx.lineTo(x + rad * 7.5, y);
+      ctx.moveTo(x, y - rad * 7.5);
+      ctx.lineTo(x, y + rad * 7.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
@@ -624,34 +674,46 @@ function makeNightSkyMesh(texture, radius = 86, band = 0.24, base = 0.48) {
 
 function makeTwinkleStars() {
   const rand = makeRand(77123);
-  const count = 680;
+  // v0.13：按「少数亮星 + 大量暗星」的真实星等分布与光谱色；数量收在 640，避免夜空像撒满碎钻
+  const count = 640;
   const positions = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const phases = new Float32Array(count);
   const speeds = new Float32Array(count);
   const colors = new Float32Array(count * 3);
   const tints = [
-    [0.82, 0.89, 1.0],
-    [1.0, 1.0, 1.0],
-    [1.0, 0.94, 0.82],
-    [1.0, 0.84, 0.68],
-    [0.74, 0.86, 1.0],
-    [0.95, 0.88, 1.0],
+    [0.78, 0.86, 1.0], // O/B 蓝白
+    [0.88, 0.93, 1.0],
+    [1.0, 1.0, 1.0], // A 白
+    [1.0, 0.97, 0.9], // F 暖白
+    [1.0, 0.92, 0.8], // G 黄白
+    [1.0, 0.84, 0.68], // K 橙
+    [1.0, 0.78, 0.62], // M 红橙
   ];
   const radius = 84;
   for (let i = 0; i < count; i++) {
-    // 68% 集中在默认机位正前方扇区（az≈-π/2），其余环绕天空
-    const az = i < count * 0.68 ? -Math.PI / 2 + (rand() * 2 - 1) * 0.8 : rand() * TAU;
-    const el = 0.05 + Math.pow(rand(), 0.85) * 0.98;
+    // 70% 集中在默认机位正前方扇区（az≈-π/2），其中 20% 特意压低仰角（地平线上方的星带）
+    let az;
+    let el;
+    if (i < count * 0.7) {
+      az = -Math.PI / 2 + (rand() * 2 - 1) * 0.85;
+      el = i < count * 0.2 ? 0.04 + rand() * 0.2 : 0.04 + Math.pow(rand(), 0.85) * 1.1;
+    } else {
+      az = rand() * TAU;
+      el = 0.04 + Math.pow(rand(), 0.9) * 1.2;
+    }
     positions[i * 3] = Math.cos(az) * Math.cos(el) * radius;
     positions[i * 3 + 1] = Math.sin(el) * radius;
     positions[i * 3 + 2] = Math.sin(az) * Math.cos(el) * radius;
-    const big = rand() > 0.965;
-    sizes[i] = big ? 4.2 + rand() * 1.8 : 1.05 + Math.pow(rand(), 1.6) * 1.85;
+    const roll = rand();
+    const big = roll > 0.968;
+    const mid = !big && roll > 0.9;
+    sizes[i] = big ? 3.7 + rand() * 1.5 : mid ? 1.9 + rand() * 0.9 : 0.8 + Math.pow(rand(), 1.6) * 1.25;
     phases[i] = rand() * TAU;
-    speeds[i] = 0.5 + rand() * 1.9;
-    const t = tints[Math.floor(rand() * tints.length)];
-    const b = big ? 1 : 0.72 + rand() * 0.28;
+    speeds[i] = 0.45 + rand() * 2.1;
+    const tintRoll = rand();
+    const t = tints[tintRoll < 0.34 ? 2 : tintRoll < 0.66 ? 1 : Math.floor(Math.pow(rand(), 0.85) * tints.length)];
+    const b = big ? 0.98 : mid ? 0.86 : 0.6 + rand() * 0.28;
     colors[i * 3] = t[0] * b;
     colors[i * 3 + 1] = t[1] * b;
     colors[i * 3 + 2] = t[2] * b;
@@ -683,32 +745,43 @@ function makeTwinkleStars() {
       varying vec3 vColor;
       varying float vAlpha;
       varying float vBig;
+      varying float vTint;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        float tw = 0.72 + 0.28 * sin(uTime * aSpeed + aPhase);
-        float tw2 = 0.6 + 0.4 * sin(uTime * aSpeed * 2.3 + aPhase * 1.7);
-        float horizonFade = smoothstep(0.0, 0.12, normalize(position).y);
-        vAlpha = (0.62 + 0.38 * tw * mix(0.62, 1.0, tw2)) * uOpacity * horizonFade;
+        // 越靠近地平线，大气抖动（闪烁）越强、颜色分离越明显——模拟真实夜空
+        float h = clamp(normalize(position).y, 0.0, 1.0);
+        float horizon = 1.0 - smoothstep(0.03, 0.5, h);
+        float tw = sin(uTime * aSpeed + aPhase);
+        float tw2 = sin(uTime * aSpeed * 2.17 + aPhase * 1.7);
+        float flicker = 0.5 + 0.5 * tw * mix(0.6, 1.0, 0.5 + 0.5 * tw2);
+        float scint = mix(0.84, 0.5, horizon);
+        float horizonFade = smoothstep(0.0, 0.1, normalize(position).y);
+        vAlpha = (scint + (1.0 - scint) * flicker) * uOpacity * horizonFade;
         vColor = aColor;
         vBig = step(3.9, aSize);
-        gl_PointSize = aSize * uPixelRatio * (0.88 + 0.2 * tw);
+        vTint = horizon * 0.5 + 0.5 * sin(uTime * aSpeed * 0.9 + aPhase * 2.3);
+        gl_PointSize = aSize * uPixelRatio * (0.9 + 0.16 * tw + 0.08 * horizon * flicker);
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
       varying float vAlpha;
       varying float vBig;
+      varying float vTint;
       void main() {
         vec2 p = gl_PointCoord - 0.5;
         float d = length(p);
         if (d > 0.5) discard;
         float core = smoothstep(0.24, 0.02, d);
-        float halo = exp(-d * d * 22.0) * 0.26;
+        float halo = exp(-d * d * 22.0) * 0.3;
         float cross = exp(-abs(p.x) * 42.0) * exp(-abs(p.y) * 9.0) + exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 9.0);
-        float spike = cross * 0.34 * vBig;
+        float spike = cross * 0.32 * vBig;
         float a = (core + halo * (1.0 - vBig) + spike) * vAlpha;
-        gl_FragColor = vec4(vColor * (1.0 + core * 0.3), a);
+        // 低空星的轻微色散：边缘略带冷暖色边
+        vec3 col = vColor * (1.0 + core * 0.28);
+        col += vec3(0.05, 0.015, -0.04) * core * vTint;
+        gl_FragColor = vec4(col, a);
       }
     `,
   });
@@ -791,33 +864,54 @@ function makeDriftClouds() {
   return { group, sprites };
 }
 
-/* ------------------------------------------------------------ 流星 */
+/* ------------------------------------------------------------ 流星（v0.13：偶发流星 + 周期性流星雨） */
 
-function makeShootingStars() {
-  const group = new THREE.Group();
-  const W = 128;
-  const H = 16;
+function makeMeteorTexture() {
+  const W = 256;
+  const H = 32;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
   const ctx = c.getContext('2d');
+  // 长尾（左端尖细透明）→ 亮头（右侧）；头部额外叠一颗圆形光晕
   const g = ctx.createLinearGradient(0, 0, W, 0);
   g.addColorStop(0, 'rgba(255,255,255,0)');
-  g.addColorStop(0.55, 'rgba(200,224,255,0.45)');
-  g.addColorStop(0.9, 'rgba(255,255,255,0.95)');
+  g.addColorStop(0.32, 'rgba(185,215,255,0.14)');
+  g.addColorStop(0.68, 'rgba(220,238,255,0.5)');
+  g.addColorStop(0.92, 'rgba(255,255,255,0.96)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.ellipse(W / 2, H / 2, W / 2 - 1, 2.4, 0, 0, TAU);
+  ctx.moveTo(2, H / 2);
+  ctx.quadraticCurveTo(W * 0.5, H / 2 - 4.5, W - 12, H / 2 - 5.5);
+  ctx.quadraticCurveTo(W - 2, H / 2 - 3.5, W - 2, H / 2);
+  ctx.quadraticCurveTo(W - 2, H / 2 + 3.5, W - 12, H / 2 + 5.5);
+  ctx.quadraticCurveTo(W * 0.5, H / 2 + 4.5, 2, H / 2);
+  ctx.fill();
+  const hx = W * 0.93;
+  const hg = ctx.createRadialGradient(hx, H / 2, 0, hx, H / 2, 19);
+  hg.addColorStop(0, 'rgba(255,255,255,1)');
+  hg.addColorStop(0.3, 'rgba(235,246,255,0.9)');
+  hg.addColorStop(1, 'rgba(170,205,255,0)');
+  ctx.fillStyle = hg;
+  ctx.beginPath();
+  ctx.arc(hx, H / 2, 19, 0, TAU);
   ctx.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const defs = [
-    { from: new THREE.Vector3(-62, 48, -62), to: new THREE.Vector3(-6, 34, -70), period: 11.5, offset: 2.2, len: 16, width: 0.62, tilt: -0.42 },
-    { from: new THREE.Vector3(40, 46, -64), to: new THREE.Vector3(12, 26, -74), period: 17.5, offset: 8.9, len: 13, width: 0.5, tilt: 0.55 },
-  ];
-  const stars = [];
-  for (const d of defs) {
+  return tex;
+}
+
+const METEOR_R = 84;
+
+/** 流星池：同一组 26 条渐变 Streak 复用，按事件驱动（偶发 + 流星雨辐射点扇形） */
+function createMeteorField() {
+  const group = new THREE.Group();
+  const tex = makeMeteorTexture();
+  const MAX = 26;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const pool = [];
+  for (let i = 0; i < MAX; i++) {
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
@@ -826,18 +920,334 @@ function makeShootingStars() {
       blending: THREE.AdditiveBlending,
       fog: false,
       toneMapped: false,
+      side: THREE.DoubleSide,
     });
-    const geo = new THREE.PlaneGeometry(d.len, d.width);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.visible = false;
     mesh.renderOrder = -8;
+    mesh.frustumCulled = false;
+    mesh.position.set(0, 48, -66);
     mesh.userData.noCast = true;
     mesh.userData.noReceive = true;
-    mesh.userData.def = d;
     group.add(mesh);
-    stars.push(mesh);
+    pool.push({
+      mesh,
+      mat,
+      busy: false,
+      age: 0,
+      dur: 1,
+      start: new THREE.Vector3(),
+      dir: new THREE.Vector3(),
+      travel: 20,
+      len: 12,
+      width: 0.45,
+      bright: 1,
+      color: new THREE.Color(0xffffff),
+    });
   }
-  return { group, stars };
+  const rand = makeRand(90210);
+  const state = {
+    nextSporadic: 3.6 + rand() * 4.2,
+    showerTimer: 46 + rand() * 22,
+    shower: null,
+    showerCount: 0,
+    spawned: 0,
+    auto: true,
+  };
+  const _head = new THREE.Vector3();
+  const _next = new THREE.Vector3();
+  const _tan = new THREE.Vector3();
+  const _q = new THREE.Quaternion();
+  const _v = new THREE.Vector3();
+  const _w = new THREE.Vector3();
+
+  const _dirFromAzEl = (az, el, out) =>
+    out.set(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).normalize();
+
+  /** 在天空点 rad（单位向量）的切平面里取一个随机方向；down 越大越偏向下坠 */
+  const _randTangent = (rad, down, out) => {
+    for (let k = 0; k < 6; k++) {
+      out.set(rand() * 2 - 1, rand() * 2 - 1 - down, rand() * 2 - 1);
+      out.addScaledVector(rad, -out.dot(rad));
+      if (out.lengthSq() > 1e-4) break;
+    }
+    return out.normalize();
+  };
+
+  const freeSlot = () => pool.find((s) => !s.busy) || null;
+
+  function fire(slot, { start, dir, travel, dur, len, width, bright, color }) {
+    if (!slot) return false;
+    slot.busy = true;
+    slot.age = 0;
+    slot.dur = dur;
+    slot.start.copy(start);
+    slot.dir.copy(dir).normalize();
+    slot.travel = travel;
+    slot.len = len;
+    slot.width = width;
+    slot.bright = bright;
+    slot.color.set(color);
+    state.spawned++;
+    return true;
+  }
+
+  /** 一颗偶发流星：从天空较高处斜着划向低空，方向随机 */
+  function spawnSporadic() {
+    const slot = freeSlot();
+    if (!slot) return false;
+    const az = -Math.PI / 2 + (rand() * 2 - 1) * 0.95;
+    const el = 0.16 + rand() * 0.5;
+    const start = _w.clone().multiplyScalar(1);
+    _dirFromAzEl(az, el, start).multiplyScalar(METEOR_R);
+    const dir = new THREE.Vector3();
+    _randTangent(_v.copy(start).normalize(), 0.85 + rand() * 0.5, dir);
+    // 流星往斜下方划：叠加一点水平随机侧向感
+    dir.x += (rand() * 2 - 1) * 0.25;
+    dir.addScaledVector(_v, -dir.dot(_v)).normalize();
+    const fireball = rand() < 0.12;
+    return fire(
+      slot,
+      {
+        start,
+        dir,
+        travel: (fireball ? 26 : 15) + rand() * 12,
+        dur: 0.52 + rand() * 0.5,
+        len: (fireball ? 17 : 9) + rand() * 7,
+        width: (fireball ? 0.62 : 0.3) + rand() * 0.22,
+        bright: fireball ? 1.25 : 0.82 + rand() * 0.24,
+        color: fireball ? (rand() < 0.5 ? 0xfff0d2 : 0xd6ffe4) : rand() < 0.72 ? 0xdcecff : 0xfff1dc,
+      },
+    );
+  }
+
+  /** 触发一场流星雨：从辐射点向外扇形迸发 count 颗，持续 duration 秒 */
+  function startShower({ duration = 12, count = 24, az = null, el = null } = {}) {
+    const radiantAz = az ?? -Math.PI / 2 + (rand() * 2 - 1) * 0.5;
+    const radiantEl = el ?? 0.42 + rand() * 0.24;
+    const rad = _dirFromAzEl(radiantAz, radiantEl, new THREE.Vector3());
+    const queue = [];
+    for (let i = 0; i < count; i++) {
+      const fireball = rand() < 0.16;
+      const tan = _randTangent(rad, 0.42 + rand() * 0.3, new THREE.Vector3());
+      // 从辐射点附近（极小偏移）出发，沿切线向外飞
+      const offset = (0.6 + rand() * 4.5) / METEOR_R;
+      const start = rad
+        .clone()
+        .addScaledVector(tan, offset)
+        .normalize()
+        .multiplyScalar(METEOR_R);
+      queue.push({
+        delay: (i + rand() * 0.75) * (duration / count) * 0.9,
+        params: {
+          start,
+          dir: tan,
+          travel: (fireball ? 26 : 15) + rand() * 18,
+          dur: 0.5 + rand() * 0.58,
+          len: (fireball ? 17 : 8) + rand() * 6,
+          width: (fireball ? 0.62 : 0.28) + rand() * 0.22,
+          bright: fireball ? 1.25 : 0.78 + rand() * 0.26,
+          color: fireball ? (rand() < 0.5 ? 0xffedc9 : 0xccffe0) : rand() < 0.7 ? 0xd9eaff : rand() < 0.5 ? 0xfff2df : 0xcfffe6,
+        },
+      });
+    }
+    // 按延迟排序，顺序出队
+    queue.sort((a, b) => a.delay - b.delay);
+    state.shower = { timeLeft: duration, queue };
+    state.showerCount++;
+    state.showerTimer = Math.max(state.showerTimer, 65 + rand() * 55);
+    return { duration, count, radiant: { az: +radiantAz.toFixed(3), el: +radiantEl.toFixed(3) } };
+  }
+
+  /**
+   * @param {number} dt 帧间隔（秒，已冻结在暂停时）
+   * @param {number} skyVis 夜空可见度（0..1；阴云 / 下雨 / 白天会压低）
+   */
+  function update(dt, skyVis = 1) {
+    const d = Math.min(0.1, Math.max(0, dt || 0));
+
+    if (d > 0) {
+      // 偶发流星：夜空清晰时每 4–10s 一颗
+      if (state.auto && skyVis > 0.28) {
+        state.nextSporadic -= d;
+        if (state.nextSporadic <= 0) {
+          if (skyVis > 0.45) spawnSporadic();
+          state.nextSporadic = 4.2 + rand() * 5.8;
+        }
+      }
+      // 周期性流星雨：进入夜晚后 ~46–68s 第一场，之后每 75–130s 一场
+      if (state.auto && skyVis > 0.35) {
+        state.showerTimer -= d;
+        if (state.showerTimer <= 0 && !state.shower) {
+          startShower({ duration: 10 + rand() * 4, count: 18 + Math.floor(rand() * 8) });
+          state.showerTimer = 75 + rand() * 55;
+        }
+      }
+      // 流星雨队列
+      if (state.shower) {
+        const sh = state.shower;
+        sh.timeLeft -= d;
+        while (sh.queue.length && sh.queue[0].delay <= 0) {
+          const ev = sh.queue.shift();
+          fire(freeSlot(), ev.params);
+        }
+        for (const ev of sh.queue) ev.delay -= d;
+        if (sh.timeLeft <= 0 && sh.queue.length === 0) state.shower = null;
+      }
+    }
+
+    let active = 0;
+    for (const s of pool) {
+      if (!s.busy) {
+        if (s.mesh.visible) s.mesh.visible = false;
+        continue;
+      }
+      s.age += d;
+      const u = s.age / s.dur;
+      if (u >= 1) {
+        s.busy = false;
+        s.mesh.visible = false;
+        continue;
+      }
+      // 沿球面切线前进（始终贴在夜空天球内壁上）
+      _head.copy(s.start).addScaledVector(s.dir, s.travel * u).normalize().multiplyScalar(METEOR_R);
+      _next
+        .copy(s.start)
+        .addScaledVector(s.dir, s.travel * Math.min(1, u + 0.02))
+        .normalize()
+        .multiplyScalar(METEOR_R);
+      _tan.copy(_next).sub(_head);
+      if (_tan.lengthSq() < 1e-9) _tan.copy(s.dir);
+      _tan.normalize();
+      const fadeIn = Math.min(1, u / 0.1);
+      const out = Math.min(1, Math.max(0, (u - 0.55) / 0.45));
+      const fade = fadeIn * fadeIn * (1 - out * out * (3 - 2 * out));
+      const tailK = (0.25 + 0.75 * Math.min(1, u / 0.32)) * (0.35 + 0.65 * (1 - out));
+      const tailLen = s.len * tailK;
+      const m = s.mesh;
+      m.position.copy(_head).addScaledVector(_tan, -tailLen * 0.5);
+      m.lookAt(0, 0, 0);
+      _q.copy(m.quaternion).invert();
+      _v.copy(_tan).applyQuaternion(_q);
+      m.rotateZ(Math.atan2(_v.y, _v.x));
+      m.scale.set(tailLen, s.width, 1);
+      s.mat.color.copy(s.color);
+      s.mat.opacity = Math.min(1, s.bright * fade * skyVis);
+      m.visible = s.mat.opacity > 0.015;
+      if (m.visible) active++;
+    }
+    return active;
+  }
+
+  function getState() {
+    let active = 0;
+    for (const s of pool) if (s.busy) active++;
+    return {
+      active,
+      pool: MAX,
+      showerActive: !!state.shower,
+      showerPending: state.shower ? state.shower.queue.length : 0,
+      showers: state.showerCount,
+      spawned: state.spawned,
+      nextSporadicIn: +Math.max(0, state.nextSporadic).toFixed(2),
+      nextShowerIn: +Math.max(0, state.showerTimer).toFixed(1),
+      auto: state.auto,
+    };
+  }
+
+  return { group, update, spawnSporadic, startShower, getState, pool, state };
+}
+
+/* ------------------------------------------------------------ 行星（真实夜空里的常客：金星 / 木星 / 火星） */
+
+function makePlanetTexture() {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.1, 'rgba(255,255,255,0.98)');
+  g.addColorStop(0.2, 'rgba(235,244,255,0.72)');
+  g.addColorStop(0.42, 'rgba(190,220,255,0.2)');
+  g.addColorStop(1, 'rgba(150,190,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makePlanets() {
+  const group = new THREE.Group();
+  const tex = makePlanetTexture();
+  // 位置按默认机位（C=[9,3.4,33] → T=[9,-0.66,13.4]）反推：都在地平线上方 2–6°，夜里肉眼可见
+  const defs = [
+    { key: 'jupiter', color: 0xfff0d4, x: -30, y: 13.6, z: -78, scale: 2.8, opacity: 0.95, phase: 0.4 }, // 木星：暖白
+    { key: 'mars', color: 0xffb184, x: 27, y: 15.6, z: -78, scale: 2.1, opacity: 0.86, phase: 2.1 }, // 火星：橘红
+    { key: 'venus', color: 0xe8f3ff, x: -8, y: 9.0, z: -84, scale: 2.4, opacity: 0.9, phase: 4.6 }, // 金星：冷白
+  ];
+  const items = [];
+  for (const d of defs) {
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color: d.color,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(d.x, d.y, d.z);
+    sp.scale.set(d.scale, d.scale, 1);
+    sp.renderOrder = -8;
+    sp.visible = false;
+    sp.userData.noCast = true;
+    sp.userData.noReceive = true;
+    group.add(sp);
+    items.push({ sprite: sp, mat, def: d });
+  }
+  return { group, items };
+}
+
+/* ------------------------------------------------------------ 阴云 / 雷雨云层（cover 高时压住天空） */
+
+function makeStormClouds() {
+  const group = new THREE.Group();
+  const texA = makeCloudSpriteTexture(11);
+  const texB = makeCloudSpriteTexture(17);
+  const texC = makeCloudSpriteTexture(23);
+  const defs = [
+    { x: -150, y: 30, z: -196, sx: 230, sy: 58, speed: 1.5, base: 0.58, tex: texA, phase: 0.2 },
+    { x: -42, y: 36, z: -210, sx: 260, sy: 70, speed: 1.1, base: 0.66, tex: texB, phase: 1.8 },
+    { x: 82, y: 31, z: -200, sx: 240, sy: 60, speed: 1.35, base: 0.62, tex: texC, phase: 3.1 },
+    { x: 196, y: 34, z: -206, sx: 220, sy: 54, speed: 1.5, base: 0.56, tex: texA, phase: 4.4 },
+    { x: -232, y: 26, z: -186, sx: 190, sy: 46, speed: 1.25, base: 0.5, tex: texB, phase: 5.3 },
+    { x: 278, y: 28, z: -190, sx: 200, sy: 48, speed: 1.4, base: 0.52, tex: texC, phase: 0.9 },
+  ];
+  const sprites = [];
+  for (const d of defs) {
+    const mat = new THREE.SpriteMaterial({
+      map: d.tex,
+      color: 0x9aa4ae,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(d.x, d.y, d.z);
+    sp.scale.set(d.sx, d.sy, 1);
+    sp.renderOrder = -7;
+    sp.visible = false;
+    sp.userData = { ...d, x0: d.x };
+    group.add(sp);
+    sprites.push(sp);
+  }
+  return { group, sprites };
 }
 
 /* ------------------------------------------------------------ 萤火虫 */
@@ -889,6 +1299,10 @@ function makeFireflies(kit) {
 
 export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const g = new THREE.Group();
+  const smoothstep = (a, b, v) => {
+    const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
 
   /* ---------- 白天：全景天空（失败回退渐变天穹） ---------- */
   let daySky;
@@ -970,7 +1384,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const fireflies = makeFireflies(kit);
   g.add(fireflies.group); // children[6]
 
-  /* ---------- v0.12 新增层（追加在 6 之后，保持既有 children 索引不变） ---------- */
+  /* ---------- v0.12 / v0.13 新增层（追加在 6 之后，保持既有 children 索引不变） ---------- */
   const moonHaloMat = new THREE.SpriteMaterial({
     map: makeMoonHaloTexture(),
     transparent: true,
@@ -993,64 +1407,123 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const driftClouds = makeDriftClouds();
   g.add(driftClouds.group); // children[8]
 
-  const shooting = makeShootingStars();
-  g.add(shooting.group); // children[9]
+  const meteors = createMeteorField();
+  g.add(meteors.group); // children[9]（v0.13：偶发流星 + 流星雨）
+
+  const planets = makePlanets();
+  g.add(planets.group); // children[10]（v0.13：金 / 木 / 火三颗行星）
+
+  const stormClouds = makeStormClouds();
+  g.add(stormClouds.group); // children[11]（v0.13：阴云 / 雷雨云层）
 
   /* ---------- 状态 ---------- */
   let night = 0;
   let skyTint = new THREE.Color(0xffffff);
+  let phase = 'day';
+  let wx = { cover: 0.44, wind: 0.56, rain: 0, gray: 0.04, fogMul: 1, lightning: 0, dark: 0, flash: 0 };
+  let starVis = 1;
+  let moonVis = 1;
+  let fireflyVis = 1;
   const cloudColorDay = new THREE.Color(0xffffff);
   const cloudColorNight = new THREE.Color(0x56709f);
   const cloudColorGolden = new THREE.Color(0xffd7b4);
   const cloudColorDawn = new THREE.Color(0xffe2e6);
-  let phase = 'day';
+  const stormSkyDay = new THREE.Color(0x7b8591);
+  const stormSkyGolden = new THREE.Color(0x8d8587);
+  const stormSkyDawn = new THREE.Color(0x8b8796);
+  const stormSkyNight = new THREE.Color(0x121a2b);
+  const stormCloudDay = new THREE.Color(0x7d8792);
+  const stormCloudGolden = new THREE.Color(0x8f8584);
+  const stormCloudNight = new THREE.Color(0x243250);
+  const flashCol = new THREE.Color(0xdfeaff);
+  const tmpCol = new THREE.Color();
+  const tmpCol2 = new THREE.Color();
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
   const apply = () => {
     const n = clamp(night, 0, 1);
+    const cover = clamp01(wx.cover ?? 0.44);
+    const gray = clamp01(wx.gray ?? 0);
+    const dark = clamp01(wx.dark ?? 0);
+    const rain = clamp01(wx.rain ?? 0);
+    const fogMul = wx.fogMul ?? 1;
+    const flash = clamp01(wx.flash ?? 0);
+    const windSpeed = Math.max(0, wx.wind ?? 0.56);
+    const cloudOcclude = smoothstep(0.4, 0.85, cover);
+    const fogBlock = smoothstep(1.9, 4.2, fogMul);
+    starVis = clamp01((1 - cloudOcclude * 0.92) * (1 - rain * 0.78) * (1 - fogBlock * 0.9) * (1 - gray * 0.35));
+    moonVis = clamp01((1 - smoothstep(0.42, 0.9, cover) * 0.9) * (1 - rain * 0.72) * (1 - fogBlock * 0.95) * (1 - gray * 0.3));
+    fireflyVis = clamp01((1 - rain * 1.2) * (1 - fogBlock) * (1 - Math.max(0, windSpeed - 0.82) * 2.2) * (1 - smoothstep(0.65, 0.95, cover) * 0.45));
+
+    // 白昼天空：随天气向阴云灰蓝 / 暗灰靠拢，闪电瞬间提亮
+    tmpCol.copy(skyTint);
+    const grayMix = clamp01(gray * 0.82 + dark * 0.3 + cover * 0.08);
+    if (phase === 'golden') tmpCol.lerp(stormSkyGolden, grayMix);
+    else if (phase === 'dawn') tmpCol.lerp(stormSkyDawn, grayMix);
+    else if (n > 0.55) tmpCol.lerp(stormSkyNight, grayMix);
+    else tmpCol.lerp(stormSkyDay, grayMix);
+    tmpCol.multiplyScalar(1 - dark * 0.34 + flash * 0.24);
     daySky.visible = n < 0.985;
     daySky.material.opacity = 1 - n * 0.96;
-    daySky.material.color.copy(skyTint);
-    sunHalo.material.opacity = (1 - n) * (skyTexture ? 0.16 : 0.34) * 1.2;
-    sunHalo.material.color.copy(skyTint);
-    sunHalo.visible = n < 0.95;
+    daySky.material.color.copy(tmpCol);
 
-    nightSky.visible = n > 0.01;
-    nightSky.material.opacity = n;
-    twinkleStars.visible = n > 0.02;
-    starMat.uniforms.uOpacity.value = n;
-    moon.visible = n > 0.02;
-    moon.material.opacity = n;
-    moonHalo.visible = n > 0.02;
-    moonHaloMat.opacity = n * 0.7;
-    moonReflection.visible = n > 0.02;
-    moonReflectionMat.opacity = n * 0.46;
-    fireflies.group.visible = n > 0.03;
+    sunHalo.material.opacity =
+      (1 - n) * (skyTexture ? 0.16 : 0.34) * 1.2 * (1 - smoothstep(0.18, 0.85, cover) * 0.92) * (1 - dark * 0.5 + flash * 0.2);
+    sunHalo.material.color.copy(tmpCol);
+    sunHalo.visible = n < 0.95 && sunHalo.material.opacity > 0.004;
+
+    // 夜晚：云 / 雨 / 雾按比例遮住银河、星点、月亮与行星
+    nightSky.visible = n > 0.01 && starVis > 0.01;
+    nightSky.material.opacity = clamp01(n * starVis * (0.985 + flash * 0.015));
+    nightSky.material.color.setScalar(1 + flash * 0.22);
+    twinkleStars.visible = n > 0.02 && starVis > 0.02;
+    starMat.uniforms.uOpacity.value = n * starVis;
+    moon.visible = n > 0.02 && moonVis > 0.02;
+    moon.material.opacity = n * moonVis;
+    moonHalo.visible = moon.visible;
+    moonHaloMat.opacity = n * moonVis * 0.7;
+    moonReflection.visible = moon.visible;
+    moonReflectionMat.opacity = n * moonVis * 0.46;
+    for (const p of planets.items) {
+      p.mat.color.set(p.def.color);
+      p.mat.opacity = n > 0.02 ? n * starVis * p.def.opacity : 0;
+      p.sprite.visible = p.mat.opacity > 0.02;
+    }
+    fireflies.group.visible = n > 0.03 && fireflyVis > 0.03;
     for (const c of fireflies.clusters) {
-      c.visible = n > 0.03;
-      c.material.opacity = n * 0.85;
+      c.visible = fireflies.group.visible;
+      c.material.opacity = n * fireflyVis * 0.85;
     }
 
-    // 流云：白天是柔软白云，黄昏 / 清晨染暖，夜晚变成月光下的蓝灰薄云
+    // 云色：白天柔软白云，黄昏 / 清晨染暖，夜晚蓝灰；阴雨时压成铅灰，闪电瞬间照亮
     let cloudCol;
     let cloudVis;
-    if (n > 0.55) {
-      cloudCol = cloudColorNight;
-      cloudVis = 0.9;
-    } else if (phase === 'golden') {
-      cloudCol = cloudColorGolden;
-      cloudVis = 0.95;
-    } else if (phase === 'dawn') {
-      cloudCol = cloudColorDawn;
-      cloudVis = 0.9;
-    } else {
-      cloudCol = cloudColorDay;
-      cloudVis = 0.85;
-    }
+    if (n > 0.55) { cloudCol = cloudColorNight; cloudVis = 0.9; }
+    else if (phase === 'golden') { cloudCol = cloudColorGolden; cloudVis = 0.95; }
+    else if (phase === 'dawn') { cloudCol = cloudColorDawn; cloudVis = 0.9; }
+    else { cloudCol = cloudColorDay; cloudVis = 0.85; }
+    const stormMix = clamp01(gray * 0.8 + dark * 0.22);
+    const stormCol = n > 0.55 ? stormCloudNight : phase === 'golden' || phase === 'dawn' ? stormCloudGolden : stormCloudDay;
+    tmpCol2.copy(cloudCol).lerp(stormCol, stormMix);
+    if (dark > 0.01) tmpCol2.multiplyScalar(1 - dark * 0.18);
+    if (flash > 0.001) tmpCol2.lerp(flashCol, Math.min(0.85, flash * 0.75));
+
     for (const sp of driftClouds.sprites) {
       const u = sp.userData;
       const nightFade = n > 0.55 ? 0.52 + 0.28 * Math.sin(u.phase) : 1;
-      sp.material.color.copy(cloudCol);
-      sp.material.opacity = u.base * cloudVis * (n > 0.55 ? 0.72 : 1) * nightFade;
+      sp.material.color.copy(tmpCol2);
+      sp.material.opacity = Math.min(
+        0.95,
+        u.base * cloudVis * (n > 0.55 ? 0.72 : 1) * nightFade * (0.86 + cover * 0.55 + dark * 0.3),
+      );
+      sp.visible = sp.material.opacity > 0.02;
+    }
+    // 阴云层：cover 升高时从高空压下来，雷雨时把天空盖成深灰蓝
+    const stormVis = smoothstep(0.38, 0.9, cover) * (0.55 + dark * 0.3 + gray * 0.2);
+    for (const sp of stormClouds.sprites) {
+      const u = sp.userData;
+      sp.material.color.copy(tmpCol2);
+      sp.material.opacity = Math.min(0.92, u.base * stormVis * (0.88 + 0.12 * Math.sin(u.phase)));
       sp.visible = sp.material.opacity > 0.02;
     }
   };
@@ -1063,63 +1536,101 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     apply();
   };
 
-  const animate = (t) => {
+  /** 天气数值（weather.state 的实时引用；每帧扫一遍更新天空 / 星月遮挡 / 云层） */
+  const setWeather = (next) => {
+    if (!next) return;
+    wx = next;
+    apply();
+  };
+
+  const animate = (t, dt = 0) => {
     starMat.uniforms.uTime.value = t;
-    if (night > 0.02) {
+    const n = clamp(night, 0, 1);
+    const w = islandWind.sample(t);
+    const cloudSpeedK = 0.55 + w.speed * 1.35;
+
+    if (n > 0.02) {
+      // 周日视运动：星点极慢旋转；月亮与行星保持常亮（行星几乎不闪）
       twinkleStars.rotation.y = Math.sin(t * 0.012) * 0.05 + t * 0.0016;
-      moon.material.opacity = night * (0.97 + Math.sin(t * 0.7) * 0.03);
-      moonHaloMat.opacity = night * (0.78 + Math.sin(t * 0.55) * 0.1);
-      moonReflectionMat.opacity = night * (0.4 + Math.sin(t * 1.3) * 0.08);
-      // 月光倒影轻微左右摆动
-      moonReflection.rotation.y = 0.5 + Math.sin(t * 0.35) * 0.06;
-      moonReflection.scale.x = 1 + Math.sin(t * 0.9) * 0.08;
-      for (const c of fireflies.clusters) {
-        const u = c.userData;
-        c.position.x = Math.sin(t * 0.35 + u.phase) * 0.42;
-        c.position.z = Math.cos(t * 0.28 + u.phase * 1.3) * 0.34;
-        c.position.y = Math.sin(t * 0.6 + u.phase) * 0.14;
-        c.material.opacity = night * (0.58 + Math.sin(t * 1.9 + u.phase) * 0.26);
+      if (moon.visible) {
+        moon.material.opacity = n * moonVis * (0.97 + Math.sin(t * 0.7) * 0.03);
+        moonHaloMat.opacity = n * moonVis * (0.78 + Math.sin(t * 0.55) * 0.1);
+        moonReflectionMat.opacity = n * moonVis * (0.4 + Math.sin(t * 1.3) * 0.08);
+        moonReflection.rotation.y = 0.5 + Math.sin(t * 0.35) * 0.06;
+        moonReflection.scale.x = 1 + Math.sin(t * 0.9) * 0.08;
+      }
+      for (const p of planets.items) {
+        if (p.sprite.visible) {
+          p.mat.opacity = n * starVis * p.def.opacity * (0.94 + 0.06 * Math.sin(t * 0.8 + p.def.phase));
+        }
+      }
+      if (fireflies.group.visible) {
+        for (const c of fireflies.clusters) {
+          const u = c.userData;
+          c.position.x = Math.sin(t * 0.35 + u.phase) * 0.42;
+          c.position.z = Math.cos(t * 0.28 + u.phase * 1.3) * 0.34;
+          c.position.y = Math.sin(t * 0.6 + u.phase) * 0.14;
+          c.material.opacity = n * fireflyVis * (0.58 + Math.sin(t * 1.9 + u.phase) * 0.26);
+        }
       }
     }
-    // 流云缓慢向右飘动，出界后从左侧循环回来
+    // 流云飘动：风越大飘得越快，出界后从另一侧循环回来
     for (const sp of driftClouds.sprites) {
       const u = sp.userData;
       const span = 360;
-      let x = u.x + t * u.speed;
+      let x = u.x + t * u.speed * cloudSpeedK;
       x = ((((x + 180) % span) + span) % span) - 180;
       sp.position.x = x;
       sp.position.y = u.y + Math.sin(t * 0.12 + u.phase) * 0.5;
     }
-    // 流星：每 ~11.5s / 17.5s 划过夜空
-    for (const m of shooting.stars) {
-      const d = m.userData.def;
-      const cyc = (t + d.offset) % d.period;
-      const dur = 1.15;
-      if (night > 0.5 && cyc < dur) {
-        const q = cyc / dur;
-        m.visible = true;
-        const pos = new THREE.Vector3().lerpVectors(d.from, d.to, q);
-        m.position.copy(pos);
-        m.lookAt(0, 0, 0);
-        m.rotateZ(d.tilt);
-        const fade = Math.sin(q * Math.PI);
-        m.material.opacity = night * fade * 0.9;
-        m.scale.set(0.5 + q * 1.1, 1, 1);
-      } else if (m.visible) {
-        m.visible = false;
-      }
+    // 阴云层漂移（更靠前、更快）
+    for (const sp of stormClouds.sprites) {
+      const u = sp.userData;
+      const span = 460;
+      let x = u.x0 + t * u.speed * cloudSpeedK * 0.85;
+      x = ((((x + 230) % span) + span) % span) - 230;
+      sp.position.x = x;
+      sp.position.y = u.y + Math.sin(t * 0.09 + u.phase) * 0.9;
     }
+
+    // 流星 / 流星雨：只在夜空清晰时出没；阴云 / 雨 / 雾会遮住
+    const skyVis = clamp01(
+      (1 - smoothstep(0.38, 0.85, wx.cover ?? 0.44)) *
+      (1 - clamp01(wx.rain ?? 0) * 0.85) *
+      (1 - smoothstep(1.9, 4.2, wx.fogMul ?? 1) * 0.9) *
+      (1 - clamp01(wx.gray ?? 0) * 0.35),
+    );
+    meteors.update(dt, n * skyVis);
+    return w;
   };
 
   setTime({ night: 0 });
+  apply();
 
   return {
     group: g,
     setTime,
+    setWeather,
     animate,
+    triggerMeteorShower: (duration = 12, count = 24, opts = {}) => meteors.startShower({ duration, count, ...opts }),
+    triggerMeteor: () => meteors.spawnSporadic(),
+    getMeteorState: () => meteors.getState(),
     get night() {
       return night;
     },
-    parts: { daySky, nightSky, moon, moonHalo, moonReflection, twinkleStars, fireflies, driftClouds, shooting },
+    parts: {
+      daySky,
+      nightSky,
+      moon,
+      moonHalo,
+      moonReflection,
+      twinkleStars,
+      fireflies,
+      driftClouds,
+      shooting: meteors.group,
+      meteors,
+      planets,
+      stormClouds,
+    },
   };
 }
