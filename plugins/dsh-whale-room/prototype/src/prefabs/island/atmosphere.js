@@ -124,8 +124,9 @@ function makeMoonTexture() {
   ctx.fillRect(0, 0, W, H);
   g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, 'rgba(255,248,230,0)');
-  g.addColorStop(0.58, 'rgba(244,214,166,0)');
-  g.addColorStop(1, 'rgba(204,144,86,0.42)');
+  g.addColorStop(0.6, 'rgba(244,214,166,0)');
+  // v0.16b：底边（球体南极，会落在月盘下缘轮廓上）只留极淡暖色，避免轮廓被染出深边
+  g.addColorStop(1, 'rgba(232,190,132,0.1)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
@@ -171,19 +172,14 @@ function makeMoonTexture() {
     ctx.stroke();
   }
 
-  // 4. 很轻的暖色纸纹 + 边缘暖晕（防色带，不引入写实噪点）
+  // 4. 很轻的暖色纸纹（防色带，不引入写实噪点）
+  // v0.16b：不再叠整幅外圈压暗渐变——赤道贴图左右边界与上下极点会落在球体轮廓上，压暗会被压成一圈黑边
   for (let i = 0; i < 1400; i++) {
     const x = r() * W;
     const y = r() * H;
     ctx.fillStyle = r() > 0.5 ? `rgba(255,250,236,${0.025 + r() * 0.03})` : `rgba(190,130,74,${0.018 + r() * 0.026})`;
     ctx.fillRect(x, y, 1.4, 1.4);
   }
-  g = ctx.createRadialGradient(cx, cy, 130, cx, cy, 500);
-  g.addColorStop(0, 'rgba(214,156,96,0)');
-  g.addColorStop(0.72, 'rgba(214,156,96,0.06)');
-  g.addColorStop(1, 'rgba(198,136,80,0.26)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -1314,14 +1310,14 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
       fog: false,
     }),
   );
-  // 用 onBeforeCompile 给球体加一层球面边缘压暗（中心正对镜头亮、边缘暗），走标准材质管线，颜色与 Bloom 阈值稳定
+  // v0.16b：去掉按法线·视线把轮廓压暗到 0.72 的写实球面明暗（会在月盘轮廓形成黑边），只留 4% 的极轻过渡
   moon.material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMoonN;\nvarying vec3 vMoonV;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoonN = normalize(normalMatrix * normal);\nvMoonV = normalize(-(modelViewMatrix * vec4(position, 1.0)).xyz);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMoonN;\nvarying vec3 vMoonV;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\ndiffuseColor.rgb *= 0.72 + 0.28 * pow(moonMu, 0.75);');
+      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\ndiffuseColor.rgb *= 0.96 + 0.04 * pow(moonMu, 0.6);');
   };
   moon.position.set(-25, 11.6, -55);
   moon.rotation.y = -Math.PI / 2; // 让月面贴图 u≈0.5 的月海正面朝向岛南侧默认机位
