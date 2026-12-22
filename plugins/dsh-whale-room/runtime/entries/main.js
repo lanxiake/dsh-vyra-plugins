@@ -441,6 +441,10 @@ async function start() {
     isFixedCamera: () => effectiveCameraMode(store.get()) === 'fixed',
     backdrop,
     onResetCameraView: () => resetCameraView(),
+    // 「暂停动画」只是冻结背景动效：用户在隐去界面后按 WASD / 拖视角 / 点场景时自动恢复，避免看起来像卡死
+    onUserInteract: () => {
+      if (store.get().paused) store.patch({ paused: false }, { persist: false })
+    },
   })
 
   const onVisibilityChange = () => backdrop.syncPause(store.get())

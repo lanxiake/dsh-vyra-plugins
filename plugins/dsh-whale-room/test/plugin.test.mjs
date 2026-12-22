@@ -255,7 +255,7 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       scene: 'glass-water',
       surfaceAlpha: 0.35,
       veil: 0.06,
-      paused: false,
+      paused: true, // 瞬态字段：Host 不落盘
       officeOpen: false,
       dockExpanded: true,
       hudVisible: false,
@@ -278,7 +278,6 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       scene: 'glass-water',
       surfaceAlpha: 0.35,
       veil: 0.06,
-      paused: false,
       officeOpen: false,
       dockExpanded: true,
       hudVisible: false,
@@ -356,6 +355,7 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
     },
     cameraAutoFollow: true,
     sceneOnly: true,
+    paused: true,
   })
   assert.deepEqual(next.hudPosition, { x: 860, y: 44 })
   assert.deepEqual(next.fixedCameraViews, {
@@ -365,12 +365,14 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
   // 瞬态字段可留在内存态，但持久化快照不包含它们
   assert.equal(next.cameraAutoFollow, true)
   assert.equal(next.sceneOnly, true)
+  assert.equal(next.paused, true)
   const serialized = stateMod.serializePrefs(next)
   assert.deepEqual(serialized.hudPosition, { x: 860, y: 44 })
   assert.equal(serialized.fixedCameraViews.island.zoom, 0.5)
   assert.equal(serialized.fixedCameraViews.sky, undefined)
   assert.equal(Object.hasOwn(serialized, 'cameraAutoFollow'), false)
   assert.equal(Object.hasOwn(serialized, 'sceneOnly'), false)
+  assert.equal(Object.hasOwn(serialized, 'paused'), false)
 
   // 非法 hudPosition / 视角字段被安全回退
   const bad = stateMod.normalizePrefs({ hudPosition: { x: 'nope', y: 1 }, fixedCameraViews: { island: { yaw: NaN, pitch: 0, zoom: 1 }, sky: 'bad' } })

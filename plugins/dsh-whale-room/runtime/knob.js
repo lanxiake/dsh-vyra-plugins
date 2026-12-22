@@ -180,7 +180,7 @@ export function createKnob({ prefs, handlers = {} } = {}) {
         veilInput,
       ]),
       el('div', { class: 'whale-row' }, [
-        el('div', { class: 'whale-toggle-row' }, [el('span', { text: '暂停动画' }), pauseSwitch]),
+        el('div', { class: 'whale-toggle-row', title: '仅冻结背景动效；在场景里按 WASD / 拖动视角 / 点击时会自动恢复' }, [el('span', { text: '暂停动画（操作时自动恢复）' }), pauseSwitch]),
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '收起沙滩工位' }), officeSwitch]),
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '显示右上角 HUD' }), hudSwitch]),
         el('div', { class: 'whale-toggle-row' }, [el('span', { text: '隐去工作界面' }), sceneOnlySwitch]),

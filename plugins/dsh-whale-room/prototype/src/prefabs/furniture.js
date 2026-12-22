@@ -481,6 +481,41 @@ export function palm(_def, kit) {
   if (glb) {
     const g = new THREE.Group();
     g.add(glb);
+    // v0.12：把各层羽状叶（材质名 PalmLeaf*）绕树冠轴包一层 pivot，海风拂过时错开摆动
+    const pivot = new THREE.Vector3(1.28, 5.82, 0);
+    const leaves = [];
+    const leafMeshes = [];
+    glb.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (mats.some((m) => /^PalmLeaf/.test(m?.name ?? ''))) leafMeshes.push(o);
+    });
+    for (const mesh of leafMeshes) {
+      const parent = mesh.parent;
+      if (!parent) continue;
+      const pg = new THREE.Group();
+      pg.position.copy(pivot);
+      parent.add(pg);
+      pg.add(mesh);
+      mesh.position.set(-pivot.x, -pivot.y, -pivot.z);
+      leaves.push({
+        pivot: pg,
+        phase: leaves.length * 1.37,
+        speed: 0.95 + (leaves.length % 4) * 0.16,
+        amp: 0.028 + (leaves.length % 3) * 0.011,
+      });
+    }
+    if (leaves.length) {
+      g.userData.animate = (t) => {
+        const gust = 1 + Math.sin(t * 0.23) * 0.35 + Math.sin(t * 0.61 + 1.2) * 0.18;
+        for (const l of leaves) {
+          const s = Math.sin(t * l.speed + l.phase);
+          const s2 = Math.sin(t * l.speed * 2.2 + l.phase * 1.6);
+          l.pivot.rotation.x = (s * 0.75 + s2 * 0.25) * l.amp * gust;
+          l.pivot.rotation.z = (Math.cos(t * l.speed * 0.83 + l.phase) * 0.8 + s2 * 0.2) * l.amp * 0.9 * gust;
+        }
+      };
+    }
     return g;
   }
   const g = new THREE.Group();

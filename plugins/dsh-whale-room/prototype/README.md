@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.11 物件碰撞 + 细节贴图）
+# 鲸屋 3D 原型 · 晴海小岛（v0.12 夜景精细化 + 自然动效）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -17,7 +17,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 |---|---|
 | 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`，v0.8 按该图逐项对齐（差异清单 `docs/island-redesign/v8-alignment-checklist.md`）。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸柜、桌上便签本、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区**、冲浪板与救生圈木架。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景；玻璃海入口在宿主 Dock「更多」里，场景内不再有 3D 传送门）。 |
 | 画面素材 | v0.6 的 13 个 GLB（椰树 / 遮阳伞 / 贝壳 / 海星 / 礁石 / 多肉 / 木箱 / 筐 / 凳 / 推车等，Blender 4.2 + ComfyUI + Poly Haven CC0）+ **v0.10 的 13 个主角物件 GLB**（花架 / 台灯 / 漂流瓶 / 便签本 / 鱼缸 / 工具箱 / 全息底座 / 潮汐站 / 厨房 / 栈桥 / 休闲角 / 篝火 / 吊床，Blender 5.2 重制，见 `docs/island-redesign/v10-blender-assets.md`）+ 10 张贴图（v0.6 4 张 + v0.11 6 张细节贴图：木纹 / 藤编 / 条纹布 / 热带印花 / 花砖 / 水磨石，盒投影 UV 挂进 GLB 材质）；木栈道、银河 / 星座 / 月亮 / 萤火仍为程序化；新 GLB 预加载失败时逐件回退旧程序化几何。 |
-| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。 |
+| 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。**v0.12 起** `atmosphere.js` 在等距虚拟画布上重画银河/星云/星座（避免横向拉伸）、680 颗 Shader 闪烁星、512² 月面 + 月晕、7 片近地平线流云、2 条周期流星；`ocean.js` 涌浪带强弱包络，夜间水痕压暗；`scenery.js` 重做鼓风弧线帆船 + 夜间暖色船灯 + 尾迹、盘旋风掠翼海鸥与 9 片远海碎浪；`furniture.js` 椰叶绕树冠 pivot 随风摆动；`main.js` 叠加日光方位漂移与云影光强呼吸。详见 `docs/island-redesign/v12-night-nature-motion.md`。 |
 | 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
 | 交互与活动 | `world.objects` 14 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。**v0.11 起** `src/collision.js` 给 13 件物件加圆形 / 旋转盒碰撞体：`world.collision` 提供 `blockedAt / nearestFree / overlapsAt / route`（网格 A* + 视线拉直），人物移动用 `slideMove` 贴边滑行，点寻路与点击落点自动避障；工位折叠时碰撞体同步失效。 |
 | 独立预览 UI | 居中模态弹窗（DSH 原生风、默认 35% 透明底、头部透明度滑块）、右上角透明浮窗（时钟/日历/待办）、DSH 原生风对话与文件预览、底部 Dock 单排 +「更多」向上浮层（8 个原生项 + 4 个自有项）、WASD 移动。嵌入模式下这些 UI 全部隐藏，由宿主运行时接管。 |

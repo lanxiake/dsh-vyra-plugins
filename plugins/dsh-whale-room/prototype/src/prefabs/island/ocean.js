@@ -314,12 +314,14 @@ export function createOcean(kit) {
     return amp * (Math.sin(x * 0.42 + t * 0.8) + Math.sin(z * 0.36 + t * 0.62) + 0.5 * Math.sin((x + z) * 0.23 + t * 0.45));
   };
   const animate = (t) => {
+    // v0.12：涌浪有一阵一阵的强弱变化（像远处涌来的长浪），不是恒定振幅
+    const swell = 1 + Math.sin(t * 0.17) * 0.2 + Math.sin(t * 0.061 + 1.4) * 0.1;
     for (let i = 0; i < arr.length; i += 3) {
       const x = base[i];
       const z = base[i + 2];
       const r = islandDist(x, z);
       const k = clamp((r - 1.03) / 0.4, 0, 1);
-      const amp = 0.012 + k * 0.085;
+      const amp = (0.012 + k * 0.085) * swell;
       arr[i + 1] =
         amp * (Math.sin(x * 0.33 + t * 0.8) + Math.sin(z * 0.27 + t * 0.6) + 0.45 * Math.sin((x + z) * 0.17 + t * 0.42));
     }
@@ -327,7 +329,7 @@ export function createOcean(kit) {
 
     // 近景碎面：三角面作为一个整体上下起伏，保持低多边形硬边
     for (let i = 0; i < nearArr.length; i += 3) {
-      nearArr[i + 1] = waveY(nearBase[i], nearBase[i + 2], t);
+      nearArr[i + 1] = waveY(nearBase[i], nearBase[i + 2], t) * swell;
     }
     nearPos.needsUpdate = true;
 
@@ -350,7 +352,7 @@ export function createOcean(kit) {
       streaks[i].position.x += Math.sin(t * 0.11 + streaks[i].userData.phase) * 0.003;
       streaks[i].position.z += Math.cos(t * 0.09 + streaks[i].userData.phase) * 0.002;
     }
-    streakMat.opacity = 0.2 + night * 0.05 + Math.sin(t * 0.5) * 0.05;
+    streakMat.opacity = Math.max(0.05, 0.2 - night * 0.11 + Math.sin(t * 0.5) * 0.04);
   };
 
   let night = 0;
@@ -360,7 +362,9 @@ export function createOcean(kit) {
     ocean.material.color.setRGB(k, k + night * 0.02, k + night * 0.12);
     nearMat.color.setRGB(k, k + night * 0.04, k + night * 0.15);
     glintMat.color.setRGB(1 + night * 0.3, 1 + night * 0.2, 1 + night * 0.05).multiplyScalar(1.5 + night * 0.45);
-    streakMat.opacity = 0.2 + night * 0.05;
+    streakMat.opacity = 0.2 - night * 0.11;
+    // 夜里把水痕压暗成蓝灰月光色，避免亮白横条太扎眼
+    streakMat.color.setRGB(1 - night * 0.5, 1 - night * 0.42, 1 - night * 0.25);
   };
 
   return { group: g, animate, setTime };

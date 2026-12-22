@@ -83,6 +83,8 @@ export function buildScene(def, registries = {}) {
     const [color, intensity = 1, pos = [4, 9, 6]] = theme.dir;
     const light = new THREE.DirectionalLight(color, intensity);
     light.position.set(pos[0], pos[1], pos[2]);
+    // v0.12：记录初始日光方位/补光方位，主循环里做缓慢的日照漂移与云影明暗呼吸
+    light.userData.basePos = light.position.clone();
     light.castShadow = true;
     light.shadow.mapSize.set(2048, 2048);
     const span = theme.shadowSpan ?? 11;
@@ -104,6 +106,7 @@ export function buildScene(def, registries = {}) {
     // 冷色补光（不投影），拉出冷暖对比
     const fill = new THREE.DirectionalLight(theme.fill ?? 0xbfe2ff, theme.fillIntensity ?? 0.45);
     fill.position.set(-pos[0], pos[1] * 0.5, -pos[2]);
+    fill.userData.basePos = fill.position.clone();
     group.add(fill);
     lighting.fill = fill;
   }

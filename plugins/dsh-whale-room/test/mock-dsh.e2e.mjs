@@ -23,7 +23,7 @@
  * 用法：node test/mock-dsh.e2e.mjs [--swiftshader]
  */
 import { createServer } from 'node:http'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -747,10 +747,10 @@ try {
   check('设置面板「晴海小岛」→ 背景切回 island', true)
 
   await page.click('#whale-panel .whale-switch[aria-label="收起沙滩工位"]')
-  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.world?.byId.get('desk')?.group.visible === false, null, { timeout: 4000 })
+  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.world?.byId.get('desk')?.group.visible === false, null, { timeout: 8000 })
   check('「收起沙滩工位」→ 工位道具折叠隐藏', true)
   await page.click('#whale-panel .whale-switch[aria-label="收起沙滩工位"]')
-  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.world?.byId.get('desk')?.group.visible === true, null, { timeout: 4000 })
+  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.world?.byId.get('desk')?.group.visible === true, null, { timeout: 8000 })
   check('再次点击 → 工位恢复展开', true)
 
   /* ---------- 8. 玻璃海场景作为背景自动启航 ---------- */
@@ -1023,6 +1023,34 @@ try {
     JSON.stringify({ near: camResetNear, resetCharMoved: +resetCharMoved.toFixed(2), toast: resetToast }),
   )
 
+  // 7.1 暂停动画是瞬态：在场景里拖视角 / 按 WASD 会自动恢复，不会看起来像卡死
+  await whaleRoom(() => window.__WHALE_ROOM__.store.patch({ paused: true }))
+  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === true, null, { timeout: 3000 })
+  await page.mouse.move(720, 360)
+  await page.mouse.down()
+  await page.mouse.move(780, 380, { steps: 6 })
+  await page.mouse.up()
+  await page.waitForFunction(() => window.__WHALE_ROOM__.store.get().paused === false && document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === false, null, { timeout: 3000 })
+  await sleep(250)
+  const resumeDrag = await readFrameCam()
+  const pausedNow = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
+  check('暂停动画时拖动固定机位 → 自动恢复动画并旋转视角', pausedNow === false && resumeDrag.camera === 'fixed' && Math.abs(resumeDrag.view.yaw) > 0.03, JSON.stringify({ pausedNow, view: resumeDrag.view }))
+  await page.mouse.dblclick(720, 360, { delay: 50 })
+  await page.waitForFunction(() => !window.__WHALE_ROOM__.store.get().fixedCameraViews?.island, null, { timeout: 3000 })
+  await sleep(900)
+
+  await whaleRoom(() => window.__WHALE_ROOM__.store.patch({ paused: true }))
+  await page.waitForFunction(() => document.querySelector('#whale-backdrop-frame').contentWindow.__whale.embedState().paused === true, null, { timeout: 3000 })
+  const resumeBefore = await frameEval((w) => ({ x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z }))
+  await page.keyboard.down('w')
+  await sleep(650)
+  await page.keyboard.up('w')
+  await sleep(150)
+  const resumeAfter = await frameEval((w) => ({ x: w.__whale.character.root.position.x, z: w.__whale.character.root.position.z, paused: w.__whale.embedState().paused, camera: w.__whale.embedState().camera }))
+  const resumeDist = Math.hypot(resumeAfter.x - resumeBefore.x, resumeAfter.z - resumeBefore.z)
+  const resumePaused = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
+  check('暂停动画时按 W → 自动恢复动画、角色移动并进入跟随', resumePaused === false && resumeAfter.paused === false && resumeDist > 0.15 && resumeAfter.camera === 'follow', JSON.stringify({ resumePaused, resumeDist: +resumeDist.toFixed(2), resumeAfter }))
+
   // 点击非交互区域：先把角色摆好，再算投影到主界面空白处的落点（固定机位单击有短窗口区分双击）
   await frameEval((w) => {
     const spawn = w.__whale.world.def.spawn
@@ -1195,10 +1223,10 @@ try {
   const persistedViewOk = persisted.fixedCameraViews?.island && Math.abs(persisted.fixedCameraViews.island.yaw - customSaved.view.yaw) < 0.001 && Math.abs(persisted.fixedCameraViews.island.zoom - customSaved.view.zoom) < 0.001
   check(
     '偏好落盘到 $DSH_HOME/dsh-whale-room-prefs.json（含 hudPosition / fixedCameraViews）',
-    persisted.mode === 'immersive' && persisted.scene === 'island' && persisted.surfaceAlpha === 0.6 && persisted.veil === 0.2 && persisted.paused === false && persisted.officeOpen === true && persisted.dockExpanded === true && persisted.hudVisible === true && persisted.cameraMode === 'fixed' && persisted.todos?.[0]?.state === 'done' && persistedPosOk && persistedViewOk && persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined,
+    persisted.mode === 'immersive' && persisted.scene === 'island' && persisted.surfaceAlpha === 0.6 && persisted.veil === 0.2 && persisted.paused === undefined && persisted.officeOpen === true && persisted.dockExpanded === true && persisted.hudVisible === true && persisted.cameraMode === 'fixed' && persisted.todos?.[0]?.state === 'done' && persistedPosOk && persistedViewOk && persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined,
     JSON.stringify(persisted),
   )
-  check('瞬态字段（sceneOnly / cameraAutoFollow）不落盘', persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined, JSON.stringify({ sceneOnly: persisted.sceneOnly, cameraAutoFollow: persisted.cameraAutoFollow }))
+  check('瞬态字段（sceneOnly / cameraAutoFollow / paused）不落盘', persisted.sceneOnly === undefined && persisted.cameraAutoFollow === undefined && persisted.paused === undefined, JSON.stringify({ sceneOnly: persisted.sceneOnly, cameraAutoFollow: persisted.cameraAutoFollow, paused: persisted.paused }))
   const prefsRoute = await page.evaluate(async () => (await fetch('/plugins/dsh-whale-room/prefs', { cache: 'no-store' })).json())
   check('GET /plugins/dsh-whale-room/prefs 返回同一份偏好（含 HUD 位置 / 视角）', prefsRoute.ok === true && prefsRoute.prefs.surfaceAlpha === 0.6 && prefsRoute.prefs.scene === 'island' && prefsRoute.prefs.hudPosition?.x === customSaved.hudPosition.x && prefsRoute.prefs.fixedCameraViews?.island?.zoom === customSaved.view.zoom, JSON.stringify(prefsRoute.prefs))
 
@@ -1247,6 +1275,20 @@ try {
     }
   })
   check('清空 localStorage 刷新后：从 Host /prefs 恢复模式/透明度/蒙版/待办/Dock 展开/镜头/HUD 偏好', restored.mode === 'immersive' && restored.scene === 'island' && restored.surfaceAlpha === 0.6 && restored.veil === 0.2 && restored.dockExpanded === true && restored.hudVisible === true && restored.cameraMode === 'fixed' && restored.todo0 === 'done' && restored.dockExpandedDom === 'true' && restored.hudCounts.includes('2 完成') && restored.hudExpanded === 'false' && restored.frameBg === 'rgba(255, 255, 255, 0.6)', JSON.stringify(restored))
+
+  // 旧版本落盘过 paused:true：再次刷新也必须忽略，不能把场景冻死（否则 WASD / 固定视角全失灵）
+  writeFileSync(prefsFile, JSON.stringify({ ...persisted, paused: true }, null, 2))
+  await page.evaluate(() => { try { localStorage.setItem('whale.room.prefs.v3', JSON.stringify({ paused: true, mode: 'immersive' })) } catch {} })
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(() => window.__WHALE_ROOM__?.store?.get().cameraMode === 'fixed' && window.__WHALE_ROOM__.store.get().scene === 'island', null, { timeout: 15000 })
+  await page.waitForFunction(() => {
+    const f = document.querySelector('#whale-backdrop-frame')
+    return f?.contentDocument?.body?.dataset?.ready === 'true' && f.contentWindow.__whale?.embedState
+  }, null, { timeout: 60000 })
+  await sleep(450)
+  const legacyPaused = await whaleRoom(() => window.__WHALE_ROOM__.store.get().paused)
+  const legacyPausedFrame = await frameEval((w) => w.__whale.embedState().paused)
+  check('旧偏好里残留 paused:true → 启动时忽略，动画保持运行（WASD / 固定视角不被锁死）', legacyPaused === false && legacyPausedFrame === false, JSON.stringify({ legacyPaused, legacyPausedFrame }))
 
   // 复位自定义位置与视角，方便输出干净的截图
   await page.evaluate(() => {

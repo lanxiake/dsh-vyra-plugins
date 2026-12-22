@@ -81,7 +81,7 @@ export function isInteractiveTarget(target) {
  *   onResetCameraView?: () => void,
  * }} options
  */
-export function setupInteractions({ isActive, isFixedCamera = () => true, backdrop, onResetCameraView }) {
+export function setupInteractions({ isActive, isFixedCamera = () => true, backdrop, onResetCameraView, onUserInteract }) {
   const pressed = new Set()
   let gesture = null
   let suppressClick = false
@@ -131,12 +131,22 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
 
   /* ---------- 键盘（WASD） ---------- */
 
+  /** 任何进入场景的用户操作都先通知宿主（例如「暂停动画」状态下自动恢复，保证操作永远有反馈）。 */
+  const noteUserInteract = () => {
+    try {
+      onUserInteract?.()
+    } catch {
+      /* ignore */
+    }
+  }
+
   const onKeyDown = (event) => {
     if (!isActive()) return
     if (!MOVE_CODES.has(event.code)) return
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (isTypingTarget(event.target) || hasOpenModal()) return
     if (pressed.has(event.code)) return
+    noteUserInteract()
     pressed.add(event.code)
     backdrop.key(event.code, true)
   }
@@ -170,6 +180,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
     if (!isSceneTarget(event)) return
     if (!isFixedCamera()) return
     if (gesture) return
+    noteUserInteract()
     gesture = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -215,6 +226,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
   const onWheel = (event) => {
     if (!isSceneTarget(event)) return
     if (!isFixedCamera()) return
+    noteUserInteract()
     event.preventDefault()
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
     backdrop.cameraZoom(event.deltaY * unit)
@@ -230,6 +242,7 @@ export function setupInteractions({ isActive, isFixedCamera = () => true, backdr
       return
     }
     if (!isSceneTarget(event)) return
+    noteUserInteract()
 
     if (!isFixedCamera()) {
       cancelPendingClick()

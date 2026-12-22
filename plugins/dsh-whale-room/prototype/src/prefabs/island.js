@@ -66,6 +66,8 @@ export function islandShell(_def, kit, ctx = {}) {
   g.add(scenery.group);
 
   g.userData.animate = (t) => {
+    palmNear.userData.animate?.(t);
+    palmFar.userData.animate?.(t);
     atmosphere.animate(t);
     ocean.animate(t);
     critters.animate(t);

@@ -18,13 +18,12 @@ import {
   SCENE_IDS,
 } from './constants.js'
 
-/** 落盘字段白名单：瞬态字段（cameraAutoFollow / sceneOnly）不写入 localStorage / Host。 */
+/** 落盘字段白名单：瞬态字段不入库（cameraAutoFollow / sceneOnly / paused）。 */
 const PERSIST_KEYS = [
   'mode',
   'scene',
   'surfaceAlpha',
   'veil',
-  'paused',
   'officeOpen',
   'dockExpanded',
   'hudVisible',
@@ -160,7 +159,10 @@ function writeLocal(prefs) {
  */
 export function createStore({ boot = {} } = {}) {
   const base = { ...DEFAULT_PREFS, mode: boot.defaultMode || DEFAULT_PREFS.mode }
-  let state = normalizePrefs(readLocal(), base)
+  // paused 是瞬态：旧版本落盘过的 paused:true 不应在重启后把场景冻住（否则 WASD / 固定视角全被锁死）
+  const local = readLocal()
+  if (local && typeof local === 'object' && !Array.isArray(local)) delete local.paused
+  let state = normalizePrefs(local, base)
   const listeners = new Set()
   let saveTimer = 0
   let dirty = false
@@ -233,8 +235,9 @@ export function createStore({ boot = {} } = {}) {
         const res = await fetch(boot.prefsUrl, { cache: 'no-store' })
         if (!res.ok) return state
         const data = await res.json()
-        const remote = isObject(data?.prefs) ? data.prefs : null
+        const remote = isObject(data?.prefs) ? { ...data.prefs } : null
         if (!remote || Object.keys(remote).length === 0) return state
+        delete remote.paused
         return this.patch(remote, { source: 'remote', persist: false })
       } catch {
         return state

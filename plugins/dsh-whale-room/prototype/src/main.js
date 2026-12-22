@@ -316,13 +316,37 @@ function applyTimeRuntime() {
       l.hemi.groundColor.copy(rt.hemiGround);
       l.hemi.intensity = rt.hemiIntensity;
     }
+    // v0.12：日光随时间缓慢漂移（影子跟着滑动）+ 云影般的光强起伏；夜晚幅度收敛，只留很轻的月光呼吸
+    const tLight = performance.now() / 1000;
+    const dayAmp = 1 - rt.night * 0.6;
     if (l.dir) {
       l.dir.color.copy(rt.dirColor);
-      l.dir.intensity = rt.dirIntensity;
+      l.dir.intensity = rt.dirIntensity * (0.955 + 0.045 * Math.sin(tLight * 0.11) + 0.022 * Math.sin(tLight * 0.37 + 1.3));
+      const bp = l.dir.userData.basePos;
+      if (bp) {
+        l.dir.position.set(
+          bp.x + Math.sin(tLight * 0.055) * 1.7 * dayAmp,
+          bp.y + Math.sin(tLight * 0.043 + 0.9) * 0.6 * dayAmp,
+          bp.z + Math.cos(tLight * 0.048 + 0.4) * 1.1 * dayAmp,
+        );
+      }
     }
     if (l.fill) {
       l.fill.color.copy(rt.fillColor);
-      l.fill.intensity = rt.fillIntensity;
+      l.fill.intensity = rt.fillIntensity * (0.965 + 0.035 * Math.sin(tLight * 0.09 + 2.1));
+      const fbp = l.fill.userData.basePos;
+      if (fbp) {
+        l.fill.position.set(
+          fbp.x + Math.cos(tLight * 0.05 + 1.1) * 1.2 * dayAmp,
+          fbp.y + Math.sin(tLight * 0.04) * 0.4 * dayAmp,
+          fbp.z + Math.sin(tLight * 0.046 + 2.2) * 0.9 * dayAmp,
+        );
+      }
+    }
+    if (l.hemi) {
+      l.hemi.color.copy(rt.hemiSky);
+      l.hemi.groundColor.copy(rt.hemiGround);
+      l.hemi.intensity = rt.hemiIntensity * (0.98 + 0.02 * Math.sin(tLight * 0.08 + 0.7));
     }
   }
   const palette = { ...targetPreset, skyTint: rt.skyTint.getHex() };

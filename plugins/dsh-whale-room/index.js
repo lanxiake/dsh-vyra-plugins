@@ -227,7 +227,8 @@ export function sanitizePrefs(raw) {
     out.veil = Math.round(Math.min(0.6, Math.max(0, input.veil)) * 100) / 100
   }
   if (PREF_CAMERA_MODES.has(input.cameraMode)) out.cameraMode = input.cameraMode
-  for (const key of ['paused', 'officeOpen', 'dockExpanded', 'hudVisible']) {
+  // paused 是瞬态（不落盘）：旧文件/旧客户端带来的 paused:true 一律忽略，避免重启后场景冻住、WASD 与固定视角失灵
+  for (const key of ['officeOpen', 'dockExpanded', 'hudVisible']) {
     if (typeof input[key] === 'boolean') out[key] = input[key]
   }
   if (Object.hasOwn(input, 'hudPosition')) {
