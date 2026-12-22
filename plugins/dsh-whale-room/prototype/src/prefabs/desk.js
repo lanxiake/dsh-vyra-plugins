@@ -10,6 +10,7 @@
 
 import * as THREE from 'three';
 import { part } from './kit.js';
+import { instantiateIslandModel } from './island/assets.js';
 
 /* ------------------------------------------------------------ 木色主题 */
 
@@ -270,6 +271,47 @@ function makeLightGlowTexture() {
 export function lamp(_def, kit, ctx = {}) {
   const g = new THREE.Group();
   const status = ctx.status ?? {};
+  // v0.10：灯体来自 lamp.glb（Lamp_Body），这里叠加灯泡呼吸 / 暖光光晕 / 点光
+  const lampModel = instantiateIslandModel('lamp');
+  if (lampModel) {
+    g.add(lampModel);
+    let bulbMat = null;
+    lampModel.traverse((c) => {
+      if (!c.isMesh) return;
+      const ms = Array.isArray(c.material) ? c.material : [c.material];
+      for (const m of ms) if (m && m.name === 'Lamp_Bulb') bulbMat = m;
+    });
+    // 暖光光晕（Sprite，随亮度缩放）
+    const glow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: makeLightGlowTexture(),
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    glow.position.set(0.2, 0.5, 0.05);
+    glow.scale.set(1.5, 1.5, 1);
+    g.add(glow);
+    const light = new THREE.PointLight(0xffb35c, 7, 9, 2);
+    light.position.set(0.2, 0.45, 0);
+    g.add(light);
+
+    let boost = 1;
+    g.userData.animate = (t) => {
+      const k = 1 + Math.sin(t * 2.2) * 0.03;
+      // 有 Agent 在跑：台灯全亮；全空闲：暗下来
+      const target = status.busy === false ? 0.28 : 1;
+      boost += (target - boost) * 0.06;
+      light.intensity = 4.5 * k * boost;
+      if (bulbMat) bulbMat.emissiveIntensity = (0.75 + boost * 1.0) * (0.96 + Math.sin(t * 2.2) * 0.04);
+      glow.material.opacity = 0.14 + boost * 0.3;
+      glow.scale.setScalar((0.5 + boost * 0.42) * (0.97 + Math.sin(t * 2.2) * 0.03));
+      g.userData.lampBoost = boost; // 供调试 / 测试读取
+    };
+    return g;
+  }
   const brass = kit.mat(0xc9933f);
   part(g, new THREE.CylinderGeometry(0.17, 0.19, 0.06, 12), brass, [0, 0.03, 0]);
   part(g, new THREE.CylinderGeometry(0.035, 0.04, 0.56, 6), brass, [0.06, 0.33, 0], [0, 0, -0.22]);
@@ -316,6 +358,11 @@ export function lamp(_def, kit, ctx = {}) {
 
 export function toolbox(_def, kit) {
   const g = new THREE.Group();
+  const toolboxModel = instantiateIslandModel('toolbox');
+  if (toolboxModel) {
+    g.add(toolboxModel);
+    return g;
+  }
   const red = kit.mat(0xd9483b, { roughness: 0.45, metalness: 0.25 });
   const redDark = kit.mat(0xb93a30, { roughness: 0.5, metalness: 0.25 });
   const dark = kit.mat(0x3a3f47, { roughness: 0.6, metalness: 0.3 });

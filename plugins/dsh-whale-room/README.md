@@ -1,9 +1,19 @@
-# dsh-whale-room · 鲸屋 v0.9.0（真背景 3D 皮肤 · 海岛慢生活）
+# dsh-whale-room · 鲸屋 v0.10.0（真背景 3D 皮肤 · 海岛慢生活）
 
 把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
 DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
 （默认 15%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
 不碰 `layer-1/2/3`，对话框依旧不透明；侧栏 / 宿主浮窗玻璃底用 `+0.10 / +0.20 / +0.30` 联动）。交互始终使用 DSH 原生界面与原生服务。
+
+## v0.10「Blender 重制主角物件」更新
+
+把仍是程序化拼装的 13 件主角物件用 Blender 5.2 重做成独立 GLB，经 `manifest.js → assets.js → prefabs` 管线接入，旧程序化分支保留兜底。逐项记录见 `docs/island-redesign/v10-blender-assets.md`。
+
+- **13 件 GLB**（共 40 352 三角面）：花架工位（pergola）、台灯、漂流瓶、便签本、鱼缸柜、工具箱、全息底座、潮汐风车信息塔、海边厨房、钓鱼栈桥、躺椅休闲角、篝火角、吊床；木栈道保持程序化。
+- **材质放宽**：新增 `ISLAND_PBR_MODELS`——新 GLB 保留自身金属度 / 粗糙度 / 透明 / 自发光（玻璃、水体不投影），旧的 Poly Haven / 自建件仍走原 `tuneMaterial`。
+- **动效不烘焙**：GLB 只存静态主体，节点 pivot 在 Blender 中设好；藤蔓花（InstancedMesh）、灯串、笔记本屏 canvas、全息屏 canvas / 扫描线 / 光锥、风车 / 风速杯 / 鱼风向标 / 指针 / 风铃、蒸汽 / 炉火、浮漂 / 涟漪、火焰 / 火星、吊床摆动、夜间点光全部由 JS 运行时叠加层驱动。
+- **建模工具**：`scripts/island_assets/blender52/`（`propkit.py` + `props_workstation.py` + `props_leisure.py` + `build_v10_props.py`），headless 重建一条命令；`.blend` 源文件在 `assets-src/blender/`。
+- **测试**：插件单测 15/15、原型 `island.e2e` 75/75、`glass-water.e2e` 18/18、模拟 DSH 90/90。
 
 ## v0.9「精修还原 + 手动摆放」更新
 
@@ -86,7 +96,7 @@ DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**�
 
 | 场景 | 说明 |
 |---|---|
-| **晴海小岛**（island） | 默认。按 v6 原型重构的「海岛慢生活」：花架工位 + 椅子、全息投影屏、潮汐风车信息塔、海边厨房、钓鱼栈桥、吊床/躺椅/篝火、木栈道；本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态。角色为真实 GLB 模型（11 段动画），场景模型与贴图来自 Blender 4.2 管线 + ComfyUI，Poly Haven CC0 模型减面重着色，详见 `prototype/README.md` 与 `prototype/assets/island/NOTICE.md` |
+| **晴海小岛**（island） | 默认。按 v6 原型重构的「海岛慢生活」：花架工位 + 椅子、全息投影屏、潮汐风车信息塔、海边厨房、钓鱼栈桥、吊床/躺椅/篝火、木栈道；本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态。角色为真实 GLB 模型（11 段动画），场景模型与贴图来自 Blender 4.2 / 5.2 管线 + ComfyUI，Poly Haven CC0 模型减面重着色（v0.10 起 13 件主角物件为 Blender 5.2 重制 GLB），详见 `prototype/README.md` 与 `prototype/assets/island/NOTICE.md` |
 | **玻璃海 · 胖墩船长**（glass-water） | 独立页面 3D 游戏由适配器 iframe 挂进背景：嵌入模式下自动启航并静音 |
 
 天空之城（sky）已移除：`SCENE_OPTIONS`、`PREF_SCENES`、`VALID_SCENES` 与场景定义同步删除；旧用户偏好里的 `scene:"sky"` 会被归一化回 `island`。
@@ -147,7 +157,7 @@ runtime/                 宿主层运行时（CSS + boot + 模块化 ES Modules�
 prototype/               鲸屋 3D 原型（island / glass-water，详见 prototype/README.md）
   assets/island/         岛屿 GLB 模型 / 贴图 + NOTICE.md
   shared/island-assets/  岛屿素材单一来源清单 manifest.js
-scripts/island_assets/   岛屿素材可复现管线（Blender 建模 / Poly Haven 重着色 / ComfyUI 贴图生成与后处理）
+scripts/island_assets/   岛屿素材可复现管线（Blender 建模 / Poly Haven 重着色 / ComfyUI 贴图生成与后处理；blender52/ 为 v0.10 主角物件 GLB 建模脚本）
 docs/                    需求与设计记录（island-redesign/ 含 v1→v6 原型图与夜景原型）
 test/
   plugin.test.mjs        Host 路由 / 注入行 / prefs 校验 + Client 桥（假 DOM 单元测试）

@@ -1,8 +1,8 @@
 {
   "name": "dsh-whale-room",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "type": "module",
-  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock: 8 native items + 'More' pop-up for 4 own items, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, scene-only mode, and a DSH dark-theme / token bridge. Two scenes: island / glass-water. · 鲸屋 v0.8「对齐 v6 原型」：晴海小岛按最终确认的 v6 原型图逐项对齐（固定机位构图与海平线、岛体与泻湖、14 个物件的位置/数量/样式、全息屏 1.7×1.37、帆船常驻、绕泻湖寻路），移除 3D 传送门与告示牌；v0.7 起移除天空之城只保留晴海小岛与玻璃海，本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态，Dock 8 个原生项 +「更多」上浮 4 个自有项。",
+  "description": "Immersive 3D whale room as a true DSH background skin (like dsh-video-skin): native DSH UI stays intact but translucent (default 15%), 3D scenes run behind it at z-index:-1, two modes (skin / immersive with top-layer bottom Dock: 8 native items + 'More' pop-up for 4 own items, collapsible clock+todo HUD capsule and room-settings knob), fixed-by-default camera that auto-follows after character interaction, scene-only mode, and a DSH dark-theme / token bridge. Two scenes: island / glass-water. · 鲸屋 v0.8「对齐 v6 原型」：晴海小岛按最终确认的 v6 原型图逐项对齐（固定机位构图与海平线、岛体与泻湖、14 个物件的位置/数量/样式、全息屏 1.7×1.37、帆船常驻、绕泻湖寻路），移除 3D 传送门与告示牌；v0.7 起移除天空之城只保留晴海小岛与玻璃海，本地时段 + DSH 深色主题驱动昼夜/银河星座/暖灯/生态，Dock 8 个原生项 +「更多」上浮 4 个自有项。v0.9 精修还原 v6 + 手动摆放编辑；v0.10 用 Blender 5.2 把 13 件主角物件（花架/台灯/漂流瓶/便签本/鱼缸/工具箱/全息底座/潮汐站/厨房/栈桥/休闲角/篝火/吊床）重制为独立 GLB（ISLAND_PBR_MODELS 保留 PBR/透明/自发光），JS 叠加层驱动全部动效，旧程序化分支保留兜底。",
   "license": "MIT",
   "author": "lanxiake",
   "icon": "./icon.svg",

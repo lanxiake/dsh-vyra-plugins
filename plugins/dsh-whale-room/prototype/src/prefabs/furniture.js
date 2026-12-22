@@ -235,16 +235,22 @@ export function memoBoard(def, kit, ctx = {}) {
 
 export function memoPad(_def, kit, ctx = {}) {
   const g = new THREE.Group();
-  part(g, new THREE.BoxGeometry(0.36, 0.014, 0.27), kit.mat(0xe7a35c), [0, 0.007, 0]);
-  part(g, new THREE.BoxGeometry(0.34, 0.03, 0.25), kit.mat(0xfff2cf), [0, 0.028, 0]);
-  for (let i = 0; i < 6; i++) {
-    part(g, new THREE.TorusGeometry(0.014, 0.004, 4, 8), kit.mat(0x8f9ba5), [-0.125 + i * 0.05, 0.045, -0.125], [0, Math.PI / 2, 0]);
-  }
-  // 铅笔
-  part(g, new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6), kit.mat(0xf2b441), [0.21, 0.012, 0.02], [Math.PI / 2, 0, 0.5]);
-  // 底衬便签（淡色，表示历史 / 已完成任务）
-  for (const [x, z, c, r] of [[-0.09, 0.04, 0xf3e6c4, 0.08], [0.03, 0.05, 0xf0dfe1, -0.06], [0.1, -0.04, 0xe1ecdf, 0.1]]) {
-    part(g, new THREE.BoxGeometry(0.085, 0.006, 0.085), kit.mat(c), [x, 0.046, z], [0, r, 0]);
+  // v0.10：本子/铅笔/底衬便签主体来自 memo-pad.glb；「进行中」亮色便签仍是运行时叠加层
+  const memoModel = instantiateIslandModel('memo-pad');
+  if (memoModel) {
+    g.add(memoModel);
+  } else {
+    part(g, new THREE.BoxGeometry(0.36, 0.014, 0.27), kit.mat(0xe7a35c), [0, 0.007, 0]);
+    part(g, new THREE.BoxGeometry(0.34, 0.03, 0.25), kit.mat(0xfff2cf), [0, 0.028, 0]);
+    for (let i = 0; i < 6; i++) {
+      part(g, new THREE.TorusGeometry(0.014, 0.004, 4, 8), kit.mat(0x8f9ba5), [-0.125 + i * 0.05, 0.045, -0.125], [0, Math.PI / 2, 0]);
+    }
+    // 铅笔
+    part(g, new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6), kit.mat(0xf2b441), [0.21, 0.012, 0.02], [Math.PI / 2, 0, 0.5]);
+    // 底衬便签（淡色，表示历史 / 已完成任务）
+    for (const [x, z, c, r] of [[-0.09, 0.04, 0xf3e6c4, 0.08], [0.03, 0.05, 0xf0dfe1, -0.06], [0.1, -0.04, 0xe1ecdf, 0.1]]) {
+      part(g, new THREE.BoxGeometry(0.085, 0.006, 0.085), kit.mat(c), [x, 0.046, z], [0, r, 0]);
+    }
   }
   // 「进行中」亮色便签：数量 = status.tasks.doing（最多 4 张）
   const doingSpots = [
@@ -269,8 +275,48 @@ export function memoPad(_def, kit, ctx = {}) {
 
 /* ------------------------------------------------------------ 潮池鱼缸（v6：浅木色双格柜 + 藤编收纳筐 + 玻璃缸） */
 
+/* ---------- v0.10 GLB 叠加层：鱼缸本体在 fish-tank.glb，这里补三条游鱼 + 气泡 ---------- */
+function addTankCritters(g, kit, H) {
+  const fish = [];
+  for (let i = 0; i < 3; i++) {
+    const f = new THREE.Group();
+    const color = [0xff8a2e, 0xff6f4a, 0xffc44a][i];
+    const body = part(f, new THREE.SphereGeometry(0.07, 8, 6), kit.mat(color), [0, 0, 0]);
+    body.scale.set(1.4, 0.8, 0.7);
+    part(f, new THREE.ConeGeometry(0.05, 0.1, 4), kit.mat(color), [-0.11, 0, 0], [0, 0, Math.PI / 2]);
+    f.userData.phase = i * 2.1;
+    fish.push(f);
+    g.add(f);
+  }
+  const bubbles = [];
+  for (let i = 0; i < 4; i++) {
+    const b = part(g, new THREE.SphereGeometry(0.018, 5, 4), kit.flat(0xffffff, { transparent: true, opacity: 0.6 }), [0.25, H + 0.2, 0.12]);
+    b.userData.noCast = true;
+    b.userData.phase = i / 4;
+    bubbles.push(b);
+  }
+  g.userData.animate = (t) => {
+    for (const f of fish) {
+      const p = t * 0.8 + f.userData.phase;
+      f.position.set(Math.sin(p) * 0.3, H + 0.24 + Math.sin(p * 1.7) * 0.07, 0.02 + Math.cos(p * 1.3) * 0.08);
+      f.rotation.y = Math.cos(p) >= 0 ? 0 : Math.PI;
+    }
+    for (const b of bubbles) {
+      const q = (t * 0.3 + b.userData.phase) % 1;
+      b.position.set(0.25 + Math.sin(t * 2 + b.userData.phase * 8) * 0.03, H + 0.1 + q * 0.36, 0.12);
+      b.scale.setScalar(0.6 + q * 0.8);
+    }
+  };
+}
+
 export function fishTank(_def, kit) {
   const g = new THREE.Group();
+  const tankModel = instantiateIslandModel('fish-tank');
+  if (tankModel) {
+    g.add(tankModel);
+    addTankCritters(g, kit, 0.74);
+    return g;
+  }
   const wood = kit.mat(0xe6cda6);
   const woodLight = kit.mat(0xf0dcb8);
   const woodDark = kit.mat(0xc4a87e);

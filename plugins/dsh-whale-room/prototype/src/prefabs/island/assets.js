@@ -12,6 +12,7 @@ import {
   ISLAND_ASSET_ROOT,
   ISLAND_MATERIAL_TEXTURES,
   ISLAND_MODELS,
+  ISLAND_PBR_MODELS,
   ISLAND_TEXTURES,
   ISLAND_TILEABLE_TEXTURES,
 } from '../../../shared/island-assets/manifest.js';
@@ -40,12 +41,20 @@ function tuneMaterial(material) {
   }
 }
 
-function tuneModel(root) {
+function tuneModel(root, key) {
+  const pbr = ISLAND_PBR_MODELS.has(key);
   root.traverse((child) => {
     if (!child.isMesh) return;
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    if (pbr) {
+      // v0.10 Blender 件：保留 GLB 自带的 PBR/透明/自发光；透明件（玻璃、水体）不投影不接收影
+      const transparent = materials.some((m) => m && (m.transparent || m.depthWrite === false));
+      child.castShadow = !transparent;
+      child.receiveShadow = !transparent;
+      return;
+    }
     child.castShadow = true;
     child.receiveShadow = true;
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
     for (const material of materials) tuneMaterial(material);
   });
 }
@@ -73,7 +82,7 @@ async function loadModel(key, relativePath) {
   const gltf = await new GLTFLoader().loadAsync(url);
   const root = gltf.scene;
   root.name = `island-model:${key}`;
-  tuneModel(root);
+  tuneModel(root, key);
   models.set(key, root);
 }
 

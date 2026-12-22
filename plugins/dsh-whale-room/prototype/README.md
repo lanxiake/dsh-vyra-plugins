@@ -1,4 +1,4 @@
-# 鲸屋 3D 原型 · 晴海小岛（v0.9 精修还原 + 手动摆放）
+# 鲸屋 3D 原型 · 晴海小岛（v0.10 Blender 重制主角物件 + 手动摆放）
 
 独立的浏览器原型，也是 `dsh-whale-room` 插件背景 iframe 的 3D 本体。不依赖 DSH 即可独立预览；`?embed=1` 时隐藏自身 UI，只留场景与 `embed.js` 消息桥。
 
@@ -16,7 +16,7 @@ node prototype/test/glass-water.e2e.mjs       # 玻璃海场景 e2e（18 项）
 | 区域 | 说明 |
 |---|---|
 | 默认场景 | **晴海小岛（island）**：最终视觉基准 `docs/island-redesign/prototype-island-life-v6.png`，v0.8 按该图逐项对齐（差异清单 `docs/island-redesign/v8-alignment-checklist.md`）。木栈道串起镂空花架工位（书桌 + 椅子 + 台灯 + 笔记本 + 冰饮）、鱼缸柜、桌上便签本、小推车、**全息投影屏**、**潮汐风车信息塔**、**海边厨房**、**钓鱼栈桥**、**躺椅/吊床/篝火区**、冲浪板与救生圈木架。晴海只有这一个小岛场景（天空之城已移除，只剩 island / glass-water 两个场景；玻璃海入口在宿主 Dock「更多」里，场景内不再有 3D 传送门）。 |
-| 画面素材 | 沿用 v0.6 的 13 个 GLB + 4 张贴图（Blender 4.2 + ComfyUI + Poly Haven CC0，见下节）；新增的花架、全息屏、潮汐风车、厨房、栈桥、躺椅、篝火、木栈道、银河/星座/月亮/萤火为程序化 Three.js 模型，预加载失败时自动回退程序化几何与渐变天穹。 |
+| 画面素材 | v0.6 的 13 个 GLB（椰树 / 遮阳伞 / 贝壳 / 海星 / 礁石 / 多肉 / 木箱 / 筐 / 凳 / 推车等，Blender 4.2 + ComfyUI + Poly Haven CC0）+ **v0.10 的 13 个主角物件 GLB**（花架 / 台灯 / 漂流瓶 / 便签本 / 鱼缸 / 工具箱 / 全息底座 / 潮汐站 / 厨房 / 栈桥 / 休闲角 / 篝火 / 吊床，Blender 5.2 重制，见 `docs/island-redesign/v10-blender-assets.md`）+ 4 张贴图；木栈道、银河 / 星座 / 月亮 / 萤火仍为程序化；新 GLB 预加载失败时逐件回退旧程序化几何。 |
 | 时段与主题 | `src/time-of-day.js` 提供 `dawn / day / golden / night` 四时段（按本地时间自动切换，`__whale.setTimeOfDay()` 可覆盖）。白天暖阳全景；黄昏暖色 skyTint / 雾色 / 灯光；夜晚银河 + 闪烁星 + 月亮与海面月光 + 灯串/萤火/篝火。DSH 深色主题通过 `postMessage({type:'theme', dark:true})` 强制进入夜晚；切回浅色恢复本地时段。 |
 | 全息投影屏 | 悬浮在花架工作台旁面向工位，`1.7 × 1.37` 半透明浅青白 CanvasTexture（496×400）。实时绘制 Agent 运行状态、任务/待办计数与活动卡片；`setStatus()` 变化时重绘（`island.e2e` 校验画布 hash 变化）。 |
 | 交互与活动 | `world.objects` 14 个物件，全部带活动锚点（`kind: work / watch / cook / fishing / rest / fire / read / browse / touch`，含朝向、时段、容量与可达边界）。点物件/名牌会立即打开面板并让大肥鱼随后走去；空闲时会通过 `tryIdleLife()` 优先选当前时段可达的活动锚点（55% 概率）或随机生活点。`bounds.route` 提供绕泻湖寻路：直线被水拦住时沿水线外侧 / 桥头绕行，走不到就不动。 |
@@ -81,10 +81,10 @@ scenes/glass-water/        独立页面场景《玻璃海》源码 + build.mjs +
 test/                      island.e2e.mjs（75 项）/ glass-water.e2e.mjs（18 项）
 vendor/                    Three.js r170 + addons
 assets/character/          whale_chibi_anim.glb（10.8MB）+ NOTICE.md（CC BY-NC-SA 4.0，仅限非商业用途）
-assets/island/             13 个 GLB + 4 张贴图 + NOTICE.md
+assets/island/             26 个 GLB（v0.6 13 件 + v0.10 13 件）+ 4 张贴图 + v10-manifest.json + NOTICE.md
 ```
 
-## 3D 素材管线（Blender 4.2 + ComfyUI）
+## 3D 素材管线（Blender 4.2 / 5.2 + ComfyUI）
 
 岛屿模型与贴图全部可通过仓库脚本复现，清单集中在 `shared/island-assets/manifest.js`，素材生成位于 `scripts/island_assets/`：
 
@@ -92,8 +92,9 @@ assets/island/             13 个 GLB + 4 张贴图 + NOTICE.md
 |---|---|---|
 | 自建低模建模 | `scripts/island_assets/custom_models.py` | `palm_tree.glb`、`beach_umbrella.glb`、`shell_scallop.glb`、`starfish.glb`、`beach_cart.glb` |
 | Poly Haven CC0 重着色 | `scripts/island_assets/restyle_polyhaven.py` | `shell_conch.glb`、`rock_beach_large.glb`、`rock_beach_small.glb`、`beach_succulent.glb`、`planter_box.glb`、`beach_crate.glb`、`beach_basket.glb`、`beach_stool.glb`（减面 + 平面着色 + 顶点色粉彩化） |
+| **v0.10 主角物件（Blender 5.2）** | `scripts/island_assets/blender52/build_v10_props.py`（`propkit.py` + `props_workstation.py` + `props_leisure.py`） | `pergola / lamp / bottle / memo-pad / fish-tank / toolbox / hologram / tide-station / beach-kitchen / fishing-pier / lounge-set / campfire / hammock` 共 13 个 GLB（40 352 面，`.blend` 存 `assets-src/blender/`，清单 `assets/island/v10-manifest.json`） |
 | ComfyUI 贴图 / 天空 | `scripts/island_assets/generate_comfy_textures.mjs`（Qwen-Image 2.1 Turbo，复用 `vyra-free-theme` 的 `createComfyClient` / `buildQwenImageWorkflow`；只连 `http://127.0.0.1:8188`，认证只读环境变量 `COMFYUI_AUTH`） | `textures/raw/*.png`（不提交）→ `sand_albedo.png`、`wood_light.png`、`fabric_cream.png`、`sky_panorama.png` |
-| 运行时接入 | `src/prefabs/island/assets.js` + `main.js` 的 `await preloadIslandAssets()` | GLB 实例化，metalness 0 / roughness ≥0.55 / 投影；沙面与伞面绑定贴图；天空全景压缩到地平线上方 |
+| 运行时接入 | `src/prefabs/island/assets.js` + `main.js` 的 `await preloadIslandAssets()` | 旧 GLB 实例化并 metalness 0 / roughness ≥0.55 / 投影 + 贴图；v0.10 GLB（`ISLAND_PBR_MODELS`）保留自身 PBR / 透明 / 自发光，只设投影；各 prefab 命中则挂 GLB + JS 动态叠加层，未命中回退程序化 |
 
 重建命令（插件根目录）：
 
@@ -101,6 +102,8 @@ assets/island/             13 个 GLB + 4 张贴图 + NOTICE.md
 blender --background --factory-startup --python scripts/island_assets/build_island_assets.py
 blender --background --factory-startup --python scripts/island_assets/build_island_assets.py -- custom
 blender --background --factory-startup --python scripts/island_assets/build_island_assets.py -- polyhaven
+# v0.10 主角物件（Blender 5.2）
+blender.exe --background --factory-startup --python-exit-code 1 -P scripts/island_assets/blender52/build_v10_props.py
 node scripts/island_assets/generate_comfy_textures.mjs
 E:/ComfyUI_windows_portable/python_embeded/python.exe scripts/island_assets/postprocess_textures.py
 ```

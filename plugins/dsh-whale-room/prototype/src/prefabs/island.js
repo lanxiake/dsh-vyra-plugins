@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { part } from './kit.js';
 import { palm } from './furniture.js';
-import { getIslandTexture, hasIslandModel } from './island/assets.js';
+import { getIslandTexture, hasIslandModel, instantiateIslandModel } from './island/assets.js';
 import { createTerrain } from './island/terrain.js';
 import { createOcean } from './island/ocean.js';
 import { createBeachProps } from './island/beach-props.js';
@@ -86,6 +86,17 @@ export function islandShell(_def, kit, ctx = {}) {
 
 export function hammock(_def, kit) {
   const g = new THREE.Group();
+  // v0.10：立柱 + 吊床布面来自 hammock.glb（Hammock_Body / Hammock_Cloth），布面节点绕原点轻摆
+  const hammockModel = instantiateIslandModel('hammock');
+  if (hammockModel) {
+    g.add(hammockModel);
+    const cloth = hammockModel.getObjectByName('Hammock_Cloth') ?? hammockModel;
+    g.userData.animate = (t) => {
+      cloth.rotation.z = Math.sin(t * 0.9) * 0.035;
+      cloth.position.y = Math.sin(t * 1.1) * 0.025;
+    };
+    return g;
+  }
   const wood = kit.mat(0xe4c99e, { roughness: 0.86 });
   const woodDark = kit.mat(0xc49c68, { roughness: 0.88 });
   const rope = kit.mat(0xd9c39c, { roughness: 0.95 });
@@ -163,6 +174,12 @@ export function hammock(_def, kit) {
 
 export function bottle(_def, kit) {
   const g = new THREE.Group();
+  const bottleModel = instantiateIslandModel('bottle');
+  if (bottleModel) {
+    g.add(bottleModel);
+    g.rotation.y = 0.3;
+    return g;
+  }
   const glass = kit.mat(0xa8e0d4, { transparent: true, opacity: 0.55, roughness: 0.14, metalness: 0.06 });
   part(g, new THREE.CylinderGeometry(0.09, 0.1, 0.26, 10), glass, [0, 0.14, 0]);
   part(g, new THREE.SphereGeometry(0.09, 10, 8), glass, [0, 0.27, 0], [0, 0, 0], [1, 0.55, 1]);

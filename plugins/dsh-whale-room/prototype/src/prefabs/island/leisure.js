@@ -31,7 +31,92 @@ function cylinderBetween(parent, a, b, radius, material, segments = 6) {
 
 /* ============================================================ 海边小厨房（v0.9：L 形白台面 + 圆顶披萨炉） */
 
+/* ---------- v0.10 GLB 叠加层：柜体/烤炉/台面物件/方凳主体在 beach-kitchen.glb，这里补蒸汽 / 炉火光 / 节日暖光 ---------- */
+function buildBeachKitchenOverlay(g, kit, model) {
+  const topY = 0.98;
+  const potX = -0.32;
+  const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });
+  const mid = kit.mat(WOOD_MID, { roughness: 0.88 });
+  const dark = kit.mat(WOOD_DARK, { roughness: 0.9 });
+
+  // 烤炉口的炉火亮光（与 GLB 烤炉同一变换）+ 炉内点光
+  const oven = new THREE.Group();
+  oven.position.set(-0.92, topY, -0.06);
+  oven.rotation.y = 0.62;
+  const ovenGlowMat = new THREE.MeshBasicMaterial({ color: 0xff8a2e, toneMapped: false });
+  const glowPlane = part(oven, new THREE.PlaneGeometry(0.2, 0.15), ovenGlowMat, [0, 0.17, 0.318]);
+  glowPlane.userData.noCast = true;
+  const ovenLight = new THREE.PointLight(0xff9440, 1.6, 3.2, 2);
+  ovenLight.position.set(0, 0.22, 0.5);
+  oven.add(ovenLight);
+  g.add(oven);
+
+  // 汤锅蒸汽（3 团半透明白雾）
+  const steamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.24, depthWrite: false, toneMapped: false });
+  const steam = [];
+  for (let i = 0; i < 3; i++) {
+    const s = part(g, new THREE.SphereGeometry(0.1, 6, 5), steamMat, [potX, topY + 0.4, -0.12]);
+    s.userData.noCast = true;
+    s.userData.noReceive = true;
+    s.userData.phase = i / 3;
+    steam.push(s);
+  }
+
+  // 方凳（台面前偏左）
+  const stool = instantiateIslandModel('stool');
+  if (stool) {
+    stool.position.set(0.26, 0.02, 1.1);
+    stool.rotation.y = 0.5;
+    stool.scale.setScalar(1.05);
+    g.add(stool);
+  } else {
+    const s = new THREE.Group();
+    s.position.set(0.26, 0.02, 1.1);
+    part(s, new THREE.BoxGeometry(0.42, 0.06, 0.42), light, [0, 0.42, 0]);
+    for (const x of [-0.16, 0.16]) {
+      for (const z of [-0.16, 0.16]) part(s, new THREE.BoxGeometry(0.05, 0.4, 0.05), mid, [x, 0.2, z]);
+    }
+    g.add(s);
+  }
+
+  // 台面角落小暖灯：GLB 里有 Kitchen_LampCore 发光球，这里只补点光 + 夜间提亮
+  let lampCoreMat = null;
+  model.traverse((c) => {
+    if (!c.isMesh) return;
+    const ms = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of ms) if (m && m.name === 'Kitchen_LampCore') lampCoreMat = m;
+  });
+  const warmLight = new THREE.PointLight(0xffb86b, 0, 7, 2);
+  warmLight.position.set(-0.4, topY + 0.8, 0.35);
+  g.add(warmLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    warmLight.intensity = night * 3.6;
+    if (lampCoreMat) lampCoreMat.emissiveIntensity = 0.55 + night * 1.05;
+  };
+  g.userData.animate = (t) => {
+    for (const s of steam) {
+      const q = (t * 0.22 + s.userData.phase) % 1;
+      s.position.set(potX + Math.sin(t * 1.5 + q * 6) * 0.07, topY + 0.3 + q * 0.55, -0.12 + Math.cos(t * 1.1 + q * 4) * 0.05);
+      s.scale.setScalar(0.6 + q * 1.4);
+      s.material.opacity = 0.26 * (1 - q);
+    }
+    ovenGlowMat.color.setRGB(1, 0.5 + Math.sin(t * 5.3) * 0.06, 0.16 + Math.sin(t * 5.3) * 0.04);
+    ovenLight.intensity = 1.4 + Math.sin(t * 6.2) * 0.3 + night * 1.2;
+    warmLight.intensity = night * 3.6 * (0.95 + Math.sin(t * 5.8) * 0.05);
+  };
+}
+
 export function beachKitchen(_def, kit) {
+  const kitchenModel = instantiateIslandModel('beach-kitchen');
+  if (kitchenModel) {
+    const gg = new THREE.Group();
+    gg.add(kitchenModel);
+    buildBeachKitchenOverlay(gg, kit, kitchenModel);
+    return gg;
+  }
   const g = new THREE.Group();
   const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });
   const mid = kit.mat(WOOD_MID, { roughness: 0.88 });
@@ -243,7 +328,66 @@ export function beachKitchen(_def, kit) {
 
 /* ============================================================ 钓鱼码头 */
 
+/* ---------- v0.10 GLB 叠加层：栈桥/栏杆/木桶/折凳/鱼竿/灯笼主体在 fishing-pier.glb，这里补浮漂 / 涟漪 / 摆动 / 灯火 ---------- */
+function buildFishingPierOverlay(g, kit, model) {
+  const deckY = 0.42;
+  const rodGroup = model.getObjectByName('Pier_Rod');
+  const lantern = model.getObjectByName('Pier_Lantern');
+  let lanternCoreMat = null;
+  model.traverse((c) => {
+    if (!c.isMesh) return;
+    const ms = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of ms) if (m && m.name === 'Pier_LanternCore') lanternCoreMat = m;
+  });
+
+  const bobberPos = [0.22, -0.03, 6.7];
+  const bobber = new THREE.Group();
+  bobber.position.set(...bobberPos);
+  part(bobber, new THREE.SphereGeometry(0.075, 8, 6), kit.mat(0xf7f4ec), [0, 0, 0]);
+  part(bobber, new THREE.SphereGeometry(0.078, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), kit.mat(0xe25f4e), [0, 0.03, 0]);
+  part(bobber, new THREE.CylinderGeometry(0.012, 0.012, 0.12, 4), kit.mat(0xe25f4e), [0, 0.12, 0]);
+  g.add(bobber);
+  const rippleMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  const rippleGeo = new THREE.RingGeometry(0.7, 1.0, 24);
+  rippleGeo.rotateX(-Math.PI / 2);
+  const ripple = part(g, rippleGeo, rippleMat, [bobberPos[0], bobberPos[1] + 0.015, bobberPos[2]]);
+  ripple.userData.noCast = true;
+  ripple.userData.noReceive = true;
+  ripple.renderOrder = 4;
+
+  const lanternLight = new THREE.PointLight(0xffbe72, 0, 7, 2);
+  lanternLight.position.set(0.74, deckY + 1.34, 0.42);
+  g.add(lanternLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    if (lanternCoreMat) lanternCoreMat.emissiveIntensity = 0.55 + night * 1.25;
+    lanternLight.intensity = night * 3.4;
+  };
+  g.userData.animate = (t) => {
+    const bob = Math.sin(t * 1.8) * 0.025;
+    bobber.position.y = bobberPos[1] + bob;
+    bobber.rotation.z = Math.sin(t * 1.3) * 0.12;
+    const q = (t * 0.45) % 1;
+    ripple.position.set(bobberPos[0], bobberPos[1] + 0.01, bobberPos[2]);
+    ripple.scale.setScalar(0.22 + q * 0.72);
+    rippleMat.opacity = (1 - q) * 0.42;
+    // GLB 里灯笼的 -0.2 倾斜/鱼竿的底角已烘焙进模型，这里只叠加小幅摆动
+    if (lantern) lantern.rotation.z = Math.sin(t * 1.9) * 0.08;
+    if (rodGroup) rodGroup.rotation.z = Math.sin(t * 0.8) * 0.015;
+    lanternLight.intensity = night * 3.4 * (0.94 + Math.sin(t * 5.5) * 0.06);
+  };
+}
+
 export function fishingPier(_def, kit) {
+  const pierModel = instantiateIslandModel('fishing-pier');
+  if (pierModel) {
+    const gg = new THREE.Group();
+    gg.add(pierModel);
+    buildFishingPierOverlay(gg, kit, pierModel);
+    return gg;
+  }
   const g = new THREE.Group();
   const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });
   const mid = kit.mat(WOOD_MID, { roughness: 0.88 });
@@ -399,7 +543,37 @@ export function fishingPier(_def, kit) {
 
 /* ============================================================ 棕榈树下休闲角（v0.9：后仰 40° 的低矮木架躺椅） */
 
+/* ---------- v0.10 GLB 叠加层：躺椅/圆几/吉他/木桩/野餐篮主体在 lounge-set.glb，这里补夜间暖光灯 ---------- */
+function buildLoungeSetOverlay(g, model) {
+  let lampCoreMat = null;
+  model.traverse((c) => {
+    if (!c.isMesh) return;
+    const ms = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of ms) if (m && m.name === 'Lounge_LampCore') lampCoreMat = m;
+  });
+  const nightLight = new THREE.PointLight(0xffbe74, 0, 6.5, 2);
+  nightLight.position.set(-0.68, 0.95, 0.86);
+  g.add(nightLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    if (lampCoreMat) lampCoreMat.emissiveIntensity = 0.55 + night * 1.15;
+    nightLight.intensity = night * 2.8;
+  };
+  g.userData.animate = (t) => {
+    nightLight.intensity = night * 2.8 * (0.94 + Math.sin(t * 5.7) * 0.06);
+  };
+}
+
 export function loungeSet(_def, kit) {
+  const loungeModel = instantiateIslandModel('lounge-set');
+  if (loungeModel) {
+    const gg = new THREE.Group();
+    gg.add(loungeModel);
+    buildLoungeSetOverlay(gg, loungeModel);
+    return gg;
+  }
   const g = new THREE.Group();
   const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });
   const mid = kit.mat(WOOD_MID, { roughness: 0.88 });
@@ -525,7 +699,80 @@ export function loungeSet(_def, kit) {
 
 /* ============================================================ 篝火角 */
 
+/* ---------- v0.10 GLB 叠加层：石圈/柴堆/原木坐凳在 campfire.glb，这里补火床 / 火焰 / 火星 / 火光 ---------- */
+function buildCampfireOverlay(g) {
+  // 火床（微微透出的炭火底色）
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff7a32, transparent: true, opacity: 0.8, toneMapped: false });
+  const ember = part(g, new THREE.CircleGeometry(0.38, 16), emberMat, [0, 0.035, 0], [-Math.PI / 2, 0, 0]);
+  ember.userData.noCast = true;
+
+  const flameMats = [
+    new THREE.MeshBasicMaterial({ color: 0xff6a2a, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xff9b3d, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+  ];
+  const flames = [];
+  for (let i = 0; i < 4; i++) {
+    const f = part(
+      g,
+      new THREE.ConeGeometry(0.22 - i * 0.035, 0.72 - i * 0.1, 6),
+      flameMats[i],
+      [Math.cos(i * 1.7) * 0.07, 0.45 + i * 0.025, Math.sin(i * 1.7) * 0.06],
+      [0, i * 0.8, 0],
+    );
+    f.userData.noCast = true;
+    f.userData.noReceive = true;
+    f.userData.phase = i * 1.4;
+    f.renderOrder = 5;
+    flames.push(f);
+  }
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffc06a, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const sparks = [];
+  for (let i = 0; i < 6; i++) {
+    const s = part(g, new THREE.SphereGeometry(0.025, 5, 4), sparkMat, [0, 0.5, 0]);
+    s.userData.noCast = true;
+    s.userData.noReceive = true;
+    s.userData.phase = i / 6;
+    sparks.push(s);
+  }
+
+  const fireLight = new THREE.PointLight(0xff9a4d, 1.4, 9, 2);
+  fireLight.position.set(0, 0.75, 0);
+  g.add(fireLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+  };
+  g.userData.animate = (t) => {
+    const boost = 0.82 + night * 0.55;
+    for (const f of flames) {
+      const p = f.userData.phase;
+      const flick = 0.88 + Math.sin(t * 7.5 + p) * 0.12 + Math.sin(t * 13.1 + p * 2) * 0.05;
+      f.scale.set(0.95 + Math.sin(t * 9.2 + p) * 0.08, boost * flick, 0.95 + Math.cos(t * 8.4 + p) * 0.08);
+      f.rotation.y = t * 0.6 + p;
+      f.position.x = Math.cos(p) * 0.06 + Math.sin(t * 5.2 + p) * 0.025;
+      f.position.z = Math.sin(p) * 0.05 + Math.cos(t * 4.7 + p) * 0.025;
+    }
+    for (const s of sparks) {
+      const q = (t * 0.32 + s.userData.phase) % 1;
+      s.position.set(Math.sin(q * 7 + s.userData.phase * 12) * 0.27 * q, 0.56 + q * 1.7, Math.cos(q * 5 + s.userData.phase * 9) * 0.22 * q);
+      s.scale.setScalar((1 - q * 0.75) * (0.7 + q));
+      s.material.opacity = 0.9 * (1 - q);
+    }
+    fireLight.intensity = (1.2 + night * 4.4) * (0.9 + Math.sin(t * 8.3) * 0.07 + Math.sin(t * 15.1) * 0.04);
+  };
+}
+
 export function campfire(_def, kit) {
+  const campModel = instantiateIslandModel('campfire');
+  if (campModel) {
+    const gg = new THREE.Group();
+    gg.add(campModel);
+    buildCampfireOverlay(gg);
+    return gg;
+  }
   const g = new THREE.Group();
   const stone = kit.mat(0x9da1a0, { roughness: 0.96 });
   const stoneDark = kit.mat(0x7c8182, { roughness: 0.96 });

@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { part, rnd, clamp } from '../kit.js';
+import { instantiateIslandModel } from './assets.js';
 
 const WOOD_LIGHT = 0xe8cc9e;
 const WOOD_MID = 0xd5b07e;
@@ -113,7 +114,124 @@ function drawPanelBackground(ctx, w, h, color = 'rgba(60, 190, 255, 0.10)') {
 
 /* ============================================================ 花架工位 */
 
+/* ---------- v0.10 GLB 叠加层：静态主体在 pergola.glb，这里只补藤蔓花 / 灯串 / 笔记本屏 / 暖光 ---------- */
+function buildPergolaOverlay(g, kit) {
+  const postX = 2.39;
+  const postZ = 1.455;
+  const postBase = 0.14;
+  const beamY = postBase + 3.02 + 0.02;
+
+  // 藤蔓 + 花（沿用实例化合并：几百片叶子 → 几个 draw call）
+  const vine = new THREE.Group();
+  const vineSink = { leaves: [], flowers: [], petals: [] };
+  for (let i = 0; i < 26; i++) {
+    const x = -2.45 + (i / 25) * 4.9;
+    addLeafCluster(vineSink, kit, x, beamY + 0.2 + (rnd() - 0.5) * 0.12, postZ + 0.08 + (rnd() - 0.5) * 0.2, 0.34, 4);
+    addLeafCluster(vineSink, kit, x + 0.12, beamY + 0.18 + (rnd() - 0.5) * 0.12, -postZ - 0.05 + (rnd() - 0.5) * 0.18, 0.32, 4);
+    addLeafCluster(vineSink, kit, x, beamY + 0.14, (rnd() - 0.5) * 2.6, 0.3, 3);
+    addFlower(vineSink, kit, x + 0.08, beamY + 0.34 + rnd() * 0.1, postZ + 0.12 + (rnd() - 0.5) * 0.2, rnd());
+    if (i % 2 === 0) addFlower(vineSink, kit, x - 0.1, beamY + 0.32 + rnd() * 0.1, -postZ - 0.08, rnd());
+  }
+  for (const [px, pz] of [[-postX, postZ], [postX, postZ], [-postX, -postZ], [postX, -postZ]]) {
+    for (let k = 0; k < 12; k++) {
+      const y = postBase + 0.3 + k * 0.23 + rnd() * 0.1;
+      const side = k % 2 ? 0.17 : -0.17;
+      addLeafCluster(vineSink, kit, px + side * (pz > 0 ? 1 : -1), y, pz + side * 0.45, 0.24, 3);
+      if (k % 2 === 1) addFlower(vineSink, kit, px + side * 1.02, y + 0.06, pz + side * 0.34, rnd());
+    }
+  }
+  for (const [vx, len] of [[-2.0, 1.15], [-1.45, 0.8], [-0.9, 0.95], [-0.35, 0.65], [0.2, 1.1], [0.75, 0.78], [1.3, 0.95], [1.85, 0.7]]) {
+    for (let k = 0; k < 5; k++) {
+      addLeafCluster(vineSink, kit, vx + Math.sin(k * 1.4) * 0.08, beamY - 0.12 - (k / 5) * len, postZ + 0.1, 0.16, 2);
+    }
+    addFlower(vineSink, kit, vx + 0.04, beamY - 0.2 - len * 0.55, postZ + 0.14, rnd());
+    if (len > 0.9) addFlower(vineSink, kit, vx - 0.06, beamY - 0.3 - len * 0.85, postZ + 0.12, rnd());
+  }
+  flushInstances(vine, kit, vineSink.leaves, [5, 4], 0.82);
+  flushInstances(vine, kit, vineSink.flowers, [6, 4], 0.7);
+  flushInstances(vine, kit, vineSink.petals, [5, 4], 0.6);
+  g.add(vine);
+
+  // 暖色灯串 + 两盏暖光点光源
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false });
+  const bulbs = [];
+  const stringRuns = [
+    { z: postZ - 0.03, sag: 0.32, y: postBase + 2.62 },
+    { z: -postZ + 0.03, sag: 0.24, y: postBase + 2.62 },
+  ];
+  for (const run of stringRuns) {
+    const pts = [];
+    for (let i = 0; i <= 28; i++) {
+      const u = i / 28;
+      pts.push(new THREE.Vector3(-postX + u * postX * 2, run.y - Math.sin(u * Math.PI) * run.sag, run.z));
+    }
+    const wire = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(pts),
+      new THREE.LineBasicMaterial({ color: 0x6e5a42, transparent: true, opacity: 0.7 }),
+    );
+    g.add(wire);
+    for (let i = 2; i < 27; i += 2) {
+      const p = pts[i];
+      const bulb = part(g, new THREE.SphereGeometry(0.06, 7, 5), bulbMat, [p.x, p.y - 0.08, p.z], [0, 0, 0], [1, 1.25, 1]);
+      bulb.userData.noCast = true;
+      bulbs.push(bulb);
+    }
+  }
+  const lightA = new THREE.PointLight(0xffb869, 0, 8.5, 2);
+  lightA.position.set(0.2, postBase + 2.15, 0.6);
+  const lightB = new THREE.PointLight(0xffc07a, 0, 7.5, 2);
+  lightB.position.set(-0.9, postBase + 2.0, -0.8);
+  g.add(lightA, lightB);
+
+  // 笔记本电脑发光屏（贴在 GLB 翻盖内侧）
+  const screenCv = document.createElement('canvas');
+  screenCv.width = 192;
+  screenCv.height = 122;
+  const sctx = screenCv.getContext('2d');
+  const bg = sctx.createLinearGradient(0, 0, 0, 122);
+  bg.addColorStop(0, '#10233f');
+  bg.addColorStop(1, '#0b1830');
+  sctx.fillStyle = bg;
+  sctx.fillRect(0, 0, 192, 122);
+  const colors = ['#7fe3ff', '#ffd68a', '#9fe7b4', '#ffffff'];
+  for (let i = 0; i < 7; i++) {
+    sctx.fillStyle = colors[i % colors.length];
+    sctx.globalAlpha = 0.7;
+    sctx.fillRect(14, 16 + i * 13, 24 + ((i * 37) % 90), 4);
+  }
+  sctx.globalAlpha = 1;
+  sctx.fillStyle = '#7fe3ff';
+  sctx.fillRect(14, 16, 8, 8);
+  const laptopTex = new THREE.CanvasTexture(screenCv);
+  laptopTex.colorSpace = THREE.SRGBColorSpace;
+  const laptopScreenMat = new THREE.MeshBasicMaterial({ map: laptopTex, toneMapped: false });
+  const lid = new THREE.Group();
+  lid.position.set(-0.9 - 0.38, 0.14 + 0.86 + 0.06 + 0.035, 0.74 - 0.05 - 0.2);
+  lid.rotation.x = -0.24;
+  part(lid, new THREE.PlaneGeometry(0.56, 0.34), laptopScreenMat, [0, 0.2, 0.016]);
+  g.add(lid);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    bulbMat.color.setRGB(1, 0.82, 0.5).multiplyScalar(0.55 + night * 1.75);
+    lightA.intensity = night * 4.6;
+    lightB.intensity = night * 3.4;
+  };
+  g.userData.animate = (t) => {
+    laptopScreenMat.color.setScalar(0.88 + Math.sin(t * 2.2) * 0.08);
+    lightA.intensity *= 0.97 + Math.sin(t * 7.3) * 0.03;
+  };
+}
+
 export function pergola(_def, kit) {
+  const pergolaModel = instantiateIslandModel('pergola');
+  if (pergolaModel) {
+    const gg = new THREE.Group();
+    gg.add(pergolaModel);
+    buildPergolaOverlay(gg, kit);
+    return gg;
+  }
   const g = new THREE.Group();
   const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });
   const mid = kit.mat(WOOD_MID, { roughness: 0.88 });
@@ -564,7 +682,128 @@ function makeHologramContent() {
   return { canvas, ctx, texture, draw };
 }
 
+/* ---------- v0.10 GLB 叠加层：底座在 hologram.glb，这里补全息屏 / 光晕 / 扫描线 / 光束 / 点光 ---------- */
+function buildHologramOverlay(g, ctx, model) {
+  const status = ctx.status ?? {};
+  const root = new THREE.Group();
+  g.add(root);
+  let emitterMat = null;
+  model.traverse((c) => {
+    if (!c.isMesh) return;
+    const ms = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of ms) if (m && m.name === 'Holo_Emitter') emitterMat = m;
+  });
+
+  // 光晕背板（半透明屏）
+  const screenGroup = new THREE.Group();
+  screenGroup.position.set(0, 1.1, 0);
+  screenGroup.rotation.x = 0.06;
+  root.add(screenGroup);
+
+  const gl = ctx.status ? status : {};
+  const content = makeHologramContent();
+  content.draw(gl, true);
+  const screenMat = new THREE.MeshBasicMaterial({
+    map: content.texture,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const screenW = 1.7;
+  const screenH = 1.37;
+  const screen = part(screenGroup, new THREE.PlaneGeometry(screenW, screenH), screenMat, [0, 0, 0]);
+  screen.renderOrder = 8;
+  screen.userData.noCast = true;
+  screen.userData.noReceive = true;
+
+  // 外发光（浅青白光膜）
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0xa8f2ff,
+    transparent: true,
+    opacity: 0.2,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const glow = part(screenGroup, new THREE.PlaneGeometry(screenW + 0.5, screenH + 0.4), glowMat, [0, 0, -0.02]);
+  glow.renderOrder = 7;
+  glow.userData.noCast = true;
+
+  // 扫描线
+  const scanMat = new THREE.MeshBasicMaterial({
+    color: 0xbff7ff,
+    transparent: true,
+    opacity: 0.26,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const scan = part(screenGroup, new THREE.PlaneGeometry(screenW * 0.92, 0.035), scanMat, [0, 0, 0.03]);
+  scan.userData.noCast = true;
+
+  // 底部投射光锥（从底座到屏幕下沿）
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0x9fefff,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const beamGeo = new THREE.CylinderGeometry(0.2, 0.74, 0.4, 24, 1, true);
+  const beam = part(root, beamGeo, beamMat, [0, 0.4, 0]);
+  beam.userData.noCast = true;
+  beam.userData.noReceive = true;
+  beam.renderOrder = 6;
+
+  // 细光线框
+  const frameMat = new THREE.LineBasicMaterial({ color: 0xbdf4ff, transparent: true, opacity: 0.5, toneMapped: false });
+  const gx = screenW / 2;
+  const gy = screenH / 2;
+  const frameGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-gx, gy, 0.04), new THREE.Vector3(gx, gy, 0.04),
+    new THREE.Vector3(gx, -gy, 0.04), new THREE.Vector3(-gx, -gy, 0.04),
+    new THREE.Vector3(-gx, gy, 0.04),
+  ]);
+  const frame = new THREE.Line(frameGeo, frameMat);
+  screenGroup.add(frame);
+
+  const glowLight = new THREE.PointLight(0x6edcff, 2.2, 6.5, 2);
+  glowLight.position.set(0, 1.1, 0.35);
+  root.add(glowLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    screenMat.opacity = 0.95 + night * 0.05;
+    glowMat.opacity = 0.09 + night * 0.14;
+    beamMat.opacity = 0.08 + night * 0.11;
+    glowLight.intensity = 1.8 + night * 2.6;
+  };
+
+  g.userData.animate = (t) => {
+    content.draw(status);
+    screenGroup.position.y = 1.1 + Math.sin(t * 1.35) * 0.02;
+    sceneScan(scan, t, gy);
+    if (emitterMat) emitterMat.emissiveIntensity = 1.1 + Math.sin(t * 3.1) * 0.22;
+    glowLight.intensity = (1.8 + night * 2.6) * (0.94 + Math.sin(t * 2.7) * 0.06);
+  };
+  g.userData.hologram = { screen, screenMat, draw: () => content.draw(status, true) };
+}
+
 export function hologram(_def, kit, ctx = {}) {
+  const hologramModel = instantiateIslandModel('hologram');
+  if (hologramModel) {
+    const gg = new THREE.Group();
+    gg.add(hologramModel);
+    buildHologramOverlay(gg, ctx, hologramModel);
+    return gg;
+  }
   const g = new THREE.Group();
   const status = ctx.status ?? {};
   const root = new THREE.Group();
@@ -789,7 +1028,75 @@ function makeTideContent() {
   return { canvas, ctx, texture, draw };
 }
 
+/* ---------- v0.10 GLB 叠加层：塔架/风车/风铃等在 tide-station.glb，这里补 canvas 信息屏 + 旋转动画 + 浮球灯 ---------- */
+function buildTideStationOverlay(g, ctx, model) {
+  const status = ctx.status ?? {};
+  const armY = 1.72;
+  const wheel = model.getObjectByName('Tide_Wheel');
+  const cupHead = model.getObjectByName('Tide_CupHead');
+  const fish = model.getObjectByName('Tide_Fish');
+  const vane = model.getObjectByName('Tide_Vane');
+  const needle = model.getObjectByName('Tide_Needle');
+  const chimePieces = [];
+  for (let i = 0; i < 4; i++) {
+    const piece = model.getObjectByName(`Tide_Chime${i}`);
+    if (piece) chimePieces.push({ piece, phase: i * 1.3 });
+  }
+  let buoyCoreMat = null;
+  model.traverse((c) => {
+    if (!c.isMesh) return;
+    const ms = Array.isArray(c.material) ? c.material : [c.material];
+    for (const m of ms) if (m && m.name === 'Tide_BuoyCore') buoyCoreMat = m;
+  });
+
+  // 中段小木框信息屏（canvas 平面，贴在 GLB 木框正面）
+  const content = makeTideContent();
+  content.draw(status, true);
+  const boardGroup = new THREE.Group();
+  boardGroup.position.set(0, 1.08, 0.15);
+  boardGroup.rotation.x = -0.08;
+  const boardW = 0.74;
+  const boardH = 0.56;
+  const boardMat = new THREE.MeshBasicMaterial({ map: content.texture, toneMapped: false });
+  const board = part(boardGroup, new THREE.PlaneGeometry(boardW - 0.06, boardH - 0.06), boardMat, [0, 0, 0.012]);
+  board.userData.noCast = true;
+  g.add(boardGroup);
+
+  const glowLight = new THREE.PointLight(0xffc475, 0, 6.5, 2);
+  glowLight.position.set(0.56, armY - 0.42, 0.2);
+  g.add(glowLight);
+
+  let night = 0;
+  g.userData.time = (state = {}) => {
+    night = clamp(state.night ?? 0, 0, 1);
+    if (buoyCoreMat) buoyCoreMat.emissiveIntensity = 0.85 + night * 1.45;
+    glowLight.intensity = night * 3.2;
+  };
+
+  g.userData.animate = (t) => {
+    content.draw(status);
+    const busy = status.busy !== false;
+    if (wheel) wheel.rotation.z = t * (busy ? 1.55 : 0.55);
+    if (cupHead) cupHead.rotation.y = t * (busy ? 2.1 : 0.8);
+    if (fish) fish.rotation.y = Math.sin(t * 0.55) * 0.5 + 0.2;
+    if (vane) vane.rotation.y = Math.sin(t * 0.3) * 0.4;
+    if (needle) needle.rotation.z = Math.sin(t * 0.7) * 0.55;
+    for (const p of chimePieces) {
+      p.piece.rotation.z = Math.sin(t * 2.2 + p.phase) * 0.18;
+      p.piece.rotation.x = Math.sin(t * 1.7 + p.phase * 0.7) * 0.12;
+    }
+    glowLight.intensity = night * 3.2 * (0.92 + Math.sin(t * 4.1) * 0.08);
+  };
+}
+
 export function tideStation(_def, kit, ctx = {}) {
+  const tideModel = instantiateIslandModel('tide-station');
+  if (tideModel) {
+    const gg = new THREE.Group();
+    gg.add(tideModel);
+    buildTideStationOverlay(gg, ctx, tideModel);
+    return gg;
+  }
   const g = new THREE.Group();
   const status = ctx.status ?? {};
   const light = kit.mat(WOOD_LIGHT, { roughness: 0.86 });

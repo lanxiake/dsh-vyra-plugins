@@ -1,0 +1,367 @@
+{
+  "pergola": {
+    "objects": 1,
+    "verts": 3745,
+    "tris": 6894,
+    "materials": [
+      "Pergola_BookGreen",
+      "Pergola_BookYellow",
+      "Pergola_ClockBlue",
+      "Pergola_ClockFace",
+      "Pergola_Cream",
+      "Pergola_Cup",
+      "Pergola_Cushion",
+      "Pergola_Ink",
+      "Pergola_LaptopShell",
+      "Pergola_LeafA",
+      "Pergola_LeafB",
+      "Pergola_Metal",
+      "Pergola_PenBlue",
+      "Pergola_PenGreen",
+      "Pergola_PenRed",
+      "Pergola_Stone",
+      "Pergola_Terracotta",
+      "Pergola_White",
+      "Pergola_WoodDark",
+      "Pergola_WoodDeep",
+      "Pergola_WoodLight",
+      "Pergola_WoodMid"
+    ],
+    "name": "pergola",
+    "nodes": [
+      "Pergola_Body"
+    ],
+    "glb_kb": 211.5,
+    "seconds": 2.1
+  },
+  "lamp": {
+    "objects": 1,
+    "verts": 328,
+    "tris": 632,
+    "materials": [
+      "Lamp_Brass",
+      "Lamp_Bulb",
+      "Lamp_Shade",
+      "Lamp_ShadeInner"
+    ],
+    "name": "lamp",
+    "nodes": [
+      "Lamp_Body"
+    ],
+    "glb_kb": 20.3,
+    "seconds": 0.2
+  },
+  "bottle": {
+    "objects": 1,
+    "verts": 324,
+    "tris": 620,
+    "materials": [
+      "Bottle_Cork",
+      "Bottle_Glass",
+      "Bottle_Label",
+      "Bottle_Paper",
+      "Bottle_Ribbon"
+    ],
+    "name": "bottle",
+    "nodes": [
+      "Bottle_Body"
+    ],
+    "glb_kb": 20.2,
+    "seconds": 0.2
+  },
+  "memo-pad": {
+    "objects": 1,
+    "verts": 396,
+    "tris": 768,
+    "materials": [
+      "Memo_Board",
+      "Memo_NoteCream",
+      "Memo_NoteGreen",
+      "Memo_NotePink",
+      "Memo_Paper",
+      "Memo_Pencil",
+      "Memo_Ring"
+    ],
+    "name": "memo-pad",
+    "nodes": [
+      "MemoPad_Body"
+    ],
+    "glb_kb": 22.6,
+    "seconds": 0.2
+  },
+  "fish-tank": {
+    "objects": 1,
+    "verts": 765,
+    "tris": 1422,
+    "materials": [
+      "FishTank_BackLight",
+      "FishTank_Basket",
+      "FishTank_BasketLid",
+      "FishTank_Glass",
+      "FishTank_LightStrip",
+      "FishTank_PebbleA",
+      "FishTank_PebbleB",
+      "FishTank_PebbleC",
+      "FishTank_PebbleD",
+      "FishTank_Plant",
+      "FishTank_Water",
+      "FishTank_Wood",
+      "FishTank_WoodDark",
+      "FishTank_WoodLight"
+    ],
+    "name": "fish-tank",
+    "nodes": [
+      "FishTank_Body"
+    ],
+    "glb_kb": 47.2,
+    "seconds": 0.3
+  },
+  "toolbox": {
+    "objects": 1,
+    "verts": 232,
+    "tris": 436,
+    "materials": [
+      "Toolbox_Dark",
+      "Toolbox_Metal",
+      "Toolbox_Red",
+      "Toolbox_RedDark"
+    ],
+    "name": "toolbox",
+    "nodes": [
+      "Toolbox_Body"
+    ],
+    "glb_kb": 14.6,
+    "seconds": 0.2
+  },
+  "hologram": {
+    "objects": 1,
+    "verts": 710,
+    "tris": 1368,
+    "materials": [
+      "Holo_Cyan",
+      "Holo_Emitter",
+      "Holo_Slate",
+      "Holo_White"
+    ],
+    "name": "hologram",
+    "nodes": [
+      "Hologram_Base"
+    ],
+    "glb_kb": 35.3,
+    "seconds": 1.6
+  },
+  "tide-station": {
+    "objects": 10,
+    "verts": 3697,
+    "tris": 6978,
+    "materials": [
+      "Tide_BoardBack",
+      "Tide_Brass",
+      "Tide_BrassDark",
+      "Tide_BuoyCore",
+      "Tide_Cream",
+      "Tide_Enamel",
+      "Tide_Glass",
+      "Tide_Leaf",
+      "Tide_Pot",
+      "Tide_Red",
+      "Tide_Rope",
+      "Tide_ShellA",
+      "Tide_ShellB",
+      "Tide_ShellC",
+      "Tide_ShellPink",
+      "Tide_Tick",
+      "Tide_WoodDark",
+      "Tide_WoodLight",
+      "Tide_WoodMid"
+    ],
+    "name": "tide-station",
+    "nodes": [
+      "Tide_Body",
+      "Tide_Chime0",
+      "Tide_Chime1",
+      "Tide_Chime2",
+      "Tide_Chime3",
+      "Tide_CupHead",
+      "Tide_Fish",
+      "Tide_Needle",
+      "Tide_Vane",
+      "Tide_Wheel",
+      "Tide_WheelMount"
+    ],
+    "glb_kb": 195.9,
+    "seconds": 1.3
+  },
+  "beach-kitchen": {
+    "objects": 1,
+    "verts": 3766,
+    "tris": 7114,
+    "materials": [
+      "Kitchen_BluePot",
+      "Kitchen_Board",
+      "Kitchen_BottleCap",
+      "Kitchen_BowlAmber",
+      "Kitchen_BowlCream",
+      "Kitchen_BowlGreen",
+      "Kitchen_BowlRim",
+      "Kitchen_BowlWhite",
+      "Kitchen_BreadA",
+      "Kitchen_BreadB",
+      "Kitchen_BreadC",
+      "Kitchen_BreadCrust",
+      "Kitchen_Crock",
+      "Kitchen_DarkMetal",
+      "Kitchen_DrawerLine",
+      "Kitchen_FruitApple",
+      "Kitchen_FruitGreen",
+      "Kitchen_FruitLemon",
+      "Kitchen_FruitOrange",
+      "Kitchen_FruitPeach",
+      "Kitchen_FruitPearl",
+      "Kitchen_Glass",
+      "Kitchen_JarAmber",
+      "Kitchen_JarCap",
+      "Kitchen_JarCream",
+      "Kitchen_JarRed",
+      "Kitchen_Knob",
+      "Kitchen_LampCore",
+      "Kitchen_LeafA",
+      "Kitchen_LeafB",
+      "Kitchen_Lemonade",
+      "Kitchen_Lining",
+      "Kitchen_Metal",
+      "Kitchen_Mint",
+      "Kitchen_OrangePot",
+      "Kitchen_OvenFloor",
+      "Kitchen_OvenShell",
+      "Kitchen_OvenTrim",
+      "Kitchen_PizzaCheese",
+      "Kitchen_PizzaCrust",
+      "Kitchen_Sauce",
+      "Kitchen_Stone",
+      "Kitchen_Straw",
+      "Kitchen_TealPot",
+      "Kitchen_Terracotta",
+      "Kitchen_Tray",
+      "Kitchen_White",
+      "Kitchen_WoodDark",
+      "Kitchen_WoodDeep",
+      "Kitchen_WoodLight",
+      "Kitchen_WoodMid"
+    ],
+    "name": "beach-kitchen",
+    "nodes": [
+      "Kitchen_Body"
+    ],
+    "glb_kb": 213.2,
+    "seconds": 2.5
+  },
+  "fishing-pier": {
+    "objects": 3,
+    "verts": 2766,
+    "tris": 5220,
+    "materials": [
+      "Pier_BuoyRed",
+      "Pier_BuoyWhite",
+      "Pier_FishBlue",
+      "Pier_LanternCore",
+      "Pier_LanternGlass",
+      "Pier_Line",
+      "Pier_Metal",
+      "Pier_ReelGrip",
+      "Pier_Rod",
+      "Pier_Rope",
+      "Pier_StoolPad",
+      "Pier_WoodDark",
+      "Pier_WoodDeep",
+      "Pier_WoodLight",
+      "Pier_WoodMid"
+    ],
+    "name": "fishing-pier",
+    "nodes": [
+      "Pier_Body",
+      "Pier_Lantern",
+      "Pier_Rod"
+    ],
+    "glb_kb": 152.2,
+    "seconds": 1.2
+  },
+  "lounge-set": {
+    "objects": 1,
+    "verts": 2930,
+    "tris": 5580,
+    "materials": [
+      "Lounge_Baguette",
+      "Lounge_Basket",
+      "Lounge_BasketDark",
+      "Lounge_BasketMid",
+      "Lounge_Cream",
+      "Lounge_CreamDark",
+      "Lounge_CreamLine",
+      "Lounge_FruitOrange",
+      "Lounge_FruitRed",
+      "Lounge_FruitYellow",
+      "Lounge_Glass",
+      "Lounge_GuitarDark",
+      "Lounge_GuitarString",
+      "Lounge_GuitarWood",
+      "Lounge_LampCore",
+      "Lounge_LeafA",
+      "Lounge_LeafB",
+      "Lounge_Lemon",
+      "Lounge_Lemonade",
+      "Lounge_Peg",
+      "Lounge_Straw",
+      "Lounge_Terracotta",
+      "Lounge_Towel",
+      "Lounge_WoodDark",
+      "Lounge_WoodLight",
+      "Lounge_WoodMid"
+    ],
+    "name": "lounge-set",
+    "nodes": [
+      "Lounge_Body"
+    ],
+    "glb_kb": 161.7,
+    "seconds": 1.7
+  },
+  "campfire": {
+    "objects": 1,
+    "verts": 936,
+    "tris": 1768,
+    "materials": [
+      "Camp_Char",
+      "Camp_Log",
+      "Camp_LogCut",
+      "Camp_LogLight",
+      "Camp_Stone",
+      "Camp_StoneDark"
+    ],
+    "name": "campfire",
+    "nodes": [
+      "Campfire_Body"
+    ],
+    "glb_kb": 66.4,
+    "seconds": 0.9
+  },
+  "hammock": {
+    "objects": 2,
+    "verts": 837,
+    "tris": 1552,
+    "materials": [
+      "Hammock_Cloth",
+      "Hammock_Cushion",
+      "Hammock_Pillow",
+      "Hammock_Rope",
+      "Hammock_Wood",
+      "Hammock_WoodDark"
+    ],
+    "name": "hammock",
+    "nodes": [
+      "Hammock_Body",
+      "Hammock_Cloth"
+    ],
+    "glb_kb": 41.1,
+    "seconds": 0.6
+  }
+}

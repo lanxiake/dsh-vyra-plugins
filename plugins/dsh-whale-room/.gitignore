@@ -38,3 +38,5 @@ __pycache__/
 /prototype/probe-model.html
 /prototype/shots/probe-model-*.png
 /prototype/shots/micro-*.png
+# Blender 自动备份
+*.blend1

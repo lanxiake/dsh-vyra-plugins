@@ -34,6 +34,28 @@ Poly Haven 资产全部以 **CC0 1.0 Universal**（公有领域贡献）发布�
 | `models/starfish.glb` | 五臂海星 |
 | `models/beach_cart.glb` | 沙滩小推车（木板车斗、辐条轮、储物罐 / 毛巾 / 点心盒 / 盆栽） |
 
+## v0.10 主角物件 GLB（Blender 5.2 自建，MIT）
+
+由 `scripts/island_assets/blender52/`（`propkit.py` + `props_workstation.py` + `props_leisure.py` + `build_v10_props.py`，
+Blender 5.2 后台 Python，从零建模、纯材质 PBR 无外部贴图）生成；`.blend` 源文件在 `assets-src/blender/`，
+面数 / 节点 / 材质清单在 `v10-manifest.json`。全部为本仓库原创资产：
+
+| 输出文件 | 说明 | 面数 |
+|---|---|---|
+| `models/pergola.glb` | 镂空花架 + 工作台 + 靠背椅 + 桌面物件 | 6 894 |
+| `models/lamp.glb` | 黄铜台灯（灯罩 + 灯泡） | 632 |
+| `models/bottle.glb` | 玻璃漂流瓶（含软木塞、纸条、标签） | 620 |
+| `models/memo-pad.glb` | 便签本 + 线圈 + 铅笔（亮色便签由 JS 叠加） | 768 |
+| `models/fish-tank.glb` | 浅木双格柜 + 玻璃缸 + 水草石子 | 1 422 |
+| `models/toolbox.glb` | 红色金属工具箱 | 436 |
+| `models/hologram.glb` | 全息投影底座（发射环 + 指示灯） | 1 368 |
+| `models/tide-station.glb` | 三脚镂空潮汐风车信息塔（风车 / 罗盘 / 风速杯 / 浮球灯 / 风铃 / 信息框） | 6 978 |
+| `models/beach-kitchen.glb` | 海边厨房（L 台面 + 圆顶烤炉 + 砧板果碗 + 收纳） | 7 114 |
+| `models/fishing-pier.glb` | 钓鱼栈桥（栈板 / 栏杆 / 鱼竿 / 木桶 / 折凳 / 救生圈 / 灯笼） | 5 220 |
+| `models/lounge-set.glb` | 躺椅休闲角（躺椅 / 圆几 / 吉他 / 木桩 / 野餐篮） | 5 580 |
+| `models/campfire.glb` | 篝火角（石圈 / 柴堆 / 三根原木坐凳） | 1 768 |
+| `models/hammock.glb` | 吊床（立柱 + 下垂布面 + 枕头靠垫 + 吊绳） | 1 552 |
+
 ## ComfyUI 生成贴图（本仓库原创，MIT）
 
 由 `scripts/island_assets/generate_comfy_textures.mjs`（本机 ComfyUI + Qwen-Image 2.1 Turbo）生成，
