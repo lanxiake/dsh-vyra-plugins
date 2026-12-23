@@ -1,0 +1,64 @@
+{
+  "name": "dsh-vyra-card-voucher",
+  "version": "0.2.0",
+  "icon": "./icon.svg",
+  "type": "module",
+  "description": "卡券管理：对接卡易信/云鲲卡券站（商户 API 3.0），浏览站内商品，一键同步到闲鱼发布（图片由阿里 CDN 直接传入），并把闲鱼商品与站内商品绑定，买家拍下后自动下单取卡密、发货、确认收货，流程与阿奇索自动发货一致。支持订单回调与主动补单双通道、退款风控与状态提示。",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./views/client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "views",
+    "controllers",
+    "models",
+    "shared",
+    "builtin-skills",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE",
+    "assets/qq-group.png"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-api-session-controller"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "xianyu",
+    "goofish",
+    "auto-delivery",
+    "voucher",
+    "cardshop",
+    "kayixin"
+  ],
+  "license": "MIT",
+  "author": "lanxiake",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/dsh-vyra-card-voucher"
+  },
+  "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-vyra-card-voucher#readme"
+}

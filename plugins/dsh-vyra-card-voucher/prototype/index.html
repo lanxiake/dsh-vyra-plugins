@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>卡券管理 · 原型</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+    --brand:#2563eb; --brand-soft:#eff6ff; --ok:#059669; --ok-soft:#ecfdf5;
+    --warn:#d97706; --warn-soft:#fffbeb; --err:#dc2626; --err-soft:#fef2f2;
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg)}
+  .shell{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+  .top{display:flex;align-items:center;gap:14px;margin-bottom:6px}
+  .logo{width:34px;height:34px;border-radius:9px;background:var(--brand);display:grid;place-items:center;color:#fff;font-weight:700}
+  h1{font-size:19px;margin:0;letter-spacing:-.01em}
+  .sub{color:var(--muted);font-size:12px}
+  .top .spacer{flex:1}
+  .badge{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--brand-soft);color:var(--brand);border:1px solid #dbeafe}
+  .tabs{display:flex;gap:8px;margin:16px 0 18px;flex-wrap:wrap}
+  .tab{padding:7px 15px;border-radius:999px;border:1px solid var(--line);background:transparent;cursor:pointer;font:inherit;color:inherit;font-size:13px}
+  .tab.on{background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600}
+  .view{display:none}
+  .view.on{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
+  .card h2{font-size:14px;margin:0 0 12px}
+  .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .grow{flex:1;min-width:160px}
+  input,select,textarea{font:inherit;color:inherit;padding:7px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff;width:100%}
+  textarea{min-height:72px;resize:vertical}
+  label.f{display:block;font-size:12px;color:var(--muted);margin:0 0 4px}
+  .field{margin-bottom:12px}
+  .btn{font:inherit;font-size:13px;padding:7px 13px;border-radius:8px;border:1px solid #d1d5db;background:#fff;cursor:pointer;white-space:nowrap}
+  .btn.primary{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .btn.ghost{background:transparent}
+  .btn.danger{color:var(--err);border-color:#fecaca}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .btn.sm{padding:4px 9px;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+  td{padding:9px 10px;border-bottom:1px solid #f1f2f4;vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  .thumb{width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--line);background:#f3f4f6}
+  .pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+  .pill.ok{background:var(--ok-soft);color:var(--ok);border-color:#a7f3d0}
+  .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:#fde68a}
+  .pill.err{background:var(--err-soft);color:var(--err);border-color:#fecaca}
+  .pill.muted{background:#f3f4f6;color:var(--muted);border-color:var(--line)}
+  .pill.blue{background:var(--brand-soft);color:var(--brand);border-color:#dbeafe}
+  .empty{padding:34px 10px;text-align:center;color:var(--muted)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#111827;color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:60}
+  .toast.show{opacity:1}
+  code{background:#f3f4f6;padding:1px 5px;border-radius:5px;font-size:12px}
+  .note{font-size:12px;color:var(--muted);margin-top:6px}
+  .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .filterbar{display:grid;grid-template-columns:2fr 1fr 1fr 1fr 1fr;gap:8px;margin-bottom:12px}
+  .filterbar2{display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 1fr;gap:8px;margin-bottom:12px}
+  .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+  .modal-bg.on{display:flex}
+  .modal{background:#fff;border-radius:14px;width:min(560px,100%);max-height:88vh;overflow:auto;padding:20px 22px;box-shadow:0 24px 60px rgba(0,0,0,.28)}
+  .modal h3{margin:0 0 4px;font-size:16px}
+  .modal .m-sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+  .k{color:var(--muted);font-size:12px}
+  .err-line{color:var(--err);font-size:12px}
+  .profit{color:var(--ok);font-weight:600}
+  .profit.neg{color:var(--err)}
+  .compliance-ok{color:var(--ok)}
+  .compliance-bad{color:var(--err)}
+  .compliance-warn{color:var(--warn)}
+  .split{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:14px}
+  .sum-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  .sum-card .v{font-size:18px;font-weight:700}
+  .sum-card .l{font-size:12px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="top">
+    <div class="logo">券</div>
+    <div>
+      <h1>卡券管理 <span class="sub">dsh-vyra-card-voucher</span></h1>
+      <div class="sub">卡易信 · 云鲲卡券站 · 闲鱼自动发货 · 商品/价格/利润同步</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="badge" id="accountBadge">余额 --</span>
+    <button class="btn sm ghost" id="btnRefresh">刷新</button>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-tab="goods">选品</button>
+    <button class="tab" data-tab="drafts">草稿</button>
+    <button class="tab" data-tab="listings">已上架</button>
+    <button class="tab" data-tab="orders">订单</button>
+    <button class="tab" data-tab="prices">价格</button>
+    <button class="tab" data-tab="settings">设置</button>
+  </div>
+
+  <!-- 选品（待选商品） -->
+  <section class="view on" data-view="goods">
+    <div class="card">
+      <div class="filterbar">
+        <input id="goodsSearch" placeholder="搜索商品名 / Gid" />
+        <select id="fCategory"><option value="">全部分类</option></select>
+        <select id="fState"><option value="">全部状态</option><option value="1">在售</option><option value="0">下架</option></select>
+        <select id="fBind"><option value="">上架状态</option><option value="none">未上架</option><option value="draft">已建草稿</option><option value="listed">已上架</option></select>
+        <select id="fType"><option value="">全部类型</option><option value="1">卡券</option><option value="3">直充</option></select>
+      </div>
+      <div class="filterbar2">
+        <input id="fPriceMin" type="number" placeholder="售价 ≥" />
+        <input id="fPriceMax" type="number" placeholder="售价 ≤" />
+        <input id="fCostMin" type="number" placeholder="拿货价 ≥" />
+        <input id="fCostMax" type="number" placeholder="拿货价 ≤" />
+        <input id="fSalesMin" type="number" placeholder="销量 ≥" />
+        <button class="btn sm" id="btnResetFilter">重置筛选</button>
+      </div>
+      <div class="toolbar">
+        <span class="note grow" id="goodsCount"></span>
+        <button class="btn" id="btnGoodsRefresh">重新拉取</button>
+        <button class="btn primary" id="btnDraftSelected" disabled>生成草稿（0）</button>
+      </div>
+      <table>
+        <thead><tr>
+          <th style="width:34px"><input type="checkbox" id="checkAll" style="width:auto"></th>
+          <th style="width:56px">图</th><th>商品</th><th style="width:80px">分类</th>
+          <th style="width:80px">售价</th><th style="width:80px">拿货价</th>
+          <th style="width:90px">利润</th><th style="width:64px">销量</th>
+          <th style="width:72px">站内状态</th><th style="width:92px">上架状态</th>
+        </tr></thead>
+        <tbody id="goodsBody"></tbody>
+      </table>
+      <div class="empty" id="goodsEmpty" hidden>没有符合条件的商品</div>
+    </div>
+  </section>
+
+  <!-- 草稿 -->
+  <section class="view" data-view="drafts">
+    <div class="card">
+      <h2>待发布草稿（合规预检结果）</h2>
+      <table>
+        <thead><tr><th>闲鱼标题</th><th style="width:84px">售价</th><th style="width:84px">拿货价</th><th style="width:80px">利润</th><th style="width:180px">合规</th><th style="width:150px">操作</th></tr></thead>
+        <tbody id="draftBody"></tbody>
+      </table>
+      <div class="empty" id="draftEmpty" hidden>没有草稿。去「选品」页勾选商品生成。</div>
+    </div>
+  </section>
+
+  <!-- 已上架 -->
+  <section class="view" data-view="listings">
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;flex:1">已上架商品（闲鱼）</h2>
+        <button class="btn primary" id="btnNewBinding">新建绑定</button>
+      </div>
+      <table>
+        <thead><tr>
+          <th>闲鱼商品</th><th style="width:90px">分类</th><th style="width:80px">拿货价</th>
+          <th style="width:80px">售价</th><th style="width:84px">利润</th><th style="width:64px">销量</th>
+          <th style="width:70px">在售</th><th style="width:210px">操作</th>
+        </tr></thead>
+        <tbody id="listingBody"></tbody>
+      </table>
+      <div class="empty" id="listingEmpty" hidden>还没有已上架商品。</div>
+    </div>
+  </section>
+
+  <!-- 订单 -->
+  <section class="view" data-view="orders">
+    <div class="summary">
+      <div class="sum-card"><div class="v" id="sumOrders">0</div><div class="l">订单数</div></div>
+      <div class="sum-card"><div class="v" id="sumAmount">¥0.00</div><div class="l">成交额</div></div>
+      <div class="sum-card"><div class="v" id="sumProfit">¥0.00</div><div class="l">利润</div></div>
+    </div>
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;flex:1">发货订单</h2>
+        <select id="fOrderState" style="width:120px">
+          <option value="">全部状态</option><option>delivered</option><option>failed</option><option>blocked</option><option>ordering</option><option>refunded</option>
+        </select>
+      </div>
+      <table>
+        <thead><tr>
+          <th>闲鱼单号</th><th>买家</th><th>商品</th><th style="width:52px">数量</th>
+          <th style="width:80px">金额</th><th style="width:72px">利润</th><th style="width:96px">状态</th>
+          <th style="width:150px">操作</th>
+        </tr></thead>
+        <tbody id="orderBody"></tbody>
+      </table>
+      <div class="empty" id="orderEmpty" hidden>还没有订单。</div>
+    </div>
+  </section>
+
+  <!-- 价格 -->
+  <section class="view" data-view="prices">
+    <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;flex:1">价格变更</h2>
+        <button class="btn" id="btnPricePreview">生成改价预览</button>
+        <button class="btn primary" id="btnPriceApply" disabled>应用改价</button>
+      </div>
+      <table>
+        <thead><tr>
+          <th>商品</th><th style="width:90px">旧拿货价</th><th style="width:90px">新拿货价</th>
+          <th style="width:90px">旧售价</th><th style="width:90px">新售价</th><th style="width:90px">利润变化</th>
+        </tr></thead>
+        <tbody id="priceBody"></tbody>
+      </table>
+      <div class="empty" id="priceEmpty" hidden>点「生成改价预览」查看站内价格变化。</div>
+    </div>
+    <div class="card">
+      <h2>价格变更历史</h2>
+      <table>
+        <thead><tr><th>时间</th><th>商品</th><th style="width:90px">旧价</th><th style="width:90px">新价</th><th style="width:90px">旧利润</th><th style="width:90px">新利润</th></tr></thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+      <div class="empty" id="historyEmpty" hidden>暂无价格历史。</div>
+    </div>
+  </section>
+
+  <!-- 设置 -->
+  <section class="view" data-view="settings">
+    <div class="card">
+      <h2>商户对接（卡易信 API 3.0）</h2>
+      <div class="grid2">
+        <div class="field"><label class="f">商户 ID（X-App-Id）</label><input id="setAppId" /></div>
+        <div class="field"><label class="f">商户 KEY（appSecret）</label><input id="setAppSecret" type="password" /></div>
+      </div>
+      <div class="field"><label class="f">API 域名</label><input id="setApiBase" /></div>
+      <div class="row">
+        <button class="btn" id="btnTest">测试连接 / 查余额</button>
+        <span class="note" id="testResult"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>加价 / 模板 / 同步</h2>
+      <div class="grid3">
+        <div class="field"><label class="f">加价比例（%）</label><input id="setMarkupRate" type="number" step="0.1" /></div>
+        <div class="field"><label class="f">固定加价（元）</label><input id="setMarkupFixed" type="number" step="0.01" /></div>
+        <div class="field"><label class="f">改价差异阈值（元）</label><input id="setThreshold" type="number" step="0.01" /></div>
+      </div>
+      <div class="field"><label class="f">发货文案模板（支持 {card_no} {card_pwd} {card} {order_no}）</label>
+        <textarea id="setTemplate"></textarea></div>
+      <div class="grid3">
+        <div class="field"><label class="f">轮询间隔（秒）</label><input id="setPoll" type="number" /></div>
+        <div class="field"><label class="f">每轮最多订单</label><input id="setMaxOrders" type="number" /></div>
+        <div class="field"><label class="f">自动下架</label>
+          <select id="setAutoOffline"><option value="1">开（站内下架→闲鱼下架）</option><option value="0">关</option></select></div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="btnSaveSettings">保存设置</button>
+        <span class="note" id="settingsNote"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>合规说明</h2>
+      <div class="note">
+        发布前会校验闲鱼社区规范：外挂/破解/代练/代充代开/VPN/账号租售/刷量/违规会员代充等硬违规直接拦截；
+        站外引流（微信/QQ/电话/二维码）、绝对化用语会阻断或警告。校验不通过不能发布。
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="modal-bg" id="modalBg">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle">新建绑定</h3>
+    <div class="m-sub" id="modalSub"></div>
+    <div class="field"><label class="f">闲鱼商品 ID</label><input id="mItemId" /></div>
+    <div class="field"><label class="f">闲鱼标题</label><input id="mTitle" /></div>
+    <div class="field"><label class="f">卡券站商品</label>
+      <select id="mGid"></select></div>
+    <div class="grid2">
+      <div class="field"><label class="f">拿货价（元）</label><input id="mCost" type="number" step="0.01" /></div>
+      <div class="field"><label class="f">售价（元）</label><input id="mSale" type="number" step="0.01" /></div>
+    </div>
+    <div class="field"><label class="f">发货模板（可选）</label><input id="mTemplate" placeholder="卡号：{card_no} / 卡密：{card_pwd}" /></div>
+    <div class="modal-actions">
+      <button class="btn ghost" id="mCancel">取消</button>
+      <button class="btn primary" id="mSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- mock 数据 ----------
+const state = {
+  account: { balance: 0.204 },
+  settings: {
+    appId: '', appSecret: '',
+    apiBase: 'https://cardshop.im01.cn', markupRate: 20, markupFixed: 0, threshold: 0,
+    template: '卡号：{card_no}\n卡密：{card_pwd}', pollSeconds: 60, maxOrdersPerTick: 10, autoOffline: 1,
+  },
+  categories: ['会员充值', '账号检测', '流量投放', '其他'],
+  goods: [
+    { gid: '69165', name: '六个月豆包-教师权益+医生权益-双拼', price: 76.6, stock: 75.1, state: 1, type: 1, sales: 7323, category: '会员充值', img: '' },
+    { gid: '69164', name: '六个月豆包标准会员-医生权益', price: 35.8, stock: 35.1, state: 1, type: 1, sales: 120, category: '会员充值', img: '' },
+    { gid: '69163', name: '【月度会员】灵境 AI 创作系统', price: 38.56, stock: 37.8, state: 1, type: 1, sales: 45, category: '会员充值', img: '' },
+    { gid: '69157', name: '四平台账号检测-月卡-限时活动', price: 10.71, stock: 10.5, state: 1, type: 1, sales: 980, category: '账号检测', img: '' },
+    { gid: '69154', name: 'ADQ投流1000', price: 0.19, stock: 0.19, state: 1, type: 3, sales: 0, category: '流量投放', img: '' },
+    { gid: '69150', name: '3000包1000有效', price: 0.102, stock: 0.1, state: 0, type: 3, sales: 12, category: '流量投放', img: '' },
+  ],
+  drafts: [
+    { id: 'd1', title: '【自动发货】六个月豆包标准会员 医生权益', price: 42.12, gid: '69164', status: 'draft',
+      compliance: { ok: true, errors: [], warnings: [] } },
+    { id: 'd2', title: 'ADQ投流1000 无敌外挂 100%可用', price: 0.23, gid: '69154', status: 'blocked',
+      compliance: { ok: false, errors: ['含违规词：外挂', '绝对化用语：100%'], warnings: [] } },
+  ],
+  bindings: [
+    { id: 1, itemId: '1108448472390', title: '闲鱼自动发货AI自动回复', gid: '69165', goodsName: '六个月豆包-教师权益+医生权益-双拼',
+      cost: 75.1, sale: 90.12, profit: 15.02, category: '会员充值', sales: 3, enabled: 1, onSale: 1 },
+  ],
+  orders: [
+    { orderNo: '202612220001', buyer: '小王', item: '1108448472390', qty: 1, amount: 90.12, profit: 15.02, cardshopNo: '20261222100001', state: 'delivered', cards: [{ cardNo: 'ABC123', cardPwd: 'PWD456' }] },
+    { orderNo: '202612220002', buyer: '小李', item: '1108448472390', qty: 1, amount: 90.12, profit: 0, cardshopNo: '', state: 'failed', error: 'goods_deleted', cards: [] },
+  ],
+  pricePreview: [],
+  priceHistory: [
+    { at: '2026-12-20 12:30', gid: '69164', name: '六个月豆包标准会员-医生权益', oldCost: 33.1, newCost: 35.1, oldSale: 39.72, newSale: 42.12, oldProfit: 6.62, newProfit: 7.02 },
+  ],
+}
+
+const $ = (s) => document.querySelector(s)
+const $$ = (s) => [...document.querySelectorAll(s)]
+const selected = new Set()
+const money = (n) => `¥${Number(n || 0).toFixed(2)}`
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const stateText = { new: '待处理', ordering: '下单中', delivering: '发货中', delivered: '已发货', blocked: '已拦截', failed: '失败', refunded: '已退款', cancelled: '已取消' }
+const statePill = { new: 'muted', ordering: 'blue', delivering: 'blue', delivered: 'ok', blocked: 'warn', failed: 'err', refunded: 'muted', cancelled: 'muted' }
+const profitOf = (g) => Number(((g.sale ?? (g.stock * (1 + state.settings.markupRate / 100) + state.settings.markupFixed)) - g.stock).toFixed(2))
+
+let toastTimer
+function toast(msg) { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 1800) }
+
+// ---------- 选品 ----------
+function bindStatusOf(gid) {
+  if (state.bindings.some((b) => b.gid === gid && b.onSale)) return 'listed'
+  if (state.bindings.some((b) => b.gid === gid)) return 'bound'
+  if (state.drafts.some((d) => d.gid === gid)) return 'draft'
+  return 'none'
+}
+function renderGoods() {
+  const q = $('#goodsSearch').value.trim().toLowerCase()
+  const fc = $('#fCategory').value, fs = $('#fState').value, fb = $('#fBind').value, ft = $('#fType').value
+  const pmin = Number($('#fPriceMin').value), pmax = Number($('#fPriceMax').value)
+  const cmin = Number($('#fCostMin').value), cmax = Number($('#fCostMax').value)
+  const smin = Number($('#fSalesMin').value)
+  const list = state.goods.filter((g) => {
+    if (q && !(g.name.toLowerCase().includes(q) || g.gid.includes(q))) return false
+    if (fc && g.category !== fc) return false
+    if (fs !== '' && String(g.state) !== fs) return false
+    if (ft && String(g.type) !== ft) return false
+    if (fb && bindStatusOf(g.gid) !== fb) return false
+    if ($('#fPriceMin').value !== '' && g.price < pmin) return false
+    if ($('#fPriceMax').value !== '' && g.price > pmax) return false
+    if ($('#fCostMin').value !== '' && g.stock < cmin) return false
+    if ($('#fCostMax').value !== '' && g.stock > cmax) return false
+    if ($('#fSalesMin').value !== '' && g.sales < smin) return false
+    return true
+  })
+  $('#goodsCount').textContent = `共 ${list.length} 个商品（全站 ${state.goods.length}）`
+  const BIND_TEXT = { none: ['未上架', 'muted'], draft: ['草稿中', 'warn'], bound: ['已绑定', 'blue'], listed: ['已上架', 'ok'] }
+  $('#goodsBody').innerHTML = list.map((g) => {
+    const p = profitOf(g)
+    const [bt, bp] = BIND_TEXT[bindStatusOf(g.gid)]
+    return `<tr>
+      <td><input type="checkbox" class="gcheck" data-gid="${esc(g.gid)}" ${selected.has(g.gid) ? 'checked' : ''} style="width:auto"></td>
+      <td>${g.img ? `<img class="thumb" src="${esc(g.img)}" alt="">` : '<div class="thumb"></div>'}</td>
+      <td><div>${esc(g.name)}</div><div class="k">Gid ${esc(g.gid)}</div></td>
+      <td>${esc(g.category || '—')}</td>
+      <td>${money(g.price)}</td><td>${money(g.stock)}</td>
+      <td class="profit ${p < 0 ? 'neg' : ''}">${money(p)}</td>
+      <td>${g.sales ?? 0}</td>
+      <td><span class="pill ${g.state === 1 ? 'ok' : 'muted'}">${g.state === 1 ? '在售' : '下架'}</span></td>
+      <td><span class="pill ${bp}">${bt}</span></td>
+    </tr>`
+  }).join('')
+  $('#goodsEmpty').hidden = list.length > 0
+  $('#btnDraftSelected').disabled = selected.size === 0
+  $('#btnDraftSelected').textContent = `生成草稿（${selected.size}）`
+  $('#goodsBody').querySelectorAll('.gcheck').forEach((el) => el.addEventListener('change', () => {
+    el.checked ? selected.add(el.dataset.gid) : selected.delete(el.dataset.gid)
+    $('#btnDraftSelected').disabled = selected.size === 0
+    $('#btnDraftSelected').textContent = `生成草稿（${selected.size}）`
+  }))
+}
+
+// ---------- 草稿 ----------
+function renderDrafts() {
+  $('#draftBody').innerHTML = state.drafts.map((d) => {
+    const c = d.compliance || { ok: true, errors: [], warnings: [] }
+    const comp = c.ok
+      ? `<span class="compliance-ok">通过</span>${c.warnings.length ? `<div class="k compliance-warn">${esc(c.warnings.join('；'))}</div>` : ''}`
+      : `<span class="compliance-bad">拦截</span><div class="k compliance-bad">${esc(c.errors.join('；'))}</div>`
+    return `<tr>
+      <td>${esc(d.title)}<div class="k">Gid ${esc(d.gid)}</div></td>
+      <td>${money(d.price)}</td><td>${money((state.goods.find((g) => g.gid === d.gid) || {}).stock)}</td>
+      <td class="${d.price - ((state.goods.find((g) => g.gid === d.gid) || {}).stock || 0) < 0 ? 'profit neg' : 'profit'}">${money(d.price - ((state.goods.find((g) => g.gid === d.gid) || {}).stock || 0))}</td>
+      <td>${comp}</td>
+      <td>
+        ${d.status === 'blocked' ? '' : `<button class="btn sm primary" data-pub="${esc(d.id)}">发布</button>`}
+        <button class="btn sm ghost" data-drop="${esc(d.id)}">放弃</button>
+      </td>
+    </tr>`
+  }).join('')
+  $('#draftEmpty').hidden = state.drafts.length > 0
+  $('#draftBody').querySelectorAll('[data-pub]').forEach((b) => b.addEventListener('click', () => {
+    const d = state.drafts.find((x) => x.id === b.dataset.pub)
+    if (d.compliance && !d.compliance.ok) { toast('合规校验未通过，不能发布'); return }
+    const g = state.goods.find((x) => x.gid === d.gid) || {}
+    const itemId = '1109' + String(Math.floor(Math.random() * 900000 + 100000))
+    state.bindings.unshift({ id: Date.now(), itemId, title: d.title, gid: d.gid, goodsName: g.name || '',
+      cost: g.stock || 0, sale: d.price, profit: Number(((d.price - (g.stock || 0))).toFixed(2)), category: g.category || '其他',
+      sales: 0, enabled: 1, onSale: 1, template: '' })
+    state.drafts = state.drafts.filter((x) => x.id !== d.id)
+    renderDrafts(); renderListings(); renderGoods(); toast(`已发布 ${itemId} 并自动绑定`)
+  }))
+  $('#draftBody').querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', () => {
+    state.drafts = state.drafts.filter((x) => x.id !== b.dataset.drop); renderDrafts(); renderGoods(); toast('已放弃草稿')
+  }))
+}
+
+// ---------- 已上架 ----------
+function renderListings() {
+  $('#listingBody').innerHTML = state.bindings.map((b) => `<tr>
+    <td><div>${esc(b.title)}</div><div class="k">${esc(b.itemId)}</div></td>
+    <td>${esc(b.category || '—')}</td>
+    <td>${money(b.cost)}</td><td>${money(b.sale)}</td>
+    <td class="profit ${b.profit < 0 ? 'neg' : ''}">${money(b.profit)}</td>
+    <td>${b.sales ?? 0}</td>
+    <td><span class="pill ${b.onSale ? 'ok' : 'muted'}">${b.onSale ? '在售' : '已下架'}</span></td>
+    <td>
+      <button class="btn sm" data-edit="${b.id}">编辑</button>
+      <button class="btn sm" data-toggle="${b.id}">${b.onSale ? '下架' : '上架'}</button>
+      <button class="btn sm ghost" data-offline="${b.id}">查站内</button>
+      <button class="btn sm danger" data-del="${b.id}">删除</button>
+    </td>
+  </tr>`).join('')
+  $('#listingEmpty').hidden = state.bindings.length > 0
+  const body = $('#listingBody')
+  body.querySelectorAll('[data-toggle]').forEach((el) => el.addEventListener('click', () => {
+    const b = state.bindings.find((x) => String(x.id) === el.dataset.toggle); b.onSale = b.onSale ? 0 : 1; renderListings(); renderGoods(); toast(b.onSale ? '已上架' : '已下架')
+  }))
+  body.querySelectorAll('[data-del]').forEach((el) => el.addEventListener('click', () => {
+    state.bindings = state.bindings.filter((x) => String(x.id) !== el.dataset.del); renderListings(); renderGoods(); toast('已删除绑定')
+  }))
+  body.querySelectorAll('[data-offline]').forEach((el) => el.addEventListener('click', () => {
+    const b = state.bindings.find((x) => String(x.id) === el.dataset.offline)
+    const g = state.goods.find((x) => x.gid === b.gid)
+    toast(g && g.state === 1 ? '站内在售，无需下架' : '站内已下架，已自动下架对应闲鱼商品')
+    if (g && g.state !== 1) { b.onSale = 0; renderListings(); renderGoods() }
+  }))
+  body.querySelectorAll('[data-edit]').forEach((el) => el.addEventListener('click', () => openBindingModal(state.bindings.find((x) => String(x.id) === el.dataset.edit))))
+}
+
+// ---------- 订单 ----------
+function renderOrders() {
+  const f = $('#fOrderState').value
+  const list = state.orders.filter((o) => !f || o.state === f)
+  $('#orderBody').innerHTML = list.map((o) => `<tr>
+    <td class="k">${esc(o.orderNo)}</td><td>${esc(o.buyer)}</td><td class="k">${esc(o.item)}</td>
+    <td>${o.qty}</td><td>${money(o.amount)}</td>
+    <td class="${o.profit < 0 ? 'profit neg' : 'profit'}">${money(o.profit)}</td>
+    <td><span class="pill ${statePill[o.state] || 'muted'}">${stateText[o.state] || o.state}</span></td>
+    <td>
+      ${o.state === 'failed' || o.state === 'blocked' ? `<button class="btn sm" data-retry="${esc(o.orderNo)}">重试</button>` : ''}
+      ${o.state === 'delivered' ? `<button class="btn sm ghost" data-cards="${esc(o.orderNo)}">卡密</button>` : ''}
+      <button class="btn sm danger" data-refund="${esc(o.orderNo)}">退款</button>
+    </td>
+  </tr>`).join('')
+  $('#orderEmpty').hidden = list.length > 0
+  const total = state.orders.length
+  const amount = state.orders.reduce((s, o) => s + Number(o.amount || 0), 0)
+  const profit = state.orders.reduce((s, o) => s + Number(o.profit || 0), 0)
+  $('#sumOrders').textContent = total; $('#sumAmount').textContent = money(amount); $('#sumProfit').textContent = money(profit)
+  const body = $('#orderBody')
+  body.querySelectorAll('[data-retry]').forEach((el) => el.addEventListener('click', () => {
+    const o = state.orders.find((x) => x.orderNo === el.dataset.retry)
+    o.state = 'delivered'; o.cardshopNo = '20261222' + String(Math.floor(Math.random() * 90000 + 10000))
+    o.cards = [{ cardNo: 'NEW001', cardPwd: 'NEWPWD' }]; o.error = ''
+    renderOrders(); toast('已重试并送达')
+  }))
+  body.querySelectorAll('[data-cards]').forEach((el) => el.addEventListener('click', () => {
+    const o = state.orders.find((x) => x.orderNo === el.dataset.cards)
+    toast('卡密：' + o.cards.map((c) => `${c.cardNo}/${c.cardPwd}`).join('，'))
+  }))
+  body.querySelectorAll('[data-refund]').forEach((el) => el.addEventListener('click', () => {
+    const o = state.orders.find((x) => x.orderNo === el.dataset.refund); o.state = 'refunded'; renderOrders(); toast('已申请退款（需人工确认）')
+  }))
+}
+
+// ---------- 价格 ----------
+function renderPrices() {
+  $('#priceBody').innerHTML = state.pricePreview.map((p) => `<tr>
+    <td>${esc(p.name)}<div class="k">Gid ${esc(p.gid)}</div></td>
+    <td>${money(p.oldCost)}</td><td>${money(p.newCost)}</td>
+    <td>${money(p.oldSale)}</td><td>${money(p.newSale)}</td>
+    <td class="${p.oldProfit === p.newProfit ? '' : 'profit'}">${money(p.oldProfit)} → ${money(p.newProfit)}</td>
+  </tr>`).join('')
+  $('#priceEmpty').hidden = state.pricePreview.length > 0
+  $('#btnPriceApply').disabled = state.pricePreview.length === 0
+  $('#historyBody').innerHTML = state.priceHistory.map((h) => `<tr>
+    <td class="k">${esc(h.at)}</td><td>${esc(h.name)}</td><td>${money(h.oldSale)}</td><td>${money(h.newSale)}</td>
+    <td>${money(h.oldProfit)}</td><td>${money(h.newProfit)}</td>
+  </tr>`).join('')
+  $('#historyEmpty').hidden = state.priceHistory.length > 0
+}
+
+// ---------- 设置 ----------
+function renderSettings() {
+  const s = state.settings
+  $('#setAppId').value = s.appId; $('#setAppSecret').value = s.appSecret; $('#setApiBase').value = s.apiBase
+  $('#setMarkupRate').value = s.markupRate; $('#setMarkupFixed').value = s.markupFixed; $('#setThreshold').value = s.threshold
+  $('#setTemplate').value = s.template; $('#setPoll').value = s.pollSeconds; $('#setMaxOrders').value = s.maxOrdersPerTick
+  $('#setAutoOffline').value = s.autoOffline ? '1' : '0'
+  $('#accountBadge').textContent = `余额 ${state.account.balance}`
+  $('#fCategory').innerHTML = '<option value="">全部分类</option>' + state.categories.map((c) => `<option>${esc(c)}</option>`).join('')
+}
+
+function renderAll() { renderGoods(); renderDrafts(); renderListings(); renderOrders(); renderPrices(); renderSettings() }
+
+// ---------- 绑定弹窗 ----------
+let editingBinding = null
+function openBindingModal(b) {
+  editingBinding = b || null
+  $('#modalTitle').textContent = b ? '编辑绑定' : '新建绑定'
+  $('#modalSub').textContent = b ? '修改后立即生效' : '闲鱼商品 ↔ 卡券站商品'
+  $('#mItemId').value = b ? b.itemId : ''; $('#mTitle').value = b ? b.title : ''
+  $('#mGid').innerHTML = state.goods.map((g) => `<option value="${esc(g.gid)}" ${b && b.gid === g.gid ? 'selected' : ''}>${esc(g.name)}（Gid ${esc(g.gid)}·拿货 ${money(g.stock)}）</option>`).join('')
+  $('#mCost').value = b ? b.cost : ''; $('#mSale').value = b ? b.sale : ''; $('#mTemplate').value = b ? (b.template || '') : ''
+  $('#modalBg').classList.add('on')
+}
+function closeBindingModal() { $('#modalBg').classList.remove('on') }
+
+// ---------- 事件 ----------
+$$('.tab').forEach((t) => t.addEventListener('click', () => {
+  $$('.tab').forEach((x) => x.classList.toggle('on', x === t))
+  $$('.view').forEach((v) => v.classList.toggle('on', v.dataset.view === t.dataset.tab))
+}))
+$('#goodsSearch').addEventListener('input', renderGoods)
+;['#fCategory', '#fState', '#fBind', '#fType', '#fPriceMin', '#fPriceMax', '#fCostMin', '#fCostMax', '#fSalesMin'].forEach((s) => $(s).addEventListener('change', renderGoods))
+$('#btnResetFilter').addEventListener('click', () => {
+  ;['#goodsSearch', '#fCategory', '#fState', '#fBind', '#fType', '#fPriceMin', '#fPriceMax', '#fCostMin', '#fCostMax', '#fSalesMin'].forEach((s) => { $(s).value = '' })
+  renderGoods()
+})
+$('#checkAll').addEventListener('change', (e) => {
+  $('#goodsBody').querySelectorAll('.gcheck').forEach((el) => { el.checked = e.target.checked; el.dispatchEvent(new Event('change')) })
+})
+function doDraftSelected() {
+  if (!selected.size) return
+  for (const gid of selected) {
+    const g = state.goods.find((x) => x.gid === gid)
+    if (!g) continue
+    const price = Number((g.stock * (1 + state.settings.markupRate / 100) + state.settings.markupFixed).toFixed(2))
+    const compliance = (/外挂|破解|脚本|代充|代开|VPN|翻墙|微信|QQ|电话|二维码|100%|永久|无限|官方授权|包过/.test(g.name))
+      ? { ok: false, errors: ['商品名含闲鱼社区规范禁限词，请修改标题后再发布'], warnings: [] }
+      : { ok: true, errors: [], warnings: ['建议正文写明「虚拟商品，发出后不退不换」'] }
+    state.drafts.push({ id: 'd' + Date.now() + gid, title: g.name, price, gid, status: compliance.ok ? 'draft' : 'blocked', compliance })
+  }
+  selected.clear(); $('#checkAll').checked = false
+  renderGoods(); renderDrafts(); toast('已生成草稿（去「草稿」页查看合规结果并发布）')
+}
+$('#btnDraftSelected').addEventListener('click', doDraftSelected)
+$('#btnGoodsRefresh').addEventListener('click', () => { renderGoods(); toast('已重新拉取（原型）') })
+$('#btnRefresh').addEventListener('click', () => { renderAll(); toast('已刷新') })
+$('#fOrderState').addEventListener('change', renderOrders)
+$('#btnNewBinding').addEventListener('click', () => openBindingModal(null))
+$('#mCancel').addEventListener('click', closeBindingModal)
+$('#modalBg').addEventListener('click', (e) => { if (e.target === $('#modalBg')) closeBindingModal() })
+$('#mGid').addEventListener('change', () => {
+  const g = state.goods.find((x) => x.gid === $('#mGid').value)
+  if (g) { if (!$('#mCost').value) $('#mCost').value = g.stock; if (!$('#mSale').value) $('#mSale').value = g.price }
+})
+$('#mSave').addEventListener('click', () => {
+  const itemId = $('#mItemId').value.trim(), gid = $('#mGid').value
+  if (!itemId) { toast('请填写闲鱼商品 ID'); return }
+  const g = state.goods.find((x) => x.gid === gid)
+  const cost = Number($('#mCost').value) || 0, sale = Number($('#mSale').value) || 0
+  const rec = { id: editingBinding ? editingBinding.id : Date.now(), itemId, title: $('#mTitle').value.trim() || (g ? g.name : ''),
+    gid, goodsName: g ? g.name : '', cost, sale, profit: Number((sale - cost).toFixed(2)), category: g ? g.category : '其他',
+    sales: editingBinding ? editingBinding.sales : 0, enabled: 1, onSale: 1, template: $('#mTemplate').value }
+  if (editingBinding) {
+    const i = state.bindings.findIndex((x) => x.id === editingBinding.id)
+    if (i >= 0) state.bindings[i] = { ...state.bindings[i], ...rec }
+  } else {
+    if (state.bindings.some((x) => x.itemId === itemId)) { toast('已绑定，已覆盖'); state.bindings = state.bindings.filter((x) => x.itemId !== itemId) }
+    state.bindings.unshift(rec)
+  }
+  closeBindingModal(); renderListings(); renderGoods(); toast('已保存绑定')
+})
+$('#btnPricePreview').addEventListener('click', () => {
+  const changes = [
+    { gid: '69165', name: '六个月豆包-教师权益+医生权益-双拼', oldCost: 75.1, newCost: 78.0 },
+  ]
+  state.pricePreview = state.bindings.map((b) => {
+    const ch = changes.find((c) => c.gid === b.gid)
+    const newCost = ch ? ch.newCost : b.cost
+    const newSale = Number((newCost * (1 + state.settings.markupRate / 100) + state.settings.markupFixed).toFixed(2))
+    return { gid: b.gid, name: b.goodsName || b.title, oldCost: b.cost, newCost, oldSale: b.sale, newSale,
+      oldProfit: b.profit, newProfit: Number((newSale - newCost).toFixed(2)) }
+  }).filter((p) => p.oldSale !== p.newSale)
+  renderPrices(); toast(state.pricePreview.length ? `将改价 ${state.pricePreview.length} 个商品` : '没有价格变化')
+})
+$('#btnPriceApply').addEventListener('click', () => {
+  const now = new Date(); const at = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+  for (const p of state.pricePreview) {
+    const b = state.bindings.find((x) => x.gid === p.gid); if (!b) continue
+    b.sale = p.newSale; b.cost = p.newCost; b.profit = p.newProfit
+    state.priceHistory.unshift({ at, gid: p.gid, name: p.name, oldCost: p.oldCost, newCost: p.newCost, oldSale: p.oldSale, newSale: p.newSale, oldProfit: p.oldProfit, newProfit: p.newProfit })
+  }
+  state.pricePreview = []; renderPrices(); renderListings(); renderGoods(); toast('已应用改价并写入价格历史')
+})
+$('#btnTest').addEventListener('click', () => { $('#testResult').textContent = '连接正常，账户余额 0.204 元（原型）' })
+$('#btnSaveSettings').addEventListener('click', () => {
+  const s = state.settings
+  s.appId = $('#setAppId').value.trim(); s.appSecret = $('#setAppSecret').value.trim(); s.apiBase = $('#setApiBase').value.trim()
+  s.markupRate = Number($('#setMarkupRate').value) || 0; s.markupFixed = Number($('#setMarkupFixed').value) || 0
+  s.threshold = Number($('#setThreshold').value) || 0; s.template = $('#setTemplate').value
+  s.pollSeconds = Number($('#setPoll').value) || 60; s.maxOrdersPerTick = Number($('#setMaxOrders').value) || 10
+  s.autoOffline = $('#setAutoOffline').value === '1' ? 1 : 0
+  $('#settingsNote').textContent = '已保存'; renderSettings(); toast('设置已保存')
+})
+
+renderAll()
+</script>
+</body>
+</html>

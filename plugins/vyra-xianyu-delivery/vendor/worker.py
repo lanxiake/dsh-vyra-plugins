@@ -1720,7 +1720,15 @@ COMMANDS = {
         float(a.get("price", 0)),
         a.get("originalPrice"), a.get("delivery", "无需邮寄"),
         float(a.get("postPrice", 0)), a.get("locationJson", ""),
-        a.get("specs"), a.get("skuRows"),
+        a.get("specs"), a.get("skuRows"), a.get("quantity", 1),
+    ),
+    "draft-publish": lambda a: draft_publish(
+        a["title"], a["desc"], a.get("images", []),
+        float(a.get("price", 0)),
+        a.get("originalPrice"), a.get("delivery", "无需邮寄"),
+        float(a.get("postPrice", 0)), a.get("locationJson", ""),
+        a.get("specs"), a.get("skuRows"), a.get("quantity", 1),
+        draft_id=a.get("draftId", ""),
     ),
     "refresh": lambda a: refresh_session(bool(a.get("headful"))),
     "keepalive": lambda a: keepalive(),
@@ -1733,6 +1741,7 @@ COMMANDS = {
     "item-sku-detail": lambda a: item_sku_detail(a["itemId"]),
     "item-sku-update": lambda a: item_sku_update(a["itemId"], a.get("updates") or []),
     "item-delete": lambda a: item_delete(a["itemId"]),
+    "item-online": lambda a: item_online(a["itemId"]),
     "item-offline": lambda a: item_offline(a["itemId"]),
     "item-polish": lambda a: item_polish(a["itemId"]),
     "media-upload": lambda a: media_upload(a["path"]),
@@ -2121,6 +2130,60 @@ def item_sku_update(item_id: str, updates: list[dict[str, Any]]) -> dict[str, An
     return {"item_id": str(item_id), "changed": changed, "ok": True, "message": ret, "mode": "personal"}
 
 
+def item_online(item_id: str) -> dict[str, Any]:
+    """重新上架已下架商品（走 PC 编辑重发布链路，仅支持可网页编辑的商品）。
+
+    闲鱼没有单独的「重新上架」mtop；参考 xianyu-mcp-server 的 reshelf_item：
+    先取编辑快照，把完整快照原样提交 edit（editDetail 会把已下架商品静默恢复在售）。
+    鱼小铺仍走 seller backend 链路；虚拟商品可能被平台限制为仅 App 发布/编辑，
+    平台返回 FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT 时直接把原因抛给调用方。
+    """
+    from goofish_cli.commands.item.update import _build_edit_payload
+    from goofish_cli.core import Session
+    from goofish_cli.core.mtop import call as _call
+    from goofish_cli.core.write_operation import write_operation
+
+    detail = item_edit_detail(item_id)
+    status = str(detail.get("itemStatus") or "").strip()
+    if status == _ITEM_ONLINE:
+        return {"item_id": str(item_id), "ok": True, "already": True, "item_status": status, "message": "已在售"}
+
+    payload = _build_edit_payload(detail, item_id=str(item_id))
+    # 已下架商品的 editDetail 里 itemStatus 可能是 -1/-2（下架/平台处置），原样回写只会 SUCCESS 但状态不变；
+    # 实测把 itemStatus 显式改为 "0"（在售）并回写 edit 才会真正恢复在售。
+    payload["itemStatus"] = _ITEM_ONLINE
+    payload["quantity"] = str(payload.get("quantity") or "1") or "1"
+    session = Session.load()
+    account = detect_account_mode()
+    with write_operation(session, "item.write"):
+        if account["mode"] == "fishshop":
+            raw = _seller_edit(session, payload)
+        else:
+            raw = _call(session, api="mtop.idle.pc.idleitem.edit", data=payload,
+                        version="1.0", spm_cnt="a21ybx.publish.0.0")
+    ret = " | ".join(str(x) for x in (raw.get("ret") or []))
+    data = raw.get("data") if isinstance(raw, dict) else {}
+    success = any("SUCCESS" in str(x) for x in (raw.get("ret") or []))
+    if isinstance(data, dict) and data.get("success") is True:
+        success = True
+    if not success:
+        raise ValueError(f"重新上架失败：{ret or '平台未返回 SUCCESS'}")
+    # 复查一次实际平台状态，避免「接口 SUCCESS 但商品仍下架」的假成功。
+    try:
+        import time as _time
+        _time.sleep(1.2)
+        after = item_edit_detail(item_id)
+        new_status = str(after.get("itemStatus") or "").strip()
+    except Exception:  # noqa: BLE001
+        new_status = ""
+    if new_status and new_status != _ITEM_ONLINE:
+        raise ValueError(f"重新上架提交成功但商品仍非在售（itemStatus={new_status}），请到闲鱼 App 确认")
+    return {
+        "item_id": str(item_id), "ok": True, "already": False,
+        "item_status": new_status, "message": ret, "mode": account["mode"],
+    }
+
+
 def item_offline(item_id: str) -> dict[str, Any]:
     """下架（可重新上架）。
 
@@ -2207,11 +2270,17 @@ def publish(
     location_json: str = "",
     specs: list[dict[str, Any]] | None = None,
     sku_rows: list[dict[str, Any]] | None = None,
+    quantity: int | None = 1,
+    _draft: bool = False,
+    _draft_id: str = "",
 ) -> dict[str, Any]:
     """发布闲鱼商品（网页端 mtop.idle.pc.idleitem.publish）。
 
     多规格：传 specs + sku_rows 时走 SKU 发布，价格完全由 itemSkuList 决定，
     itemPriceDTO 必须留空（参考项目 xianyu-auto-reply 的抓包结论）。
+
+    内部参数 _draft=True 时改走闲鱼草稿箱接口（draft.publish 新建 / draft.edit 更新），
+    供 draft_publish() 复用同一套载荷构造。草稿箱不触发正式发布，也不占用 item.write 发布预算。
     """
     from goofish_cli.commands.category.recommend import recommend
     from goofish_cli.commands.location.default import default as get_default_location
@@ -2364,10 +2433,18 @@ def publish(
                 "propertyList": property_list,
             })
 
+    # 单规格库存：闲鱼发布载荷的 quantity 字段（0–999999）。多规格的库存写在 itemSkuList 每行里。
+    try:
+        qty = int(quantity if quantity is not None else 1)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("库存不是整数") from exc
+    if qty < 0 or qty > 999999:
+        raise ValueError("库存必须在 0–999999 之间")
+
     data = {
         "freebies": False,
         "itemTypeStr": "b",
-        "quantity": "1",
+        "quantity": str(qty),
         "simpleItem": "true",
         "imageInfoDOList": image_do_list,
         "itemTextDTO": {"desc": desc, "title": title, "titleDescSeparate": True},
@@ -2390,6 +2467,42 @@ def publish(
         "publishScene": "pcMainPublish",
     }
 
+    if _draft:
+        # 与闲鱼网页端“暂不支持此分类 → 存草稿后去 App 继续发布”走同一条接口。
+        # 新建：mtop.idle.idleitem.draft.publish（返回 data.draftId）
+        # 更新：mtop.idle.idleitem.draft.edit（传 draftId；重复保存不产生重复草稿）
+        data["uniqueCode"] = f"{int(time.time() * 1000)}{int.from_bytes(os.urandom(2), 'big')}"
+        data["itemTextDTO"] = {"desc": desc, "title": title, "titleDescSeparate": True}
+        if _draft_id:
+            data["draftId"] = str(_draft_id)
+            raw = call(
+                session,
+                api="mtop.idle.idleitem.draft.edit",
+                data=data,
+                version="1.0",
+                spm_cnt="a21ybx.publish.0.0",
+            )
+        else:
+            raw = call(
+                session,
+                api="mtop.idle.idleitem.draft.publish",
+                data=data,
+                version="1.0",
+                spm_cnt="a21ybx.publish.0.0",
+            )
+        result = raw.get("data", {}) if isinstance(raw, dict) else {}
+        draft_id = result.get("draftId") or result.get("draft_id") or result.get("id") or _draft_id
+        if not draft_id:
+            raise ValueError(f"存闲鱼草稿箱失败：未返回 draftId，响应={raw}")
+        return {
+            "draft_id": str(draft_id),
+            "title": title,
+            "price": price,
+            "cat_name": cat["cat_name"],
+            "updated": bool(_draft_id),
+            "redirect_url": result.get("redirectUrl", ""),
+        }
+
     with write_operation(session, "item.write"):
         raw = call(
             session,
@@ -2411,6 +2524,29 @@ def publish(
         "cat_name": cat["cat_name"],
         "redirect_url": result.get("redirectUrl", ""),
     }
+
+
+def draft_publish(
+    title: str,
+    desc: str,
+    images: list[str],
+    price: float,
+    original_price: float | None = None,
+    delivery: str = "无需邮寄",
+    post_price: float = 0,
+    location_json: str = "",
+    specs: list[dict[str, Any]] | None = None,
+    sku_rows: list[dict[str, Any]] | None = None,
+    quantity: int | None = 1,
+    draft_id: str = "",
+) -> dict[str, Any]:
+    """保存到闲鱼草稿箱（不正式发布、不带 item.write 限流预算）。"""
+    return publish(
+        title, desc, images, price,
+        original_price=original_price, delivery=delivery, post_price=post_price,
+        location_json=location_json, specs=specs, sku_rows=sku_rows, quantity=quantity,
+        _draft=True, _draft_id=str(draft_id or ""),
+    )
 
 
 def main() -> None:
@@ -2475,7 +2611,31 @@ def main() -> None:
         result = handler(args)
         print(json.dumps({"ok": True, "data": result}, ensure_ascii=False))
     except Exception as e:  # noqa: BLE001 — 跨进程边界，必须结构化返回
-        print(json.dumps({"ok": False, "error": str(e), "type": type(e).__name__}, ensure_ascii=False))
+        err: dict[str, Any] = {"ok": False, "error": str(e), "type": type(e).__name__}
+        retry_after = getattr(e, "retry_after", None)
+        if retry_after is not None:
+            try:
+                err["retryAfter"] = round(float(retry_after), 1)
+            except (TypeError, ValueError):
+                pass
+        if "FAIL_BIZ_NEED_PUBLISH_AUTH" in str(e):
+            err["code"] = "publish_auth_required"
+            links: list[str] = []
+            def _collect_links(value: Any) -> None:
+                if len(links) >= 5:
+                    return
+                if isinstance(value, str) and value.startswith(("http://", "https://")) and value not in links:
+                    links.append(value[:500])
+                elif isinstance(value, dict):
+                    for child in value.values():
+                        _collect_links(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        _collect_links(child)
+            _collect_links(getattr(e, "raw", None))
+            if links:
+                err["links"] = links
+        print(json.dumps(err, ensure_ascii=False))
 
 
 if __name__ == "__main__":

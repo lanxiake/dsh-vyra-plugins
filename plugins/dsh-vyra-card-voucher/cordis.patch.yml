@@ -1,0 +1,19 @@
+- insert:
+    - id: card-voucher
+      name: 'dsh-vyra-card-voucher'
+      config:
+        # 卡券站商户凭据（卡易信 / 云鲲卡券站 API 3.0）。请在面板「设置」里填写，不要把真实密钥提交到仓库。
+        appId: ''
+        appSecret: ''
+        apiBase: 'https://cardshop.im01.cn'
+        dataFile: ''
+        # 闲鱼侧依赖：调用同仓库 vyra-xianyu-delivery 的 worker.py（发布/改价/下架/取待发货订单）。
+        workerCommand: 'uv'
+        # 轮询待发货订单的间隔（秒）。回调未配置时的兜底通道。
+        pollSeconds: 60
+        # 每轮最多处理几笔订单，避免一次性打爆上游。
+        maxOrdersPerTick: 10
+        # 闲鱼侧确认发货后，是否把闲鱼订单状态写回本插件的订单记录。
+        confirmOnSend: true
+        # 订单回调 token：请求 /api/card-voucher/notify?token=... 校验用；空 = 不校验。
+        notifyToken: ''
