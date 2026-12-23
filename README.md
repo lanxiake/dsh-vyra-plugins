@@ -70,6 +70,7 @@ dsh plugin --profile <profile> add dsh-vyra-plugin-market
 | `dsh-vyra-plugin-market` | 插件市场 | 左侧栏与插件页里的插件市场：Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，卡片展示 star 与 npm 下载量；支持批量安装、更新、卸载、启用或停用，并附带 Agent 可用的 `vyra-market` CLI。**已发布 npm**：[`dsh-vyra-plugin-market`](https://www.npmjs.com/package/dsh-vyra-plugin-market) |
 | `dsh-vyra-xianyu-delivery` | 闲鱼自动客服 | 闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH Agent 与技能回答买家问题；支持多账号与登录态管理、商品/草稿管理、网盘自动发货，内置「闲鱼管家」AI 助手浮窗（真实 DSH 会话、历史恢复）。**已发布 npm**：[`dsh-vyra-xianyu-delivery`](https://www.npmjs.com/package/dsh-vyra-xianyu-delivery) |
 | `dsh-vyra-xianyu-hunter` | 闲鱼猎手 | 卖家视角的闲鱼选品情报面板：AI 拆词搜索、相关性筛选、机会洞察，并参照真实高想要商品仿写标题与介绍；内置真实 DSH 会话 AI 助手浮窗与多账号扫码登录、轮换采集防风控。只读研究，不发布。**已发布 npm**：[`dsh-vyra-xianyu-hunter`](https://www.npmjs.com/package/dsh-vyra-xianyu-hunter) |
+| `dsh-vyra-card-voucher` | 卡券管理 | 对接卡易信/云鲲卡券站的选品与自动发货：加价生成合规闲鱼草稿、发布或存草稿箱、绑定后拍下自动取卡密并确认发货；支持扫码登录与多账号切换、订单轮询、发货模板、详情按需同步、上游禁售联动下架与闲鱼侧状态反向同步 |
 | `dsh-vyra-media-studio` | 内容决策 | 面向创作者账号的内容决策工作台：线索→拆解→选题→交稿→发布→归因，以账号画像为源头，受众、角度、钩子、系列沉淀为可复用资产；右下角 AI 助手浮窗走真实 DSH 会话，支持历史会话与重启恢复。**已发布 npm**：[`dsh-vyra-media-studio`](https://www.npmjs.com/package/dsh-vyra-media-studio) |
 | `dsh-vyra-agent-cli-manager` | Agent CLI 管理 | 在 DSH 里驱动 Claude Code、Codex、OpenCode 等 Agent CLI：安装升级，并统一管理它们的 MCP、技能与提示词 |
 | `dsh-vyra-studymate` | StudyMate 学习 | 学习技能与课程引擎：定计划、讲知识、做项目。每门课还能派生音频课、旁白视频和动手工作坊，支持 DSH、Google Antigravity、Codex 与 ChatGPT Work。基于 [Cattofu 的 StudyMate](https://github.com/Miaotofu01/Study-Mate)（MIT）

@@ -4378,6 +4378,50 @@
           "工作区"
         ]
       }
+    },
+    {
+      "name": "dsh-vyra-card-voucher",
+      "title": {
+        "en": "Card Voucher Manager",
+        "zh": "卡券管理"
+      },
+      "description": {
+        "en": "Card-voucher operations for Xianyu (Goofish): browse a CardShop/Kayixin supplier catalog, generate compliant Xianyu drafts with markup pricing, publish or save to the Xianyu draft box, bind listings and auto-deliver purchased card codes via the supplier API. Supports QR account switching, order polling, delivery templates, on-demand detail sync, upstream delist propagation and Xianyu-to-local reverse sync.",
+        "zh": "卡券管理：对接卡易信/云鲲卡券站，浏览选品并按加价规则生成闲鱼草稿，支持发布或保存到闲鱼草稿箱；自动绑定并代下单卡密、发消息与确认发货。支持扫码登录与多账号切换、订单轮询、发货模板、商品详情按需同步、上游禁售/删除联动下架，以及闲鱼侧改价/下架/审核状态反向同步到本地。"
+      },
+      "icon": "https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/dsh-vyra-card-voucher/icon.svg",
+      "author": "lanxiake",
+      "homepage": "https://github.com/lanxiake/dsh-vyra-plugins/tree/master/plugins/dsh-vyra-card-voucher#readme",
+      "repository": {
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins",
+        "directory": "plugins/dsh-vyra-card-voucher"
+      },
+      "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1797984000,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "09aa6f2441f5dad937d57550eaa9523ba8aeb9d0",
+            "path": "plugins/dsh-vyra-card-voucher"
+          }
+        }
+      ],
+      "metadata": {
+        "category": "business",
+        "keywords": [
+          "xianyu",
+          "goofish",
+          "card-voucher",
+          "auto-delivery",
+          "cardshop",
+          "kayixin",
+          "闲鱼",
+          "卡券",
+          "自动发货"
+        ]
+      }
     }
   ],
   "workbenches": [
