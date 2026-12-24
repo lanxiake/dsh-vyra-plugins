@@ -33,7 +33,7 @@ npm run build:market     # = node scripts/build-market.mjs [--out <dir>]
 
 `id`、`name`、`poem`、`kind: 'image' | 'video'`、`file`（相对路径 `wallpapers/…`）、`thumb`（相对路径 `wallpapers/thumbs/…`）、`size`、`sha256`、`license`、`author`、`theme`（配对主题 id，可空）、`duration`（视频秒数，可选）、`preview{top,bottom}`。
 
-插件端会校验：`sha256` 与 `size` 必须吻合，包内条目必须命中白名单，`pack.json` 必须通过 `validatePackManifest`，内置包 id（`official.mist` 等 8 套）拒绝安装；壁纸下载后落到 `<dataDir>/wallpapers/<id>/wallpaper.<ext>`（缩略图 `thumb.<ext>`），可随时在设置页删除。
+插件端会校验：`sha256` 与 `size` 必须吻合，包内条目必须命中白名单，`pack.json` 必须通过 `validatePackManifest`，内置包 id（`official.ripple` / `official.lavender` / `official.amber` / `official.cinnabar` 4 套精选主题）拒绝安装；壁纸下载后落到 `<dataDir>/wallpapers/<id>/wallpaper.<ext>`（缩略图 `thumb.<ext>`），可随时在设置页删除。
 
 ## 挂到别的主机 / CDN
 

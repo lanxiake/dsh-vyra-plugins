@@ -2,7 +2,7 @@
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
-[![Status](https://img.shields.io/badge/status-private%20%C2%B7%20source--only-lightgrey)](#安装)
+[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.4-2ea44f)](#安装)
 [![Version](https://img.shields.io/badge/version-0.4.4-informational)](./package.json)
 
 为 DeepSeek Harness 提供 **精选主题 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：4 套带专属交互设计的 OKLCH 主题（天青 / 青莲 / 琥珀 / 朱砂），外加「官方原版」一键回到 DSH 原生外观与「跟随壁纸」按当前壁纸实时取色；15 张内置壁纸（含默认 5 秒固定镜头视频壁纸「茶山少女」与 6 张治愈系画作）随插件离线可用，另有壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以让 Agent 用 `vft care <情绪>` 按你的心情换一套主题壁纸并安慰你。
@@ -23,7 +23,7 @@
 
 ## 安装
 
-当前版本 **v0.4.4** 为源码维护状态（`package.json` 标记 `private: true`），不通过 npm 分发，请从本仓库挂载：
+当前版本 **v0.4.4** 已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -31,6 +31,8 @@ dsh plugin --profile web add ./plugins/vyra-free-theme
 # DSH Desktop
 dsh plugin --profile desktop add ./plugins/vyra-free-theme
 ```
+
+插件市场清单收录在 `scripts/market-manifest.ts`，生成的索引发布到 `docs/index.json`（国内 GitCode / AtomGit 镜像）与 `docs/index-github.json`（GitHub）；安装源固定到对应版本提交，升级时在市场详情页点更新即可。
 
 仓库随附构建产物 `lib/`（`client.js` / `index.js` / `cli.mjs`）；改过 `src/` 后先执行 `npm install && npm run build`。安装后重启 DSH 并刷新页面。
 
