@@ -1,1074 +1,2292 @@
-// src/index.js
-import { readFileSync as readFileSync7 } from "node:fs";
-import { dirname as dirname4, join as join7 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+// src/index.ts
+import { existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath } from "node:url";
 
-// src/host/personalization/store.js
-import { createHash, randomUUID } from "node:crypto";
+// src/meta.ts
+var PLUGIN_ID = "dsh-vyra-free-theme";
+var PLUGIN_VERSION = "0.4.0";
+var API_PREFIX = "/api/vyra-theme";
+var ROUTES = {
+  state: `${API_PREFIX}/state`,
+  apply: `${API_PREFIX}/apply`,
+  tick: `${API_PREFIX}/tick`,
+  install: `${API_PREFIX}/install`,
+  uninstall: `${API_PREFIX}/uninstall`,
+  market: `${API_PREFIX}/market`,
+  asset: `${API_PREFIX}/asset`,
+  upload: `${API_PREFIX}/upload`,
+  wpInstall: `${API_PREFIX}/wp-install`,
+  wpRemove: `${API_PREFIX}/wp-remove`
+};
+
+// src/shared/packs.ts
+var DEFAULT_PACK_ID = "official.mist";
+var OFFICIAL_PACKS = [
+  {
+    "schemaVersion": 1,
+    "id": "official.mist",
+    "name": "\u9EDB\u84DD",
+    "nameEn": "Mist",
+    "glyph": "\u9EDB",
+    "poem": "\u5C71\u8272\u6709\u65E0\u4E2D",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6668\u96FE\u91CC\u7684\u8FDC\u5C71\u84DD\u7070\uFF0C\u5B89\u9759\u8010\u770B\uFF0C\u9002\u5408\u6574\u65E5\u957F\u65F6\u95F4\u4E66\u5199\u3002",
+    "defaultWallpaper": "wp.mist",
+    "tags": {
+      "mood": [
+        "calm",
+        "focus"
+      ],
+      "time": [
+        "morning",
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.130 240)",
+      "accentD": "oklch(72% 0.170 240)",
+      "morandi": "146, 168, 179",
+      "bgL": "oklch(94.80% 0.026 240)",
+      "bgD": "oklch(25% 0.032 240)",
+      "txL": "oklch(25% 0.024 240)",
+      "txD": "oklch(96% 0.014 240)",
+      "sfL": "oklch(96.70% 0.022 240)",
+      "sfD": "oklch(30.60% 0.027 240)",
+      "sf2L": "oklch(92.40% 0.030 240)",
+      "sf2D": "oklch(35% 0.037 240)",
+      "motionL": [
+        "oklch(50% 0.120 240)",
+        "oklch(50% 0.140 210)",
+        "oklch(50% 0.130 275)"
+      ],
+      "motionD": [
+        "oklch(72% 0.160 240)",
+        "oklch(74% 0.170 210)",
+        "oklch(74% 0.150 275)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.cinnabar",
+    "name": "\u6731\u7802",
+    "nameEn": "Cinnabar",
+    "glyph": "\u6731",
+    "poem": "\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6731\u7802\u7EA2\uFF0C\u9192\u76EE\u800C\u4E0D\u523A\u773C\uFF0C\u9002\u5408\u6E05\u6668\u4E0E\u8282\u5E86\u6C14\u6C1B\u3002",
+    "defaultWallpaper": "wp.cinnabar",
+    "tags": {
+      "mood": [
+        "energetic",
+        "festive"
+      ],
+      "time": [
+        "morning",
+        "dusk"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 25)",
+      "accentD": "oklch(72% 0.170 25)",
+      "morandi": "215, 75, 75",
+      "bgL": "oklch(95.80% 0.026 25)",
+      "bgD": "oklch(25% 0.032 25)",
+      "txL": "oklch(25% 0.024 25)",
+      "txD": "oklch(96% 0.014 25)",
+      "sfL": "oklch(97.50% 0.022 25)",
+      "sfD": "oklch(30.60% 0.027 25)",
+      "sf2L": "oklch(93.40% 0.030 25)",
+      "sf2D": "oklch(35% 0.037 25)",
+      "motionL": [
+        "oklch(55% 0.200 25)",
+        "oklch(55% 0.200 65)",
+        "oklch(55% 0.190 350)"
+      ],
+      "motionD": [
+        "oklch(72% 0.160 25)",
+        "oklch(74% 0.180 65)",
+        "oklch(73% 0.170 350)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.petal",
+    "name": "\u6843\u592D",
+    "nameEn": "Petal",
+    "glyph": "\u6843",
+    "poem": "\u707C\u707C\u5176\u534E",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6625\u65E5\u6843\u7C89\uFF0C\u67D4\u548C\u6E29\u6696\uFF0C\u9002\u5408\u660E\u4EAE\u7684\u65E9\u6668\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 350)",
+      "accentD": "oklch(75% 0.190 350)",
+      "morandi": "232, 133, 155",
+      "bgL": "oklch(96% 0.026 350)",
+      "bgD": "oklch(25% 0.032 350)",
+      "txL": "oklch(25% 0.024 350)",
+      "txD": "oklch(98% 0.014 350)",
+      "sfL": "oklch(97.50% 0.022 350)",
+      "sfD": "oklch(30.60% 0.027 350)",
+      "sf2L": "oklch(93.60% 0.030 350)",
+      "sf2D": "oklch(35% 0.037 350)",
+      "motionL": [
+        "oklch(56.70% 0.200 350)",
+        "oklch(56.70% 0.200 310)",
+        "oklch(56.70% 0.200 20)"
+      ],
+      "motionD": [
+        "oklch(75% 0.200 350)",
+        "oklch(75% 0.180 310)",
+        "oklch(76% 0.180 20)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.ripple",
+    "name": "\u5929\u9752",
+    "nameEn": "Ripple",
+    "glyph": "\u5929",
+    "poem": "\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u96E8\u8FC7\u5929\u9752\u7684\u6C5D\u7A91\u8272\uFF0C\u6E05\u900F\u4E13\u6CE8\uFF0C\u9002\u5408\u767D\u5929\u5DE5\u4F5C\u3002",
+    "defaultWallpaper": "wp.ripple",
+    "tags": {
+      "mood": [
+        "calm",
+        "focus"
+      ],
+      "time": [
+        "morning",
+        "day"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(48% 0.170 195)",
+      "accentD": "oklch(75% 0.170 195)",
+      "morandi": "95, 168, 178",
+      "bgL": "oklch(94.80% 0.026 195)",
+      "bgD": "oklch(19% 0.032 195)",
+      "txL": "oklch(25% 0.024 195)",
+      "txD": "oklch(96% 0.014 195)",
+      "sfL": "oklch(96.70% 0.022 195)",
+      "sfD": "oklch(24.60% 0.027 195)",
+      "sf2L": "oklch(92.40% 0.030 195)",
+      "sf2D": "oklch(29% 0.037 195)",
+      "motionL": [
+        "oklch(51% 0.160 195)",
+        "oklch(51% 0.170 225)",
+        "oklch(51% 0.150 165)"
+      ],
+      "motionD": [
+        "oklch(75% 0.160 195)",
+        "oklch(76% 0.180 225)",
+        "oklch(77% 0.160 165)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.sage",
+    "name": "\u7AF9\u9752",
+    "nameEn": "Sage",
+    "glyph": "\u7AF9",
+    "poem": "\u7EFF\u7AF9\u7317\u7317",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7AF9\u9752\u7070\u7EFF\uFF0C\u514B\u5236\u62A4\u773C\uFF0C\u662F\u957F\u65F6\u95F4\u4E13\u6CE8\u7684\u9ED8\u8BA4\u4E4B\u9009\u3002",
+    "defaultWallpaper": "wp.sage",
+    "tags": {
+      "mood": [
+        "focus",
+        "calm"
+      ],
+      "time": [
+        "day"
+      ],
+      "season": [
+        "spring",
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(52.10% 0.161 115)",
+      "accentD": "oklch(71.90% 0.170 115)",
+      "morandi": "138, 154, 91",
+      "bgL": "oklch(95.80% 0.026 112)",
+      "bgD": "oklch(19% 0.030 112)",
+      "txL": "oklch(25% 0.024 112)",
+      "txD": "oklch(96% 0.014 112)",
+      "sfL": "oklch(97.50% 0.022 112)",
+      "sfD": "oklch(24.60% 0.026 112)",
+      "sf2L": "oklch(93.40% 0.030 112)",
+      "sf2D": "oklch(29% 0.035 112)",
+      "motionL": [
+        "oklch(54.10% 0.151 115)",
+        "oklch(54.10% 0.160 83)",
+        "oklch(53.10% 0.140 152)"
+      ],
+      "motionD": [
+        "oklch(71.90% 0.160 115)",
+        "oklch(71.90% 0.170 83)",
+        "oklch(71.90% 0.150 152)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.stone",
+    "name": "\u8D6D\u77F3",
+    "nameEn": "Stone",
+    "glyph": "\u8D6D",
+    "poem": "\u79CB\u5C71\u655B\u4F59\u7167",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8D6D\u77F3\u6696\u7070\uFF0C\u5E26\u4E00\u70B9\u79CB\u65E5\u4F59\u6656\u7684\u6C89\u9759\u3002",
+    "tags": {
+      "mood": [
+        "melancholy",
+        "warm"
+      ],
+      "time": [
+        "dusk",
+        "day"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(49.90% 0.110 29)",
+      "accentD": "oklch(75% 0.170 30)",
+      "morandi": "180, 160, 155",
+      "bgL": "oklch(94.70% 0.026 25)",
+      "bgD": "oklch(19.10% 0.030 25)",
+      "txL": "oklch(25% 0.024 25)",
+      "txD": "oklch(95.90% 0.014 25)",
+      "sfL": "oklch(96.60% 0.022 25)",
+      "sfD": "oklch(24.70% 0.026 25)",
+      "sf2L": "oklch(92.30% 0.030 25)",
+      "sf2D": "oklch(29.10% 0.035 25)",
+      "motionL": [
+        "oklch(49.90% 0.100 29)",
+        "oklch(49.90% 0.115 0)",
+        "oklch(49.90% 0.110 60)"
+      ],
+      "motionD": [
+        "oklch(75% 0.160 30)",
+        "oklch(75% 0.170 0)",
+        "oklch(75% 0.150 62)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.lapis",
+    "name": "\u9752\u91D1",
+    "nameEn": "Lapis",
+    "glyph": "\u91D1",
+    "poem": "\u78A7\u6D77\u9752\u5929\u591C\u591C\u5FC3",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u9752\u91D1\u77F3\u84DD\uFF0C\u591C\u8272\u91CC\u6700\u7A33\u7684\u4E00\u5757\u6DF1\u84DD\u3002",
+    "tags": {
+      "mood": [
+        "calm",
+        "melancholy"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.180 258)",
+      "accentD": "oklch(74% 0.150 255)",
+      "morandi": "47, 98, 172",
+      "bgL": "oklch(96% 0.026 240)",
+      "bgD": "oklch(22.10% 0.030 240)",
+      "txL": "oklch(23% 0.024 240)",
+      "txD": "oklch(96.10% 0.014 240)",
+      "sfL": "oklch(97.50% 0.022 240)",
+      "sfD": "oklch(27.70% 0.026 240)",
+      "sf2L": "oklch(93.60% 0.030 240)",
+      "sf2D": "oklch(32.10% 0.035 240)",
+      "motionL": [
+        "oklch(50% 0.170 258)",
+        "oklch(50% 0.160 226)",
+        "oklch(50% 0.150 295)"
+      ],
+      "motionD": [
+        "oklch(74% 0.140 255)",
+        "oklch(74% 0.150 225)",
+        "oklch(74% 0.140 292)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.amber",
+    "name": "\u7425\u73C0",
+    "nameEn": "Amber",
+    "glyph": "\u7425",
+    "poem": "\u7389\u7897\u76DB\u6765\u7425\u73C0\u5149",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7425\u73C0\u6696\u91D1\uFF0C\u9EC4\u660F\u5230\u591C\u665A\u7684\u6696\u8C03\u966A\u4F34\u3002",
+    "defaultWallpaper": "wp.amber",
+    "tags": {
+      "mood": [
+        "warm"
+      ],
+      "time": [
+        "dusk",
+        "night"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(53.50% 0.170 70)",
+      "accentD": "oklch(78% 0.160 70)",
+      "morandi": "159, 100, 1",
+      "bgL": "oklch(96% 0.026 74)",
+      "bgD": "oklch(25% 0.029 74)",
+      "txL": "oklch(24% 0.024 74)",
+      "txD": "oklch(95% 0.014 74)",
+      "sfL": "oklch(97.50% 0.022 74)",
+      "sfD": "oklch(30.60% 0.024 74)",
+      "sf2L": "oklch(93.60% 0.030 74)",
+      "sf2D": "oklch(35% 0.033 74)",
+      "motionL": [
+        "oklch(55.50% 0.160 70)",
+        "oklch(55.50% 0.150 38)",
+        "oklch(54.10% 0.160 100)"
+      ],
+      "motionD": [
+        "oklch(78% 0.150 70)",
+        "oklch(78% 0.160 38)",
+        "oklch(78% 0.150 100)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.aurora",
+    "name": "\u843D\u971E",
+    "nameEn": "Afterglow",
+    "glyph": "\u971E",
+    "poem": "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u843D\u971E\u91D1\u6A59\uFF0C\u665A\u971E\u505C\u7559\u5728\u5C4F\u5E55\u4E0A\u7684\u989C\u8272\u3002",
+    "defaultWallpaper": "wp.afterglow",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "dusk"
+      ],
+      "season": [
+        "summer",
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(54% 0.195 72)",
+      "accentD": "oklch(80% 0.180 72)",
+      "morandi": "218, 158, 72",
+      "bgL": "oklch(96% 0.026 72)",
+      "bgD": "oklch(23.50% 0.024 72)",
+      "txL": "oklch(24% 0.024 72)",
+      "txD": "oklch(95% 0.014 72)",
+      "sfL": "oklch(97.50% 0.022 72)",
+      "sfD": "oklch(29.10% 0.020 72)",
+      "sf2L": "oklch(93.60% 0.030 72)",
+      "sf2D": "oklch(33.50% 0.028 72)",
+      "motionL": [
+        "oklch(55% 0.185 72)",
+        "oklch(56% 0.190 50)",
+        "oklch(56% 0.170 32)"
+      ],
+      "motionD": [
+        "oklch(80% 0.170 72)",
+        "oklch(80% 0.180 50)",
+        "oklch(80% 0.160 32)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.lavender",
+    "name": "\u9752\u83B2",
+    "nameEn": "Lavender",
+    "glyph": "\u83B2",
+    "poem": "\u6E05\u6C34\u51FA\u8299\u84C9",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u9752\u83B2\u7070\u7D2B\uFF0C\u5B89\u9759\u3001\u5E26\u4E00\u70B9\u521B\u4F5C\u6B32\u3002",
+    "defaultWallpaper": "wp.lavender",
+    "tags": {
+      "mood": [
+        "calm",
+        "melancholy"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(52% 0.160 295)",
+      "accentD": "oklch(75% 0.160 295)",
+      "morandi": "164, 148, 190",
+      "bgL": "oklch(95.80% 0.029 295)",
+      "bgD": "oklch(25% 0.032 295)",
+      "txL": "oklch(25% 0.024 295)",
+      "txD": "oklch(96% 0.014 295)",
+      "sfL": "oklch(97.50% 0.024 295)",
+      "sfD": "oklch(30.60% 0.027 295)",
+      "sf2L": "oklch(93.40% 0.033 295)",
+      "sf2D": "oklch(35% 0.037 295)",
+      "motionL": [
+        "oklch(52% 0.150 295)",
+        "oklch(52% 0.140 265)",
+        "oklch(53% 0.160 325)"
+      ],
+      "motionD": [
+        "oklch(75% 0.150 295)",
+        "oklch(75% 0.150 265)",
+        "oklch(76% 0.160 325)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.mint",
+    "name": "\u8349\u8272",
+    "nameEn": "Mint",
+    "glyph": "\u8349",
+    "poem": "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8349\u8272\u5AE9\u7EFF\uFF0C\u6E05\u6668\u63D0\u795E\u3001\u6625\u590F\u7686\u5B9C\u3002",
+    "defaultWallpaper": "wp.mint",
+    "tags": {
+      "mood": [
+        "focus",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring",
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(51% 0.150 160)",
+      "accentD": "oklch(82% 0.170 160)",
+      "morandi": "128, 196, 166",
+      "bgL": "oklch(96% 0.026 160)",
+      "bgD": "oklch(23% 0.024 160)",
+      "txL": "oklch(24% 0.024 160)",
+      "txD": "oklch(96% 0.014 160)",
+      "sfL": "oklch(97.50% 0.022 160)",
+      "sfD": "oklch(28.60% 0.020 160)",
+      "sf2L": "oklch(93.60% 0.030 160)",
+      "sf2D": "oklch(33% 0.028 160)",
+      "motionL": [
+        "oklch(51% 0.140 160)",
+        "oklch(52% 0.140 135)",
+        "oklch(51% 0.130 185)"
+      ],
+      "motionD": [
+        "oklch(82% 0.160 160)",
+        "oklch(84% 0.160 135)",
+        "oklch(80% 0.140 185)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.tangerine",
+    "name": "\u6A59\u9EC4",
+    "nameEn": "Tangerine",
+    "glyph": "\u6A59",
+    "poem": "\u6700\u662F\u6A59\u9EC4\u6A58\u7EFF\u65F6",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6A59\u9EC4\u6B63\u6A59\uFF0C\u660E\u5FEB\u6709\u6D3B\u529B\uFF0C\u9002\u5408\u767D\u5929\u7684\u597D\u5FC3\u60C5\u3002",
+    "tags": {
+      "mood": [
+        "energetic",
+        "warm"
+      ],
+      "time": [
+        "day"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 47)",
+      "accentD": "oklch(73% 0.190 50)",
+      "morandi": "226, 128, 64",
+      "bgL": "oklch(96% 0.026 60)",
+      "bgD": "oklch(23% 0.024 60)",
+      "txL": "oklch(24% 0.024 60)",
+      "txD": "oklch(96% 0.014 60)",
+      "sfL": "oklch(97.50% 0.022 60)",
+      "sfD": "oklch(28.60% 0.020 60)",
+      "sf2L": "oklch(93.60% 0.030 60)",
+      "sf2D": "oklch(33% 0.028 60)",
+      "motionL": [
+        "oklch(55% 0.200 47)",
+        "oklch(56% 0.190 30)",
+        "oklch(57% 0.170 65)"
+      ],
+      "motionD": [
+        "oklch(73% 0.200 50)",
+        "oklch(74% 0.200 32)",
+        "oklch(78% 0.180 66)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.silverrose",
+    "name": "\u94F6\u7EA2",
+    "nameEn": "Silver Rose",
+    "glyph": "\u94F6",
+    "poem": "\u94F6\u70DB\u79CB\u5149\u51B7\u753B\u5C4F",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u94F6\u7EA2\u73AB\u7C89\uFF0C\u51AC\u65E5\u591C\u91CC\u7684\u4E00\u70B9\u8282\u65E5\u611F\u3002",
+    "tags": {
+      "mood": [
+        "melancholy",
+        "festive"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.150 320)",
+      "accentD": "oklch(78% 0.150 320)",
+      "morandi": "168, 145, 170",
+      "bgL": "oklch(96% 0.026 320)",
+      "bgD": "oklch(22% 0.024 320)",
+      "txL": "oklch(24% 0.024 320)",
+      "txD": "oklch(96% 0.014 320)",
+      "sfL": "oklch(97.50% 0.022 320)",
+      "sfD": "oklch(27.60% 0.020 320)",
+      "sf2L": "oklch(93.60% 0.030 320)",
+      "sf2D": "oklch(32% 0.028 320)",
+      "motionL": [
+        "oklch(50% 0.140 320)",
+        "oklch(51% 0.110 340)",
+        "oklch(50% 0.110 24)"
+      ],
+      "motionD": [
+        "oklch(78% 0.140 320)",
+        "oklch(79% 0.120 340)",
+        "oklch(78% 0.120 24)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.dawn",
+    "name": "\u7C89\u971E",
+    "nameEn": "Dawn",
+    "glyph": "\u6653",
+    "poem": "\u6653\u770B\u7EA2\u6E7F\u5904",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7C89\u971E\u73CA\u745A\uFF0C\u50CF\u6E05\u6668\u7B2C\u4E00\u7F15\u5149\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(51% 0.200 8)",
+      "accentD": "oklch(78% 0.180 8)",
+      "morandi": "219, 147, 151",
+      "bgL": "oklch(96% 0.026 8)",
+      "bgD": "oklch(23% 0.024 8)",
+      "txL": "oklch(24% 0.024 8)",
+      "txD": "oklch(96% 0.014 8)",
+      "sfL": "oklch(97.50% 0.022 8)",
+      "sfD": "oklch(28.60% 0.020 8)",
+      "sf2L": "oklch(93.60% 0.030 8)",
+      "sf2D": "oklch(33% 0.028 8)",
+      "motionL": [
+        "oklch(51% 0.190 8)",
+        "oklch(52% 0.160 8)",
+        "oklch(52% 0.150 50)"
+      ],
+      "motionD": [
+        "oklch(78% 0.170 8)",
+        "oklch(79% 0.160 8)",
+        "oklch(79% 0.150 50)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.osmanthus",
+    "name": "\u8F7B\u9EC4",
+    "nameEn": "Osmanthus",
+    "glyph": "\u6842",
+    "poem": "\u6697\u6DE1\u8F7B\u9EC4\u4F53\u6027\u67D4",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8F7B\u9EC4\u6842\u8272\uFF0C\u79CB\u65E5\u5348\u540E\u7684\u6696\u610F\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "calm"
+      ],
+      "time": [
+        "day",
+        "dusk"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.170 98)",
+      "accentD": "oklch(86% 0.190 98)",
+      "morandi": "214, 186, 92",
+      "bgL": "oklch(96% 0.026 95)",
+      "bgD": "oklch(23% 0.024 95)",
+      "txL": "oklch(24% 0.024 95)",
+      "txD": "oklch(96% 0.014 95)",
+      "sfL": "oklch(97.50% 0.022 95)",
+      "sfD": "oklch(28.60% 0.020 95)",
+      "sf2L": "oklch(93.60% 0.030 95)",
+      "sf2D": "oklch(33% 0.028 95)",
+      "motionL": [
+        "oklch(50% 0.160 98)",
+        "oklch(52% 0.150 80)",
+        "oklch(51% 0.140 120)"
+      ],
+      "motionD": [
+        "oklch(86% 0.180 98)",
+        "oklch(84% 0.170 80)",
+        "oklch(84% 0.160 120)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  }
+];
+var OFFICIAL_BY_ID = new Map(OFFICIAL_PACKS.map((p) => [p.id, p]));
+var BUILTIN_PACK_IDS = [
+  "official.mist",
+  "official.ripple",
+  "official.sage",
+  "official.amber",
+  "official.aurora",
+  "official.lavender",
+  "official.mint",
+  "official.cinnabar"
+];
+var BUILTIN_PACKS = BUILTIN_PACK_IDS.map((id) => OFFICIAL_BY_ID.get(id)).filter((p) => p !== void 0);
+var BUILTIN_BY_ID = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
+
+// src/shared/types.ts
+var MOODS = ["calm", "focus", "energetic", "warm", "melancholy", "festive"];
+var TIMES = ["morning", "day", "dusk", "night"];
+var SEASONS = ["spring", "summer", "autumn", "winter"];
+var AUTO_TRIGGERS = ["mood", "time", "season", "interval"];
+var INTERVAL_MINUTES = [5, 15, 30, 60, 120];
+
+// src/shared/schema.ts
+var LIMITS = {
+  manifestBytes: 64 * 1024,
+  nameLength: 40,
+  idLength: 64,
+  versionLength: 24,
+  gradientLength: 2e3,
+  fileLength: 120,
+  packsPerIndex: 2e3,
+  wallpapersPerIndex: 500,
+  wallpaperBytes: 80 * 1024 * 1024
+};
+var ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+var SHA256_RE = /^[a-f0-9]{64}$/;
+var FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isStr = (v, max = 200) => typeof v === "string" && v.length > 0 && v.length <= max;
+var isEnumArray = (v, allowed) => Array.isArray(v) && v.length <= allowed.length && v.every((x) => typeof x === "string" && allowed.includes(x));
+function isSafePackPath(path) {
+  if (typeof path !== "string" || path.length === 0 || path.length > LIMITS.fileLength) return false;
+  if (!FILE_RE.test(path)) return false;
+  if (path.includes("..") || path.includes("//") || path.startsWith("/")) return false;
+  return true;
+}
+function checkTokens(raw, errors) {
+  if (!isRecord(raw)) {
+    errors.push("tokens: must be an object");
+    return false;
+  }
+  const stringFields = ["accentL", "accentD", "morandi", "bgL", "bgD", "txL", "txD", "sfL", "sfD", "sf2L", "sf2D"];
+  let ok = true;
+  for (const f of stringFields) {
+    if (!isStr(raw[f], 80)) {
+      errors.push(`tokens.${f}: missing or too long`);
+      ok = false;
+    }
+  }
+  for (const f of ["motionL", "motionD"]) {
+    const arr = raw[f];
+    if (!Array.isArray(arr) || arr.length !== 3 || !arr.every((x) => isStr(x, 80))) {
+      errors.push(`tokens.${f}: must be an array of 3 strings`);
+      ok = false;
+    }
+  }
+  const all = [...stringFields.map((f) => raw[f]), ...Array.isArray(raw.motionL) ? raw.motionL : [], ...Array.isArray(raw.motionD) ? raw.motionD : []];
+  if (all.some((v) => typeof v === "string" && /[;{}<>]/.test(v))) {
+    errors.push("tokens: value contains forbidden characters");
+    ok = false;
+  }
+  return ok;
+}
+function checkWallpaper(raw, label, errors) {
+  if (!isRecord(raw)) {
+    errors.push(`${label}: must be an object`);
+    return false;
+  }
+  const type = raw.type;
+  if (type === "gradient") {
+    if (!isStr(raw.value, LIMITS.gradientLength) || /[;{}<>]/.test(raw.value)) {
+      errors.push(`${label}.value: invalid gradient`);
+      return false;
+    }
+    return true;
+  }
+  if (type === "image" || type === "video") {
+    if (!isSafePackPath(raw.file)) {
+      errors.push(`${label}.file: unsafe or missing file path`);
+      return false;
+    }
+    return true;
+  }
+  errors.push(`${label}.type: must be gradient | image | video`);
+  return false;
+}
+function validatePackManifest(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["manifest: must be a JSON object"] };
+  if (raw.schemaVersion !== 1) errors.push("schemaVersion: must be 1");
+  const id = raw.id;
+  if (!isStr(id, LIMITS.idLength) || !ID_RE.test(id)) errors.push("id: invalid (expected namespace.name, lowercase)");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing or too long");
+  if (raw.nameEn !== void 0 && !isStr(raw.nameEn, LIMITS.nameLength)) errors.push("nameEn: invalid");
+  if (raw.glyph !== void 0 && !isStr(raw.glyph, 4)) errors.push("glyph: invalid");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (raw.description !== void 0 && !isStr(raw.description, 300)) errors.push("description: invalid");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid semver");
+  if (raw.kind !== "theme") errors.push('kind: must be "theme"');
+  if (!isStr(raw.license, 60)) errors.push("license: missing");
+  if (!isRecord(raw.author) || !isStr(raw.author.name, 60)) errors.push("author.name: missing");
+  if (raw.minApp !== void 0 && (!isStr(raw.minApp, LIMITS.versionLength) || !VERSION_RE.test(raw.minApp))) errors.push("minApp: invalid semver");
+  if (raw.defaultWallpaper !== void 0 && (!isStr(raw.defaultWallpaper, LIMITS.idLength) || !ID_RE.test(raw.defaultWallpaper))) errors.push("defaultWallpaper: invalid");
+  const tags = raw.tags;
+  if (!isRecord(tags)) {
+    errors.push("tags: must be an object");
+  } else {
+    if (!isEnumArray(tags.mood, MOODS)) errors.push(`tags.mood: subset of ${MOODS.join("|")}`);
+    if (!isEnumArray(tags.time, TIMES)) errors.push(`tags.time: subset of ${TIMES.join("|")}`);
+    if (!isEnumArray(tags.season, SEASONS)) errors.push(`tags.season: subset of ${SEASONS.join("|")}`);
+  }
+  checkTokens(raw.tokens, errors);
+  if (raw.wallpaper !== void 0) {
+    if (!isRecord(raw.wallpaper)) {
+      errors.push("wallpaper: must be an object");
+    } else {
+      for (const mode of ["light", "dark"]) {
+        const ref = raw.wallpaper[mode];
+        if (ref === void 0) continue;
+        if (checkWallpaper(ref, `wallpaper.${mode}`, errors)) {
+          if (ref.credit !== void 0 && !isStr(ref.credit, 160)) errors.push(`wallpaper.${mode}.credit: invalid`);
+          if (ref.license !== void 0 && !isStr(ref.license, 60)) errors.push(`wallpaper.${mode}.license: invalid`);
+        }
+      }
+    }
+  }
+  if (raw.changelog !== void 0 && !isStr(raw.changelog, 400)) errors.push("changelog: invalid");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function validateMarketEntry(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["entry: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id)) errors.push("id: invalid");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid");
+  if (raw.kind !== "theme") errors.push('kind: must be "theme"');
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size) || raw.size <= 0 || raw.size > 40 * 1024 * 1024) errors.push("size: invalid");
+  if (typeof raw.sha256 !== "string" || !SHA256_RE.test(raw.sha256)) errors.push("sha256: invalid");
+  if (!isStr(raw.url, 300) || /[<>"']/.test(raw.url) || raw.url.includes("..")) errors.push("url: invalid");
+  if (raw.tags !== void 0) {
+    if (!isRecord(raw.tags) || !isEnumArray(raw.tags.mood, MOODS) || !isEnumArray(raw.tags.time, TIMES) || !isEnumArray(raw.tags.season, SEASONS)) {
+      errors.push("tags: invalid");
+    }
+  }
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function checkWallpaperTags(raw, errors, label) {
+  if (!isRecord(raw)) {
+    errors.push(`${label}: must be an object`);
+    return false;
+  }
+  if (!isEnumArray(raw.mood, MOODS)) errors.push(`${label}.mood: subset of ${MOODS.join("|")}`);
+  if (!isEnumArray(raw.time, TIMES)) errors.push(`${label}.time: subset of ${TIMES.join("|")}`);
+  if (!isEnumArray(raw.season, SEASONS)) errors.push(`${label}.season: subset of ${SEASONS.join("|")}`);
+  return true;
+}
+function checkPreview(raw, errors, label) {
+  if (raw === void 0) return true;
+  if (!isRecord(raw) || !isStr(raw.top, 80) || !isStr(raw.bottom, 80) || /[;{}<>]/.test(raw.top + raw.bottom)) {
+    errors.push(`${label}: must be { top, bottom } CSS colours`);
+    return false;
+  }
+  return true;
+}
+var WALLPAPER_KINDS = ["image", "video"];
+function validateWallpaperMeta(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["wallpaper: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id)) errors.push("id: invalid");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (!WALLPAPER_KINDS.includes(raw.kind)) errors.push("kind: must be image | video");
+  if (!["builtin", "market", "user"].includes(raw.source)) errors.push("source: invalid");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid semver");
+  if (!isSafePackPath(raw.file)) errors.push("file: unsafe or missing path");
+  if (raw.thumb !== void 0 && !isSafePackPath(raw.thumb)) errors.push("thumb: unsafe path");
+  checkWallpaperTags(raw.tags, errors, "tags");
+  if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
+  if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
+  checkPreview(raw.preview, errors, "preview");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function validateMarketWallpaperEntry(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["entry: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id) || !raw.id.startsWith("market.")) errors.push("id: invalid (market.<name>)");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (!WALLPAPER_KINDS.includes(raw.kind)) errors.push("kind: must be image | video");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid");
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size) || raw.size <= 0 || raw.size > LIMITS.wallpaperBytes) errors.push("size: invalid");
+  if (typeof raw.sha256 !== "string" || !SHA256_RE.test(raw.sha256)) errors.push("sha256: invalid");
+  if (!isStr(raw.url, 300) || /[<>"']/.test(raw.url) || raw.url.includes("..")) errors.push("url: invalid");
+  if (raw.thumb !== void 0 && (!isStr(raw.thumb, 300) || /[<>"']/.test(raw.thumb) || raw.thumb.includes(".."))) errors.push("thumb: invalid");
+  if (raw.thumbSha256 !== void 0 && (typeof raw.thumbSha256 !== "string" || !SHA256_RE.test(raw.thumbSha256))) errors.push("thumbSha256: invalid");
+  checkWallpaperTags(raw.tags, errors, "tags");
+  if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
+  if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
+  if (raw.duration !== void 0 && (typeof raw.duration !== "number" || !Number.isFinite(raw.duration) || raw.duration <= 0 || raw.duration > 3600)) errors.push("duration: invalid");
+  checkPreview(raw.preview, errors, "preview");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function validateMarketIndex(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["index: must be a JSON object"] };
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) errors.push("schemaVersion: must be 1 or 2");
+  if (!isStr(raw.generatedAt, 40)) errors.push("generatedAt: missing");
+  if (raw.baseUrl !== void 0 && !isStr(raw.baseUrl, 300)) errors.push("baseUrl: invalid");
+  if (raw.revoked !== void 0 && !(Array.isArray(raw.revoked) && raw.revoked.every((x) => typeof x === "string" && x.length <= 120))) errors.push("revoked: invalid");
+  if (!Array.isArray(raw.packs)) {
+    errors.push("packs: must be an array");
+  } else if (raw.packs.length > LIMITS.packsPerIndex) {
+    errors.push("packs: too many entries");
+  } else {
+    raw.packs.forEach((p, i) => {
+      const r = validateMarketEntry(p);
+      if (!r.ok) errors.push(`packs[${i}]: ${r.errors.join("; ")}`);
+    });
+  }
+  if (raw.wallpapers !== void 0) {
+    if (raw.schemaVersion !== 2) errors.push("wallpapers: requires schemaVersion 2");
+    if (!Array.isArray(raw.wallpapers)) errors.push("wallpapers: must be an array");
+    else if (raw.wallpapers.length > LIMITS.wallpapersPerIndex) errors.push("wallpapers: too many entries");
+    else {
+      const seen = /* @__PURE__ */ new Set();
+      raw.wallpapers.forEach((w, i) => {
+        const r = validateMarketWallpaperEntry(w);
+        if (!r.ok) errors.push(`wallpapers[${i}]: ${r.errors.join("; ")}`);
+        else if (seen.has(r.value.id)) errors.push(`wallpapers[${i}]: duplicate id ${r.value.id}`);
+        else seen.add(r.value.id);
+      });
+    }
+  }
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function isAutoTrigger(v) {
+  return typeof v === "string" && AUTO_TRIGGERS.includes(v);
+}
+
+// src/host/paths.ts
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
+var DATA_DIRS = {
+  web: "dsh-vyra-free-theme",
+  desktop: "vyra-free-theme-desktop"
+};
+var STATE_FILE = "state.json";
+var MARKET_CACHE_FILE = "market-cache.json";
+var PACKS_DIR = "packs";
+var UPLOADS_DIR = "uploads";
+var WALLPAPERS_DIR = "wallpapers";
+var WALLPAPER_REGISTRY_FILE = "wallpapers.json";
+function expandHomePath(path) {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
+  return path;
+}
+function dshHome() {
+  const configured = process.env.DSH_HOME?.trim();
+  return resolve(expandHomePath(configured || join(homedir(), ".dsh")));
+}
+function norm(p) {
+  const r = resolve(p);
+  return process.platform === "win32" ? r.toLowerCase() : r;
+}
+function hostProfileFor(root, cwd = process.cwd()) {
+  return norm(cwd) === norm(join(expandHomePath(root), "profiles", "desktop")) ? "desktop" : "web";
+}
+function dataDirForProfile(root, profile) {
+  return join(expandHomePath(root), DATA_DIRS[profile]);
+}
+function stateMtime(dir) {
+  try {
+    return statSync(join(dir, STATE_FILE)).mtimeMs;
+  } catch {
+    return -1;
+  }
+}
+function autoProfile(root) {
+  const rootAbs = expandHomePath(root);
+  const desktopM = stateMtime(dataDirForProfile(rootAbs, "desktop"));
+  const webM = stateMtime(dataDirForProfile(rootAbs, "web"));
+  if (desktopM < 0 && webM < 0) {
+    return existsSync(join(rootAbs, "profiles", "desktop")) ? "desktop" : "web";
+  }
+  return desktopM >= webM ? "desktop" : "web";
+}
+function resolveDataDir(env = process.env, cwd = process.cwd()) {
+  const root = env.DSH_HOME?.trim() ? resolve(expandHomePath(env.DSH_HOME.trim())) : join(homedir(), ".dsh");
+  const explicitDir = env.VFT_DATA_DIR?.trim();
+  if (explicitDir) return resolve(expandHomePath(explicitDir));
+  const forced = env.DSH_VYRA_THEME_PROFILE?.trim().toLowerCase();
+  if (forced === "desktop" || forced === "web") return dataDirForProfile(root, forced);
+  const profilesDir = norm(join(expandHomePath(root), "profiles"));
+  const cwdNorm = norm(cwd);
+  if (cwdNorm === profilesDir || cwdNorm.startsWith(profilesDir + sep)) {
+    return dataDirForProfile(root, hostProfileFor(root, cwd));
+  }
+  return dataDirForProfile(root, autoProfile(root));
+}
+
+// src/host/store.ts
+import { createHash, randomBytes } from "node:crypto";
 import {
-  appendFileSync,
-  closeSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync as mkdirSync2,
-  openSync,
-  readFileSync,
+  existsSync as existsSync2,
+  mkdirSync,
   readdirSync,
-  renameSync as renameSync2,
-  rmdirSync,
-  statfsSync,
-  statSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync as statSync2,
   unlinkSync,
-  writeFileSync as writeFileSync2
+  writeFileSync
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join as join2, resolve as resolve2, sep as sep2 } from "node:path";
 
-// src/host/errors.js
-function codedError(code, message, params) {
-  const error = message instanceof Error ? message : new Error(message);
-  error.code = code;
-  if (params !== void 0) error.params = params;
-  return error;
+// src/host/zip.ts
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+var ZipError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ZipError";
+  }
+};
+var ZIP_LIMITS = {
+  maxEntries: 64,
+  maxEntryBytes: 20 * 1024 * 1024,
+  maxTotalBytes: 40 * 1024 * 1024,
+  maxNameLength: 160
+};
+var EOCD_SIG = 101010256;
+var CENTRAL_SIG = 33639248;
+var LOCAL_SIG = 67324752;
+function isSafeZipName(name2) {
+  if (name2.length === 0 || name2.length > ZIP_LIMITS.maxNameLength) return false;
+  if (name2.startsWith("/") || name2.includes("\\") || name2.includes("\0")) return false;
+  if (/^[A-Za-z]:/.test(name2)) return false;
+  const segments = name2.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return false;
+  return true;
 }
-function publicError(error) {
-  const value = {
-    error: error instanceof Error ? error.message : String(error)
+function findEocd(buf) {
+  const min = Math.max(0, buf.length - 65535 - 22);
+  for (let i = buf.length - 22; i >= min; i -= 1) {
+    if (buf.readUInt32LE(i) === EOCD_SIG) return i;
+  }
+  return -1;
+}
+function readZip(buf, limits = {}) {
+  const lim = { ...ZIP_LIMITS, ...limits };
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new ZipError("not a zip file (too small)");
+  const eocd = findEocd(buf);
+  if (eocd < 0) throw new ZipError("not a zip file (no end-of-central-directory record)");
+  const disk = buf.readUInt16LE(eocd + 4);
+  const cdDisk = buf.readUInt16LE(eocd + 6);
+  if (disk !== 0 || cdDisk !== 0) throw new ZipError("multi-disk archives are not supported");
+  const total = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (total === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) throw new ZipError("ZIP64 archives are not supported");
+  if (total > lim.maxEntries) throw new ZipError(`too many entries (${total} > ${lim.maxEntries})`);
+  if (cdOffset + cdSize > buf.length) throw new ZipError("central directory out of bounds");
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  let totalBytes = 0;
+  let p = cdOffset;
+  for (let i = 0; i < total; i += 1) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL_SIG) throw new ZipError("corrupt central directory");
+    const method = buf.readUInt16LE(p + 10);
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const uncompressedSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const name2 = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    p += 46 + nameLen + extraLen + commentLen;
+    if (!isSafeZipName(name2)) throw new ZipError(`unsafe entry name: ${JSON.stringify(name2.slice(0, 60))}`);
+    if (seen.has(name2)) throw new ZipError(`duplicate entry: ${name2}`);
+    seen.add(name2);
+    if (method !== 0 && method !== 8) throw new ZipError(`unsupported compression method ${method} for ${name2}`);
+    if (uncompressedSize > lim.maxEntryBytes) throw new ZipError(`entry too large: ${name2}`);
+    totalBytes += uncompressedSize;
+    if (totalBytes > lim.maxTotalBytes) throw new ZipError("archive expands beyond the total size limit");
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOCAL_SIG) throw new ZipError(`bad local header for ${name2}`);
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compressedSize > buf.length) throw new ZipError(`entry data out of bounds: ${name2}`);
+    const raw = buf.subarray(dataStart, dataStart + compressedSize);
+    let data;
+    if (method === 0) {
+      data = Buffer.from(raw);
+    } else {
+      try {
+        data = inflateRawSync(raw, { maxOutputLength: lim.maxEntryBytes });
+      } catch {
+        throw new ZipError(`failed to inflate ${name2}`);
+      }
+    }
+    if (data.length !== uncompressedSize) throw new ZipError(`size mismatch for ${name2}`);
+    entries.push({ name: name2, data });
+  }
+  return entries;
+}
+var CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+// src/shared/wallpapers.ts
+var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
+var LICENSE = "CC0-1.0";
+var SEEDS = [
+  {
+    id: "wp.mist",
+    key: "mist",
+    name: "\u8FDC\u5C71\u9EDB",
+    poem: "\u5C71\u8272\u6709\u65E0\u4E2D",
+    theme: "official.mist",
+    tags: { mood: ["calm", "focus"], time: ["morning", "night"], season: ["winter"] },
+    preview: { top: "#dfe8f0", bottom: "#f4f6f8" }
+  },
+  {
+    id: "wp.cinnabar",
+    key: "cinnabar",
+    name: "\u6C5F\u82B1\u65E5\u51FA",
+    poem: "\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B",
+    theme: "official.cinnabar",
+    tags: { mood: ["energetic", "festive"], time: ["morning", "dusk"], season: ["winter"] },
+    preview: { top: "#f2c9b6", bottom: "#f9e6d8" }
+  },
+  {
+    id: "wp.ripple",
+    key: "ripple",
+    name: "\u5929\u9752\u70DF\u96E8",
+    poem: "\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904",
+    theme: "official.ripple",
+    tags: { mood: ["calm", "focus"], time: ["morning", "day"], season: ["summer"] },
+    preview: { top: "#cfe4ec", bottom: "#e9f2f4" }
+  },
+  {
+    id: "wp.sage",
+    key: "sage",
+    name: "\u7AF9\u5F71\u6E05\u98CE",
+    poem: "\u7EFF\u7AF9\u7317\u7317",
+    theme: "official.sage",
+    tags: { mood: ["focus", "calm"], time: ["day"], season: ["spring", "summer"] },
+    preview: { top: "#dbe6d2", bottom: "#f0f4ea" }
+  },
+  {
+    id: "wp.amber",
+    key: "amber",
+    name: "\u7425\u73C0\u5149\u9634",
+    poem: "\u7389\u7897\u76DB\u6765\u7425\u73C0\u5149",
+    theme: "official.amber",
+    tags: { mood: ["warm"], time: ["dusk", "night"], season: ["autumn"] },
+    preview: { top: "#e7bf8f", bottom: "#f6e6cf" }
+  },
+  {
+    id: "wp.afterglow",
+    key: "afterglow",
+    name: "\u843D\u971E\u5B64\u9E5C",
+    poem: "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
+    theme: "official.aurora",
+    tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer", "autumn"] },
+    preview: { top: "#e6a892", bottom: "#f5e0d5" }
+  },
+  {
+    id: "wp.lavender",
+    key: "lavender",
+    name: "\u9752\u83B2\u6708\u96FE",
+    poem: "\u6E05\u6C34\u51FA\u8299\u84C9",
+    theme: "official.lavender",
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
+    preview: { top: "#d9d0e6", bottom: "#efe9f3" }
+  },
+  {
+    id: "wp.mint",
+    key: "mint",
+    name: "\u8349\u8272\u70DF\u5149",
+    poem: "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
+    theme: "official.mint",
+    tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
+    preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
+  }
+];
+var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
+  id: s.id,
+  name: s.name,
+  poem: s.poem,
+  kind: "image",
+  source: "builtin",
+  version: "1.0.0",
+  file: `${s.key}.jpg`,
+  thumb: `thumbs/${s.key}.jpg`,
+  tags: s.tags,
+  theme: s.theme,
+  credit: CREDIT,
+  license: LICENSE,
+  preview: s.preview
+}));
+var BUILTIN_WALLPAPER_IDS = BUILTIN_WALLPAPERS.map((w) => w.id);
+function builtinWallpaper(id) {
+  return BUILTIN_WALLPAPERS.find((w) => w.id === id);
+}
+function wallpaperSourceOf(id) {
+  if (id.startsWith("wp.")) return "builtin";
+  if (id.startsWith("market.")) return "market";
+  if (id.startsWith("upload.")) return "user";
+  return null;
+}
+
+// src/shared/rules.ts
+function periodOf(date) {
+  const h = date.getHours();
+  if (h >= 6 && h < 11) return "morning";
+  if (h >= 11 && h < 17) return "day";
+  if (h >= 17 && h < 20) return "dusk";
+  return "night";
+}
+function seasonOf(date) {
+  const m = date.getMonth();
+  if (m >= 2 && m <= 4) return "spring";
+  if (m >= 5 && m <= 7) return "summer";
+  if (m >= 8 && m <= 10) return "autumn";
+  return "winter";
+}
+function intervalSlot(now, minutes) {
+  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
+  return Math.floor(now / span);
+}
+function hashSeed(input) {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
-  if (error !== null && error !== void 0 && error.code !== void 0) value.code = error.code;
-  if (error !== null && error !== void 0 && error.params !== void 0) value.params = error.params;
-  return value;
+}
+function currentSlotKey(state, now) {
+  const date = typeof now === "number" ? new Date(now) : now;
+  const t = state.auto.triggers;
+  const parts = [];
+  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
+  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
+  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
+  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
+  return parts.join("|") || "none";
+}
+function seededPick(items, key) {
+  const rand = mulberry32(hashSeed(key))();
+  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
+  return items[index];
+}
+function pickByMood(candidates, mood, salt = "", exclude = []) {
+  if (!candidates.length) return null;
+  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
+  if (pool.length === 0) pool = candidates;
+  if (exclude.length > 0 && pool.length > exclude.length) {
+    const excluded = new Set(exclude);
+    pool = pool.filter((c) => !excluded.has(c.id));
+  }
+  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
 }
 
-// src/host/atomic-write.js
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-function atomicWriteText(file, content, fs = { mkdirSync, writeFileSync, renameSync }) {
-  fs.mkdirSync(dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, content);
-  fs.renameSync(temporary, file);
+// src/shared/state.ts
+var STATE_SCHEMA_VERSION = 2;
+var MAX_HISTORY = 50;
+var DEFAULT_INTERVAL_MINUTES = 60;
+var DEFAULT_AVOID_RECENT = 3;
+var DEFAULT_WALLPAPER_DIM = 24;
+var MAX_WALLPAPER_DIM = 60;
+var DEFAULT_TRIGGERS = ["time", "season", "interval"];
+var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+var MODES = ["system", "light", "dark"];
+function defaultState() {
+  return {
+    schemaVersion: STATE_SCHEMA_VERSION,
+    active: DEFAULT_PACK_ID,
+    themeMode: "system",
+    wallpaperEnabled: true,
+    wallpaperId: null,
+    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    auto: {
+      enabled: true,
+      triggers: [...DEFAULT_TRIGGERS],
+      mood: null,
+      intervalMinutes: DEFAULT_INTERVAL_MINUTES,
+      avoidRecent: DEFAULT_AVOID_RECENT
+    },
+    lockUntil: 0,
+    lastSlotKey: "",
+    history: [],
+    installed: {},
+    installedWallpapers: {}
+  };
+}
+var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function normalizeHistoryEntry(raw) {
+  if (!isRecord2(raw)) return null;
+  if (typeof raw.at !== "string" || typeof raw.from !== "string" || typeof raw.to !== "string") return null;
+  if (typeof raw.trigger !== "string" || typeof raw.ok !== "boolean") return null;
+  if (raw.at.length > 40 || raw.from.length > 80 || raw.to.length > 80 || raw.trigger.length > 120) return null;
+  return { at: raw.at, from: raw.from, to: raw.to, trigger: raw.trigger, ok: raw.ok };
+}
+var MIGRATIONS = {
+  // 0 → 1: legacy (pre-rewrite) state files had unrelated shapes; keep only what maps cleanly.
+  0: (raw) => ({ ...raw, schemaVersion: 1 }),
+  // 1 → 2: wallpapers became a first-class catalog. v1 shipped gradients with the
+  // wallpaper layer off by default, so upgrade turns the layer on (follow-the-theme).
+  1: (raw) => ({
+    ...raw,
+    schemaVersion: 2,
+    wallpaperEnabled: true,
+    wallpaperId: null,
+    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    installedWallpapers: {}
+  })
+};
+function normalizeState(raw) {
+  const base = defaultState();
+  if (!isRecord2(raw)) return base;
+  let working = raw;
+  let version = typeof working.schemaVersion === "number" ? working.schemaVersion : 0;
+  if (version !== STATE_SCHEMA_VERSION) {
+    let guard = 0;
+    while (version < STATE_SCHEMA_VERSION && guard < 8) {
+      const step = MIGRATIONS[version];
+      if (!step) break;
+      working = step(working);
+      version = typeof working.schemaVersion === "number" ? working.schemaVersion : version + 1;
+      guard += 1;
+    }
+    if (version !== STATE_SCHEMA_VERSION) return base;
+  }
+  const next = { ...base };
+  if (typeof working.active === "string" && PACK_ID_RE.test(working.active) && working.active.length <= 64) next.active = working.active;
+  if (typeof working.themeMode === "string" && MODES.includes(working.themeMode)) next.themeMode = working.themeMode;
+  if (typeof working.wallpaperEnabled === "boolean") next.wallpaperEnabled = working.wallpaperEnabled;
+  if (working.wallpaperId === null) next.wallpaperId = null;
+  else if (typeof working.wallpaperId === "string" && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId;
+  if (typeof working.wallpaperDim === "number" && Number.isFinite(working.wallpaperDim)) {
+    next.wallpaperDim = Math.max(0, Math.min(MAX_WALLPAPER_DIM, Math.round(working.wallpaperDim)));
+  }
+  if (typeof working.lockUntil === "number" && Number.isFinite(working.lockUntil) && working.lockUntil >= 0) next.lockUntil = working.lockUntil;
+  if (typeof working.lastSlotKey === "string" && working.lastSlotKey.length <= 200) next.lastSlotKey = working.lastSlotKey;
+  if (typeof working.marketUrl === "string" && /^https?:\/\//.test(working.marketUrl) && working.marketUrl.length <= 300) next.marketUrl = working.marketUrl;
+  if (isRecord2(working.auto)) {
+    const a = working.auto;
+    if (typeof a.enabled === "boolean") next.auto.enabled = a.enabled;
+    if (Array.isArray(a.triggers)) {
+      next.auto.triggers = [...new Set(a.triggers.filter(isAutoTrigger))];
+    }
+    if (a.mood === null || typeof a.mood === "string" && MOODS.includes(a.mood)) {
+      next.auto.mood = a.mood;
+    }
+    if (typeof a.intervalMinutes === "number" && INTERVAL_MINUTES.includes(a.intervalMinutes)) {
+      next.auto.intervalMinutes = a.intervalMinutes;
+    }
+    if (typeof a.avoidRecent === "number" && Number.isFinite(a.avoidRecent)) {
+      next.auto.avoidRecent = Math.max(0, Math.min(20, Math.trunc(a.avoidRecent)));
+    }
+  }
+  if (Array.isArray(working.history)) {
+    next.history = working.history.map(normalizeHistoryEntry).filter((e) => e !== null).slice(-MAX_HISTORY);
+  }
+  if (isRecord2(working.installed)) {
+    for (const [id, ver] of Object.entries(working.installed)) {
+      if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installed[id] = ver;
+    }
+  }
+  if (isRecord2(working.installedWallpapers)) {
+    for (const [id, ver] of Object.entries(working.installedWallpapers)) {
+      if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installedWallpapers[id] = ver;
+    }
+  }
+  return next;
+}
+function pushHistory(state, entry) {
+  return { ...state, history: [...state.history, entry].slice(-MAX_HISTORY) };
+}
+function recordInstalled(state, id, version) {
+  return { ...state, installed: { ...state.installed, [id]: version } };
+}
+function recordUninstalled(state, id, fallbackId = DEFAULT_PACK_ID) {
+  const installed = { ...state.installed };
+  delete installed[id];
+  return { ...state, installed, active: state.active === id ? fallbackId : state.active };
+}
+function resolveWallpaperId(wallpaperId, knownIds) {
+  if (!wallpaperId) return null;
+  const known = new Set(knownIds);
+  return known.has(wallpaperId) ? wallpaperId : null;
 }
 
-// src/host/personalization/image-meta.js
-function ascii(buffer, offset, length) {
-  return String.fromCharCode(...buffer.subarray(offset, offset + length));
+// src/host/store.ts
+var StoreError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "StoreError";
+  }
+  code;
+};
+var PACK_ID_RE2 = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var VERSION_RE3 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+var MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
+var ALLOWED_EXACT = /* @__PURE__ */ new Set(["pack.json", "palette.json", "LICENSE", "CREDITS.md", "thumb.webp", "thumb.png", "thumb.jpg"]);
+var WALLPAPER_ENTRY_RE = /^wallpapers\/[A-Za-z0-9][A-Za-z0-9._-]*\.(webp|png|jpe?g|mp4|webm)$/i;
+function sha256(buf) {
+  return createHash("sha256").update(buf).digest("hex");
 }
-function parsePng(buffer) {
-  if (buffer.length < 24) return null;
-  if (ascii(buffer, 0, 8) !== "PNG\r\n\n") return null;
-  if (ascii(buffer, 12, 4) !== "IHDR") return null;
-  if (buffer.readUInt32BE(8) !== 13) return null;
-  const width = buffer.readUInt32BE(16);
-  const height = buffer.readUInt32BE(20);
-  if (width === 0 || height === 0) return null;
-  return { mime: "image/png", width, height, animated: false };
+function isAllowedPackEntry(name2) {
+  return ALLOWED_EXACT.has(name2) || WALLPAPER_ENTRY_RE.test(name2);
 }
-function parseGif(buffer) {
-  if (buffer.length < 10) return null;
-  const signature = ascii(buffer, 0, 6);
-  if (signature !== "GIF87a" && signature !== "GIF89a") return null;
-  const width = buffer.readUInt16LE(6);
-  const height = buffer.readUInt16LE(8);
-  if (width === 0 || height === 0) return null;
-  return { mime: "image/gif", width, height, animated: null };
+var packsRoot = (dir) => join2(dir, PACKS_DIR);
+var packDirName = (id, version) => `${id}@${version}`;
+var statePath = (dir) => join2(dir, STATE_FILE);
+var marketCachePath = (dir) => join2(dir, MARKET_CACHE_FILE);
+var uploadsRoot = (dir) => join2(dir, UPLOADS_DIR);
+var wallpapersRoot = (dir) => join2(dir, WALLPAPERS_DIR);
+var wallpaperRegistryPath = (dir) => join2(dir, WALLPAPER_REGISTRY_FILE);
+function readState(dir) {
+  let raw;
+  const file = statePath(dir);
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    try {
+      raw = JSON.parse(readFileSync(`${file}.bak`, "utf8"));
+    } catch {
+      raw = void 0;
+    }
+  }
+  const state = normalizeState(raw);
+  const known = /* @__PURE__ */ new Set([...BUILTIN_BY_ID.keys(), ...Object.keys(state.installed)]);
+  if (!known.has(state.active)) state.active = DEFAULT_PACK_ID;
+  const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map((w) => w.id));
+  if (pinned !== state.wallpaperId) state.wallpaperId = pinned;
+  return state;
 }
-var JPEG_SOF_MARKERS = /* @__PURE__ */ new Set([
-  192,
-  193,
-  194,
-  195,
-  197,
-  198,
-  199,
-  201,
-  202,
-  203,
-  205,
-  206,
-  207
-]);
-function parseJpeg(buffer) {
-  if (buffer.length < 4 || buffer[0] !== 255 || buffer[1] !== 216) return null;
-  let offset = 2;
-  while (offset + 9 < buffer.length) {
-    if (buffer[offset] !== 255) return null;
-    const marker = buffer[offset + 1];
-    if (marker === 216 || marker === 1 || marker >= 208 && marker <= 215) {
-      offset += 2;
+function writeState(dir, state) {
+  mkdirSync(dir, { recursive: true });
+  const normalized = normalizeState(state);
+  const file = statePath(dir);
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(2).toString("hex")}`;
+  writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}
+`, "utf8");
+  try {
+    if (existsSync2(file)) writeFileSync(`${file}.bak`, readFileSync(file));
+  } catch {
+  }
+  renameSync(tmp, file);
+  return normalized;
+}
+function readManifestAt(packDir) {
+  try {
+    const raw = JSON.parse(readFileSync(join2(packDir, "pack.json"), "utf8"));
+    const result = validatePackManifest(raw);
+    return result.ok ? result.value : null;
+  } catch {
+    return null;
+  }
+}
+function installedPacks(dir) {
+  const root = packsRoot(dir);
+  if (!existsSync2(root)) return [];
+  const out = [];
+  for (const name2 of readdirSync(root).sort()) {
+    if (name2.startsWith(".")) continue;
+    const full = join2(root, name2);
+    try {
+      if (!statSync2(full).isDirectory()) continue;
+    } catch {
       continue;
     }
-    if (marker === 218 || marker === 217) return null;
-    const length = buffer.readUInt16BE(offset + 2);
-    if (length < 2) return null;
-    if (JPEG_SOF_MARKERS.has(marker)) {
-      const width = buffer.readUInt16BE(offset + 7);
-      const height = buffer.readUInt16BE(offset + 5);
-      if (width === 0 || height === 0) return null;
-      return { mime: "image/jpeg", width, height, animated: false };
+    const manifest = readManifestAt(full);
+    if (!manifest) continue;
+    if (name2 !== packDirName(manifest.id, manifest.version)) continue;
+    out.push(manifest);
+  }
+  return out;
+}
+function knownPacks(dir) {
+  const map = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
+  for (const pack of installedPacks(dir)) map.set(pack.id, pack);
+  return [...map.values()];
+}
+function installPackBuffer(dir, buf, opts = {}) {
+  if (buf.length > MAX_ARCHIVE_BYTES) throw new StoreError("unsafe-archive", "archive is larger than 16 MB");
+  if (opts.expectedSha256 !== void 0) {
+    const actual = sha256(buf);
+    if (actual !== opts.expectedSha256.toLowerCase()) throw new StoreError("checksum", `sha256 mismatch (expected ${opts.expectedSha256}, got ${actual})`);
+  }
+  let entries;
+  try {
+    entries = readZip(buf);
+  } catch (err) {
+    throw new StoreError("unsafe-archive", err instanceof ZipError ? err.message : String(err));
+  }
+  for (const entry of entries) {
+    if (!isAllowedPackEntry(entry.name)) throw new StoreError("unsafe-archive", `entry not allowed: ${entry.name}`);
+  }
+  const manifestEntry = entries.find((e) => e.name === "pack.json");
+  if (!manifestEntry) throw new StoreError("invalid-manifest", "pack.json is missing");
+  if (manifestEntry.data.length > LIMITS.manifestBytes) throw new StoreError("invalid-manifest", "pack.json is too large");
+  let raw;
+  try {
+    raw = JSON.parse(manifestEntry.data.toString("utf8"));
+  } catch {
+    throw new StoreError("invalid-manifest", "pack.json is not valid JSON");
+  }
+  const validated = validatePackManifest(raw);
+  if (!validated.ok) throw new StoreError("invalid-manifest", validated.errors.join("; "));
+  const manifest = validated.value;
+  if (BUILTIN_BY_ID.has(manifest.id)) throw new StoreError("builtin", `${manifest.id} is built in; nothing to install`);
+  for (const mode of ["light", "dark"]) {
+    const wp = manifest.wallpaper?.[mode];
+    if (!wp || wp.type === "gradient") continue;
+    if (!entries.some((e) => e.name === wp.file)) throw new StoreError("invalid-manifest", `wallpaper.${mode}.file is not in the archive: ${wp.file}`);
+    const okExt = wp.type === "image" ? /\.(webp|png|jpe?g)$/i.test(wp.file) : /\.(mp4|webm)$/i.test(wp.file);
+    if (!okExt) throw new StoreError("invalid-manifest", `wallpaper.${mode}: unsupported file type (${wp.file})`);
+  }
+  const root = packsRoot(dir);
+  mkdirSync(root, { recursive: true });
+  const finalName = packDirName(manifest.id, manifest.version);
+  const staging = join2(root, `.staging-${randomBytes(6).toString("hex")}`);
+  mkdirSync(staging, { recursive: true });
+  try {
+    for (const entry of entries) {
+      const target = resolve2(staging, entry.name);
+      if (!target.startsWith(`${resolve2(staging)}${sep2}`)) throw new StoreError("unsafe-archive", `path escapes staging: ${entry.name}`);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, entry.data);
     }
-    offset += 2 + length;
-  }
-  return null;
-}
-function parseWebp(buffer) {
-  if (buffer.length < 30) return null;
-  if (ascii(buffer, 0, 4) !== "RIFF" || ascii(buffer, 8, 4) !== "WEBP") return null;
-  if (buffer.readUInt32LE(4) + 8 > buffer.length) return null;
-  const chunk = ascii(buffer, 12, 4);
-  const chunkSize = buffer.readUInt32LE(16);
-  if (20 + chunkSize > buffer.length) return null;
-  if (chunk === "VP8X") {
-    const flags = buffer[20];
-    const width = buffer.readUIntLE(24, 3) + 1;
-    const height = buffer.readUIntLE(27, 3) + 1;
-    return { mime: "image/webp", width, height, animated: (flags & 2) !== 0 };
-  }
-  if (chunk === "VP8 ") {
-    if (ascii(buffer, 23, 3) !== "*") return null;
-    const width = buffer.readUInt16LE(26) & 16383;
-    const height = buffer.readUInt16LE(28) & 16383;
-    if (width === 0 || height === 0) return null;
-    return { mime: "image/webp", width, height, animated: false };
-  }
-  if (chunk === "VP8L") {
-    if (buffer[20] !== 47) return null;
-    const bits = buffer.readUInt32LE(21);
-    const width = (bits & 16383) + 1;
-    const height = (bits >> 14 & 16383) + 1;
-    return { mime: "image/webp", width, height, animated: false };
-  }
-  return null;
-}
-function detectImageMeta(buffer) {
-  if (!Buffer.isBuffer(buffer) || buffer.length < 10) return null;
-  return parsePng(buffer) ?? parseJpeg(buffer) ?? parseGif(buffer) ?? parseWebp(buffer);
-}
-function extensionForMime(mime) {
-  if (mime === "image/png") return "png";
-  if (mime === "image/jpeg") return "jpg";
-  if (mime === "image/webp") return "webp";
-  if (mime === "image/gif") return "gif";
-  return null;
-}
-
-// src/shared/personalization/catalog.js
-var CONFIG_VERSION = 1;
-var GLOBAL_MAX_BYTES = 20 * 1024 * 1024;
-var GLOBAL_MAX_PIXELS = 4e7;
-var GIF_MAX_PIXELS = 12e6;
-var ASSET_ID_PATTERN = /^u_[0-9a-f]{32}$/;
-var ASSET_ID_PREFIX = "u_";
-var BUILTIN_REF_PATTERN = /^builtin:([a-z0-9][a-z0-9-]*):([a-z0-9][a-z0-9-]*)$/;
-var EXTERNAL_SKINS = /* @__PURE__ */ new Map();
-function registerExternalSkin({ id, fields, builtinAssets = {} }) {
-  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{1,39}$/.test(id)) {
-    throw new Error(`[dsh-vyra-free-theme] external skin id "${id}" is malformed`);
-  }
-  if (Object.hasOwn(SKINS, id)) {
-    throw new Error(`[dsh-vyra-free-theme] external skin "${id}" collides with a compiled-in skin`);
-  }
-  if (!Array.isArray(fields) || fields.length === 0) {
-    throw new Error(`[dsh-vyra-free-theme] external skin "${id}" needs at least one field`);
-  }
-  EXTERNAL_SKINS.set(id, { id, fields, builtinAssets });
-  return id;
-}
-function unregisterExternalSkin(id) {
-  EXTERNAL_SKINS.delete(id);
-}
-function skinEntry(skinId) {
-  return Object.hasOwn(SKINS, skinId) ? SKINS[skinId] : EXTERNAL_SKINS.get(skinId) ?? null;
-}
-var USER_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-var WALLPAPER_FIELD = {
-  key: "wallpaper",
-  type: "image",
-  scope: "single",
-  labelKey: "personalization.wallpaper",
-  default: null,
-  // filled per skin below
-  allowedUserMime: USER_IMAGE_MIMES,
-  maxBytes: GLOBAL_MAX_BYTES,
-  maxWidth: 16384,
-  maxHeight: 16384,
-  maxPixels: GLOBAL_MAX_PIXELS
-};
-var SKINS = {
-  // ADR-0004 (reversing design §9a): every catalog skin declares the same
-  // standard field set. Slogan defaults are single-sourced here (ADR-0014/B14)
-  // — the factories carry no static copies. panelOpacity defaults are each
-  // skin's 出厂锚 (GLOSSARY; 55/55/35 web, 66 desktop): they anchor the riding
-  // rebase and blur hinge inside skins/translucency.js, and the byte-equality
-  // at the anchor is pinned by tests/translucency-contract.test.mjs. Legacy
-  // wallpaper semantics (scrim never applies to user images, placeholder
-  // branch) live in the translucency projection kernel's wallpaper branches.
-  // openbmc 与 uefi-harness 随内置主题一并退役；meirenzhi 是现存的唯一编译皮肤。
-  // 美人志（v1.0.6 前的出厂皮肤）：6 张内置精选，出厂默认 yuntai
-  // （001合照）领头并对齐已移除 tgcf 皮肤的「出厂默认领先」惯例；panelOpacity 锚定
-  // 其二次曲线（projector 数学见 skins/meirenzhi/index.js）。
-  meirenzhi: {
-    builtinAssets: {
-      yuntai: { mime: "image/webp", labelKey: "personalization.meirenzhi.yuntai" },
-      mupeiling: { mime: "image/webp", labelKey: "personalization.meirenzhi.mupeiling" },
-      ziling: { mime: "image/webp", labelKey: "personalization.meirenzhi.ziling" },
-      nangongwan: { mime: "image/webp", labelKey: "personalization.meirenzhi.nangongwan" },
-      nangongque: { mime: "image/webp", labelKey: "personalization.meirenzhi.nangongque" },
-      yinyue: { mime: "image/webp", labelKey: "personalization.meirenzhi.yinyue" }
-    },
-    fields: [
-      {
-        ...WALLPAPER_FIELD,
-        default: "builtin:meirenzhi:yuntai",
-        builtinChoices: [
-          "yuntai",
-          "mupeiling",
-          "ziling",
-          "nangongwan",
-          "nangongque",
-          "yinyue"
-        ]
-      },
-      {
-        key: "slogan",
-        type: "text",
-        scope: "locale",
-        labelKey: "personalization.slogan",
-        maxLength: 40,
-        default: { zh: "风起凡尘 · 红颜问道", en: "From mortal dust, immortals bloom" }
-      },
-      {
-        key: "panelOpacity",
-        type: "range",
-        scope: "single",
-        labelKey: "personalization.panelTranslucency",
-        min: 0,
-        max: 100,
-        step: 1,
-        unit: "%",
-        default: 35
-      }
-    ]
-  }
-};
-function getSkinSchema(skinId, profile = "web") {
-  if (!Object.hasOwn(SKINS, skinId)) {
-    const external = EXTERNAL_SKINS.get(skinId);
-    if (external === void 0) return null;
-    return { skinId, fields: external.fields, builtinAssets: external.builtinAssets };
-  }
-  const entry = SKINS[skinId];
-  const fields = profile === "desktop" ? entry.fields.map((field) => field.key === "panelOpacity" ? { ...field, default: 66 } : field) : entry.fields;
-  return { skinId, fields, builtinAssets: entry.builtinAssets };
-}
-function getField(skinId, key) {
-  return skinEntry(skinId)?.fields.find((field) => field.key === key) ?? null;
-}
-function listAssetFields(skinId) {
-  return skinEntry(skinId)?.fields.filter((field) => field.type === "image") ?? [];
-}
-function defaultsFor(skinId, profile = "web") {
-  const values = {};
-  for (const field of getSkinSchema(skinId, profile)?.fields ?? []) values[field.key] = field.default;
-  return values;
-}
-function isSameOverrideValue(a, b) {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) {
-    return false;
-  }
-  const keysA = Object.keys(a);
-  return keysA.length === Object.keys(b).length && keysA.every((key) => Object.hasOwn(b, key) && isSameOverrideValue(a[key], b[key]));
-}
-function resolveImageRef(value) {
-  if (typeof value !== "string" || value.length === 0) return null;
-  if (value.startsWith("builtin:")) {
-    const match = BUILTIN_REF_PATTERN.exec(value);
-    return match === null ? null : { kind: "builtin", skinId: match[1], assetKey: match[2] };
-  }
-  if (ASSET_ID_PATTERN.test(value)) return { kind: "user", id: value };
-  return null;
-}
-var HEX_COLOR = /^#[0-9a-f]{6}$/i;
-var CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-function scopeKeys(scope) {
-  if (scope === "locale") return ["zh", "en"];
-  if (scope === "colorScheme") return ["light", "dark"];
-  return null;
-}
-function validScopeObject(value, scope, checkMember) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const keys = scopeKeys(scope);
-  if (Object.keys(value).length !== keys.length) return false;
-  for (const key of keys) {
-    if (!Object.prototype.hasOwnProperty.call(value, key)) return false;
-    if (!checkMember(value[key])) return false;
-  }
-  return true;
-}
-function validateTextMember(value, field) {
-  if (typeof value !== "string") return false;
-  if (CONTROL_CHARS.test(value)) return false;
-  return value.length <= field.maxLength;
-}
-function validateRangeMember(value, field) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return false;
-  if (value < field.min || value > field.max) return false;
-  if (field.step !== void 0 && field.step > 0) {
-    const steps = (value - field.min) / field.step;
-    if (Math.abs(steps - Math.round(steps)) > 1e-9) return false;
-  }
-  return true;
-}
-function validateScalar(value, field) {
-  switch (field.type) {
-    case "text":
-      return validateTextMember(value, field);
-    case "range":
-      return validateRangeMember(value, field);
-    case "select":
-      return typeof value === "string" && field.options.some((option) => option.value === value);
-    default:
-      return false;
-  }
-}
-function validateImageRef(value, field, skinId, meta) {
-  const ref = resolveImageRef(value);
-  if (ref === null) return false;
-  if (ref.kind === "builtin") {
-    if (ref.skinId !== skinId) return false;
-    return skinEntry(skinId)?.builtinAssets[ref.assetKey] !== void 0;
-  }
-  if (meta === void 0 || meta === null) return true;
-  return metaSatisfiesField(field, meta);
-}
-function metaSatisfiesField(field, meta) {
-  if (typeof meta.mime !== "string" || !field.allowedUserMime.includes(meta.mime)) return false;
-  if (meta.byteLength > field.maxBytes) return false;
-  if (meta.width > field.maxWidth || meta.height > field.maxHeight) return false;
-  const maxPixels = meta.mime === "image/gif" ? Math.min(field.maxPixels, GIF_MAX_PIXELS) : field.maxPixels;
-  return meta.width * meta.height <= maxPixels;
-}
-function validateOverride(skinId, key, value, metaProvider) {
-  const field = getField(skinId, key);
-  if (field === null) return { ok: false, code: "UNKNOWN_FIELD" };
-  const provider = typeof metaProvider === "function" ? metaProvider : void 0;
-  if (field.scope === "single") {
-    if (field.type === "image") {
-      const ref = resolveImageRef(value);
-      if (ref === null) return { ok: false, code: "BAD_SHAPE" };
-      if (ref.kind === "builtin") {
-        if (!validateImageRef(value, field, skinId, void 0)) return { ok: false, code: "BAD_ASSET" };
-        return { ok: true };
-      }
-      if (provider !== void 0) {
-        const meta = provider(ref.id);
-        if (meta === null) return { ok: false, code: "MISSING_ASSET" };
-        if (!validateImageRef(value, field, skinId, meta)) return { ok: false, code: "BAD_ASSET" };
-      }
-      return { ok: true };
+    for (const name2 of readdirSync(root)) {
+      if (name2.startsWith(`${manifest.id}@`) && name2 !== finalName) rmSync(join2(root, name2), { recursive: true, force: true });
     }
-    if (!validateScalar(value, field)) return { ok: false, code: "BAD_VALUE" };
-    return { ok: true };
+    const dest = join2(root, finalName);
+    if (existsSync2(dest)) rmSync(dest, { recursive: true, force: true });
+    renameSync(staging, dest);
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    if (err instanceof StoreError) throw err;
+    throw new StoreError("io", err instanceof Error ? err.message : String(err));
   }
-  if (!validScopeObject(value, field.scope, (member) => {
-    if (field.type === "text") return validateTextMember(member, field);
-    if (field.type === "range") return validateRangeMember(member, field);
-    if (field.type === "color") return typeof member === "string" && HEX_COLOR.test(member);
-    return false;
-  })) return { ok: false, code: "BAD_SHAPE" };
-  return { ok: true };
+  const state = writeState(dir, recordInstalled(readState(dir), manifest.id, manifest.version));
+  return { manifest, state };
 }
-
-// src/host/personalization/store.js
-var STATE_FILE = "state.json";
-var ASSETS_DIR = "assets";
-var QUARANTINE_DIR = "quarantine";
-var DISK_SAFETY_RESERVE = 64 * 1024 * 1024;
-var CORRUPT_BACKUP_LIMIT = 3;
-var ID_ATTEMPTS = 5;
-var AUDIT_FILE = "audit.jsonl";
-var AUDIT_MAX_BYTES = 1048576;
-function summarizeAuditValue(value) {
-  if (value === void 0) return null;
-  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
-  if (typeof value === "string") return resolveImageRef(value) !== null ? value : { string: value.length };
-  return { object: Object.keys(value).length };
+function uninstallPack(dir, id) {
+  if (BUILTIN_BY_ID.has(id)) throw new StoreError("builtin", `${id} is built in and cannot be uninstalled`);
+  if (!PACK_ID_RE2.test(id)) throw new StoreError("invalid-argument", `invalid pack id: ${id}`);
+  const root = packsRoot(dir);
+  if (existsSync2(root)) {
+    for (const name2 of readdirSync(root)) {
+      if (name2.startsWith(`${id}@`)) rmSync(join2(root, name2), { recursive: true, force: true });
+    }
+  }
+  let state = readState(dir);
+  const from = state.active;
+  state = recordUninstalled(state, id);
+  if (from === id) state = pushHistory(state, { at: (/* @__PURE__ */ new Date()).toISOString(), from, to: state.active, trigger: "uninstall", ok: true });
+  return writeState(dir, state);
 }
-function defaultFs() {
-  return {
-    appendFileSync,
-    existsSync,
-    mkdirSync: mkdirSync2,
-    readFileSync,
-    writeFileSync: writeFileSync2,
-    renameSync: renameSync2,
-    unlinkSync,
-    readdirSync,
-    rmdirSync,
-    statSync,
-    statfsSync,
-    copyFileSync,
-    openSync,
-    closeSync
+function applyPackById(dir, spec, opts = {}) {
+  const now = opts.now ?? Date.now();
+  let state = readState(dir);
+  const from = state.active;
+  const known = knownPacks(dir);
+  let id;
+  let mood;
+  if (spec.startsWith("mood:")) {
+    const m = spec.slice(5);
+    if (!MOODS.includes(m)) throw new StoreError("invalid-argument", `unknown mood "${m}" (expected one of ${MOODS.join(", ")})`);
+    mood = m;
+    const picked = pickByMood(known, mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from]);
+    if (!picked) throw new StoreError("not-installed", "no packs available");
+    id = picked.id;
+  } else {
+    if (!known.some((p) => p.id === spec)) throw new StoreError("not-installed", `pack is not installed: ${spec}`);
+    id = spec;
+  }
+  const lockMinutes = Math.max(0, Math.min(24 * 60, opts.lockMinutes ?? 60));
+  let next = {
+    ...state,
+    active: id,
+    auto: mood ? { ...state.auto, mood } : state.auto,
+    lockUntil: lockMinutes > 0 ? now + lockMinutes * 6e4 : 0
   };
+  next.lastSlotKey = currentSlotKey(next, now);
+  const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
+  if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
+  state = writeState(dir, next);
+  return { state, from, to: id, trigger };
 }
-function sha256Hex(buffer) {
-  return createHash("sha256").update(buffer).digest("hex");
-}
-function sanitizeDisplayName(name2) {
-  if (typeof name2 !== "string") return null;
-  const cleaned = name2.replace(/[\u0000-\u001f\u007f]/g, "");
-  if (cleaned.trim().length === 0) return null;
-  if (Buffer.byteLength(cleaned, "utf8") > 200) return null;
-  return cleaned;
-}
-function isValidStateShape(state) {
-  if (state === null || typeof state !== "object" || Array.isArray(state)) return false;
-  if (!Number.isInteger(state.configVersion) || state.configVersion < 1) return false;
-  if (!Number.isInteger(state.revision) || state.revision < 0) return false;
-  if (typeof state.skins !== "object" || state.skins === null || Array.isArray(state.skins)) return false;
-  if (typeof state.library !== "object" || state.library === null || Array.isArray(state.library)) return false;
-  if (state.recoveryCleanup !== void 0) {
-    const pending = state.recoveryCleanup;
-    if (pending === null || typeof pending !== "object" || Array.isArray(pending) || !Array.isArray(pending.quarantine) || !pending.quarantine.every((name2) => typeof name2 === "string")) return false;
+function commitAuto(dir, input) {
+  const now = input.now ?? Date.now();
+  let state = readState(dir);
+  state = { ...state, active: input.to, lastSlotKey: input.slotKey };
+  if (input.to !== input.from || input.ok === false) {
+    state = pushHistory(state, {
+      at: new Date(now).toISOString(),
+      from: input.from,
+      to: input.to,
+      trigger: `${input.trigger}${input.reason ? `:${input.reason}` : ""}`,
+      ok: input.ok ?? true
+    });
   }
-  return true;
+  return writeState(dir, state);
 }
-var ASSET_EXTENSIONS = /* @__PURE__ */ new Set(["png", "jpg", "webp", "gif"]);
-function isValidAssetMeta(meta, id) {
-  if (meta === null || typeof meta !== "object" || Array.isArray(meta)) return false;
-  if (typeof meta.id !== "string" || meta.id !== id || !ASSET_ID_PATTERN.test(id)) return false;
-  if (typeof meta.displayName !== "string") return false;
-  if (typeof meta.mime !== "string" || !/^(image\/(png|jpeg|webp|gif))$/.test(meta.mime)) return false;
-  if (typeof meta.extension !== "string" || !ASSET_EXTENSIONS.has(meta.extension)) return false;
-  if (meta.extension !== extensionForMime(meta.mime)) return false;
-  if (!Number.isInteger(meta.byteLength) || meta.byteLength <= 0 || meta.byteLength > GLOBAL_MAX_BYTES) return false;
-  if (!Number.isInteger(meta.width) || meta.width <= 0) return false;
-  if (!Number.isInteger(meta.height) || meta.height <= 0) return false;
-  const pixelCap = meta.mime === "image/gif" ? GIF_MAX_PIXELS : GLOBAL_MAX_PIXELS;
-  if (meta.width * meta.height > pixelCap) return false;
-  if (typeof meta.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(meta.sha256)) return false;
-  return typeof meta.createdAt === "string";
-}
-function isValidStateDeep(state) {
-  if (!isValidStateShape(state)) return false;
-  for (const [id, meta] of Object.entries(state.library)) {
-    if (!isValidAssetMeta(meta, id)) return false;
+function patchState(dir, patch) {
+  const current = readState(dir);
+  const next = { ...current };
+  if (patch.themeMode !== void 0) next.themeMode = patch.themeMode;
+  if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
+  if (patch.wallpaperDim !== void 0 && Number.isFinite(patch.wallpaperDim)) {
+    next.wallpaperDim = Math.max(0, Math.min(60, Math.round(patch.wallpaperDim)));
   }
-  for (const section of Object.values(state.skins)) {
-    if (section === null || typeof section !== "object" || Array.isArray(section)) return false;
-  }
-  return true;
-}
-function emptyState() {
-  return { configVersion: CONFIG_VERSION, revision: 0, skins: {}, library: {} };
-}
-function createPersonalizationStore(options = {}) {
-  const dataDir = options.dataDir;
-  if (typeof dataDir !== "string" || dataDir.length === 0) {
-    throw new Error("personalization store requires a dataDir");
-  }
-  const fs = options.fs ?? defaultFs();
-  const now = options.now ?? Date.now;
-  const profile = options.profile === "desktop" ? "desktop" : "web";
-  const stateFile = join(dataDir, STATE_FILE);
-  const assetsDir = join(dataDir, ASSETS_DIR);
-  const quarantineDir = join(dataDir, QUARANTINE_DIR);
-  const auditFile = join(dataDir, AUDIT_FILE);
-  const auditMaxBytes = Number.isInteger(options.auditMaxBytes) && options.auditMaxBytes > 0 ? options.auditMaxBytes : AUDIT_MAX_BYTES;
-  let state = null;
-  let mode = "normal";
-  let recovery = null;
-  let chain = Promise.resolve();
-  let initialized = false;
-  function ensureDirs() {
-    fs.mkdirSync(assetsDir, { recursive: true });
-  }
-  function readStateFile() {
-    if (!fs.existsSync(stateFile)) return { kind: "missing" };
-    let parsed;
-    try {
-      parsed = JSON.parse(fs.readFileSync(stateFile, "utf8"));
-    } catch {
-      return { kind: "corrupt" };
+  if (patch.wallpaperId !== void 0) {
+    if (patch.wallpaperId === null) {
+      next.wallpaperId = null;
+    } else if (localWallpapers(dir).some((w) => w.id === patch.wallpaperId)) {
+      next.wallpaperId = patch.wallpaperId;
+      next.wallpaperEnabled = true;
+    } else {
+      throw new StoreError("not-installed", `wallpaper is not available: ${patch.wallpaperId}`);
     }
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && Number.isInteger(parsed.configVersion) && parsed.configVersion > CONFIG_VERSION) {
-      return { kind: "future", state: parsed };
-    }
-    if (!isValidStateShape(parsed)) return { kind: "corrupt" };
-    return { kind: "ok", state: parsed };
   }
-  function listAssetFiles() {
-    if (!fs.existsSync(assetsDir)) return [];
-    return fs.readdirSync(assetsDir).filter((name2) => !name2.startsWith("."));
-  }
-  function blobFileFor(id, extension) {
-    return join(assetsDir, `${id}.${extension}`);
-  }
-  function commitState(next, { source, previous = state, ops } = {}) {
-    atomicWriteText(stateFile, `${JSON.stringify(next, null, 2)}
-`, fs);
-    state = next;
-    recordAudit(previous, next, source ?? "unknown", ops);
-  }
-  function recordAudit(previous, next, source, ops) {
-    try {
-      const skins = [];
-      const skinIds = /* @__PURE__ */ new Set([...Object.keys(previous?.skins ?? {}), ...Object.keys(next.skins ?? {})]);
-      for (const skinId of skinIds) {
-        const before = previous?.skins?.[skinId] ?? {};
-        const after = next.skins?.[skinId] ?? {};
-        for (const key of /* @__PURE__ */ new Set([...Object.keys(before), ...Object.keys(after)])) {
-          if (JSON.stringify(before[key]) === JSON.stringify(after[key])) continue;
-          skins.push({ skin: skinId, key, from: summarizeAuditValue(before[key]), to: summarizeAuditValue(after[key]) });
-        }
+  if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
+  if (patch.marketUrl === null) delete next.marketUrl;
+  else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
+  return writeState(dir, normalizeState(next));
+}
+function readWallpaperRegistry(dir) {
+  const empty = { user: [], market: [] };
+  try {
+    const raw = JSON.parse(readFileSync(wallpaperRegistryPath(dir), "utf8"));
+    if (typeof raw !== "object" || raw === null) return empty;
+    const rec = raw;
+    const pick = (list, source) => {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      for (const item of list) {
+        const v = validateWallpaperMeta(item);
+        if (v.ok && v.value.source === source) out.push(v.value);
       }
-      const libraryBefore = new Set(Object.keys(previous?.library ?? {}));
-      const libraryAfter = new Set(Object.keys(next.library ?? {}));
-      const entry = {
-        ts: new Date(now()).toISOString(),
-        profile,
-        source,
-        revision: next.revision,
-        prevRevision: previous?.revision ?? null,
-        ...ops === void 0 ? {} : { ops },
-        skins,
-        libraryAdded: [...libraryAfter].filter((id) => !libraryBefore.has(id)),
-        libraryRemoved: [...libraryBefore].filter((id) => !libraryAfter.has(id))
-      };
-      rotateAuditIfNeeded();
-      fs.appendFileSync(auditFile, `${JSON.stringify(entry)}
-`);
-    } catch {
-    }
-  }
-  function rotateAuditIfNeeded() {
-    try {
-      if (fs.statSync(auditFile).size >= auditMaxBytes) fs.renameSync(auditFile, `${auditFile}.1`);
-    } catch {
-    }
-  }
-  function enqueue(work) {
-    const run = chain.then(work);
-    chain = run.then(() => void 0, () => void 0);
-    return run;
-  }
-  function sniffBlobFile(name2) {
-    const file = join(assetsDir, name2);
-    let buffer;
-    try {
-      buffer = fs.readFileSync(file);
-    } catch {
-      return { name: name2, kind: "unreadable" };
-    }
-    const meta = detectImageMeta(buffer);
-    if (meta === null) return { name: name2, kind: "unrecognized" };
-    const id = name2.split(".")[0];
-    if (!ASSET_ID_PATTERN.test(id)) return { name: name2, kind: "unrecognized" };
-    const extension = extensionForMime(meta.mime);
-    if (name2 !== `${id}.${extension}`) return { name: name2, kind: "unrecognized" };
-    return {
-      name: name2,
-      kind: "asset",
-      meta: {
-        id,
-        displayName: name2,
-        mime: meta.mime,
-        extension,
-        byteLength: buffer.length,
-        width: meta.width,
-        height: meta.height,
-        sha256: sha256Hex(buffer),
-        createdAt: new Date(now()).toISOString()
-      }
+      return out;
     };
+    return { user: pick(rec.user, "user"), market: pick(rec.market, "market") };
+  } catch {
+    return empty;
   }
-  function init() {
-    if (initialized) return;
-    try {
-      initOnce();
-    } catch (error) {
-      initialized = false;
-      state = null;
-      throw error;
+}
+function writeWallpaperRegistry(dir, reg) {
+  mkdirSync(dir, { recursive: true });
+  const file = wallpaperRegistryPath(dir);
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(2).toString("hex")}`;
+  writeFileSync(tmp, `${JSON.stringify(reg, null, 2)}
+`, "utf8");
+  renameSync(tmp, file);
+}
+function localWallpapers(dir) {
+  const reg = readWallpaperRegistry(dir);
+  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user];
+}
+function localWallpaper(dir, id) {
+  return localWallpapers(dir).find((w) => w.id === id);
+}
+var UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
+var UPLOAD_IMAGE_MAX_BYTES = 24 * 1024 * 1024;
+function detectWallpaperMedia(buf) {
+  if (buf.length < 16) return null;
+  const ascii = (start, end) => buf.subarray(start, end).toString("latin1");
+  if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return { kind: "image", ext: "jpg" };
+  if (buf[0] === 137 && ascii(1, 4) === "PNG" && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) return { kind: "image", ext: "png" };
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { kind: "image", ext: "webp" };
+  if (ascii(4, 8) === "ftyp") return { kind: "video", ext: "mp4" };
+  if (buf[0] === 26 && buf[1] === 69 && buf[2] === 223 && buf[3] === 163) return { kind: "video", ext: "webm" };
+  return null;
+}
+function cleanUploadName(name2, fallback) {
+  const cleaned = (name2 ?? "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+function addUserWallpaper(dir, input) {
+  const data = input.data;
+  if (!Buffer.isBuffer(data) || data.length === 0) throw new StoreError("invalid-argument", "uploaded file is empty");
+  if (data.length > UPLOAD_MAX_BYTES) throw new StoreError("invalid-argument", "file is larger than 64 MB");
+  const media = detectWallpaperMedia(data);
+  if (!media) throw new StoreError("invalid-argument", "\u4EC5\u652F\u6301 JPG / PNG / WebP \u56FE\u7247\u6216 MP4 / WebM \u89C6\u9891");
+  if (media.kind === "image" && data.length > UPLOAD_IMAGE_MAX_BYTES) throw new StoreError("invalid-argument", "\u56FE\u7247\u4E0D\u80FD\u8D85\u8FC7 24 MB");
+  const id = `upload.${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const file = `${id}.${media.ext}`;
+  const root = uploadsRoot(dir);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join2(root, file), data);
+  const meta = {
+    id,
+    name: cleanUploadName(input.name, media.kind === "image" ? "\u6211\u7684\u56FE\u7247\u58C1\u7EB8" : "\u6211\u7684\u89C6\u9891\u58C1\u7EB8"),
+    kind: media.kind,
+    source: "user",
+    version: "1.0.0",
+    file,
+    tags: { mood: [], time: [], season: [] },
+    size: data.length
+  };
+  const reg = readWallpaperRegistry(dir);
+  const next = { ...reg, user: [...reg.user, meta] };
+  writeWallpaperRegistry(dir, next);
+  let state = readState(dir);
+  if (input.apply) state = patchState(dir, { wallpaperId: id, wallpaperEnabled: true });
+  return { wallpaper: meta, state };
+}
+function installMarketWallpaper(dir, pack) {
+  const validated = validateMarketWallpaperEntry(pack.entry);
+  if (!validated.ok) throw new StoreError("invalid-manifest", validated.errors.join("; "));
+  const entry = validated.value;
+  const media = pack.media;
+  if (!Buffer.isBuffer(media) || media.length === 0 || media.length > LIMITS.wallpaperBytes) throw new StoreError("unsafe-archive", "wallpaper file size out of range");
+  const actual = sha256(media);
+  if (actual !== entry.sha256) throw new StoreError("checksum", `sha256 mismatch (expected ${entry.sha256}, got ${actual})`);
+  const sniffed = detectWallpaperMedia(media);
+  if (!sniffed || sniffed.kind !== entry.kind) throw new StoreError("unsafe-archive", "wallpaper file is not the declared media type");
+  const wsDir = join2(wallpapersRoot(dir), entry.id);
+  mkdirSync(wsDir, { recursive: true });
+  const file = `wallpaper.${sniffed.ext}`;
+  writeFileSync(join2(wsDir, file), media);
+  let thumbFile;
+  if (pack.thumb && pack.thumb.length > 0) {
+    if (entry.thumbSha256 && sha256(pack.thumb) !== entry.thumbSha256) throw new StoreError("checksum", "wallpaper thumbnail checksum mismatch");
+    const t = detectWallpaperMedia(pack.thumb);
+    if (t && t.kind === "image") {
+      thumbFile = `thumb.${t.ext}`;
+      writeFileSync(join2(wsDir, thumbFile), pack.thumb);
     }
   }
-  function initOnce() {
-    initialized = true;
-    const read = readStateFile();
-    if (read.kind === "future" || read.kind === "ok" && read.state.configVersion > CONFIG_VERSION) {
-      mode = "unsupported";
-      state = read.state;
-      return;
-    }
-    ensureDirs();
-    const assetFiles = listAssetFiles();
-    if (read.kind === "missing" && assetFiles.length === 0) {
-      commitState(emptyState(), { source: "install", previous: null });
-      mode = "normal";
-      gcNow();
-      return;
-    }
-    if (read.kind === "missing" || read.kind === "corrupt" || !isValidStateDeep(read.state)) {
-      const candidateLibrary = {};
-      const quarantine = [];
-      for (const scanned of assetFiles.map(sniffBlobFile)) {
-        if (scanned.kind === "asset") candidateLibrary[scanned.meta.id] = scanned.meta;
-        else quarantine.push(scanned.name);
+  const meta = {
+    id: entry.id,
+    name: entry.name,
+    ...entry.poem ? { poem: entry.poem } : {},
+    kind: entry.kind,
+    source: "market",
+    version: entry.version,
+    file,
+    ...thumbFile ? { thumb: thumbFile } : {},
+    tags: entry.tags,
+    ...entry.theme ? { theme: entry.theme } : {},
+    ...entry.credit ? { credit: entry.credit } : {},
+    ...entry.license ? { license: entry.license } : {},
+    size: media.length,
+    ...entry.duration ? { duration: entry.duration } : {},
+    ...entry.preview ? { preview: entry.preview } : {}
+  };
+  const v = validateWallpaperMeta(meta);
+  if (!v.ok) throw new StoreError("invalid-manifest", v.errors.join("; "));
+  const reg = readWallpaperRegistry(dir);
+  const market = [...reg.market.filter((w) => w.id !== meta.id), meta];
+  writeWallpaperRegistry(dir, { ...reg, market });
+  const current = readState(dir);
+  const state = writeState(dir, { ...current, installedWallpapers: { ...current.installedWallpapers, [meta.id]: meta.version } });
+  return { wallpaper: meta, state };
+}
+function removeWallpaper(dir, id) {
+  if (!PACK_ID_RE2.test(id)) throw new StoreError("invalid-argument", `invalid wallpaper id: ${id}`);
+  const reg = readWallpaperRegistry(dir);
+  const isUser = reg.user.some((w) => w.id === id);
+  const isMarket = reg.market.some((w) => w.id === id);
+  if (!isUser && !isMarket) throw new StoreError("not-installed", `wallpaper is not installed: ${id}`);
+  if (isUser) {
+    for (const w of reg.user.filter((w2) => w2.id === id)) {
+      try {
+        unlinkSync(join2(uploadsRoot(dir), w.file));
+      } catch {
       }
-      mode = "recovery";
-      recovery = { candidateLibrary, quarantine, configLost: true };
-      state = emptyState();
-      return;
     }
-    mode = "normal";
-    state = read.state;
-    if (state.recoveryCleanup !== void 0) {
-      finishRecoveryCleanup();
-    }
-    normalizeState();
-    gcNow();
+    writeWallpaperRegistry(dir, { ...reg, user: reg.user.filter((w) => w.id !== id) });
+  } else {
+    rmSync(join2(wallpapersRoot(dir), id), { recursive: true, force: true });
+    writeWallpaperRegistry(dir, { ...reg, market: reg.market.filter((w) => w.id !== id) });
   }
-  function normalizeState() {
-    const previous = structuredClone(state);
-    const provider = metaProviderFactory(state.library);
-    let removed = false;
-    for (const skinId of Object.keys(state.skins)) {
-      if (getSkinSchema(skinId) === null) {
-        delete state.skins[skinId];
-        removed = true;
+  const current = readState(dir);
+  const installedWallpapers = { ...current.installedWallpapers };
+  delete installedWallpapers[id];
+  const next = {
+    ...current,
+    installedWallpapers,
+    wallpaperId: current.wallpaperId === id ? null : current.wallpaperId
+  };
+  return writeState(dir, next);
+}
+var CONTENT_TYPES = {
+  webp: "image/webp",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  json: "application/json; charset=utf-8",
+  md: "text/markdown; charset=utf-8",
+  txt: "text/plain; charset=utf-8"
+};
+function resolveAssetFile(baseDir, file) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(file) || file.includes("..") || file.includes("//")) return null;
+  const base = resolve2(baseDir);
+  const target = resolve2(base, file);
+  if (!target.startsWith(`${base}${sep2}`)) return null;
+  try {
+    const st = statSync2(target);
+    if (!st.isFile()) return null;
+    const ext = file.slice(file.lastIndexOf(".") + 1).toLowerCase();
+    return { path: target, contentType: CONTENT_TYPES[ext] ?? "application/octet-stream", size: st.size };
+  } catch {
+    return null;
+  }
+}
+function resolvePackAsset(dir, id, version, file) {
+  if (!PACK_ID_RE2.test(id) || !VERSION_RE3.test(version)) return null;
+  return resolveAssetFile(join2(packsRoot(dir), packDirName(id, version)), file);
+}
+function resolveAsset(dir, packageRoot, id, version, file) {
+  if (!PACK_ID_RE2.test(id) || !VERSION_RE3.test(version)) return null;
+  const source = wallpaperSourceOf(id);
+  if (source === null) return resolvePackAsset(dir, id, version, file);
+  const meta = localWallpaper(dir, id);
+  if (!meta || meta.version !== version) return null;
+  if (file !== meta.file && file !== meta.thumb) return null;
+  if (source === "builtin") {
+    if (!packageRoot) return null;
+    if (builtinWallpaper(id)?.version !== version) return null;
+    return resolveAssetFile(join2(packageRoot, "assets", "wallpapers"), file);
+  }
+  if (source === "user") return resolveAssetFile(uploadsRoot(dir), file);
+  return resolveAssetFile(join2(wallpapersRoot(dir), id), file);
+}
+
+// src/host/market.ts
+import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+
+// src/shared/market.ts
+var MARKET_URL = "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json";
+var MARKET_FALLBACK_URLS = [
+  "https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json",
+  "https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json"
+];
+function isRevoked(revoked, id, version) {
+  if (!revoked || revoked.length === 0) return false;
+  if (revoked.includes(id)) return true;
+  return version !== void 0 && revoked.includes(`${id}@${version}`);
+}
+function resolveEntryUrl(index, entry, indexUrl) {
+  if (/^https?:\/\//i.test(entry.url)) return entry.url;
+  let base = index.baseUrl;
+  if (!base) {
+    const u = new URL(indexUrl);
+    u.search = "";
+    u.hash = "";
+    base = u.toString().replace(/[^/]*$/, "");
+  }
+  return new URL(entry.url, base.endsWith("/") ? base : `${base}/`).toString();
+}
+function marketUrlFor(state) {
+  return state.marketUrl && /^https?:\/\//.test(state.marketUrl) ? state.marketUrl : MARKET_URL;
+}
+function marketUrlCandidates(state) {
+  const url = marketUrlFor(state);
+  return url === MARKET_URL ? [MARKET_URL, ...MARKET_FALLBACK_URLS] : [url];
+}
+
+// src/host/market.ts
+var MarketError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "MarketError";
+  }
+  code;
+};
+var defaultFetch = (url, init) => globalThis.fetch(url, init);
+var CACHE_TTL_MS = 5 * 6e4;
+var MAX_INDEX_BYTES = 2 * 1024 * 1024;
+function readMarketCache(dir) {
+  try {
+    const raw = JSON.parse(readFileSync2(marketCachePath(dir), "utf8"));
+    if (typeof raw !== "object" || raw === null) return null;
+    const rec = raw;
+    if (typeof rec.url !== "string" || typeof rec.fetchedAt !== "string") return null;
+    const v = validateMarketIndex(rec.index);
+    return v.ok ? { url: rec.url, fetchedAt: rec.fetchedAt, index: v.value } : null;
+  } catch {
+    return null;
+  }
+}
+function writeMarketCache(dir, cache) {
+  try {
+    mkdirSync2(dir, { recursive: true });
+    const file = marketCachePath(dir);
+    const tmp = `${file}.tmp-${process.pid}`;
+    writeFileSync2(tmp, JSON.stringify(cache), "utf8");
+    try {
+      renameSync2(tmp, file);
+    } catch {
+      writeFileSync2(file, readFileSync2(tmp));
+      try {
+        unlinkSync2(tmp);
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+async function fetchMarketIndex(dir, state, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const cached = readMarketCache(dir);
+  if (!opts.force && cached && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
+    return { index: cached.index, url: cached.url, fromCache: true };
+  }
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const failures = [];
+  for (const url of marketUrlCandidates(state)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8e3);
+    try {
+      const res = await fetchImpl(url, { signal: controller.signal });
+      if (!res.ok) {
+        failures.push(`${url} \u2192 HTTP ${res.status}`);
         continue;
       }
-      const section = state.skins[skinId];
-      const defaults = defaultsFor(skinId, profile);
-      for (const key of Object.keys(section)) {
-        if (!validateOverride(skinId, key, section[key], provider).ok) {
-          delete section[key];
-          removed = true;
-          continue;
-        }
-        if (isSameOverrideValue(section[key], defaults[key])) {
-          delete section[key];
-          removed = true;
-        }
+      const raw = await res.json();
+      const validated = validateMarketIndex(raw);
+      if (!validated.ok) {
+        failures.push(`${url} \u2192 invalid index (${validated.errors[0]})`);
+        continue;
       }
-      if (Object.keys(section).length === 0) {
-        delete state.skins[skinId];
-        removed = true;
-      }
-    }
-    if (removed) {
-      state.revision += 1;
-      commitState(state, { source: "normalize", previous });
+      const fresh = { url, fetchedAt: new Date(now).toISOString(), index: validated.value };
+      writeMarketCache(dir, fresh);
+      return { index: fresh.index, url, fromCache: false };
+    } catch (err) {
+      failures.push(`${url} \u2192 ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      clearTimeout(timer);
     }
   }
-  function gcNow() {
-    if (mode !== "normal" || state?.recoveryCleanup !== void 0) return;
-    const live = new Set(Object.keys(state.library));
-    for (const name2 of listAssetFiles()) {
-      const id = name2.split(".")[0];
-      if (!live.has(id)) {
-        try {
-          fs.unlinkSync(join(assetsDir, name2));
-        } catch {
-        }
-      }
+  if (cached) return { index: cached.index, url: cached.url, fromCache: true };
+  throw new MarketError("unreachable", failures.join(" | ") || "market index unreachable");
+}
+async function downloadEntry(index, entry, indexUrl, opts = {}) {
+  const url = resolveEntryUrl(index, entry, indexUrl);
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 2e4);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal });
+    if (!res.ok) throw new MarketError("unreachable", `download failed: HTTP ${res.status} (${url})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const actual = sha256(buf);
+    if (actual !== entry.sha256) throw new MarketError("checksum", `sha256 mismatch for ${url} (expected ${entry.sha256}, got ${actual})`);
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function installFromMarket(dir, id, opts = {}) {
+  const state = readState(dir);
+  const fetched = await fetchMarketIndex(dir, state, opts);
+  const entry = fetched.index.packs.find((p) => p.id === id);
+  if (!entry) throw new MarketError("not-found", `pack not found in market index: ${id}`);
+  if (isRevoked(fetched.index.revoked, entry.id, entry.version)) throw new MarketError("revoked", `${id}@${entry.version} is revoked`);
+  const buf = await downloadEntry(fetched.index, entry, fetched.url, opts);
+  try {
+    return { result: installPackBuffer(dir, buf, { expectedSha256: entry.sha256 }), entry };
+  } catch (err) {
+    if (err instanceof StoreError) {
+      const code = err.code === "invalid-manifest" ? "invalid-manifest" : err.code === "io" ? "io" : err.code === "builtin" ? "builtin" : "unsafe-archive";
+      throw new MarketError(code, err.message);
     }
+    throw err;
   }
-  function requireNormal(operation) {
-    if (mode === "unsupported") {
-      throw codedError("STORE_READONLY", `配置状态为更高版本（configVersion>${CONFIG_VERSION}），${operation}被拒绝`);
+}
+async function downloadAux(index, rel, expectedSha, indexUrl, opts = {}) {
+  const url = resolveEntryUrl(index, { url: rel }, indexUrl);
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 2e4);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (expectedSha && sha256(buf) !== expectedSha) return null;
+    return buf;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function installWallpaperFromMarket(dir, id, opts = {}) {
+  const state = readState(dir);
+  const fetched = await fetchMarketIndex(dir, state, opts);
+  const entry = (fetched.index.wallpapers ?? []).find((w) => w.id === id);
+  if (!entry) throw new MarketError("not-found", `wallpaper not found in market index: ${id}`);
+  if (isRevoked(fetched.index.revoked, entry.id, entry.version)) throw new MarketError("revoked", `${id}@${entry.version} is revoked`);
+  const media = await downloadEntry(fetched.index, entry, fetched.url, { ...opts, timeoutMs: opts.timeoutMs ?? 6e4 });
+  const thumb = entry.thumb ? await downloadAux(fetched.index, entry.thumb, entry.thumbSha256, fetched.url, opts) : null;
+  try {
+    const result = installMarketWallpaper(dir, { entry, media, thumb });
+    return { ...result, entry };
+  } catch (err) {
+    if (err instanceof StoreError) {
+      const code = err.code === "invalid-manifest" ? "invalid-manifest" : err.code === "io" ? "io" : err.code === "builtin" ? "builtin" : err.code === "checksum" ? "checksum" : "unsafe-archive";
+      throw new MarketError(code, err.message);
     }
-    if (mode === "recovery") {
-      throw codedError("STORE_RECOVERY_REQUIRED", `配置状态待恢复，${operation}被拒绝`);
-    }
+    throw err;
   }
-  function metaProviderFactory(library) {
-    return (id) => library[id] ?? null;
-  }
-  function referencesFor(skins, library) {
-    const references = {};
-    for (const id of Object.keys(library)) references[id] = [];
-    for (const [skinId, section] of Object.entries(skins)) {
-      for (const field of listAssetFields(skinId)) {
-        const value = section?.[field.key];
-        if (typeof value === "string" && references[value] !== void 0) {
-          references[value].push({ skinId, key: field.key });
-        }
-      }
-    }
-    return references;
-  }
-  function snapshot() {
-    init();
-    const library = state.library ?? {};
-    const skins = state.skins ?? {};
-    const base = {
-      configVersion: state.configVersion,
-      revision: state.revision,
-      skins,
-      library: Object.values(library),
-      mode,
-      quota: {
-        count: Object.keys(library).length,
-        totalBytes: Object.values(library).reduce((sum, meta) => sum + (meta?.byteLength ?? 0), 0)
-      }
-    };
-    if (mode === "normal") base.references = referencesFor(skins, library);
-    if (mode === "recovery") base.recovery = recovery;
-    return base;
-  }
-  function applyGalleryDelete(draft, id, affectedSkins) {
-    const meta = draft.library[id];
-    for (const [skinId, section] of Object.entries(draft.skins)) {
-      for (const field of listAssetFields(skinId)) {
-        if (section?.[field.key] === id) {
-          delete section[field.key];
-          affectedSkins.push({ skinId, key: field.key });
-        }
-      }
-      if (Object.keys(section).length === 0) delete draft.skins[skinId];
-    }
-    delete draft.library[id];
-    return meta;
-  }
-  async function applyOperations({ baseRevision, operations }) {
-    init();
-    requireNormal("配置写入");
-    return enqueue(() => {
-      if (!Number.isInteger(baseRevision) || baseRevision < 0 || baseRevision !== state.revision) {
-        throw codedError("REVISION_CONFLICT", "配置已被其他会话修改（修订号过期），请刷新后重试");
-      }
-      if (!Array.isArray(operations) || operations.length === 0 || operations.length > 64) {
-        throw codedError("INVALID_CONFIG", "operations 必须是 1–64 个元素的数组");
-      }
-      const issues = [];
-      for (let index = 0; index < operations.length; index += 1) {
-        const operation = operations[index];
-        if (operation === null || typeof operation !== "object") {
-          issues.push({ opIndex: index, code: "INVALID_OP" });
-          continue;
-        }
-        const { op, skinId, key } = operation;
-        if (op === "set" || op === "delete") {
-          if (getField(skinId, key) === null) {
-            issues.push({ opIndex: index, skinId, key, code: "UNKNOWN_FIELD" });
-          }
-        } else if (op === "deleteAsset") {
-          const assetId = operation.assetId;
-          if (typeof assetId !== "string" || !ASSET_ID_PATTERN.test(assetId)) {
-            issues.push({ opIndex: index, assetId, code: "INVALID_ASSET_ID" });
-          } else if (state.library[assetId] === void 0) {
-            issues.push({ opIndex: index, assetId, code: "ASSET_NOT_FOUND" });
-          }
-        } else if (op !== "clearLibrary") {
-          issues.push({ opIndex: index, code: "INVALID_OP" });
-        }
-      }
-      const draft = structuredClone(state);
-      const provider = metaProviderFactory(draft.library);
-      for (let index = 0; index < operations.length; index += 1) {
-        const operation = operations[index];
-        if (operation?.op !== "set") continue;
-        const verdict = validateOverride(operation.skinId, operation.key, operation.value, provider);
-        if (!verdict.ok) {
-          issues.push({ opIndex: index, skinId: operation.skinId, key: operation.key, code: verdict.code });
-        }
-      }
-      if (issues.length > 0) {
-        issues.sort((a, b) => a.opIndex - b.opIndex);
-        throw codedError("INVALID_CONFIG", `operations 校验失败（${issues[0].code}）`, {
-          code: issues[0].code,
-          // retained for old readers (ADR-0015 Q&A R1-8)
-          issues
-        });
-      }
-      const affectedSkins = [];
-      const removedAssets = [];
-      let galleryOps = false;
-      const hasFieldOps = operations.some((operation) => operation?.op === "set" || operation?.op === "delete");
-      for (const operation of operations) {
-        const { op, skinId, key } = operation;
-        if (op === "set" || op === "delete") {
-          draft.skins[skinId] = draft.skins[skinId] ?? {};
-          if (op === "set") draft.skins[skinId][key] = operation.value;
-          else delete draft.skins[skinId][key];
-        } else if (op === "deleteAsset") {
-          galleryOps = true;
-          const meta = applyGalleryDelete(draft, operation.assetId, affectedSkins);
-          if (meta !== void 0) removedAssets.push(meta);
-        } else if (op === "clearLibrary") {
-          galleryOps = true;
-          for (const id of Object.keys(draft.library)) {
-            const meta = applyGalleryDelete(draft, id, affectedSkins);
-            if (meta !== void 0) removedAssets.push(meta);
-          }
-        }
-      }
-      if (galleryOps && !hasFieldOps && removedAssets.length === 0) {
-        return { revision: state.revision, affectedSkins };
-      }
-      if (galleryOps) {
-        const finalProvider = metaProviderFactory(draft.library);
-        for (const [skinId, section] of Object.entries(draft.skins)) {
-          for (const field of listAssetFields(skinId)) {
-            const value = section?.[field.key];
-            if (value === void 0) continue;
-            const verdict = validateOverride(skinId, field.key, value, finalProvider);
-            if (!verdict.ok) {
-              throw codedError("INVALID_CONFIG", `终态校验失败：${skinId}.${field.key} 引用已删除资产`, {
-                code: verdict.code,
-                issues: [{ skinId, key: field.key, code: verdict.code }]
-              });
-            }
-          }
-        }
-      }
-      draft.revision += 1;
-      commitState(draft, { source: "operations", ops: [...new Set(operations.map((operation) => operation?.op))] });
-      for (const meta of removedAssets) {
-        try {
-          fs.unlinkSync(blobFileFor(meta.id, meta.extension));
-        } catch {
-        }
-      }
-      gcNow();
-      const result = { revision: draft.revision };
-      if (galleryOps) result.affectedSkins = affectedSkins;
-      return result;
-    });
-  }
-  function ingestAssetMeta(buffer, { declaredMime } = {}) {
-    const meta = detectImageMeta(buffer);
-    if (meta === null) throw codedError("UNSUPPORTED_IMAGE", "无法识别的图片格式");
-    if (meta.animated === true) throw codedError("ANIMATION_UNSUPPORTED", "动画 WebP 暂不支持");
-    if (typeof declaredMime === "string" && declaredMime !== "" && declaredMime !== meta.mime) {
-      throw codedError("UNSUPPORTED_IMAGE", `声明的 ${declaredMime} 与实际内容 ${meta.mime} 不符`);
-    }
-    if (buffer.length > GLOBAL_MAX_BYTES) {
-      throw codedError("UPLOAD_TOO_LARGE", "图片超过 20MB 上限");
-    }
-    const pixelCap = meta.mime === "image/gif" ? GIF_MAX_PIXELS : GLOBAL_MAX_PIXELS;
-    if (meta.width * meta.height > pixelCap) {
-      throw codedError("UPLOAD_TOO_LARGE", `图片像素超过上限（${meta.mime === "image/gif" ? "12" : "40"}MP）`);
-    }
-    return meta;
-  }
-  function checkDiskSpace(incomingBytes) {
-    if (typeof fs.statfsSync !== "function") return;
-    try {
-      const stats = fs.statfsSync(dataDir);
-      const required = BigInt(incomingBytes) * 3n + BigInt(DISK_SAFETY_RESERVE);
-      if (BigInt(stats.bsize) * BigInt(stats.bavail) < required) {
-        throw codedError("DISK_FULL", "磁盘剩余空间不足，拒绝写入");
-      }
-    } catch (error) {
-      if (error?.code === "DISK_FULL") throw error;
-    }
-  }
-  function writeBlobExclusive(buffer, extension) {
-    for (let attempt = 0; attempt < ID_ATTEMPTS; attempt += 1) {
-      const id = ASSET_ID_PREFIX + randomUUID().replaceAll("-", "");
-      const target = blobFileFor(id, extension);
-      let descriptor;
-      try {
-        descriptor = fs.openSync(target, "wx");
-      } catch (error) {
-        if (error?.code === "EEXIST") continue;
-        throw error;
-      }
-      try {
-        fs.writeFileSync(descriptor, buffer);
-        return { id, target };
-      } finally {
-        try {
-          fs.closeSync(descriptor);
-        } catch {
-        }
-      }
-    }
-    throw codedError("STORE_WRITE_FAILED", "无法分配新的资产 id（连续碰撞）");
-  }
-  async function uploadAsset(buffer, { displayName, declaredMime }) {
-    init();
-    requireNormal("图片上传");
-    const meta = ingestAssetMeta(buffer, { declaredMime });
-    const name2 = sanitizeDisplayName(displayName);
-    if (name2 === null) throw codedError("FILENAME_INVALID", "文件展示名无效");
-    return enqueue(() => {
-      checkDiskSpace(buffer.length);
-      const extension = extensionForMime(meta.mime);
-      const { id, target } = writeBlobExclusive(buffer, extension);
-      const asset = {
-        id,
-        displayName: name2,
-        mime: meta.mime,
-        extension,
-        byteLength: buffer.length,
-        width: meta.width,
-        height: meta.height,
-        sha256: sha256Hex(buffer),
-        createdAt: new Date(now()).toISOString()
-      };
-      const draft = structuredClone(state);
-      draft.library[id] = asset;
-      draft.revision += 1;
-      try {
-        commitState(draft, { source: "upload" });
-      } catch (error) {
-        try {
-          fs.unlinkSync(target);
-        } catch {
-        }
-        throw error;
-      }
-      return { asset, revision: draft.revision };
-    });
-  }
-  async function deleteAsset(id) {
-    init();
-    requireNormal("图片删除");
-    if (typeof id !== "string" || !ASSET_ID_PATTERN.test(id)) {
-      throw codedError("INVALID_ASSET_ID", "非法的图片 id");
-    }
-    return enqueue(() => {
-      if (state.library[id] === void 0) throw codedError("ASSET_NOT_FOUND", "图片不存在");
-      const draft = structuredClone(state);
-      const affectedSkins = [];
-      const meta = applyGalleryDelete(draft, id, affectedSkins);
-      draft.revision += 1;
-      commitState(draft, { source: "delete" });
-      try {
-        fs.unlinkSync(blobFileFor(meta.id, meta.extension));
-      } catch {
-      }
-      gcNow();
-      return { revision: draft.revision, affectedSkins };
-    });
-  }
-  function serveAsset(url) {
-    init();
-    const path = String(url ?? "").split("?")[0];
-    const match = /\/dsh-vyra-free-theme\/assets\/([^/]+)$/.exec(path);
-    if (match === null) return null;
-    const name2 = match[1];
-    if (!/^u_[0-9a-f]{32}\.(png|jpe?g|webp|gif)$/.test(name2)) return null;
-    const id = name2.split(".")[0];
-    const meta = (state.library ?? {})[id];
-    if (meta === void 0) return null;
-    if (name2 !== `${id}.${meta.extension}`) return null;
-    try {
-      return { buffer: fs.readFileSync(blobFileFor(id, meta.extension)), meta };
-    } catch {
-      return null;
-    }
-  }
-  async function confirmRecovery() {
-    init();
-    if (mode !== "recovery") throw codedError("STORE_NOT_RECOVERING", "当前不在恢复模式");
-    return enqueue(() => {
-      try {
-        if (fs.existsSync(stateFile) && typeof fs.copyFileSync === "function") {
-          try {
-            fs.copyFileSync(stateFile, `${stateFile}.corrupt.${now()}.json`);
-            pruneCorruptBackups();
-          } catch {
-          }
-        }
-      } catch {
-      }
-      const draft = emptyState();
-      draft.library = recovery.candidateLibrary;
-      draft.revision = 1;
-      draft.recoveryCleanup = { quarantine: [...recovery.quarantine] };
-      commitState(draft, { source: "recovery-confirm" });
-      finishRecoveryCleanup();
-      mode = "normal";
-      recovery = null;
-      gcNow();
-      return { revision: draft.revision };
-    });
-  }
-  function finishRecoveryCleanup() {
-    const pending = state.recoveryCleanup;
-    if (pending === void 0) return;
-    fs.mkdirSync(quarantineDir, { recursive: true });
-    for (const name2 of pending.quarantine) {
-      try {
-        fs.renameSync(join(assetsDir, name2), join(quarantineDir, name2));
-      } catch {
-      }
-    }
-    const cleaned = structuredClone(state);
-    delete cleaned.recoveryCleanup;
-    commitState(cleaned, { source: "recovery-cleanup" });
-  }
-  function pruneCorruptBackups() {
-    const dir = join(dataDir);
-    if (!fs.existsSync(dir)) return;
-    const backups = fs.readdirSync(dir).filter((name2) => name2.startsWith(`${STATE_FILE}.corrupt.`)).sort();
-    while (backups.length > CORRUPT_BACKUP_LIMIT) {
-      try {
-        fs.unlinkSync(join(dir, backups.shift()));
-      } catch {
-      }
-    }
-  }
-  return {
-    init,
-    snapshot,
-    applyOperations,
-    uploadAsset,
-    deleteAsset,
-    serveAsset,
-    confirmRecovery,
-    getMode: () => {
-      init();
-      return mode;
-    }
-  };
 }
 
-// src/host/personalization-routes.js
-function parseAuthority(authority) {
+// src/index.ts
+var name = PLUGIN_ID;
+var inject = ["webServer"];
+var MAX_BODY_BYTES = 64 * 1024;
+function header(request, name2) {
+  const value = request.headers[name2];
+  return Array.isArray(value) ? value[0] : value;
+}
+function sendJson(response, status, payload) {
+  response.statusCode = status;
+  response.setHeader("content-type", "application/json; charset=utf-8");
+  response.setHeader("cache-control", "no-store");
+  response.setHeader("x-content-type-options", "nosniff");
+  response.end(JSON.stringify(payload));
+}
+async function readJsonBody(request) {
+  return new Promise((resolve3, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on("data", (chunk) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      size += buf.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new HttpError(413, "request body too large"));
+        request.destroy?.();
+        return;
+      }
+      chunks.push(buf);
+    });
+    request.on("end", () => {
+      if (chunks.length === 0) return resolve3(void 0);
+      try {
+        resolve3(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new HttpError(400, "invalid JSON body"));
+      }
+    });
+    request.on("error", () => reject(new HttpError(400, "request stream error")));
+  });
+}
+var HttpError = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+  status;
+};
+async function readRawBody(request, maxBytes) {
+  return new Promise((resolve3, reject) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    request.on("data", (chunk) => {
+      if (done) return;
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+      size += buf.length;
+      if (size > maxBytes) {
+        done = true;
+        reject(new HttpError(413, "request body too large"));
+        request.destroy?.();
+        return;
+      }
+      chunks.push(buf);
+    });
+    request.on("end", () => {
+      if (!done) {
+        done = true;
+        resolve3(Buffer.concat(chunks));
+      }
+    });
+    request.on("error", () => {
+      if (!done) {
+        done = true;
+        reject(new HttpError(400, "request stream error"));
+      }
+    });
+  });
+}
+function isLoopbackHostname(hostname) {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return h === "localhost" || h === "127.0.0.1" || h === "::1" || h.endsWith(".localhost");
+}
+function parseHost(host) {
   try {
-    return new URL(`http://${authority}`);
+    return new URL(`http://${host}`);
   } catch {
     return void 0;
   }
 }
-function canonicalAuthority(entry, parsed) {
-  const port = parsed.port !== "" ? parsed.port : new URL(`https://${entry}`).port;
-  return port === "" ? parsed.hostname : `${parsed.hostname}:${port}`;
-}
-function isLoopbackHostname(hostname) {
-  if (hostname === "localhost" || hostname === "[::1]") return true;
-  const parts = hostname.split(".");
-  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255);
-}
-function isTrustedAuthority(hostUrl, trustedHosts) {
-  return trustedHosts.some((entry) => {
-    const parsed = parseAuthority(entry);
-    if (parsed === void 0) return false;
-    return canonicalAuthority(entry, parsed) === parsed.hostname ? parsed.hostname === hostUrl.hostname : parsed.host === hostUrl.host;
-  });
-}
-function isTrustedRequest(request, trustedHosts = []) {
-  const host = header(request.headers, "host");
-  if (host === void 0) return false;
-  const hostUrl = parseAuthority(host);
-  if (hostUrl === void 0) return false;
-  const socketAddress = request.socket?.remoteAddress ?? request.info?.remoteAddress;
+function isTrustedRequest(request, trustedHosts) {
+  const host = header(request, "host");
+  if (!host) return false;
+  const hostUrl = parseHost(host);
+  if (!hostUrl) return false;
+  const peer = request.socket?.remoteAddress;
   if (isLoopbackHostname(hostUrl.hostname)) {
-    if (typeof socketAddress === "string") {
-      const loopbackPeer = socketAddress === "127.0.0.1" || socketAddress === "::1" || socketAddress === "::ffff:127.0.0.1";
-      if (!loopbackPeer) return false;
-    }
-  } else if (!isTrustedAuthority(hostUrl, trustedHosts)) {
-    return false;
+    const loopbackPeer = peer === "127.0.0.1" || peer === "::1" || peer === "::ffff:127.0.0.1";
+    if (!loopbackPeer) return false;
+  } else {
+    const trusted = trustedHosts.some((entry) => {
+      const parsed = parseHost(entry.replace(/^[a-z]+:\/\//i, ""));
+      return parsed !== void 0 && parsed.host === hostUrl.host;
+    });
+    if (!trusted) return false;
   }
-  if (header(request.headers, "sec-fetch-site") === "cross-site") return false;
-  const origin = header(request.headers, "origin");
+  if (header(request, "sec-fetch-site") === "cross-site") return false;
+  const origin = header(request, "origin");
   if (origin === void 0) return true;
   try {
     return new URL(origin).host === hostUrl.host;
@@ -1076,1116 +2294,324 @@ function isTrustedRequest(request, trustedHosts = []) {
     return false;
   }
 }
-var CODE_STATUS = {
-  INVALID_CONFIG: 400,
-  INVALID_ASSET_ID: 400,
-  FILENAME_INVALID: 400,
-  ASSET_NOT_FOUND: 404,
-  UNKNOWN_SKIN: 404,
-  UNSUPPORTED_IMAGE: 415,
-  ANIMATION_UNSUPPORTED: 415,
-  UPLOAD_TOO_LARGE: 413,
-  DISK_FULL: 507,
-  STORE_READONLY: 409,
-  REVISION_CONFLICT: 409,
-  STORE_RECOVERY_REQUIRED: 409,
-  STORE_NOT_RECOVERING: 409
-};
-function sendJson(response, status, value, extraHeaders = {}) {
-  response.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-    ...extraHeaders
-  });
-  response.end(JSON.stringify(value));
-}
-function sendError(response, error) {
-  const status = CODE_STATUS[error?.code] ?? 500;
-  sendJson(response, status, publicError(error));
-}
-function header(headers, name2) {
-  const value = headers?.[name2];
-  return typeof value === "string" ? value : Array.isArray(value) ? value[0] : void 0;
-}
-function method(request, response, expected) {
-  if (request.method === expected) return true;
-  response.writeHead(405, { allow: expected });
-  response.end();
-  return false;
-}
-async function readJsonBody(request, limit = 128 * 1024) {
-  const type = String(request.headers["content-type"] ?? "").toLowerCase();
-  if (!type.startsWith("application/json")) throw codedError("INVALID_CONFIG", "content-type must be application/json");
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buffer.length;
-    if (size > limit) throw codedError("INVALID_CONFIG", "request body too large");
-    chunks.push(buffer);
-  }
-  if (size === 0) return {};
-  let value;
+function resolveTrustedHosts(ctx) {
+  let startup;
+  let runtime;
   try {
-    value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    startup = ctx.get?.("webStartup");
   } catch {
-    throw codedError("INVALID_CONFIG", "请求体不是合法 JSON");
   }
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw codedError("INVALID_CONFIG", "invalid request body");
-  }
-  return value;
-}
-async function readRawBody(request, limit, overflowCode = "UPLOAD_TOO_LARGE") {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    size += buffer.length;
-    if (size > limit) throw codedError(overflowCode, "request body too large");
-    chunks.push(buffer);
-  }
-  return Buffer.concat(chunks);
-}
-function decodeDisplayName(request) {
-  const raw = header(request.headers, "x-filename");
-  if (raw === void 0 || raw === "") return "wallpaper";
   try {
-    return decodeURIComponent(raw);
+    runtime = ctx.get?.("webRuntime");
   } catch {
-    throw codedError("FILENAME_INVALID", "x-filename 不是合法的 encodeURIComponent 输出");
+  }
+  const list = startup?.trustedHosts ?? runtime?.trustedHosts ?? [];
+  return Array.isArray(list) ? list.filter((h) => typeof h === "string") : [];
+}
+function statePayload(dir) {
+  const state = readState(dir);
+  return {
+    ok: true,
+    state,
+    packs: installedPacks(dir),
+    official: BUILTIN_PACKS,
+    wallpapers: localWallpapers(dir),
+    defaultPack: DEFAULT_PACK_ID,
+    appVersion: PLUGIN_VERSION
+  };
+}
+async function marketPayload(dir, force) {
+  const state = readState(dir);
+  try {
+    const fetched = await fetchMarketIndex(dir, state, { force });
+    return { ok: true, url: fetched.url, index: fetched.index, fromCache: fetched.fromCache };
+  } catch (err) {
+    const cached = readMarketCache(dir);
+    const error = err instanceof Error ? err.message : String(err);
+    if (cached) return { ok: true, url: cached.url, index: cached.index, fromCache: true, error };
+    return { ok: false, error };
   }
 }
-function createOfficialRejection(ctx) {
-  return (request) => {
-    let connection, reject;
+function mountRoutes(ctx, dir, packageRoot = null) {
+  const disposers = [];
+  const trustedHosts = () => resolveTrustedHosts(ctx);
+  const officialReject = (() => {
+    let connection;
     try {
-      connection = ctx?.get?.("connection");
-      reject = connection?.requestRejection;
+      connection = ctx.get?.("connection");
     } catch {
       return void 0;
     }
-    if (typeof reject !== "function") return void 0;
     try {
-      return reject.call(connection, { headers: request.headers }) ?? void 0;
+      const reject = connection?.requestRejection;
+      if (typeof reject !== "function") return void 0;
+      return (request) => {
+        try {
+          return reject.call(connection, { headers: request.headers }) ?? void 0;
+        } catch {
+          return 403;
+        }
+      };
     } catch {
-      return 403;
+      return void 0;
     }
-  };
-}
-function mountPersonalizationRoutes(host, options) {
-  const { store, assetsBasePath = "/dsh-vyra-free-theme/assets", trustedHosts = [], rejection, serveBuiltinAsset, themes, themeAssets, selection } = options;
-  const disposers = [];
+  })();
   const fence = (request, response) => {
-    if (rejection !== void 0 && rejection(request) !== void 0) {
-      sendJson(response, 403, { error: "trusted DSH Web request required" });
+    const official = officialReject?.(request);
+    if (official !== void 0) {
+      sendJson(response, 403, { ok: false, error: "trusted DSH Web request required" });
       return false;
     }
-    if (isTrustedRequest(request, typeof trustedHosts === "function" ? trustedHosts() : trustedHosts)) return true;
-    sendJson(response, 403, { error: "trusted DSH Web request required" });
+    if (isTrustedRequest(request, trustedHosts())) return true;
+    sendJson(response, 403, { ok: false, error: "trusted DSH Web request required" });
     return false;
   };
-  try {
-    const configRoute = host.webServer.register({
-      kind: "exact",
-      path: "/dsh-vyra-free-theme/config",
-      handler: async (request, response) => {
-        if (!fence(request, response)) return;
-        if (request.method === "GET") return sendJson(response, 200, store.snapshot());
-        if (!method(request, response, "PATCH")) return;
-        try {
-          const body = await readJsonBody(request);
-          const result = await store.applyOperations(body);
-          return sendJson(response, 200, result);
-        } catch (error) {
-          return sendError(response, error);
-        }
-      }
-    });
-    disposers.push(configRoute);
-    if (typeof themes === "function") {
-      const themesRoute = host.webServer.register({
-        kind: "exact",
-        path: "/dsh-vyra-free-theme/themes",
-        handler: async (request, response) => {
-          if (!fence(request, response)) return;
-          if (!method(request, response, "GET")) return;
-          try {
-            return sendJson(response, 200, themes());
-          } catch (error) {
-            return sendError(response, error);
-          }
-        }
-      });
-      disposers.push(themesRoute);
+  const register = (path, handler, label) => {
+    const disposer = ctx.webServer.register({ kind: "exact", path, handler }, `vyra-theme: ${label}`);
+    if (typeof disposer === "function") disposers.push(disposer);
+  };
+  const requireMethod = (request, response, method) => {
+    if ((request.method ?? "GET").toUpperCase() === method) return true;
+    sendJson(response, 405, { ok: false, error: `method not allowed (expected ${method})` });
+    return false;
+  };
+  const handle = (handler) => async (request, response) => {
+    if (!fence(request, response)) return;
+    try {
+      await handler(request, response);
+    } catch (err) {
+      if (err instanceof HttpError) return sendJson(response, err.status, { ok: false, error: err.message });
+      if (err instanceof StoreError || err instanceof MarketError) return sendJson(response, 400, { ok: false, code: err.code, error: err.message });
+      sendJson(response, 500, { ok: false, error: err instanceof Error ? err.message : "internal error" });
     }
-    if (typeof themeAssets === "function") {
-      const themeAssetRoute = host.webServer.register({
-        kind: "prefix",
-        path: "/dsh-vyra-free-theme/theme",
-        handler: async (request, response) => {
-          if (!fence(request, response)) return;
-          if (!method(request, response, "GET")) return;
-          const path = String(request.url ?? "").split("?")[0];
-          const match = /^\/dsh-vyra-free-theme\/theme\/([a-z][a-z0-9-]{1,39})\/(.+)$/.exec(path);
-          if (match === null) {
-            return sendJson(response, 400, { error: "invalid theme asset path", code: "INVALID_THEME_ASSET" });
-          }
-          const [, themeId, relativePath] = match;
-          let asset;
-          try {
-            asset = themeAssets(themeId, decodeURIComponent(relativePath));
-          } catch {
-            asset = null;
-          }
-          if (asset === null || asset === void 0) {
-            return sendJson(response, 404, { error: "theme asset not found", code: "THEME_ASSET_NOT_FOUND" });
-          }
-          response.writeHead(200, {
-            "content-type": asset.mime,
-            "content-length": asset.byteLength,
-            "cache-control": "private, max-age=300",
-            "x-content-type-options": "nosniff",
-            "cross-origin-resource-policy": "same-origin"
-          });
-          response.end(asset.buffer);
-        }
-      });
-      disposers.push(themeAssetRoute);
+  };
+  register(ROUTES.state, handle(async (request, response) => {
+    const method = (request.method ?? "GET").toUpperCase();
+    if (method === "GET") {
+      sendJson(response, 200, statePayload(dir));
+      return;
     }
-    if (typeof selection === "function") {
-      const selectionRoute = host.webServer.register({
-        kind: "exact",
-        path: "/dsh-vyra-free-theme/selection",
-        handler: async (request, response) => {
-          if (!fence(request, response)) return;
-          if (method(request, response, "GET")) {
-            const record = selection().read();
-            return sendJson(response, 200, { skinId: record?.skinId ?? null, updatedAt: record?.updatedAt ?? null });
-          }
-          if (!method(request, response, "POST")) return;
-          let body;
-          try {
-            body = await readJsonBody(request, 4 * 1024);
-          } catch {
-            return sendJson(response, 400, { error: "invalid body", code: "INVALID_BODY" });
-          }
-          const skinId = body?.skinId;
-          if (typeof skinId !== "string" || !/^(official|[a-z][a-z0-9-]{1,39})$/.test(skinId)) {
-            return sendJson(response, 400, { error: "invalid skin id", code: "INVALID_SKIN_ID" });
-          }
-          try {
-            return sendJson(response, 200, selection().write(skinId));
-          } catch (error) {
-            return sendError(response, error);
-          }
-        }
-      });
-      disposers.push(selectionRoute);
+    if (method === "POST") {
+      const body = await readJsonBody(request);
+      if (!body || typeof body !== "object") throw new HttpError(400, "patch body required");
+      patchState(dir, sanitizePatch(body));
+      sendJson(response, 200, statePayload(dir));
+      return;
     }
-    const recoveryRoute = host.webServer.register({
-      kind: "exact",
-      path: "/dsh-vyra-free-theme/recovery",
-      handler: async (request, response) => {
-        if (!fence(request, response)) return;
-        if (!method(request, response, "POST")) return;
-        try {
-          return sendJson(response, 200, await store.confirmRecovery());
-        } catch (error) {
-          return sendError(response, error);
-        }
-      }
+    sendJson(response, 405, { ok: false, error: "method not allowed (GET or POST)" });
+  }), "state");
+  register(ROUTES.apply, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.spec !== "string" || body.spec.length > 64) throw new HttpError(400, "spec is required (pack id or mood:<m>)");
+    if (body.setState && typeof body.setState === "object") patchState(dir, sanitizePatch(body.setState));
+    const result = applyPackById(dir, body.spec, {
+      trigger: typeof body.trigger === "string" ? body.trigger.slice(0, 40) : void 0,
+      lockMinutes: typeof body.lockMinutes === "number" ? body.lockMinutes : void 0,
+      seed: typeof body.seed === "string" ? body.seed.slice(0, 60) : void 0
     });
-    disposers.push(recoveryRoute);
-    const libraryRoute = host.webServer.register({
-      kind: "exact",
-      path: "/dsh-vyra-free-theme/library",
-      handler: async (request, response) => {
-        if (!fence(request, response)) return;
-        if (request.method === "GET") return sendJson(response, 200, store.snapshot());
-        if (!method(request, response, "POST")) return;
-        try {
-          const declaredLength = Number(header(request.headers, "content-length") ?? "0");
-          if (declaredLength > GLOBAL_MAX_BYTES) throw codedError("UPLOAD_TOO_LARGE", "图片超过 20MB 上限");
-          const buffer = await readRawBody(request, GLOBAL_MAX_BYTES + 1024);
-          const displayName = decodeDisplayName(request);
-          const declaredMime = header(request.headers, "content-type");
-          const result = await store.uploadAsset(buffer, { displayName, declaredMime });
-          return sendJson(response, 201, result);
-        } catch (error) {
-          return sendError(response, error);
-        }
-      }
+    sendJson(response, 200, { ...statePayload(dir), from: result.from, to: result.to, trigger: result.trigger });
+  }), "apply");
+  register(ROUTES.tick, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.to !== "string" || typeof body.slotKey !== "string" || body.slotKey.length > 200) throw new HttpError(400, "to and slotKey are required");
+    if (!knownPacks(dir).some((p) => p.id === body.to)) throw new HttpError(400, `unknown pack: ${body.to}`);
+    commitAuto(dir, {
+      from: typeof body.from === "string" ? body.from.slice(0, 64) : readState(dir).active,
+      to: body.to,
+      slotKey: body.slotKey,
+      trigger: typeof body.trigger === "string" ? body.trigger.slice(0, 24) : "auto",
+      reason: typeof body.reason === "string" ? body.reason.slice(0, 120) : ""
     });
-    disposers.push(libraryRoute);
-    const libraryDeleteRoute = host.webServer.register({
-      kind: "prefix",
-      path: "/dsh-vyra-free-theme/library",
-      handler: async (request, response) => {
-        if (!fence(request, response)) return;
-        if (!method(request, response, "DELETE")) return;
-        const path = String(request.url ?? "").split("?")[0];
-        const match = /\/dsh-vyra-free-theme\/library\/([^/]+)$/.exec(path);
-        const suffix = match?.[1] ?? "";
-        if (!ASSET_ID_PATTERN.test(suffix)) {
-          return sendJson(response, 400, { error: "invalid asset id", code: "INVALID_ASSET_ID" });
-        }
-        try {
-          return sendJson(response, 200, await store.deleteAsset(suffix));
-        } catch (error) {
-          return sendError(response, error);
-        }
-      }
-    });
-    disposers.push(libraryDeleteRoute);
-    const assetsRoute = host.webServer.register({
-      kind: "prefix",
-      path: assetsBasePath,
-      handler: async (request, response) => {
-        if (!fence(request, response)) return;
-        if (!method(request, response, "GET")) return;
-        try {
-          const requestUrl = String(request.url ?? "");
-          const blob = store.serveAsset(requestUrl) ?? serveBuiltinAsset?.(requestUrl) ?? null;
-          if (blob === null) {
-            return sendJson(response, 404, { error: "asset not found", code: "ASSET_NOT_FOUND" });
-          }
-          response.writeHead(200, {
-            "content-type": blob.meta.mime,
-            "content-length": blob.meta.byteLength,
-            "cache-control": "private, max-age=31536000, immutable",
-            etag: `"${blob.meta.sha256}"`,
-            "x-content-type-options": "nosniff",
-            "cross-origin-resource-policy": "same-origin"
-          });
-          response.end(blob.buffer);
-        } catch (error) {
-          return sendError(response, error);
-        }
-      }
-    });
-    disposers.push(assetsRoute);
-  } catch (error) {
-    for (let index = disposers.length - 1; index >= 0; index -= 1) {
-      try {
-        disposers[index]();
-      } catch {
-      }
-    }
-    throw error;
-  }
+    sendJson(response, 200, statePayload(dir));
+  }), "tick");
+  register(ROUTES.install, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.id !== "string" || body.id.length > 64) throw new HttpError(400, "id is required");
+    const { result } = await installFromMarket(dir, body.id);
+    sendJson(response, 200, { ...statePayload(dir), installed: result.manifest.id });
+  }), "install");
+  register(ROUTES.uninstall, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.id !== "string" || body.id.length > 64) throw new HttpError(400, "id is required");
+    uninstallPack(dir, body.id);
+    sendJson(response, 200, statePayload(dir));
+  }), "uninstall");
+  register(ROUTES.market, handle(async (request, response) => {
+    if (!requireMethod(request, response, "GET")) return;
+    const url = new URL(request.url ?? "/", "http://localhost");
+    sendJson(response, 200, await marketPayload(dir, url.searchParams.get("refresh") === "1"));
+  }), "market");
+  register(ROUTES.asset, handle(async (request, response) => {
+    if (!requireMethod(request, response, "GET")) return;
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const id = url.searchParams.get("id") ?? "";
+    const version = url.searchParams.get("version") ?? "";
+    const file = url.searchParams.get("file") ?? "";
+    const asset = resolveAsset(dir, packageRoot, id, version, file);
+    if (!asset) return sendJson(response, 404, { ok: false, error: "asset not found" });
+    response.statusCode = 200;
+    response.setHeader("content-type", asset.contentType);
+    response.setHeader("content-length", String(asset.size));
+    response.setHeader("cache-control", "private, max-age=300");
+    response.setHeader("x-content-type-options", "nosniff");
+    response.setHeader("cross-origin-resource-policy", "same-origin");
+    response.end(readFileSync3(asset.path));
+  }), "asset");
+  register(ROUTES.upload, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const url = new URL(request.url ?? "/", "http://localhost");
+    const name2 = url.searchParams.get("name") ?? void 0;
+    const apply2 = url.searchParams.get("apply") !== "0";
+    const data = await readRawBody(request, UPLOAD_MAX_BYTES);
+    const result = addUserWallpaper(dir, { name: name2, data, apply: apply2 });
+    sendJson(response, 200, { ...statePayload(dir), wallpaper: result.wallpaper });
+  }), "upload");
+  register(ROUTES.wpInstall, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.id !== "string" || body.id.length > 64) throw new HttpError(400, "id is required");
+    const { wallpaper } = await installWallpaperFromMarket(dir, body.id);
+    if (body.apply !== false) patchState(dir, { wallpaperId: wallpaper.id, wallpaperEnabled: true });
+    sendJson(response, 200, { ...statePayload(dir), wallpaper });
+  }), "wp-install");
+  register(ROUTES.wpRemove, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.id !== "string" || body.id.length > 64) throw new HttpError(400, "id is required");
+    removeWallpaper(dir, body.id);
+    sendJson(response, 200, statePayload(dir));
+  }), "wp-remove");
   return () => {
-    for (const dispose of disposers) dispose();
-  };
-}
-
-// src/host/builtin-assets.js
-import { readFileSync as readFileSync2 } from "node:fs";
-import { join as join2 } from "node:path";
-var BUILTIN_FILE_PATTERN = /^b_([a-z0-9][a-z0-9-]*)_([a-z0-9][a-z0-9-]*)\.webp$/;
-var ASSETS_PREFIX_PATTERN = /\/dsh-vyra-free-theme\/assets\/([^/]+)$/;
-function createBuiltinAssetServer({ assetsDir, manifest }) {
-  const byName = /* @__PURE__ */ new Map();
-  for (const entry of manifest?.entries ?? []) {
-    const name2 = `b_${entry.skinId}_${entry.assetKey}.webp`;
-    if (BUILTIN_FILE_PATTERN.test(name2)) byName.set(name2, entry);
-  }
-  return {
-    serveBuiltinAsset(url) {
-      if (typeof url !== "string") return null;
-      const prefixMatch = ASSETS_PREFIX_PATTERN.exec(url.split("?")[0]);
-      if (prefixMatch === null) return null;
-      const entry = byName.get(prefixMatch[1]);
-      if (entry === void 0) return null;
-      if (entry.file.split("/").pop() !== prefixMatch[1]) return null;
+    for (const dispose of disposers.reverse()) {
       try {
-        const buffer = readFileSync2(join2(assetsDir, entry.file));
-        return { buffer, meta: { mime: entry.mime, byteLength: buffer.length, sha256: entry.sha256 } };
+        dispose();
       } catch {
-        return null;
       }
     }
   };
 }
-
-// src/host/trusted-hosts.js
-function resolveTrustedHosts(ctx) {
-  let startup, runtime;
-  try {
-    startup = ctx?.get?.("webStartup");
-  } catch {
+function sanitizePatch(raw) {
+  const out = {};
+  if (raw.themeMode === "system" || raw.themeMode === "light" || raw.themeMode === "dark") out.themeMode = raw.themeMode;
+  if (typeof raw.wallpaperEnabled === "boolean") out.wallpaperEnabled = raw.wallpaperEnabled;
+  if (raw.wallpaperId === null) out.wallpaperId = null;
+  else if (typeof raw.wallpaperId === "string" && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(raw.wallpaperId) && raw.wallpaperId.length <= 64) out.wallpaperId = raw.wallpaperId;
+  if (typeof raw.wallpaperDim === "number" && Number.isFinite(raw.wallpaperDim)) out.wallpaperDim = raw.wallpaperDim;
+  if (raw.marketUrl === null) out.marketUrl = null;
+  else if (typeof raw.marketUrl === "string" && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl;
+  if (raw.auto && typeof raw.auto === "object") {
+    const a = raw.auto;
+    const auto = {};
+    if (typeof a.enabled === "boolean") auto.enabled = a.enabled;
+    if (Array.isArray(a.triggers)) auto.triggers = a.triggers.filter((t) => typeof t === "string");
+    if (a.mood === null || typeof a.mood === "string") auto.mood = a.mood;
+    if (typeof a.intervalMinutes === "number") auto.intervalMinutes = a.intervalMinutes;
+    if (typeof a.avoidRecent === "number") auto.avoidRecent = a.avoidRecent;
+    out.auto = auto;
   }
-  try {
-    runtime = ctx?.get?.("webRuntime");
-  } catch {
-  }
-  return startup?.trustedHosts ?? runtime?.trustedHosts ?? [];
+  return out;
 }
-
-// src/host/themes/repository.js
-import { existsSync as existsSync2, readFileSync as readFileSync3, readdirSync as readdirSync2 } from "node:fs";
-import { join as join3 } from "node:path";
-
-// src/shared/personalization/sidebar-presets.js
-var SIDEBAR_PACKS = Object.freeze({
-  // Same tone as the rest of the theme: only radius/icon/states get touched.
-  inherit: { surface: "inherit", blur: 0, density: "cozy", radius: { card: 14, item: 8 } },
-  // Translucent panel floating over the wallpaper.
-  frost: { surface: "frost", blur: 14, density: "cozy", radius: { card: 16, item: 10 } },
-  // Paper-like: transparent fill, hairline separators.
-  hairline: { surface: "wallpaper", blur: 0, density: "compact", radius: { card: 0, item: 0 } },
-  // Deep solid card with a bright accent.
-  obsidian: { surface: "solid", blur: 0, density: "comfortable", radius: { card: 14, item: 10 } },
-  // Dark translucent with glowing edges.
-  neon: { surface: "frost", blur: 18, density: "cozy", radius: { card: 16, item: 12 } }
-});
-var SIDEBAR_SURFACES = ["inherit", "solid", "frost", "wallpaper", "custom"];
-var SIDEBAR_DENSITIES = ["compact", "cozy", "comfortable"];
-
-// src/shared/personalization/theme-model.js
-var THEME_SCHEMA_VERSION = 1;
-var TRANSLUCENT_TOKENS = [
-  "--dsw-alias-bg-base",
-  "--dsw-alias-bg-layer-1",
-  "--dsw-alias-bg-layer-2",
-  "--dsw-alias-bg-layer-3",
-  "--dsw-alias-bg-module-platform",
-  "--dsw-specific-sidebar-fill"
-];
-var COVERAGE_SCOPES = ["sidebar", "topbar", "rightpanel"];
-var ID_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
-var TOKEN_PATTERN = /^--[a-z0-9-]+$/;
-var HEX_PATTERN = /^#[0-9a-f]{6}$/i;
-var CONTROL_CHARS2 = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-var KNOWN_KEYS = /* @__PURE__ */ new Set([
-  "schema",
-  "id",
-  "name",
-  "author",
-  "version",
-  "brand",
-  "colors",
-  "shape",
-  "translucency",
-  "wallpaper",
-  "coverage",
-  "sidebar",
-  "decorations"
-]);
-var TEXT_MAX = 64;
-var NAME_MAX = 60;
-var SLOGAN_MAX = 40;
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function boundedText(value, max) {
-  return typeof value === "string" && value.length > 0 && value.length <= max && !CONTROL_CHARS2.test(value);
-}
-function validLocalePair(value, max) {
-  return isPlainObject(value) && Object.keys(value).length === 2 && boundedText(value.zh, max) && boundedText(value.en, max);
-}
-function validColorPair(value) {
-  return isPlainObject(value) && Object.keys(value).length === 2 && boundedText(value.light, TEXT_MAX) && boundedText(value.dark, TEXT_MAX);
-}
-function parsePercent(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? Math.round(value) : null;
-}
-function normalizeTheme(raw) {
-  const issues = [];
-  const fail = (code, path, message) => issues.push({ code, path, message });
-  if (!isPlainObject(raw)) {
-    fail("bad-shape", "", "theme.json 必须是一个对象");
-    return { ok: false, issues };
-  }
-  for (const key of Object.keys(raw)) {
-    if (!KNOWN_KEYS.has(key)) fail("unknown-key", key, `未知字段 "${key}"（schema v1 不接受）`);
-  }
-  if (raw.schema !== THEME_SCHEMA_VERSION) {
-    fail("schema-version", "schema", `schema 必须是 ${THEME_SCHEMA_VERSION}`);
-  }
-  const id = raw.id;
-  if (typeof id !== "string" || !ID_PATTERN.test(id)) {
-    fail("bad-id", "id", "id 必须是 2–40 位小写字母/数字/连字符，以字母开头");
-  }
-  if (!validLocalePair(raw.name, NAME_MAX)) {
-    fail("bad-name", "name", "name 必须是 { zh, en } 两个非空字符串（各 ≤60 字）");
-  }
-  if (!isPlainObject(raw.colors)) {
-    fail("bad-colors", "colors", "colors 必须是 { light, dark }");
-  } else {
-    for (const mode of ["light", "dark"]) {
-      const table = raw.colors[mode];
-      if (!isPlainObject(table) || Object.keys(table).length === 0) {
-        fail("bad-colors", `colors.${mode}`, `${mode} 至少需要一个令牌`);
-        continue;
-      }
-      for (const [token, value] of Object.entries(table)) {
-        if (!TOKEN_PATTERN.test(token)) fail("bad-token", `colors.${mode}.${token}`, `非法令牌名 "${token}"`);
-        if (!boundedText(value, TEXT_MAX)) {
-          fail("bad-token-value", `colors.${mode}.${token}`, "令牌值必须是非空字符串（≤64 字）");
-        } else if (TRANSLUCENT_TOKENS.includes(token) && !HEX_PATTERN.test(value)) {
-          fail("bad-translucent-color", `colors.${mode}.${token}`, "随动令牌必须是 #RRGGBB，才能按通透度换算 alpha");
-        }
-      }
-    }
-    const lightKeys = Object.keys(raw.colors.light ?? {}).sort();
-    const darkKeys = Object.keys(raw.colors.dark ?? {}).sort();
-    if (lightKeys.join() !== darkKeys.join()) {
-      fail("color-token-mismatch", "colors", "light 与 dark 必须声明完全相同的令牌集合");
-    }
-    if (!isPlainObject(raw.colors.light) || !HEX_PATTERN.test(raw.colors.light["--dsw-alias-bg-base"] ?? "")) {
-      fail("missing-bg-base", "colors.light.--dsw-alias-bg-base", "必须声明 #RRGGBB 形式的 --dsw-alias-bg-base");
-    }
-  }
-  if (raw.shape !== void 0) {
-    if (!isPlainObject(raw.shape)) fail("bad-shape", "shape", "shape 必须是对象");
-    else {
-      for (const [token, value] of Object.entries(raw.shape)) {
-        if (!TOKEN_PATTERN.test(token)) fail("bad-token", `shape.${token}`, `非法令牌名 "${token}"`);
-        if (!boundedText(value, TEXT_MAX)) fail("bad-token-value", `shape.${token}`, "令牌值必须是非空字符串");
-      }
-    }
-  }
-  let translucency = { web: 55, desktop: 66, baked: {} };
-  if (raw.translucency !== void 0) {
-    if (!isPlainObject(raw.translucency)) {
-      fail("bad-translucency", "translucency", "translucency 必须是对象");
-    } else {
-      for (const key of Object.keys(raw.translucency)) {
-        if (!["web", "desktop", "baked"].includes(key)) {
-          fail("unknown-key", `translucency.${key}`, `未知字段 "${key}"`);
-        }
-      }
-      for (const mode of ["web", "desktop"]) {
-        if (raw.translucency[mode] === void 0) continue;
-        const value = parsePercent(raw.translucency[mode]);
-        if (value === null) fail("bad-translucency", `translucency.${mode}`, "必须是 0–100 的数字");
-        else translucency[mode] = value;
-      }
-      if (raw.translucency.baked !== void 0) {
-        if (!isPlainObject(raw.translucency.baked)) {
-          fail("bad-translucency", "translucency.baked", "baked 必须是 { 令牌: 0–100 }");
-        } else {
-          for (const [token, value] of Object.entries(raw.translucency.baked)) {
-            if (!TRANSLUCENT_TOKENS.includes(token)) {
-              fail("bad-translucency", `translucency.baked.${token}`, "只有随动令牌可以声明 baked");
-            }
-            const points = parsePercent(value);
-            if (points === null) fail("bad-translucency", `translucency.baked.${token}`, "必须是 0–100 的数字");
-            else translucency.baked[token] = points;
-          }
-        }
-      }
-    }
-  }
-  let brand = { title: null, mark: null, favicon: null, slogans: { zh: "", en: "" }, heroMark: "auto" };
-  if (raw.brand !== void 0) {
-    if (!isPlainObject(raw.brand)) fail("bad-brand", "brand", "brand 必须是对象");
-    else {
-      for (const key of Object.keys(raw.brand)) {
-        if (!["title", "mark", "favicon", "slogans", "heroMark"].includes(key)) {
-          fail("unknown-key", `brand.${key}`, `未知字段 "${key}"`);
-        }
-      }
-      if (raw.brand.heroMark !== void 0) {
-        if (!["auto", "ring", "text", "none"].includes(raw.brand.heroMark)) {
-          fail("bad-brand", "brand.heroMark", "heroMark 必须是 auto / ring / text / none");
-        } else {
-          brand.heroMark = raw.brand.heroMark;
-        }
-      }
-      if (raw.brand.title !== void 0) {
-        if (!validLocalePair(raw.brand.title, NAME_MAX)) fail("bad-brand", "brand.title", "title 必须是 { zh, en }");
-        else brand.title = { zh: raw.brand.title.zh, en: raw.brand.title.en };
-      }
-      if (raw.brand.mark !== void 0 && raw.brand.mark !== null) {
-        if (!boundedText(raw.brand.mark, 256)) fail("bad-brand", "brand.mark", "mark 必须是路径或内联 SVG 字符串");
-        else brand.mark = raw.brand.mark;
-      }
-      if (raw.brand.favicon !== void 0 && raw.brand.favicon !== null) {
-        const favicon = raw.brand.favicon;
-        if (!isPlainObject(favicon) || !boundedText(favicon.href, 2048) || !boundedText(favicon.mime, 64)) {
-          fail("bad-brand", "brand.favicon", "favicon 必须是 { href, mime }");
-        } else brand.favicon = { href: favicon.href, mime: favicon.mime };
-      }
-      if (raw.brand.slogans !== void 0) {
-        if (!validLocalePair(raw.brand.slogans, SLOGAN_MAX)) {
-          fail("bad-brand", "brand.slogans", "slogans 必须是 { zh, en }（各 ≤40 字）");
-        } else brand.slogans = { zh: raw.brand.slogans.zh, en: raw.brand.slogans.en };
-      }
-    }
-  }
-  let wallpaper = null;
-  if (raw.wallpaper !== void 0 && raw.wallpaper !== null) {
-    if (!isPlainObject(raw.wallpaper)) fail("bad-wallpaper", "wallpaper", "wallpaper 必须是对象");
-    else if (!["image", "video", "animated", "code"].includes(raw.wallpaper.kind)) {
-      fail("unsupported-wallpaper-kind", "wallpaper.kind", "kind 必须是 image / video / animated / code");
-    } else if (raw.wallpaper.kind === "code") {
-      if (!boundedText(raw.wallpaper.entry, 256) || mimeForAssetPath(raw.wallpaper.entry) !== THEME_ASSET_MIME[".js"]) {
-        fail("bad-wallpaper", "wallpaper.entry", "代码壁纸必须声明一个 theme 内的 .js 入口");
-      } else {
-        wallpaper = { kind: "code", entry: raw.wallpaper.entry };
-      }
-    } else if (raw.wallpaper.kind === "video") {
-      wallpaper = { kind: "video", light: raw.wallpaper.light ?? null, dark: raw.wallpaper.dark ?? null };
-      if (wallpaper.light === null && wallpaper.dark === null) {
-        fail("bad-wallpaper", "wallpaper", "至少需要 light 或 dark 一侧");
-      }
-      for (const mode of ["light", "dark"]) {
-        const side = wallpaper[mode];
-        if (side === null) continue;
-        if (!isPlainObject(side) || !boundedText(side.src, 256)) {
-          fail("bad-wallpaper", `wallpaper.${mode}`, "每一侧必须是 { src, poster?, overlay?, blur? }");
-          continue;
-        }
-        const mime = mimeForAssetPath(side.src);
-        if (mime !== "video/mp4" && mime !== "video/webm") {
-          fail("bad-wallpaper", `wallpaper.${mode}.src`, "视频壁纸必须是 .mp4 或 .webm");
-        }
-        if (side.poster !== void 0 && side.poster !== null) {
-          const posterMime = mimeForAssetPath(side.poster);
-          if (!boundedText(side.poster, 256) || posterMime === null || !posterMime.startsWith("image/")) {
-            fail("bad-wallpaper", `wallpaper.${mode}.poster`, "poster 必须是 theme 内的图片路径");
-          }
-        }
-      }
-    } else {
-      wallpaper = { kind: raw.wallpaper.kind, light: raw.wallpaper.light ?? null, dark: raw.wallpaper.dark ?? null };
-      if (wallpaper.light === null && wallpaper.dark === null) {
-        fail("bad-wallpaper", "wallpaper", "至少需要 light 或 dark 一侧");
-      }
-      for (const mode of ["light", "dark"]) {
-        const side = wallpaper[mode];
-        if (side === null) continue;
-        if (!isPlainObject(side) || !boundedText(side.src, 256)) {
-          fail("bad-wallpaper", `wallpaper.${mode}`, "每一侧必须是 { src, poster?, overlay?, blur? }");
-          continue;
-        }
-        const mime = mimeForAssetPath(side.src);
-        const allowed = raw.wallpaper.kind === "animated" ? ["image/gif", "image/webp"] : Object.values(THEME_ASSET_MIME).filter((value) => value.startsWith("image/"));
-        if (mime === null || !allowed.includes(mime)) {
-          fail("bad-wallpaper", `wallpaper.${mode}.src`, raw.wallpaper.kind === "animated" ? "动图壁纸必须是 .gif 或 .webp" : "静态壁纸必须是 .webp / .png / .jpg / .avif");
-        }
-      }
-    }
-  }
-  let coverage = { shell: false, scopes: ["sidebar"] };
-  if (raw.coverage !== void 0) {
-    if (!isPlainObject(raw.coverage)) fail("bad-coverage", "coverage", "coverage 必须是对象");
-    else {
-      if (raw.coverage.shell !== void 0) {
-        if (typeof raw.coverage.shell !== "boolean") fail("bad-coverage", "coverage.shell", "shell 必须是布尔值");
-        else coverage.shell = raw.coverage.shell;
-      }
-      if (raw.coverage.scopes !== void 0) {
-        if (!Array.isArray(raw.coverage.scopes) || raw.coverage.scopes.some((scope) => !COVERAGE_SCOPES.includes(scope))) {
-          fail("bad-coverage", "coverage.scopes", `scopes 只能取 ${COVERAGE_SCOPES.join(" / ")}`);
-        } else coverage.scopes = [...raw.coverage.scopes];
-      }
-    }
-  }
-  let sidebar = null;
-  if (raw.sidebar !== void 0 && raw.sidebar !== null) {
-    if (!isPlainObject(raw.sidebar)) {
-      fail("bad-sidebar", "sidebar", "sidebar 必须是对象");
-    } else {
-      const known = ["pack", "surface", "blur", "radius", "density", "icon", "states", "divider", "background"];
-      for (const key of Object.keys(raw.sidebar)) {
-        if (!known.includes(key)) fail("unknown-key", `sidebar.${key}`, `未知字段 "${key}"`);
-      }
-      if (raw.sidebar.pack !== void 0 && SIDEBAR_PACKS[raw.sidebar.pack] === void 0) {
-        fail("bad-sidebar", "sidebar.pack", `pack 必须是 ${Object.keys(SIDEBAR_PACKS).join(" / ")}`);
-      }
-      if (raw.sidebar.surface !== void 0 && !SIDEBAR_SURFACES.includes(raw.sidebar.surface)) {
-        fail("bad-sidebar", "sidebar.surface", `surface 必须是 ${SIDEBAR_SURFACES.join(" / ")}`);
-      }
-      if (raw.sidebar.density !== void 0 && !SIDEBAR_DENSITIES.includes(raw.sidebar.density)) {
-        fail("bad-sidebar", "sidebar.density", `density 必须是 ${SIDEBAR_DENSITIES.join(" / ")}`);
-      }
-      if (raw.sidebar.blur !== void 0 && !(Number.isInteger(raw.sidebar.blur) && raw.sidebar.blur >= 0 && raw.sidebar.blur <= 24)) {
-        fail("bad-sidebar", "sidebar.blur", "blur 必须是 0–24 的整数");
-      }
-      if (raw.sidebar.radius !== void 0) {
-        if (!isPlainObject(raw.sidebar.radius)) fail("bad-sidebar", "sidebar.radius", "radius 必须是 { card, item }");
-        else {
-          for (const key of Object.keys(raw.sidebar.radius)) {
-            if (!["card", "item"].includes(key)) fail("unknown-key", `sidebar.radius.${key}`, `未知字段 "${key}"`);
-            const value = raw.sidebar.radius[key];
-            if (!(Number.isInteger(value) && value >= 0 && value <= 32)) {
-              fail("bad-sidebar", `sidebar.radius.${key}`, "必须是 0–32 的整数");
-            }
-          }
-        }
-      }
-      if (raw.sidebar.icon !== void 0) {
-        if (!validColorPair(raw.sidebar.icon)) fail("bad-sidebar", "sidebar.icon", "icon 必须是 { light, dark }");
-      }
-      if (raw.sidebar.states !== void 0) {
-        if (!isPlainObject(raw.sidebar.states)) fail("bad-sidebar", "sidebar.states", "states 必须是对象");
-        else {
-          for (const [state, values] of Object.entries(raw.sidebar.states)) {
-            if (!["hover", "active", "selected"].includes(state)) {
-              fail("unknown-key", `sidebar.states.${state}`, `未知状态 "${state}"`);
-              continue;
-            }
-            if (!isPlainObject(values)) {
-              fail("bad-sidebar", `sidebar.states.${state}`, "状态必须是对象");
-              continue;
-            }
-            for (const [field, value] of Object.entries(values)) {
-              if (!["bg", "fg", "darkBg", "darkFg", "indicator", "darkIndicator"].includes(field)) {
-                fail("unknown-key", `sidebar.states.${state}.${field}`, `未知字段 "${field}"`);
-              } else if (!boundedText(value, TEXT_MAX)) {
-                fail("bad-sidebar", `sidebar.states.${state}.${field}`, "必须是颜色字符串");
-              }
-            }
-          }
-        }
-      }
-      if (raw.sidebar.divider !== void 0 && raw.sidebar.divider !== null) {
-        const divider = raw.sidebar.divider;
-        if (!isPlainObject(divider) || !boundedText(divider.color, TEXT_MAX)) {
-          fail("bad-sidebar", "sidebar.divider", "divider 必须是 { color, style? }");
-        } else if (divider.style !== void 0 && !["solid", "dashed", "none"].includes(divider.style)) {
-          fail("bad-sidebar", "sidebar.divider.style", "style 必须是 solid / dashed / none");
-        }
-      }
-      if (raw.sidebar.background !== void 0 && raw.sidebar.background !== null) {
-        const background = raw.sidebar.background;
-        if (!isPlainObject(background) || !boundedText(background.light, TEXT_MAX) || background.dark !== void 0 && !boundedText(background.dark, TEXT_MAX)) {
-          fail("bad-sidebar", "sidebar.background", "background 必须是 { light, dark? }");
-        }
-      }
-      if (!issues.some((issue) => issue.path.startsWith("sidebar"))) {
-        sidebar = { ...raw.sidebar };
-      }
-    }
-  }
-  if (raw.decorations !== void 0 && raw.decorations !== null && !Array.isArray(raw.decorations)) {
-    fail("bad-decorations", "decorations", "decorations 必须是数组");
-  }
-  if (issues.length > 0) return { ok: false, issues };
-  return {
-    ok: true,
-    issues: [],
-    theme: {
-      schema: THEME_SCHEMA_VERSION,
-      id: raw.id,
-      name: { zh: raw.name.zh, en: raw.name.en },
-      author: typeof raw.author === "string" ? raw.author : null,
-      version: typeof raw.version === "string" ? raw.version : null,
-      brand,
-      colors: { light: { ...raw.colors.light }, dark: { ...raw.colors.dark } },
-      shape: raw.shape === void 0 ? {} : { ...raw.shape },
-      translucency,
-      wallpaper,
-      coverage,
-      sidebar,
-      decorations: raw.decorations ?? null
-    }
-  };
-}
-var THEME_ASSET_MIME = Object.freeze({
-  ".webp": "image/webp",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".avif": "image/avif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".js": "text/plain; charset=utf-8"
-});
-function mimeForAssetPath(path) {
-  if (typeof path !== "string") return null;
-  const match = /\.[a-z0-9]+$/i.exec(path);
-  return match === null ? null : THEME_ASSET_MIME[match[0].toLowerCase()] ?? null;
-}
-function wallpaperField(theme) {
-  const hasArt = theme.wallpaper !== null && theme.wallpaper.kind === "image";
-  return {
-    key: "wallpaper",
-    type: "image",
-    scope: "single",
-    labelKey: "personalization.wallpaper",
-    default: hasArt ? `builtin:${theme.id}:art` : null,
-    allowedUserMime: USER_IMAGE_MIMES,
-    maxBytes: GLOBAL_MAX_BYTES,
-    maxWidth: 16384,
-    maxHeight: 16384,
-    maxPixels: GLOBAL_MAX_PIXELS,
-    builtinChoices: hasArt ? ["art"] : []
-  };
-}
-function fieldsFromTheme(theme, profile = "web") {
-  const opacity = profile === "desktop" ? theme.translucency.desktop : theme.translucency.web;
-  return [
-    wallpaperField(theme),
-    /*
-     * Brand name. The theme declares a default; the panel lets the user
-     * replace it. Scope `locale` because the host writes both a zh and an en
-     * document title, and one language's brand should not leak into the
-     * other's tab.
-     *
-     * `default` is what the theme itself ships, so clearing the input falls
-     * back to the theme's own name rather than to an empty window title.
-     */
-    {
-      key: "brandTitle",
-      type: "text",
-      scope: "locale",
-      labelKey: "personalization.brandTitle",
-      maxLength: NAME_MAX,
-      default: theme.brand.title ?? theme.name
-    },
-    {
-      key: "slogan",
-      type: "text",
-      scope: "locale",
-      labelKey: "personalization.slogan",
-      maxLength: SLOGAN_MAX,
-      default: theme.brand.slogans
-    },
-    {
-      key: "panelOpacity",
-      type: "range",
-      scope: "single",
-      labelKey: "personalization.panelTranslucency",
-      min: 0,
-      max: 100,
-      step: 1,
-      unit: "%",
-      default: opacity
-    }
-  ];
-}
-
-// src/host/themes/repository.js
-var THEME_FILE = "theme.json";
-function readTheme(dir) {
-  const file = join3(dir, THEME_FILE);
-  if (!existsSync2(file)) return null;
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync3(file, "utf8"));
-  } catch (error) {
-    return { issues: [{ code: "bad-json", path: THEME_FILE, message: String(error.message ?? error) }] };
-  }
-  const result = normalizeTheme(raw);
-  if (!result.ok) return { issues: result.issues };
-  return { theme: result.theme };
-}
-function createThemeRepository({ dirs, profile = "web" }) {
-  let registered = [];
-  let themeDirs = /* @__PURE__ */ new Map();
-  function discover() {
-    const themes = [];
-    const problems = [];
-    const seen = /* @__PURE__ */ new Set();
-    for (const { source, dir } of dirs) {
-      if (!existsSync2(dir)) continue;
-      let entries;
-      try {
-        entries = readdirSync2(dir, { withFileTypes: true });
-      } catch (error) {
-        problems.push({ source, id: null, issues: [{ code: "unreadable-dir", path: dir, message: String(error.message ?? error) }] });
-        continue;
-      }
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        const themeDir = join3(dir, entry.name);
-        const parsed = readTheme(themeDir);
-        if (parsed === null) continue;
-        if (parsed.issues !== void 0) {
-          problems.push({ source, id: entry.name, issues: parsed.issues });
-          continue;
-        }
-        if (parsed.theme.id !== entry.name) {
-          problems.push({
-            source,
-            id: entry.name,
-            issues: [{ code: "dir-id-mismatch", path: THEME_FILE, message: `目录名与 theme.id "${parsed.theme.id}" 不一致` }]
-          });
-          continue;
-        }
-        if (seen.has(parsed.theme.id)) {
-          problems.push({
-            source,
-            id: entry.name,
-            issues: [{ code: "shadowed", path: THEME_FILE, message: "同 id 的主题已被内置主题占用，此项未加载" }]
-          });
-          continue;
-        }
-        seen.add(parsed.theme.id);
-        themes.push({ source, dir: themeDir, theme: parsed.theme });
-      }
-    }
-    return { themes, problems };
-  }
-  function sync() {
-    for (const id of registered) unregisterExternalSkin(id);
-    const { themes, problems } = discover();
-    registered = [];
-    themeDirs = /* @__PURE__ */ new Map();
-    for (const { theme, dir } of themes) {
-      registerExternalSkin({ id: theme.id, fields: fieldsFromTheme(theme, profile), builtinAssets: {} });
-      registered.push(theme.id);
-      themeDirs.set(theme.id, dir);
-    }
-    return {
-      themes: themes.map(({ source, theme }) => ({ source, theme })),
-      problems
-    };
-  }
-  function assetDirFor(id) {
-    return themeDirs.get(id) ?? null;
-  }
-  return { discover, sync, assetDirFor, registeredIds: () => [...registered] };
-}
-
-// src/host/themes/assets.js
-import { readFileSync as readFileSync4, realpathSync, statSync as statSync2 } from "node:fs";
-import { extname, resolve, sep } from "node:path";
-var MAX_THEME_ASSET_BYTES = 64 * 1024 * 1024;
-function resolveThemeAsset(themeDir, relativePath) {
-  if (typeof relativePath !== "string" || relativePath.length === 0 || relativePath.length > 512) return null;
-  if (relativePath.includes("\0")) return null;
-  if (relativePath.startsWith("/") || relativePath.startsWith("\\") || /^[a-z]:/i.test(relativePath)) return null;
-  const segments = relativePath.replaceAll("\\", "/").split("/");
-  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) return null;
-  const mime = mimeForAssetPath(relativePath);
-  if (mime === null) return null;
-  let root;
-  let target;
-  try {
-    root = realpathSync(themeDir);
-    target = realpathSync(resolve(root, ...segments));
-  } catch {
-    return null;
-  }
-  if (target !== root && !target.startsWith(root + sep)) return null;
-  let stat;
-  try {
-    stat = statSync2(target);
-  } catch {
-    return null;
-  }
-  if (!stat.isFile()) return null;
-  if (stat.size > MAX_THEME_ASSET_BYTES) return null;
-  return { path: target, mime, byteLength: stat.size, ext: extname(target).toLowerCase() };
-}
-function readThemeAsset(themeDir, relativePath) {
-  const resolved = resolveThemeAsset(themeDir, relativePath);
-  if (resolved === null) return null;
-  try {
-    return { ...resolved, buffer: readFileSync4(resolved.path) };
-  } catch {
-    return null;
-  }
-}
-
-// src/host/themes/selection.js
-import { existsSync as existsSync3, mkdirSync as mkdirSync3, readFileSync as readFileSync5, renameSync as renameSync3, writeFileSync as writeFileSync3, unlinkSync as unlinkSync2 } from "node:fs";
-import { join as join4 } from "node:path";
-var SELECTION_FILE = "selection.json";
-var OFFICIAL_ID = "official";
-var ID_PATTERN2 = /^[a-z][a-z0-9-]{1,39}$/;
-function isSelectableId(id) {
-  return id === OFFICIAL_ID || typeof id === "string" && ID_PATTERN2.test(id);
-}
-function readSelection(dataDir) {
-  const file = join4(dataDir, SELECTION_FILE);
-  if (!existsSync3(file)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync5(file, "utf8"));
-    if (parsed === null || typeof parsed !== "object") return null;
-    if (!isSelectableId(parsed.skinId)) return null;
-    return { skinId: parsed.skinId, updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null };
-  } catch {
-    return null;
-  }
-}
-function writeSelection(dataDir, skinId, { now = () => (/* @__PURE__ */ new Date()).toISOString() } = {}) {
-  if (!isSelectableId(skinId)) throw new Error(`invalid skin id "${skinId}"`);
-  mkdirSync3(dataDir, { recursive: true });
-  const record = { skinId, updatedAt: now() };
-  const target = join4(dataDir, SELECTION_FILE);
-  const stage = `${target}.tmp-${process.pid}`;
-  writeFileSync3(stage, `${JSON.stringify(record, null, 2)}
-`, "utf8");
-  renameSync3(stage, target);
-  return record;
-}
-
-// src/host/install-skill.js
-import { existsSync as existsSync4, mkdirSync as mkdirSync4, readFileSync as readFileSync6, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname2, join as join5 } from "node:path";
-import { fileURLToPath } from "node:url";
-var SKILL_NAME = "dsh-vyra-free-theme";
 function writeIfChanged(file, content) {
   try {
-    if (existsSync4(file) && readFileSync6(file, "utf8") === content) return false;
-    mkdirSync4(dirname2(file), { recursive: true });
-    writeFileSync4(file, content, "utf8");
+    if (existsSync4(file) && readFileSync3(file, "utf8") === content) return false;
+    mkdirSync3(dirname2(file), { recursive: true });
+    writeFileSync3(file, content, "utf8");
     return true;
   } catch {
     return false;
   }
 }
-function shellShim(nodePath, cliPath) {
-  return `#!/bin/sh
-# dsh-vyra-free-theme CLI shim (generated by the plugin; do not edit)
-exec ${JSON.stringify(nodePath)} ${JSON.stringify(cliPath)} "$@"
-`;
-}
-function cmdShim(nodePath, cliPath) {
-  return `@echo off\r
-rem dsh-vyra-free-theme CLI shim (generated by the plugin; do not edit)\r
-"${nodePath}" "${cliPath}" %*\r
-`;
-}
-function installSkillAndShims({ dshHome: dshHome2, packageRoot, nodePath = process.execPath }) {
-  const result = { skill: null, shims: [] };
-  const packageSkill = join5(packageRoot, "skill", "SKILL.md");
-  const bundledCli = join5(packageRoot, "lib", "cli.mjs");
-  const cliPath = existsSync4(bundledCli) ? bundledCli : join5(packageRoot, "cli", "vft.mjs");
-  if (!existsSync4(cliPath)) return result;
-  if (existsSync4(packageSkill)) {
+function installSkillAndShims(options) {
+  const { dshHome: home, packageRoot, nodePath = process.execPath, profile = "web" } = options;
+  const out = { skill: null, skills: [], shims: [] };
+  const skillRoot = join3(packageRoot, "skill");
+  const skillSource = join3(skillRoot, "SKILL.md");
+  const bundledCli = join3(packageRoot, "lib", "cli.mjs");
+  if (!existsSync4(bundledCli)) return out;
+  if (existsSync4(skillSource)) {
     try {
-      const content = readFileSync6(packageSkill, "utf8");
-      const target = join5(dshHome2, "skills", SKILL_NAME, "SKILL.md");
-      if (writeIfChanged(target, content)) result.skill = target;
+      const target = join3(home, "skills", PLUGIN_ID, "SKILL.md");
+      const changed = writeIfChanged(target, readFileSync3(skillSource, "utf8"));
+      if (changed) out.skill = target;
+      if (existsSync4(target)) out.skills.push(target);
     } catch {
     }
   }
-  const binDir = join5(dshHome2, SKILL_NAME, "bin");
-  const sh = join5(binDir, "vft");
-  const cmd = join5(binDir, "vft.cmd");
   try {
-    if (writeIfChanged(sh, shellShim(nodePath, cliPath))) result.shims.push(sh);
-    if (writeIfChanged(cmd, cmdShim(nodePath, cliPath))) result.shims.push(cmd);
-  } catch {
-  }
-  return result;
-}
-function packageRootFrom(importMetaUrl) {
-  return join5(dirname2(fileURLToPath(importMetaUrl)), "..");
-}
-
-// src/host/paths.js
-import { homedir } from "node:os";
-import { basename, dirname as dirname3, join as join6, resolve as resolve2 } from "node:path";
-import { cpSync, existsSync as existsSync5, mkdtempSync, readdirSync as readdirSync3, renameSync as renameSync4, rmSync, statSync as statSync3 } from "node:fs";
-var DATA_DIRS = {
-  web: "dsh-vyra-free-theme",
-  desktop: "vyra-free-theme-desktop"
-};
-var LEGACY_DIRS = {
-  web: ["dsh-skins"],
-  desktop: ["dsh-skins-desktop", "dsh-skins"]
-};
-function expandHomePath(path) {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/") || path.startsWith("~\\")) return join6(homedir(), path.slice(2));
-  return path;
-}
-function dshHome() {
-  const configured = process.env.DSH_HOME?.trim();
-  return resolve2(expandHomePath(configured || join6(homedir(), ".dsh")));
-}
-function hostProfileFor(root, cwd = process.cwd()) {
-  const normalized = (path) => process.platform === "win32" ? resolve2(path).toLowerCase() : resolve2(path);
-  return normalized(cwd) === normalized(join6(expandHomePath(root), "profiles", "desktop")) ? "desktop" : "web";
-}
-function isDirectory(path) {
-  try {
-    return statSync3(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function migrationSource(home, legacyNames) {
-  for (const name2 of legacyNames) {
-    const candidate = join6(home, name2);
-    if (isDirectory(candidate)) return candidate;
-  }
-  return null;
-}
-function adoptLegacyOnce(home, target, legacyNames) {
-  if (existsSync5(target)) return target;
-  const legacy = migrationSource(home, legacyNames);
-  if (legacy === null) return target;
-  const stage = mkdtempSync(join6(home, `.${basename(target)}-migrate-`));
-  try {
-    for (const name2 of readdirSync3(legacy)) {
-      cpSync(join6(legacy, name2), join6(stage, name2), { recursive: true, force: false, errorOnExist: true });
-    }
-    renameSync4(stage, target);
-  } catch (error) {
-    if (!existsSync5(target)) throw error;
-  } finally {
-    if (dirname3(resolve2(stage)) !== resolve2(home)) throw new Error("unsafe migration staging path");
-    if (existsSync5(stage)) rmSync(stage, { recursive: true, force: true });
-  }
-  return target;
-}
-function dataDirForProfile(root, profile = "web") {
-  const home = resolve2(expandHomePath(root));
-  const key = Object.hasOwn(DATA_DIRS, profile) ? profile : "web";
-  return adoptLegacyOnce(home, join6(home, DATA_DIRS[key]), LEGACY_DIRS[key]);
-}
-
-// src/index.js
-var name = "dsh-vyra-free-theme";
-function apply(ctx) {
-  ctx.inject(["webServer"], (hostContext) => {
-    const root = dshHome();
-    const profile = hostProfileFor(root);
-    const dataDir = dataDirForProfile(root, profile);
-    const personalization = createPersonalizationStore({ dataDir, profile });
-    const packageRoot = packageRootFrom(import.meta.url);
-    const packageThemesDir = join7(packageRoot, "themes");
-    const themes = createThemeRepository({
-      dirs: [
-        { source: "builtin", dir: packageThemesDir },
-        { source: "user", dir: join7(dataDir, "themes") }
-      ],
-      profile
-    });
-    themes.sync();
-    try {
-      installSkillAndShims({ dshHome: root, packageRoot });
-    } catch {
-    }
-    hostContext.effect(() => {
-      let serveBuiltinAsset;
+    for (const entry of readdirSync2(skillRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const source = join3(skillRoot, entry.name, "SKILL.md");
+      if (!existsSync4(source)) continue;
       try {
-        const assetsDir = join7(dirname4(fileURLToPath2(import.meta.url)), "..", "assets");
-        const manifest = JSON.parse(readFileSync7(join7(assetsDir, "manifest.json"), "utf8"));
-        serveBuiltinAsset = createBuiltinAssetServer({ assetsDir, manifest }).serveBuiltinAsset;
+        const target = join3(home, "skills", entry.name, "SKILL.md");
+        writeIfChanged(target, readFileSync3(source, "utf8"));
+        if (existsSync4(target)) out.skills.push(target);
       } catch {
       }
-      return mountPersonalizationRoutes(hostContext, {
-        store: personalization,
-        trustedHosts: () => resolveTrustedHosts(ctx),
-        rejection: createOfficialRejection(ctx),
-        serveBuiltinAsset,
-        themes: () => themes.sync(),
-        themeAssets: (id, relativePath) => {
-          const dir = themes.assetDirFor(id);
-          return dir === null ? null : readThemeAsset(dir, relativePath);
-        },
-        selection: () => ({
-          read: () => readSelection(dataDir),
-          write: (skinId) => writeSelection(dataDir, skinId)
-        })
-      });
-    }, "dsh-vyra-free-theme: personalization routes");
+    }
+  } catch {
+  }
+  const binDir = join3(home, PLUGIN_ID, "bin");
+  const sh = join3(binDir, "vft");
+  const cmd = join3(binDir, "vft.cmd");
+  try {
+    const profileLine = `DSH_VYRA_THEME_PROFILE=${profile}`;
+    const shBody = `#!/bin/sh
+# ${PLUGIN_ID} CLI shim (generated; do not edit)
+${profileLine} ELECTRON_RUN_AS_NODE=1 exec ${JSON.stringify(nodePath)} ${JSON.stringify(bundledCli)} "$@"
+`;
+    const cmdBody = `@echo off\r
+rem ${PLUGIN_ID} CLI shim (generated; do not edit)\r
+setlocal\r
+set "${profileLine}"\r
+set "ELECTRON_RUN_AS_NODE=1"\r
+"${nodePath}" "${bundledCli}" %*\r
+`;
+    if (writeIfChanged(sh, shBody)) out.shims.push(sh);
+    if (writeIfChanged(cmd, cmdBody)) out.shims.push(cmd);
+  } catch {
+  }
+  return out;
+}
+function packageRootFrom(importMetaUrl) {
+  return join3(dirname2(fileURLToPath(importMetaUrl)), "..");
+}
+function apply(ctx) {
+  ctx.inject(["webServer"], (host) => {
+    const profile = hostProfileFor(dshHome());
+    const dir = resolveDataDir();
+    mkdirSync3(dir, { recursive: true });
+    if (!existsSync4(join3(dir, "state.json"))) {
+      try {
+        writeState(dir, readState(dir));
+      } catch {
+      }
+    }
+    try {
+      installSkillAndShims({ dshHome: dshHome(), packageRoot: packageRootFrom(import.meta.url), profile });
+    } catch {
+    }
+    const pkgRoot = packageRootFrom(import.meta.url);
+    const mount = () => mountRoutes(host, dir, pkgRoot);
+    if (typeof host.effect === "function") host.effect(mount, `${PLUGIN_ID}: routes (${profile})`);
+    else mount();
   });
 }
 export {
+  PLUGIN_ID,
+  PLUGIN_VERSION,
   apply,
   dataDirForProfile,
+  dshHome,
   hostProfileFor,
-  name
+  inject,
+  installSkillAndShims,
+  isTrustedRequest,
+  mountRoutes,
+  name,
+  resolveDataDir
 };

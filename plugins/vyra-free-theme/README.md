@@ -1,17 +1,29 @@
-# dsh-vyra-free-theme — DSH 主题与皮肤
+# dsh-vyra-free-theme — Vyra 主题壁纸商店
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.0--rc.1%20%7C%20%3E%3D0.2.1--rc.1-2563eb)](#faq)
-[![Status](https://img.shields.io/badge/status-private%20%C2%B7%20source--only-lightgrey)](#installation)
-[![Version](https://img.shields.io/badge/version-0.2.0-informational)](./package.json)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
+[![Status](https://img.shields.io/badge/status-private%20%C2%B7%20source--only-lightgrey)](#安装)
+[![Version](https://img.shields.io/badge/version-0.4.0-informational)](./package.json)
 
-**简体中文** · [English](README.en.md)
+为 DeepSeek Harness 提供 **主题包 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：15 套 OKLCH 双轨配色，8 套内置开箱即用、7 套一键安装；8 张原创中式写意壁纸随插件离线可用，另有壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以让 Agent 用 `vft care <情绪>` 按你的心情换一套主题壁纸并安慰你。
 
-为 DeepSeek Harness 提供可热切换的主题与皮肤：支持内置编译皮肤、`theme.json` 文件主题、自定义明暗配色、品牌位、静态/动图/视频/代码壁纸、左侧菜单样式与个人图库，并保留「官方」外观一键回退。Web 与 Desktop 两种 profile 均可使用。
+> 0.4.0 在 0.3.0 重写的基础上把壁纸变成一等公民（内置 / 市场 / 上传三种来源），设置页三标签全中文，并内置 `dsh-vyra-mood-care` 技能。界面截图见 [docs/screenshots/v0.4](./docs/screenshots/v0.4)。设计取舍见 [重设计调研稿](../../docs/research/2026-12-24-free-theme-redesign-and-wallpaper-market-research.md)。
+
+## 它做什么 / 不做什么
+
+| 做 | 不做 |
+|---|---|
+| 15 套官方主题包（纯数据 `pack.json`），零运行时依赖 | 不做 `theme.json` / 用户自定义配色编辑器 |
+| 壁纸实体三种来源：8 张内置（离线）/ 9 条市场（图 + 视频）/ 用户上传 JPG·PNG·WebP·MP4·WebM | 不在线生图、不接 ComfyUI |
+| 壁纸市场：静态 `index.json`（schemaVersion 2）+ sha256 校验，下载即用、可删 | 不做第三方市场、不做付费 / 账号体系 |
+| 自动换肤：心情 / 时段 / 季节 / 周期，含避开最近、手动锁定、历史 | 不打包 Pexels / Unsplash / Pixabay 等受限图库素材 |
+| 情绪关怀：`vft care <情绪词>` + 内置技能 `dsh-vyra-mood-care`（10 种情绪 → 主题 + 壁纸 + 安慰话） | 不替代专业心理支持；技能里写明边界与危机热线提示 |
+| 全中文界面（0.4 起菜单、提示、按钮全部中文，不再切英文） | 不修改 DSH 自身代码，只走官方 `slots` / `theme.overrideTokens` / `webServer` 扩展点 |
+| Agent 通过 `vft` CLI + `skill/SKILL.md` + `skill/dsh-vyra-mood-care/SKILL.md` 驱动 | 不要求浏览器开着：CLI 改 `state.json`，界面 2 秒内自动跟上 |
 
 ## 安装
 
-当前版本 **v0.2.0** 处于源码维护状态：`package.json` 标记 `private: true`，已从插件市场下架，不通过 npm 或市场分发，因此不要使用 `dsh plugin add dsh-vyra-free-theme` 从远端安装。请从本仓库源码挂载：
+当前版本 **v0.4.0** 为源码维护状态（`package.json` 标记 `private: true`），不通过 npm 分发，请从本仓库挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -20,211 +32,249 @@ dsh plugin --profile web add ./plugins/vyra-free-theme
 dsh plugin --profile desktop add ./plugins/vyra-free-theme
 ```
 
-安装后重启 DSH 并刷新页面。仓库随附构建产物 `lib/`、`themes/`、`assets/`；如果拉取源码后改过 `src/`，先在插件目录执行 `npm install && npm run build`。
+仓库随附构建产物 `lib/`（`client.js` / `index.js` / `cli.mjs`）；改过 `src/` 后先执行 `npm install && npm run build`。安装后重启 DSH 并刷新页面。
 
-更新：`git pull` 后如有源码改动重新 `npm run build` 并重启 DSH，或先 `dsh plugin --profile web remove ./plugins/vyra-free-theme` 再重新添加。卸载：
+**要求**：`dsh.engines.dsh >= 0.2.2-rc.1`；peer 依赖 `@deepseek-ai/cordis >= 4.0.2`、`@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-conversation`。
 
-```sh
-dsh plugin --profile web remove dsh-vyra-free-theme
+首次加载时插件会顺手做三件幂等小事（只读 `DSH_HOME` 时静默跳过）：
+
+- 把 `skill/SKILL.md` 复制到 `<DSH_HOME>/skills/dsh-vyra-free-theme/SKILL.md`，Agent 读它就知道怎么用 `vft`；
+- 把 `skill/dsh-vyra-mood-care/SKILL.md` 复制到 `<DSH_HOME>/skills/dsh-vyra-mood-care/SKILL.md`，Agent 在用户倾诉心情时按它走情绪关怀流程；
+- 在 `<DSH_HOME>/dsh-vyra-free-theme/bin/` 写入 `vft` / `vft.cmd` 启动垫片。
+
+## 界面入口（全中文）
+
+| 位置 | 能做什么 |
+|---|---|
+| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色）、8 张带推荐壁纸缩略图的主题瓦片、官方主题市场（安装 / 卸载 / 更新 / 刷新）<br>**壁纸**：当前壁纸卡、壁纸开关、跟随主题、遮罩浓淡滑杆（0–60%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 / 我的上传 / 壁纸市场）、8 张内置壁纸、我的上传、壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、情绪关怀说明卡 |
+| **会话页头 · Vyra 切换器**（`conversation.session.header.utilities` 槽位） | 一个带当前壁纸缩略图的胶囊；点开是全部已安装主题的网格（每格带壁纸缩略图），一键切换 |
+| `vft` 命令（Agent / 终端） | 见下表 |
+
+截图：[主题标签](./docs/screenshots/v0.4/01-theme-tab.png) · [内置壁纸](./docs/screenshots/v0.4/02-wallpaper-builtin.png) · [壁纸市场](./docs/screenshots/v0.4/03-wallpaper-market.png) · [上传视频](./docs/screenshots/v0.4/04-upload-video.png) · [自动切换](./docs/screenshots/v0.4/05-auto-tab.png) · [情绪关怀后的桌面](./docs/screenshots/v0.4/06-mood-care-home.png)
+
+## 主题包目录（15 套）
+
+配色迁移自 [dsh-bloom-theme](https://github.com/webkubor/dsh-bloom-theme) 的 OKLCH 色板（MIT）。`accent / bg` 对比度 30 例全部 ≥ 4.5:1，正文 `tx / bg / surface` 全部 ≥ 7:1（`tests/packs.test.mjs` 硬断言）。0.4 起每套包可声明 `defaultWallpaper`，换主题时若壁纸设为「跟随主题」会一并换成推荐壁纸。
+
+| 包 id | 名称 | 字形 | 诗句 | 来源 | 推荐壁纸 | 心情 mood | 时段 time | 季节 season |
+|---|---|---|---|---|---|---|---|---|
+| `official.mist` | 黛蓝 Mist | 黛 | 山色有无中 | 内置（默认） | `wp.mist` 远山黛 | calm / focus | morning / night | winter |
+| `official.ripple` | 天青 Ripple | 天 | 雨过天青云破处 | 内置 | `wp.ripple` 天青烟雨 | calm / focus | morning / day | summer |
+| `official.sage` | 竹青 Sage | 竹 | 绿竹猗猗 | 内置 | `wp.sage` 竹影清风 | focus / calm | day | spring / summer |
+| `official.amber` | 琥珀 Amber | 琥 | 玉碗盛来琥珀光 | 内置 | `wp.amber` 琥珀光阴 | warm | dusk / night | autumn |
+| `official.aurora` | 落霞 Afterglow | 霞 | 落霞与孤鹜齐飞 | 内置 | `wp.afterglow` 落霞孤鹜 | warm / energetic | dusk | summer / autumn |
+| `official.lavender` | 青莲 Lavender | 莲 | 清水出芙蓉 | 内置 | `wp.lavender` 青莲月雾 | calm / melancholy | night | summer |
+| `official.mint` | 草色 Mint | 草 | 草色遥看近却无 | 内置 | `wp.mint` 草色烟光 | focus / energetic | morning | spring / summer |
+| `official.cinnabar` | 朱砂 Cinnabar | 朱 | 日出江花红胜火 | 内置 | `wp.cinnabar` 江花日出 | energetic / festive | morning / dusk | winter |
+| `official.petal` | 桃夭 Petal | 桃 | 灼灼其华 | 市场 | `market.petal` 桃夭春色 | warm / energetic | morning | spring |
+| `official.stone` | 赭石 Stone | 赭 | 秋山敛余照 | 市场 | `market.stone` 赭石秋山 | melancholy / warm | dusk / day | autumn |
+| `official.lapis` | 青金 Lapis | 金 | 碧海青天夜夜心 | 市场 | `market.lapis` 碧海星夜 / `market.lapis-loop`（视频） | calm / melancholy | night | winter |
+| `official.tangerine` | 橙黄 Tangerine | 橙 | 最是橙黄橘绿时 | 市场 | `market.tangerine` 橙黄橘绿 | energetic / warm | day | autumn |
+| `official.silverrose` | 银红 Silver Rose | 银 | 银烛秋光冷画屏 | 市场 | `market.silverrose` 银红画屏 | melancholy / festive | night | winter |
+| `official.dawn` | 粉霞 Dawn | 晓 | 晓看红湿处 | 市场 | `market.dawn` 粉霞晓色 | warm / energetic | morning | spring |
+| `official.osmanthus` | 轻黄 Osmanthus | 桂 | 暗淡轻黄体性柔 | 市场 | `market.osmanthus` 轻黄桂影 | warm / calm | day / dusk | autumn |
+
+- 每个 `mood` / `time` / `season` 取值至少被 2 套包覆盖，自动选包不会选空。
+- 8 套内置随插件走，**不可卸载、不可被市场覆盖**；7 套市场包在「官方主题市场」点「安装」后可用。
+- 心情词表：`calm 宁静`、`focus 专注`、`energetic 活力`、`warm 温暖`、`melancholy 忧郁`、`festive 节庆`。
+
+每套包在页面上等价于：`body[data-vyra-pack="<id>"]`（浅色）与 `body[data-ds-dark-theme][data-vyra-pack="<id>"]`（深色）两块规则，覆盖主色、底色、文字色、两层 surface 与 3 个 motion 色；同时通过 `theme.overrideTokens()` 把 4 个表面变量报给宿主。**壁纸开启时** `--dsw-alias-bg-base`（64%）、`--dsw-specific-sidebar-fill`（66%）、`--dsw-alias-bg-layer-1`（70%）混入透明让壁纸透出；`--dsw-alias-bg-layer-2` 保持不透明——DSH 用 layer-2 画设置对话框与浮层，透明会让下层内容透上来（v0.4 真机验证修复）。
+
+## 壁纸
+
+壁纸是独立实体（`WallpaperMeta`，`src/shared/wallpapers.ts`），三种来源共用一个目录：
+
+| 来源 | id 前缀 | 位置 | 说明 |
+|---|---|---|---|
+| 内置 | `wp.*` | `assets/wallpapers/<name>.jpg` + `thumbs/<name>.jpg`（随插件包） | 8 张原创中式写意，离线可用，CC0-1.0 |
+| 市场 | `market.*` | 下载到 `<dataDir>/wallpapers/<id>/wallpaper.<ext>` + `thumb.<ext>` | 7 图 + 2 段 12 s 循环视频（`market.afterglow-loop`、`market.lapis-loop`），sha256 校验 |
+| 上传 | `upload.*` | `<dataDir>/uploads/<id>.<ext>` | 用户本地图片或视频，只存本机，可删除 |
+
+- 壁纸层 `#vyra-theme-wallpaper`：双 buffer 交叉淡入；图片用 `background-image`，视频用 `<video autoplay muted loop playsinline>`，在 `prefers-reduced-motion` 或标签页隐藏时暂停。
+- 蒙版 `.vyra-wp-scrim`：`--vyra-scrim = wallpaperDim / 100`（`wallpaperDim` 0–60，默认 24；越大壁纸越淡、文字越清楚）。
+- 状态 `state.wallpaperId`：`null` = 跟随当前主题推荐壁纸；具体 id = 固定壁纸。`wallpaperEnabled=false` 时整层隐藏，宿主表面变量回到不透明。
+- 上传限制：JPG / PNG / WebP ≤ 24 MB，MP4 / WebM ≤ 64 MB；宿主按文件魔数校验，不信任扩展名；`GET /asset` 只服务 `meta.file` / `meta.thumb` 两个文件。
+
+## 情绪关怀（`vft care` + 内置技能）
+
+| 情绪词（中英皆可） | 主题 | 壁纸 |
+|---|---|---|
+| 难过 / 伤心 / sad | 竹青 `official.sage` | 竹影清风 `wp.sage` |
+| 焦虑 / 紧张 / anxious | 天青 `official.ripple` | 天青烟雨 `wp.ripple` |
+| 累 / 疲惫 / 孤独 / tired / lonely | 琥珀 `official.amber` | 琥珀光阴 `wp.amber` |
+| 生气 / 专注 / angry / focused | 黛蓝 `official.mist` | 远山黛 `wp.mist` |
+| 开心 / 高兴 / happy | 落霞 `official.aurora` | 落霞孤鹜 `wp.afterglow` |
+| 平静 / calm | 青莲 `official.lavender` | 青莲月雾 `wp.lavender` |
+| 庆祝 / 节庆 / festive | 朱砂 `official.cinnabar` | 江花日出 `wp.cinnabar` |
+| 清晨 / 早上 / morning | 草色 `official.mint` | 草色烟光 `wp.mint` |
+
+- `vft care <情绪词> [--lock 分钟]`：匹配情绪（中英文关键词最长匹配）→ `applyPackById` + `patchState({ wallpaperId })` → 返回 `{ emotion, label, message, theme, wallpaper, state }`；默认锁定 90 分钟，历史 `trigger=care:<emotion>`。`vft care --list` 列出对照表。
+- 内置技能 `dsh-vyra-mood-care`（`skill/dsh-vyra-mood-care/SKILL.md`）：告诉 Agent 何时触发、四步流程（先接住情绪 → 用 `vft care` 换主题壁纸 → 复述换了什么 → 留一句不施压的话）、边界（不做诊断、不替代专业帮助、出现危险信号时给出求助建议）。
+- 手动锁定：`care` 默认锁 90 分钟，避免刚安慰完就被自动规则换走。
+
+## 自动切换规则
+
+规则引擎在浏览器半侧每 20 秒对着 `state.json` 评估一次（`src/shared/rules.ts` 的 `decide()`，纯函数、按「槽位」幂等）：
+
+1. **前提**：`auto.enabled` 为真、当前时间不在 `lockUntil` 锁定窗口内。
+2. **槽位** `slotKey` 只由已启用的触发源拼成，例如 `mcalm|tmorning|swinter|i28801234`；槽位没变就不再动作。没有启用任何触发源 → `none`，不换。
+3. **候选池**：只取心情 ∩ 时段 ∩ 季节全部命中的包；交集为空退回并集；再空就全池。然后剔除「避开最近 N 套」（`avoidRecent`，默认 3，最近历史里出现过的）与当前正在用的那套；剔除后为空则忽略剔除。
+4. **选取**：`hashSeed(slotKey + 候选 id) → mulberry32` 做种子随机——同一槽位结果稳定、可复现，跨槽位轮换。
+5. **触发源优先级**：`mood > time > season`，只有 `interval` 单独启用时触发标签才是 `interval`；历史里记成 `trigger:reason`，如 `time:time=day`、`mood:mood=festive,time=morning`。
+6. **手动 / Agent 切换**（`vft apply`、`vft care` 或点 UI）会写 `lockUntil = now + lockMinutes`（默认 60 / care 90，`--lock 0` 取消锁定），并把 `lastSlotKey` 对齐到当前槽位，所以刚手动换完不会被下一拍自动覆盖。
+7. **`mood:<m>`** 除了按心情选一套，还会把 `auto.mood` 持久化为 `m`，之后自动换肤都按这个心情走；要忽略心情维度，在设置里选「不限」，或执行 `vft auto mood none`。
+
+周期触发只接受 `5 / 15 / 30 / 60 / 120` 分钟（绝对时间槽，`floor(now / interval)`）。历史最多保留 50 条（`state.history`）。
+
+## CLI（`vft`）与 Agent
+
+```text
+vft list [--json]                        列出可用与已安装的主题
+vft current [--json]                     当前主题与自动切换状态
+vft apply <id|mood:calm> [--lock 分钟]     切换主题（默认锁定 60 分钟）
+vft install <id>                         从官方市场安装 / 更新主题包
+vft uninstall <id>                       卸载已安装的主题包（内置包不可卸载）
+vft wallpaper list                       列出壁纸（内置 / 市场已下载 / 我的上传）
+vft wallpaper apply <id|auto|off>        切换壁纸；auto=跟随当前主题推荐，off=关闭壁纸
+vft wallpaper install <market-id>        从壁纸市场下载并应用一张壁纸
+vft wallpaper upload <文件路径>           上传本地图片或视频作为壁纸并应用
+vft wallpaper remove <id>                删除已上传/已下载的壁纸（内置壁纸不可删）
+vft wallpaper dim <0-60>                 设置壁纸蒙版浓度（数值越大壁纸越淡）
+vft care <情绪词> [--lock 分钟]           情绪关怀：按情绪自动换一套主题 + 壁纸，并给出一句安慰（默认锁定 90 分钟）
+vft care --list                          查看支持的情绪与对应的主题壁纸
+vft auto [status|on|off|mood <m>|interval <min>|triggers a,b]
+vft market [--refresh]                   查看官方市场索引（主题 + 壁纸）
+vft --json                               以上命令均可加，输出机器可读 JSON
 ```
 
-**DSH 版本要求**：`dsh.engines.dsh` 与 peer 依赖要求 `>=0.2.0-rc.1 || >=0.2.1-rc.1`。不满足版本要求的 DSH 无法安装或加载。
+- CLI 与宿主读写同一份 `state.json` / 壁纸资产目录：不需要发现 HTTP 端口、不需要 token；界面每 2 秒轮询一次，CLI 改完通常 0.5–2 秒内生效。
+- 退出码：成功 0，参数 / 状态错误 1（`stderr` 带错误码与原因）。
+- 数据目录：`<DSH_HOME>/dsh-vyra-free-theme/`（Web profile）；`$DSH_HOME/profiles/desktop` 下运行时用 `<DSH_HOME>/vyra-free-theme-desktop/`（Desktop profile）。`DSH_HOME` 默认 `~/.dsh`。
+- Agent 侧说明见 [skill/SKILL.md](./skill/SKILL.md) 与 [skill/dsh-vyra-mood-care/SKILL.md](./skill/dsh-vyra-mood-care/SKILL.md)。
 
-## 可选外观
+## 官方主题壁纸市场
 
-| 选择 ID | 来源 | 说明 |
-|---|---|---|
-| `official` | 内置选项，默认 | 恢复 DeepSeek Harness 官方品牌、背景与 favicon，保留主题切换器与官方明暗配色 |
-| `meirenzhi` | 内置编译皮肤 | 凡人修仙传 · 美人志：绯红鎏金明暗配色、浮层毛玻璃与氛围动画，内置 6 张壁纸 |
-| `lumii` | 随包文件主题（`themes/lumii/theme.json`） | 暖色明暗配色、圆角、半透侧栏与覆盖设置，可作为自制主题的起点 |
-| 任意合法 ID | 用户文件主题 | 放在数据目录 `themes/<id>/theme.json`，启动时发现并注册 |
+市场是**纯静态、官方自托管**的：
 
-- **`official`**：撤销扩展主题的品牌、背景与 favicon，恢复官方外观；不会改动你的浅色/深色/跟随系统偏好。
-- **`meirenzhi`（凡人修仙传 · 美人志）**：**非官方粉丝作品**，与《凡人修仙传》版权方无关联、未获授权。内置 6 张壁纸（「云台雅集」合照与慕沛灵、紫灵、南宫婉、南宫阙、银月）均为 AI 生成同人画作；品牌图标采用产品主人提供的图样，BEAUTY 徽章由 HTML/CSS 绘制，萤火粒子由 CSS 伪元素与径向渐变绘制，不含官方素材。文案标语为「云鬓花颜 · 霞衣夜月 · 凡尘问道」。
-- **`lumii`**：schema v1 文件主题，作者 lanxiake，版本 0.1.0；暖色明暗配色、`radius-lg` 12px、通透度 Web 55 / Desktop 72、侧栏 `frost` 包，`coverage` 为 `{ shell: true, scopes: ["sidebar"] }`，标语「天亮了，今天开场。」。
-- 每套主题自带明暗配色并跟随「外观配色」（浅色 / 深色 / 跟随系统）自动切换。
+```text
+docs/vyra-theme-market/                 ← GitHub Pages 根（docs/）下的子目录
+├── index.json                          schemaVersion 2；generatedAt；packs[15]；wallpapers[9]；可选 revoked
+├── packs/
+│   └── official.<name>-1.1.0.vyratheme 确定性 zip（固定时间戳）
+└── wallpapers/
+    ├── <name>.jpg / <name>.mp4 / <name>.webp
+    └── thumbs/<name>.jpg               320×200 缩略图（市场列表与角标用）
+```
 
-## 个性化面板与个人图库
+- 索引地址：`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`；失败时依次回落 jsDelivr 与 `raw.githubusercontent.com` 镜像（见 `src/shared/market.ts`），再回落本地缓存 `market-cache.json`。`state.marketUrl` 可覆盖默认索引（指向任意静态镜像，真实设备验证时可指向本地 HTTP 服务）。
+- entry 的 `url` 是相对路径，相对索引地址解析；`baseUrl` 可覆盖。
+- 主题包下载后校验 `sha256` 与 `size`，再走白名单安装器；壁纸同样校验 `sha256`（`index.wallpapers[].sha256`），存 `<dataDir>/wallpapers/<id>/`。
+- 设置页市场失败时只显示一句中文提示（网络受限，或索引还没发布），不暴露候选 URL 与 `fetch` 原始错误；有缓存时提示「刷新失败，正在使用上次获取的市场索引」。
+- 重新生成：`npm run build:market`（= `node scripts/build-market.mjs`，可加 `--out <dir>`）。产物无变化时 `generatedAt` 保持不变，重跑是 no-op。
 
-点击主题卡片旁的齿轮打开该主题的个性化面板；切换主题时面板跟随切换并实时预览，窄窗口下与主题列表上下堆叠。面板直接提供以下 4 个字段（其余 `theme.json` 字段通过编辑文件或 CLI 配置）：
+### 主题包格式（`.vyratheme`）
 
-| 字段 | 能做什么 | 默认值 |
-|---|---|---|
-| **壁纸** | 在主题内置精选（如美人志的 6 张壁纸）与「个人图库」之间选择，可删除图库图片 | 主题自带默认值或 `null` |
-| **品牌名称** | 替换窗口/页面显示的品牌名，中文、英文各一份（各 ≤ 60 字） | 主题 `brand.title` 或 `name` |
-| **标语** | 新会话页引导语，中文、英文各一份（各 ≤ 40 字） | 主题 `brand.slogans` |
-| **面板通透度** | 0–100%，联动面板、壁纸遮罩与模糊；0% 壁纸完全透出，100% 完全遮蔽 | 美人志：Web 35 / Desktop 66；其他主题见 `translucency`，默认 Web 55 / Desktop 66 |
+zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，≤64 KB）、`LICENSE`、`CREDITS.md`、`thumb.webp|png|jpg`、`wallpapers/<name>.webp|png|jpg|mp4|webm`（≤20 MB/条，整包 ≤40 MB，最多 64 条）。
 
-说明：
-
-- 修改立即生效，停顿约 0.5 秒自动保存；双标签页同步，离线时写入控件禁用并给出重试，冲突时提示「保存失败」而不是静默覆盖；恢复默认只重置该主题的非默认字段，并在确认弹窗中列出将重置的项目。
-- 「恢复默认」只在存在覆盖值时显示；Desktop 使用页面内 `<dialog>` 确认，Web 使用浏览器原生确认框。
-- **文字可读性**：通透度降低时文字承载区域保留可读衬底（文字地板）；美人志在 Web 默认 35% 及以下不引入壁纸模糊与全局玻璃，35% 以上模糊平滑上升，100% 时到 12px。
-- **恢复模式**：配置文件损坏时面板进入只读恢复提示，确认后只重建索引、隔离坏文件，不删除个人图库中的图片。
-- **面板布局**：`wallpaper` 网格前 18 张图库项直接显示，其余折叠在「还有 N 张未显示」按钮后。
-
-### 个人图库上传规则
-
-- 支持一次多选，逐张上传并逐张播报进度与失败原因；图库没有数量上限，所有主题共用一份。
-- 接受 PNG / JPEG / WebP / GIF；单张 ≤ 20MB、像素 ≤ 4000 万，GIF ≤ 1200 万像素；拒绝动画 WebP 与 SVG。
-- 删除被引用的图片或清空图库前，会先列出所有受影响的主题与字段，确认后执行；服务器依据可信元数据重建资源路径，绝不按请求中的原始文件名拼路径。
-
-## theme.json（schema v1）
-
-用户主题位于 `<数据目录>/themes/<id>/theme.json`，目录名必须等于 `id`。`theme.json` 是唯一真相，CLI 只是对它的谨慎编辑。校验采用 fail-closed：任何问题都会带稳定错误码与路径报告，存在问题的主题不会被注册，但会在主题目录响应的问题列表中暴露，不会影响其他主题。内置主题位于包的 `themes/<id>/theme.json`，只读；若用户主题与内置主题 ID 冲突，内置主题优先。
-
-顶层只接受以下字段（未知字段报错）：
+`pack.json` 关键字段（完整定义见 `src/shared/types.ts` 与 `src/shared/schema.ts`）：
 
 | 字段 | 说明 |
 |---|---|
-| `schema` | 必须为 `1` |
-| `id` | 2–40 位小写字母/数字/连字符，以字母开头 |
-| `name` | `{ zh, en }` 两个非空字符串，各 ≤ 60 字 |
-| `author` / `version` | 可选元信息 |
-| `brand` | `{ title?, mark?, favicon?, slogans?, heroMark? }`；`title` 为 `{zh,en}`，`slogans` 为 `{zh,en}`（各 ≤ 40 字），`mark`/`favicon`/`slogans` 均为主题内资源或内联数据；`heroMark` 取 `auto`（有 `mark` 用图，否则中性圆环）/ `ring` / `text` / `none` |
-| `colors` | 必填 `{ light, dark }`，两侧必须声明完全相同的令牌集合；令牌名匹配 `--[a-z0-9-]+`，值 ≤ 64 字；`--dsw-alias-bg-base` 必填且为 `#RRGGBB`；随动令牌（`--dsw-alias-bg-base`、`--dsw-alias-bg-layer-1/2/3`、`--dsw-alias-bg-module-platform`、`--dsw-specific-sidebar-fill`）必须是 `#RRGGBB`，才能按通透度换算 alpha |
-| `shape` | 可选令牌表，值均为 ≤ 64 字字符串（如 `--dsw-alias-radius-lg`） |
-| `translucency` | `{ web?, desktop?, baked? }`，0–100；默认 `web: 55`、`desktop: 66`；`baked` 只能给随动令牌且值为 0–100 |
-| `wallpaper` | 静态 `image`、动图 `animated`、视频 `video` 或代码 `code`；见下 |
-| `coverage` | `{ shell: boolean, scopes: ("sidebar" \| "topbar" \| "rightpanel")[] }`，默认 `{ shell: false, scopes: ["sidebar"] }` |
-| `sidebar` | `{ pack?, surface?, blur?, radius?, density?, icon?, states?, divider?, background? }`；`pack` 为 `inherit` / `frost` / `hairline` / `obsidian` / `neon`，`surface` 为 `inherit` / `solid` / `frost` / `wallpaper` / `custom`，`density` 为 `compact` / `cozy` / `comfortable`，`blur` 0–24 整数，`radius` 为 `{ card, item }`（各 0–32 整数），`icon` 为 `{ light, dark }`，`states` 为状态颜色覆盖，`divider` 为 `{ color, style? }`（`solid`/`dashed`/`none`），`background` 为 `{ light, dark? }` |
-| `decorations` | 可选数组，主题装饰扩展 |
+| `schemaVersion` | 必须为 `1` |
+| `id` | `namespace.name`，小写；官方包统一 `official.*` |
+| `name` / `nameEn` / `glyph` / `poem` / `description` | 中文名、英文名、单字字形、一句诗、一句描述 |
+| `version` | 语义化版本；同一 `id` 只保留一个版本目录 `packs/<id>@<version>/` |
+| `kind` | 固定 `theme` |
+| `defaultWallpaper` | 可选，推荐壁纸 id（须为已知 `WallpaperMeta` id，如 `wp.cinnabar`） |
+| `license` / `author{name,url}` / `minApp` | 元信息 |
+| `tags{mood[],time[],season[]}` | 自动切换依据，取值见词表 |
+| `tokens{accentL,accentD,morandi,bgL,bgD,txL,txD,sfL,sfD,sf2L,sf2D,motionL[3],motionD[3]}` | `oklch(...)` / RGB 三元组等纯数据；禁止 `; { } < >`，注入 CSS 时整体转义 |
+| `wallpaper{light?,dark?}` | 旧式包内壁纸声明，保留兼容：`{ type: 'gradient', value }` 或 `{ type: 'image'\|'video', file, credit?, license? }`（0.4 起官方包不再携带壁纸文件，改用 `defaultWallpaper` + 壁纸库） |
+| `changelog` | 可选，≤400 字 |
 
-### 壁纸类型
+安装校验（`src/host/store.ts` `installPackBuffer`，失败不影响已装内容）：
 
-- **`image`**：`{ kind: "image", light?: { src, ... }, dark?: { src, ... } }`，至少声明一侧；图片扩展名支持 `.webp`、`.png`、`.jpg`、`.jpeg`、`.avif`、`.gif`。
-- **`animated`**：结构同图片，但只接受 `.gif` 与 `.webp` 动图。
-- **`video`**：`{ kind: "video", light?, dark? }`，每一侧为 `{ src, poster?, overlay?, blur? }`；`src` 必须是 `.mp4` 或 `.webm`，`poster` 为可选图片路径；播放器静音循环，带 poster 与明暗切换；`prefers-reduced-motion` 下停止播放。
-- **`code`**：`{ kind: "code", entry }`，`entry` 必须是主题目录内的 `.js` 文件；运行时以仅允许脚本的沙箱 iframe 挂载，并带 watchdog 回退。
-- 资源路径相对于主题目录，通过 `/dsh-vyra-free-theme/theme/<themeId>/<path>` 提供；主题内图片与视频不会越出主题目录。
+1. 整包 ≤16 MB；如 index 提供 `sha256` 则必须一致；
+2. zip 解析在硬上限内（拒绝 ZIP64、重复条目、`..` / 绝对路径 / 反斜杠 / 非法字符、解压后超限）；
+3. 条目白名单 + `pack.json` schema 校验 + 壁纸引用文件存在性 / 扩展名校验；
+4. 内置包 id 拒绝重新安装（`builtin`）；
+5. 写入 `packs/.staging-*` 后原子换入 `packs/<id>@<version>/`，旧的其它版本目录随后清理，`state.installed[id]=version`。
 
-## 侧栏、覆盖范围与运行时
+## 数据、HTTP 面与安全
 
-- **侧栏预设**提供 5 种配色包，另可逐项覆盖表面、模糊、圆角、密度、图标色、交互状态色、分隔线与自定义背景；未指定的值从主题自身配色推导。运行时给侧栏交互元素打独立属性，再按主题作用域生成 CSS，避免依赖会随上游构建变化的 css-module 类名。
-- **覆盖范围** `coverage.scopes` 控制主题覆盖哪些区域（`sidebar`、`topbar`、`rightpanel`）；`coverage.shell` 控制是否覆盖外壳。
-- **壁纸层**：静态/动图经 `body::before` 绘制；视频使用真实 `<video>` 节点；代码壁纸使用沙箱 iframe。切换到无图主题或 `official` 时卸载对应层。
-- **Desktop**：通过 cwd 是否为 `$DSH_HOME/profiles/desktop` 识别 profile。Windows Desktop（`html[data-windows-titlebar]`）下外壳使用不透明皮肤底色，壁纸只在会话区显示；全屏右栏面板与插件面板使用实色皮肤底，不透出壁纸，滚动渐隐接缝被移除以免产生叠层；`prefers-reduced-motion` 下关闭氛围动画。
-- **品牌位**：`sidebar.brand.mark` / `sidebar.brand.name` 与 `conversation.hero.brand.mark` 由主题的 `brand` 配置驱动。
+数据目录里的文件：
 
-## 切换器与选择
+| 文件 | 说明 |
+|---|---|
+| `state.json`（+ `state.json.bak`） | 唯一真相（schemaVersion 2）：`active`、`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题）、`wallpaperDim`（0–60）、`auto{enabled,mood,triggers,intervalMinutes,avoidRecent}`、`lockUntil`、`lastSlotKey`、`history[≤50]`、`installed`、`installedWallpapers`、可选 `marketUrl`。临时文件 + rename 原子写，写前备份上一版；JSON 损坏或 `active` 不可用时自动回退 `.bak` → 默认值；v1 状态迁移到 v2 时自动开启壁纸 |
+| `packs/<id>@<version>/` | 已安装的非内置主题包 |
+| `wallpapers/<id>/wallpaper.<ext>` + `thumb.<ext>` | 已下载的市场壁纸 |
+| `uploads/<id>.<ext>` | 用户上传的壁纸 / 视频 |
+| `wallpapers.json` | 壁纸库索引（市场下载与用户上传的 `WallpaperMeta`） |
+| `market-cache.json` | 最近一次成功拉取的市场索引（schemaVersion 2） |
+| `bin/vft`、`bin/vft.cmd` | 由插件生成的 CLI 启动垫片 |
 
-侧栏底部注册 `sidebar.footer.action` / `skins-switcher`（order 4），中英文标签分别为「主题切换」与「Theme Switcher」。弹层包含：
+宿主端点（`ctx.webServer.register({ kind: 'exact' })`，全部同源守卫，非可信请求一律 403）：
 
-1. **外观配色**：浅色、深色、跟随系统，调用官方主题服务，与「设置 → 通用 → 外观」保持同步。
-2. **选择皮肤/主题**：`official` 排第一，其后为内置编译皮肤、随包文件主题与用户主题，附齿轮按钮打开当前主题的个性化面板。点击立即切换并持久化，弹层保持打开。
+| 方法与路径 | 作用 |
+|---|---|
+| `GET /api/vyra-theme/state` | `{ ok, state, packs, official, defaultPack, wallpapers, marketWallpapers, marketUrl, appVersion }` |
+| `POST /api/vyra-theme/state` | 白名单 patch：`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题；未知 id → 400 `not-installed`）、`wallpaperDim`、`auto.*`、`marketUrl`（`null` 清除）；设置 `wallpaperId` 自动开启壁纸 |
+| `POST /api/vyra-theme/apply` | `{ spec: '<id>' \| 'mood:<m>', lockMinutes?, trigger?, seed?, setState? }` |
+| `POST /api/vyra-theme/tick` | 提交一次自动切换结果 `{ from, to, slotKey, trigger, reason }`（`to` 必须是已知包） |
+| `POST /api/vyra-theme/install` / `uninstall` | 从市场安装 / 卸载主题包 `{ id }` |
+| `POST /api/vyra-theme/wp-install` / `wp-remove` | 从市场下载并应用壁纸 / 删除已下载或已上传的壁纸 `{ id }` |
+| `POST /api/vyra-theme/upload` | 原始二进制 body 上传壁纸（按 `content-type` 与魔数校验，限 24 MB 图 / 64 MB 视频），立即应用 |
+| `GET /api/vyra-theme/market[?refresh=1]` | 市场索引（失败回落缓存；再失败 `{ ok:false, error }`） |
+| `GET /api/vyra-theme/asset?id=&version=&file=` | 壁纸 / 缩略图资源：内置 `wp.*` 走 `assets/wallpapers/`、已下载 `market.*` 走 `<dataDir>/wallpapers/<id>/`、上传 `upload.*` 走 `<dataDir>/uploads/`；路径净化 + 只允许 `meta.file` / `meta.thumb` + `nosniff` + `private, max-age=300` |
 
-选择规则与持久化：
+同源守卫：`Host` 为 loopback 时必须来自 loopback 对端（防 DNS rebinding）；非 loopback `Host` 必须在 `webStartup/webRuntime.trustedHosts` 里；`sec-fetch-site: cross-site` 拒绝；带 `Origin` 时必须与 `Host` 一致。宿主若暴露 `connection.requestRejection` 钩子，本插件先服从它（钩子抛错 → fail closed）。
 
-- 无任何已保存选择时默认 `official`。
-- 宿主在 `selection.json` 中保存 `{ skinId, updatedAt }`，这是权威来源；`?skin=<id>` 深链优先于已保存选择，`?skin=default` 作为历史别名映射到 `official`。
-- 本地 `localStorage` 键 `dsh-vyra-free-theme:active` 作为宿主选择尚未同步时的回退；宿主选择在文件主题延迟加载完成后重新采纳，未知或已移除的主题 ID 会被忽略并回到可用选择。
-- URL 示例：`/?skin=official`、`/?skin=lumii`、`/?skin=meirenzhi` 或任意用户主题 ID。
-
-## 数据目录与迁移
-
-| profile | 数据目录 | 旧目录一次性复制来源 |
-|---|---|---|
-| Web | `$DSH_HOME/dsh-vyra-free-theme/` | `$DSH_HOME/dsh-skins` |
-| Desktop | `$DSH_HOME/vyra-free-theme-desktop/` | `$DSH_HOME/dsh-skins-desktop`，其次 `$DSH_HOME/dsh-skins` |
-
-- 旧数据只在目标目录不存在时复制一次：先复制到同父级临时目录，再原子重命名为目标目录；**不移动、不修改旧目录**，此后新旧目录独立。复制失败时不留下半成品目录。
-- 数据目录内容：`themes/<id>/theme.json`（用户主题与资源）、`selection.json`（当前选择）、`state.json`（个性化覆盖与图库元数据）、`assets/u_<hex>.<ext>`（上传的图库文件）、`quarantine/`（恢复模式隔离的坏文件）。
-- 所有写入串行化并带 revision；并发写入按字段合并，冲突返回 409 并提示重试；配置与图库位于数据目录，与插件安装目录物理隔离，升级或重装插件不会删除它们。
-
-## CLI（vft）
-
-`vft` 是面向人类与 Agent 的主题编辑工具。包内 `bin/vft` 是 POSIX 启动脚本；Windows 或直接用 Node 时可运行 `node cli/vft.mjs`（或构建后的 `node lib/cli.mjs`）。所有命令支持 `--json` 与 `--profile web|desktop`（默认按数据目录存在情况推断）。
-
-```text
-vft theme list|show|create|rename|delete|apply|reset|export|import
-vft wallpaper list|add|set|gen|video
-vft sidebar list|set|tune
-vft colors suggest <id> [--apply] [--seed #RRGGBB]
-vft brand set <id> --title … --title-en … --slogan … --mark …
-vft appearance set <id> --translucency-web 45 --coverage-shell on --scopes sidebar
-vft theme check [id…] [--json]
-vft reset
-```
-
-常用语义：
-
-- `theme create --from <id> --id <new>`：以内置或用户主题为模板创建用户主题；`theme apply <id>` 写入 `selection.json`；`theme reset <id>` 只清该主题的个性化覆盖；`theme delete` 需要 `--force`；`theme export` / `theme import` 在目录间导入导出主题。
-- `theme check`：校验主题并为配色打分，低于门禁阈值或存在错误时退出码为 2。
-- `wallpaper add/set`：把图片加入主题并设置明暗两侧；`wallpaper list` 查当前壁纸。另有未列在顶层帮助中的 `wallpaper recipes`、`wallpaper art`、`wallpaper anim` 子命令：`recipes` 列出程序化图形配方，`art` 生成静帧，`anim` 生成动态壁纸（需 `ffmpeg`，可用 `--ffmpeg` 或 `FFMPEG_PATH` 指定）。
-- `wallpaper gen`：调用本机 ComfyUI 运行 Qwen-Image 文生图；地址与认证取 `COMFYUI_URL` / `COMFYUI_AUTH` 或 `--comfy-url` / `--comfy-auth`。
-- `wallpaper video`：调用本机 ComfyUI 运行 HunyuanVideo 1.5 图生视频；输入为主题现有图片或 `--image`，可传 `--prompt`、`--seconds`、`--fps`、`--size`、`--seed`，输出 `.mp4` 与海报图并写回 `theme.json`。
-- `sidebar list/set/tune`：查看/设置侧栏包并微调模糊、圆角、密度与图标色；`colors suggest` 给出配色建议；`brand set` 修改品牌信息；`appearance set` 修改通透度与覆盖范围；`vft reset` 回官方主题。
-- 退出码：`0` 成功；`2` 校验或配色门禁未通过；`3` 需要确认或缺少依赖（例如找不到 `ffmpeg` / ComfyUI）；`1` 一般错误。
-
-## HTTP 路由与安全
-
-插件在宿主注册以下本地路由，所有请求先经过 DSH 浏览器信任栅栏：
-
-| 方法 | 路径 | 作用 |
-|---|---|---|
-| GET / PATCH | `/dsh-vyra-free-theme/config` | 读取快照 / 按字段操作修改个性化与图库，带 revision 检查 |
-| GET | `/dsh-vyra-free-theme/themes` | 返回已发现且校验通过的文件主题与问题列表 |
-| GET（前缀） | `/dsh-vyra-free-theme/theme/<themeId>/<path>` | 提供文件主题目录内资源，路径经过严格校验 |
-| GET / POST | `/dsh-vyra-free-theme/selection` | 读取 / 写入宿主当前主题选择 |
-| POST | `/dsh-vyra-free-theme/recovery` | 确认恢复模式：重建索引并隔离坏文件 |
-| GET / POST | `/dsh-vyra-free-theme/library` | 读取快照 / 上传图库图片 |
-| DELETE（前缀） | `/dsh-vyra-free-theme/library/<assetId>` | 删除图库图片，返回受影响的主题列表 |
-| GET（前缀） | `/dsh-vyra-free-theme/assets/<file>` | 提供内置壁纸与图库资源 |
-
-信任栅栏要求请求来自本地可信来源：`Host` 为 loopback 时必须来自 loopback TCP 对端；其他主机必须在宿主提供的 `trustedHosts` 中；拒绝 `Sec-Fetch-Site: cross-site`，有 `Origin` 时必须与 `Host` 同源；若官方 `connection.requestRejection` 可用则优先调用，判定异常或抛错时 fail-closed 返回 403。JSON 配置响应带 `no-store`，资源响应带不可变缓存策略；上传有大小上限与魔数、像素校验，所有路径由服务端可信元数据重建。路由在 `webServer` 就绪后挂载，挂载失败不会阻止插件其他部分启动。
-
-## 构建与测试
+## 开发
 
 ```sh
-npm run build          # 构建 lib/client.js、lib/index.js、lib/cli.mjs
-node cli/vft.mjs --help
-npm test               # node --test tests/*.test.mjs
-npm run verify:colors  # 配色检查
-npm run check          # build + 语法检查 + test + verify:colors
+cd plugins/vyra-free-theme
+npm run build         # esbuild → lib/client.js (IIFE, ≤120 KB 硬预算) + lib/index.js + lib/cli.mjs
+npm run build:market  # 生成 docs/vyra-theme-market/（index.json schemaVersion 2 + 15 个 .vyratheme + 9 条壁纸）
+npm test              # node --import tsx --test tests/*.test.mjs（87 例）
+npm run smoke         # 无头 Chromium 端到端冒烟（真宿主路由 + 真 bundle + 真市场，43 项检查）
+npm run check         # build + node --check 三个产物 + npm test
 ```
 
-同步或校验本 README 与英文版的一致性：
+| 测试文件 | 覆盖 |
+|---|---|
+| `tests/packs.test.mjs` | 15 套包完整性、内置/市场划分、对比度、标签覆盖、`defaultWallpaper`、宿主 token 覆盖键（layer-2 保持不透明） |
+| `tests/rules.test.mjs` | 时段/季节/周期槽位、`currentSlotKey`、`decide()` 的交集→并集→全池、`avoidRecent`、确定性、`pickByMood` |
+| `tests/state.test.mjs` | 默认状态、v0/v1 → v2 迁移（自动开启壁纸）、`wallpaperId` / `wallpaperDim` 边界、历史截断、安装/卸载回落 |
+| `tests/zip.test.mjs` | CRC32、确定性 zip、路径/重复/数量/大小上限、篡改检测 |
+| `tests/store.test.mjs` | 状态原子写与 .bak 恢复、安装校验各失败分支、版本替换、资源解析（包内 / 市场 / 上传）、上传壁纸、市场壁纸安装与删除、卸载回落、`applyPackById` / `commitAuto` / `patchState` |
+| `tests/market.test.mjs` | 索引校验（v2 + wallpapers）、`entryStatus`/`mergeMarket`/`mergeWallpaperMarket`、镜像回落与缓存 TTL、下载 sha256 校验、撤回、内置包拒绝 |
+| `tests/market-artifacts.test.mjs` | `docs/vyra-theme-market` 产物逐条校验（15 主题包 + 9 条壁纸与其缩略图）并走真实安装器安装 |
+| `tests/cli.test.mjs` | `vft` 全部子命令（含 `care` / `wallpaper`）、JSON 输出、错误退出码 |
+| `tests/host-routes.test.mjs` | 同源守卫矩阵、10 条路由、官方 rejection 钩子、上传 / 资产 / 删除路由、skill+子技能+shim 安装、`apply()` 接线 |
 
-```sh
-node scripts/verify-readme-pairing.mjs --write   # 编辑完两份 README 后写入哈希
-node scripts/verify-readme-pairing.mjs           # 校验 README.i18n.yaml 是否匹配
-```
+`scripts/smoke-client.mjs` 在一个页面里同时装好三半：`mountRoutes()` 起真宿主路由、`lib/client.js` 走 `__ModuleLoader__.load` 契约加载、`state.marketUrl` 指向本地 `docs/vyra-theme-market`；然后在 Chromium 里真点设置页三标签和切换器，覆盖加载、CSS 注块、内置壁纸、宿主 token、点击换肤与壁纸联动、遮罩滑杆、开关、上传 JPG / 删除、市场主题与壁纸安装 / 应用 / 卸载、自动规则 UI、情绪关怀说明卡、`vft care` → 界面 2 秒内同步、零控制台错误、组件卸载。需要本机有 Playwright Chromium（`%LOCALAPPDATA%/ms-playwright` 或 `npx playwright-core install chromium`）。
 
-## FAQ
+依赖：运行时 **零依赖**；开发期仅 `esbuild` 与 `playwright-core`。
 
-**支持哪些 DSH 版本？**
-`package.json` 的 `dsh.engines.dsh` 与 peer 依赖声明为 `>=0.2.0-rc.1 || >=0.2.1-rc.1`。低于该范围的 DSH 不满足依赖门槛；未明确验证的同系列后续构建不作额外承诺。
+## 设计边界（为什么是现在这个样子）
 
-**支持 Desktop profile 吗？**
-支持。Web 与 Desktop 使用独立安装与独立数据目录，互不影响。Windows Desktop 采用实色外壳 + 会话区壁纸的形态，并适配全屏右栏/插件面板；其他桌面平台按 Web 形态回退。
+- **一个产品定位**：主题 + 壁纸 + 换肤 + 壁纸市场 + 情绪关怀；其它一概砍掉，宁缺毋滥。
+- **主题是数据不是代码**：`pack.json` 可校验、可签名（sha256）、可撤回、可静态分发；页面只认 `body[data-vyra-pack]` 一个属性。
+- **壁纸是一等公民**：内置（离线）/ 市场（校验）/ 上传（本地）统一 `WallpaperMeta`，主题只是声明「推荐哪张壁纸」。
+- **只用官方扩展点**：`slots.register`、`theme.overrideTokens`、`theme/change` 事件、`webServer.register`；不做 DOM 注入式补丁，不在宿主里自绘仿 DSH 界面。
+- **官方自托管市场**：只收自有 / AI 生成 / MIT / CC0 素材；不打包 Pexels、Unsplash、Pixabay、Coverr、Mixkit、Wallhaven、Bing 等受限素材（原因见调研稿 §5）。
+- **界面全中文**：`src/client/lang.ts` 恒返回中文；需要国际化时再引入语言包，不在 UI 里混英文。
+- **离线可用**：拿不到宿主时，客户端退到 `localStorage` + 8 套内置包 + 8 张内置壁纸，换肤照常。
 
-**为什么没有「检查更新」按钮？**
-更新职责不在主题切换器内：本插件不内置自更新器。源码状态下通过 `git pull`、重建并重启 DSH 更新。
+## 版本与迁移
 
-**怎么彻底回到官方界面？**
-在切换器中选择「DeepSeek Harness（官方）」，或打开 `/?skin=official`（或 `vft reset`）。它撤销扩展主题的品牌、背景与 favicon，保留切换器，也不会改动浅色/深色/跟随系统偏好。
+- **0.4.0**：`state.json` v1 → v2 读时自动迁移（`wallpaperEnabled` 置为 `true`、`wallpaperId=null`、`wallpaperDim=24`、`installedWallpapers={}`）；15 套主题包 1.1.0；市场 `index.json` 升到 schemaVersion 2（旧版只读 `packs` 仍兼容）。详细变更见 [CHANGELOG.md](./CHANGELOG.md)，第三方归属见 [NOTICE.md](./NOTICE.md)。
+- **0.3.0**：相对 0.2.0 是破坏性重写，旧 `theme.json` / `themes/` / 个人图库 / 生图 / 代码壁纸不再读取。
 
-**为什么 0% 时侧栏和输入框还留着一块底色？**
-那是文字可读性衬底：侧栏列、输入框与文字承载区始终保留最低衬底，保证壁纸暴露区文字可读；0% 的语义是「除文字衬底外全透」。
+## 许可
 
-**外观偏好在不同浏览器间同步吗？**
-在 DSH 所在机器的本地浏览器中，选择与个性化由 Host 持久化并共享；远程浏览器会保留本地 `localStorage` 回退，数据由宿主同步后以宿主为准。
-
-**个性化配置会随升级丢失吗？**
-不会。主题、选择、覆盖与图库都在 `$DSH_HOME` 对应的数据目录，升级/重装只替换插件安装目录。磁盘级损坏时恢复模式会重建索引并隔离坏文件，不删除图库图片。
-
-## 已知边界
-
-- 不要同时启用多个会修改 body 背景、品牌位或 favicon 的视觉皮肤插件，它们可能互相覆盖。
-- `meirenzhi` 为未授权粉丝作品，内置 6 张壁纸为 AI 生成同人图，与《凡人修仙传》版权方无关联；如涉及版权问题请自行评估使用场景。
-- 代码壁纸运行在 `allow-scripts` 沙箱 iframe 中，只应加载信任的 `.js` 文件；其余壁纸与用户上传图片经魔数/像素校验，但上传内容仍需自行确权。
-- 动画与视频壁纸遵循 `prefers-reduced-motion`，此时动画/视频停止，仅显示静态海报或背景。
-- `wallpaper gen` / `wallpaper video` 依赖本机可访问的 ComfyUI 及对应模型/工作流，`wallpaper anim` 依赖 `ffmpeg`；缺失时 CLI 以退出码 3 提示而不会生成假文件。
-- Windows Desktop 的已知取舍：全屏右栏面板为实色皮肤底，不透出壁纸；非 Windows Desktop 未启用该项外壳对齐。
-
-## License
-
-[MIT](./LICENSE)
+[MIT](./LICENSE) © 2026 Vyra。官方 15 套配色迁移自 dsh-bloom-theme（MIT，Copyright (c) webkubor）；8 张内置壁纸与市场壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0）；自动换肤的状态机与双图层壁纸做法分别参考了 dsh-skin-rotation 与 dsh-wallpaper-rotation 的思路（详见 NOTICE.md）。
 
 ## 交流群
 

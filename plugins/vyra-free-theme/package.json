@@ -1,27 +1,24 @@
 {
   "name": "dsh-vyra-free-theme",
   "private": true,
-  "description": "自由主题：主题、壁纸（静态/视频/动图/代码）与左侧菜单样式一体化，明暗自适应，Web 与 Desktop 通用。",
+  "description": "Vyra 主题壁纸商店：15 套官方主题包 + 壁纸层 + 自动换肤（心情 / 时段 / 季节 / 周期 / Agent），零运行时依赖。",
   "icon": "./icon.svg",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
-    "assets",
-    "locale",
-    "cli",
     "skill",
     "bin",
+    "assets",
     "cordis.patch.yml",
     "README.md",
-    "README.en.md",
+    "CHANGELOG.md",
     "LICENSE",
     "NOTICE.md",
     "icon.svg"
@@ -40,56 +37,40 @@
     "dsh-plugin",
     "deepseek-harness",
     "theme",
-    "skin",
     "wallpaper",
-    "personalization"
+    "theme-market"
   ],
   "dsh": {
     "engines": {
-      "dsh": ">=0.2.0-rc.1 || >=0.2.1-rc.1"
+      "dsh": ">=0.2.2-rc.1"
     },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "inject": [
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-connection",
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-theme",
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-locale"
       ],
-      "platform": "web"
+      "platform": "web",
+      "immediately": true
     }
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.2",
-    "@deepseek-ai/dsh-client-connection": ">=0.2.0-rc.1 || >=0.2.1-rc.1",
-    "@deepseek-ai/dsh-client-locale": ">=0.2.0-rc.1 || >=0.2.1-rc.1",
-    "@deepseek-ai/dsh-client-runtime": ">=0.2.0-rc.1 || >=0.2.1-rc.1",
-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.0-rc.1 || >=0.2.1-rc.1",
-    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.0-rc.1 || >=0.2.1-rc.1",
-    "@deepseek-ai/dsh-client-ui-theme": ">=0.2.0-rc.1 || >=0.2.1-rc.1"
+    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.1",
+    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1"
   },
   "license": "MIT",
   "scripts": {
-    "build": "node scripts/build-client.mjs",
-    "build:art": "node scripts/build-theme-art.mjs",
-    "watch": "node scripts/build-client.mjs --watch",
-    "test": "node --test tests/*.test.mjs",
-    "verify:colors": "node scripts/check-colors.mjs",
-    "verify:hooks": "node scripts/verify-upstream-hooks.mjs",
-    "verify:contrast": "node scripts/verify-contrast.mjs",
-    "verify:bundle": "node scripts/verify-bundle-guard.mjs",
-    "check": "npm run build && node --check lib/client.js && node --check lib/index.js && npm test && npm run verify:colors"
+    "build": "node scripts/build.mjs",
+    "build:market": "node scripts/build-market.mjs",
+    "test": "node --import tsx --test tests/*.test.mjs",
+    "smoke": "node --import tsx scripts/smoke-client.mjs",
+    "check": "npm run build && node --check lib/client.js && node --check lib/index.js && node --check lib/cli.mjs && npm test"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
     "esbuild": "^0.28.2",
-    "eslint": "^10.13.0",
-    "globals": "^17.13.0",
-    "playwright-core": "1.62.1",
-    "semver": "^7.8.5"
+    "playwright-core": "1.62.1"
   }
 }

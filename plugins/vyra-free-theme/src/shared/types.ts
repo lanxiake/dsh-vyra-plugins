@@ -1,0 +1,241 @@
+/**
+ * Shared data model for Vyra Theme Studio (dsh-vyra-free-theme).
+ *
+ * Both the browser bundle, the node host half and the CLI bundle compile from
+ * these types, so a pack validated on the host is the same shape the client
+ * renders. Types only — no runtime code lives here.
+ */
+
+export const MOODS = ['calm', 'focus', 'energetic', 'warm', 'melancholy', 'festive'] as const
+export type Mood = (typeof MOODS)[number]
+
+export const TIMES = ['morning', 'day', 'dusk', 'night'] as const
+export type TimeOfDay = (typeof TIMES)[number]
+
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const
+export type Season = (typeof SEASONS)[number]
+
+export const AUTO_TRIGGERS = ['mood', 'time', 'season', 'interval'] as const
+export type AutoTrigger = (typeof AUTO_TRIGGERS)[number]
+
+export const INTERVAL_MINUTES = [5, 15, 30, 60, 120] as const
+
+export interface PackTags {
+  mood: Mood[]
+  time: TimeOfDay[]
+  season: Season[]
+}
+
+/**
+ * Palette for one pack. Field names intentionally match the OKLCH palette
+ * contract inherited from dsh-bloom-theme (MIT) so the token compiler stays
+ * diff-able: `*L` = light mode value, `*D` = dark mode value.
+ *   accent — readable track (text, buttons, borders), must pass WCAG AA on bg
+ *   morandi — "temperament" track (R,G,B triplet) used only for low-alpha washes
+ */
+export interface PackPalette {
+  accentL: string
+  accentD: string
+  morandi: string
+  bgL: string
+  bgD: string
+  txL: string
+  txD: string
+  sfL: string
+  sfD: string
+  sf2L: string
+  sf2D: string
+  motionL: [string, string, string]
+  motionD: [string, string, string]
+}
+
+export type WallpaperKind = 'gradient' | 'image' | 'video'
+
+/** On-disk / catalog wallpapers are real assets; gradients only survive in legacy v1 packs. */
+export type WallpaperAssetKind = 'image' | 'video'
+export type WallpaperSource = 'builtin' | 'market' | 'user'
+
+/** A wallpaper the host can serve right now (built-in asset, downloaded market item, or user upload). */
+export interface WallpaperMeta {
+  /** `wp.*` built-in · `market.*` downloaded from the market · `upload.*` user upload */
+  id: string
+  name: string
+  poem?: string
+  kind: WallpaperAssetKind
+  source: WallpaperSource
+  version: string
+  /** File key inside the source folder; passed to the asset route as `file`. */
+  file: string
+  thumb?: string
+  tags: PackTags
+  /** Theme this wallpaper is the recommended pairing for. */
+  theme?: string
+  credit?: string
+  license?: string
+  size?: number
+  /** Seconds, for video wallpapers. */
+  duration?: number
+  /** Two-stop placeholder shown while the asset loads. */
+  preview?: { top: string; bottom: string }
+}
+
+/** One wallpaper entry in a market index (schema v2). */
+export interface MarketWallpaperEntry {
+  id: string
+  name: string
+  poem?: string
+  kind: WallpaperAssetKind
+  version: string
+  tags: PackTags
+  theme?: string
+  size: number
+  sha256: string
+  /** Relative to the market index URL unless absolute. */
+  url: string
+  thumb?: string
+  thumbSha256?: string
+  thumbSize?: number
+  duration?: number
+  license?: string
+  credit?: string
+  author?: string
+  preview?: { top: string; bottom: string }
+}
+
+export interface WallpaperRef {
+  type: WallpaperKind
+  /** CSS background value when type === 'gradient'. */
+  value?: string
+  /** File path inside the pack directory when type === 'image' | 'video'. */
+  file?: string
+  /** Attribution shown in the pack detail card. */
+  credit?: string
+  license?: string
+}
+
+export interface PackAuthor {
+  name: string
+  url?: string
+}
+
+/** pack.json inside a `.vyratheme` archive, and the manifest of an official pack. */
+export interface PackManifest {
+  schemaVersion: 1
+  id: string
+  name: string
+  nameEn?: string
+  glyph?: string
+  poem?: string
+  version: string
+  kind: 'theme'
+  license: string
+  author: PackAuthor
+  minApp?: string
+  description?: string
+  tags: PackTags
+  tokens: PackPalette
+  /** Recommended wallpaper id (e.g. `wp.mist`, `market.petal`). */
+  defaultWallpaper?: string
+  /** @deprecated legacy v1 packs shipped a gradient; kept so old archives still validate. */
+  wallpaper?: { light?: WallpaperRef; dark?: WallpaperRef }
+  changelog?: string
+}
+
+export interface MarketPreview {
+  light: { bg: string; accent: string }
+  dark: { bg: string; accent: string }
+}
+
+export interface MarketEntry {
+  id: string
+  name: string
+  nameEn?: string
+  glyph?: string
+  poem?: string
+  version: string
+  kind: 'theme'
+  tags: PackTags
+  size: number
+  sha256: string
+  /** Relative to the market index URL unless absolute. */
+  url: string
+  thumb?: string
+  license?: string
+  author?: string
+  preview?: MarketPreview
+}
+
+export interface MarketIndex {
+  schemaVersion: 1 | 2
+  generatedAt: string
+  baseUrl?: string
+  /** `id@version` pairs that must be rolled back / refused. */
+  revoked?: string[]
+  packs: MarketEntry[]
+  /** Schema v2: wallpapers that can be downloaded and applied from the market. */
+  wallpapers?: MarketWallpaperEntry[]
+}
+
+export interface HistoryEntry {
+  at: string
+  from: string
+  to: string
+  trigger: string
+  ok: boolean
+}
+
+export type ThemeMode = 'system' | 'light' | 'dark'
+
+export interface AutoConfig {
+  enabled: boolean
+  triggers: AutoTrigger[]
+  mood: Mood | null
+  intervalMinutes: number
+  avoidRecent: number
+}
+
+export interface VyraState {
+  schemaVersion: 2
+  active: string
+  themeMode: ThemeMode
+  wallpaperEnabled: boolean
+  /** `null` = follow the active theme's recommended wallpaper; otherwise a pinned wallpaper id. */
+  wallpaperId: string | null
+  /** Scrim opacity over the wallpaper, 0–60 (percent). */
+  wallpaperDim: number
+  auto: AutoConfig
+  /** Epoch ms until which manual/agent choices are not overridden by rules. */
+  lockUntil: number
+  /** Slot key of the last automatic evaluation (prevents re-firing per slot). */
+  lastSlotKey: string
+  history: HistoryEntry[]
+  /** Installed packs: id -> version. Official packs are implicit and not listed here. */
+  installed: Record<string, string>
+  /** Downloaded market wallpapers: id -> version. */
+  installedWallpapers: Record<string, string>
+  /** Optional override for the market index URL. */
+  marketUrl?: string
+}
+
+/** Response of GET /api/vyra-theme/state. */
+export interface StatePayload {
+  ok: true
+  state: VyraState
+  /** Manifests of installed (non-official) packs. */
+  packs: PackManifest[]
+  official: PackManifest[]
+  /** Every wallpaper the host can serve right now: built-in + downloaded market + user uploads. */
+  wallpapers: WallpaperMeta[]
+  defaultPack: string
+  appVersion: string
+}
+
+/** Response of GET /api/vyra-theme/market. */
+export interface MarketPayload {
+  ok: boolean
+  /** Index URL that answered (needed to resolve relative asset URLs such as thumbs). */
+  url?: string
+  index?: MarketIndex
+  fromCache?: boolean
+  error?: string
+}

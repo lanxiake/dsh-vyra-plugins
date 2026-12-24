@@ -1,55 +1,34 @@
 # NOTICE
 
-dsh-vyra-free-theme — 「自由主题」DSH 插件。
+`dsh-vyra-free-theme`（Vyra 主题壁纸商店）以 MIT 许可发布，见 [LICENSE](./LICENSE)。
 
-## 非官方声明
+## 迁移与借用的第三方成果
 
-本插件是第三方作品，不是 DeepSeek 官方组件，也未获得深度求索公司的背书或认可。它通过
-DeepSeek Harness 公开的插件接口工作；接口变化可能导致插件暂时不可用，请以 DSH 的发行说明
-为准。
+| 来源 | 许可 | 用在哪里 | 说明 |
+|---|---|---|---|
+| [dsh-bloom-theme](https://github.com/webkubor/dsh-bloom-theme)（Copyright (c) webkubor） | MIT | `src/shared/packs.ts` 的 15 套 OKLCH 明暗配色（`accent / bg / tx / sf / sf2 / motion` 令牌值） | 由 `scripts/` 之外的一次性脚本从 bloom 的 `palette.ts` 读取并转为数据；令牌名已改为本插件命名（`accentL` 等），不再包含 `--bloom-*` 变量。mood / time / season 标签、描述、诗句、字形、渐变壁纸配方为本插件新增。 |
+| dsh-bloom-theme | MIT | DSH 客户端 / 宿主集成契约（`__ModuleLoader__.load`、`slots.register`、`theme.overrideTokens`、`webServer.register({ kind: 'exact' })`、trusted-host 守卫思路） | 只参考调用方式，未复制其源码；这些是 DSH 公开扩展点的用法。 |
+| [dsh-skin-rotation](https://github.com/luoyuejun9/dsh-skin-rotation)（MIT，Copyright (c) 2026 luoyuejun9） | MIT | 自动换肤的状态机思路（槽位、历史、锁定、回退） | 仅借鉴设计思路，未复制源码；相关实现为本插件独立编写（`src/shared/rules.ts`、`src/shared/state.ts`）。 |
+| [dsh-wallpaper-rotation](https://github.com/h2682503133/dsh-wallpaper-rotation)（MIT，Copyright (c) 2026 dsh-wallpaper-rotation contributors） | MIT | 壁纸双图层淡入、深浅色监听、`[data-shell-overlay]` 锚点、`/asset` 端点做法 | 仅借鉴设计思路，未复制源码；相关实现为本插件独立编写（`src/client/wallpaper.ts`、`src/host/store.ts` `resolvePackAsset`）。 |
 
-## 自带主题的壁纸
+> dsh-bloom-theme 的 MIT 许可要求保留版权与许可声明；本文件与每个官方 `.vyratheme` 包内的 `CREDITS.md` 即为该声明。
 
-`themes/` 下随包分发的壁纸**全部由本仓库的代码生成**，不包含任何第三方图片、影片或字体
-素材：
+## 官方主题包素材
 
-| 主题 | 生成方式 | 来源 |
-| --- | --- | --- |
-| `ink-landscape` | `ink-wash` 配方，2048×1280 PNG | `scripts/build-theme-art.mjs` |
-| `magnet` | `magnet-field` 配方，2048×1280 PNG | 同上 |
-| `aurora` | `aurora-blobs` 配方，8 秒无缝循环 MP4 | 同上 |
-| `liquid` | `liquid-blob` 配方，8 秒无缝循环 MP4 | 同上 |
-| `nebula` | `themes/nebula/art.js` 运行时代码绘制 | 随主题分发 |
+- **配色**：如上，来自 dsh-bloom-theme（MIT）。
+- **内置壁纸（8 张，`assets/wallpapers/` + `thumbs/`）**：`wp.mist` 远山黛、`wp.cinnabar` 江花日出、`wp.ripple` 天青烟雨、`wp.sage` 竹影清风、`wp.amber` 琥珀光阴、`wp.afterglow` 落霞孤鹜、`wp.lavender` 青莲月雾、`wp.mint` 草色烟光 —— 均为 Vyra 画室原创 AI 绘作，以 **CC0-1.0** 发布，随插件离线分发，不含任何第三方图片。
+- **市场壁纸（9 条，`docs/vyra-theme-market/wallpapers/`）**：`market.petal` 桃夭春色、`market.stone` 赭石秋山、`market.lapis` 碧海星夜、`market.tangerine` 橙黄橘绿、`market.silverrose` 银红画屏、`market.dawn` 粉霞晓色、`market.osmanthus` 轻黄桂影 7 张图片，以及 `market.afterglow-loop`、`market.lapis-loop` 2 段 12 s 循环视频（由对应静帧经 ffmpeg 生成），同为 Vyra 画室原创，CC0-1.0。缩略图位于 `wallpapers/thumbs/`（320×200）。
+- **用户上传**：只保存在用户本机 `<dataDir>/uploads/`，不上传、不再分发；版权归用户本人所有。
+- **字体 / 图标**：不含自定义字体；图标 `icon.svg` 为本仓库原创；界面使用宿主字体与系统 emoji / 单字字形。
 
-因此这些壁纸可以按本插件的 MIT 许可自由使用与再分发。你自己放进 `themes/` 的图片、视频
-或代码不受本许可约束，其版权与许可由你（或原始权利人）决定。
+## 明确未使用的素材来源
 
-重算全部自带壁纸：
+调研结论（见 `docs/research/2026-12-24-free-theme-redesign-and-wallpaper-market-research.md` §5）：Pexels、Unsplash、Pixabay、Coverr、Mixkit、Wallhaven、Bing 每日壁纸等来源的许可均不允许把素材打包进可再分发的主题包 / 壁纸应用，或禁止永久热链。因此本插件及其官方市场**不收录、不下载、不缓存**上述来源的任何素材。
 
-```bash
-cd plugins/vyra-free-theme
-node scripts/build-theme-art.mjs
-```
+## 运行时依赖
 
-输出是确定性的（相同配方、种子与尺寸得到逐字节相同的文件），所以这既是重建方式，也是
-校验方式。
+无。`lib/` 由 `esbuild` 打包，只引用宿主提供的 DSH 扩展点与 Node 内置模块（`node:fs`、`node:path`、`node:zlib`、`node:crypto`、`node:url`）。
 
-## 动效设计的来源说明
+## 开发期依赖
 
-`src/shared/art-design.js` 与 `src/shared/art-recipes-premium.js` 里的构图与运动规则
-（少量柔光色团、单一主导动作、单一强调色、不回弹的缓动、闭合的循环）来自对
-[nexu-io/openmotion](https://github.com/nexu-io/openmotion)（Apache-2.0）技能文档的**阅读与
-归纳**，是设计原则层面的参考，不包含该项目的代码、素材或提示词原文。
-
-## 第三方依赖
-
-运行时没有新增依赖。构建期依赖（`esbuild`、`eslint` 等）见 `package.json` 的
-`devDependencies`，各自遵循其自身许可。
-
-## 字体
-
-界面字体由宿主 DSH 客户端提供，本插件不分发字体文件。
-
-## 联系方式
-
-问题、建议或版权疑虑请通过插件的 GitHub 仓库提 issue。
+`esbuild`（MIT）、`playwright-core`（Apache-2.0，仅 `npm run smoke` 使用，不随包分发）。

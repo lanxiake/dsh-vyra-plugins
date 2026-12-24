@@ -1,290 +1,233 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { run, parseArgs, resolvePaths } from "../cli/vft.mjs";
-import { readSelection } from "../src/host/themes/selection.js";
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { mkTmpDir, OFFICIAL_PACKS } from './helpers.mjs'
 
-function sandbox() {
-  return mkdtempSync(join(tmpdir(), "vft-cli-"));
+const here = dirname(fileURLToPath(import.meta.url))
+const cliPath = resolve(here, '..', 'src', 'cli.ts')
+const tsxUrl = import.meta.resolve('tsx')
+const pkg = JSON.parse(readFileSync(resolve(here, '..', 'package.json'), 'utf8'))
+
+/** Run `vft` against an isolated DSH_HOME (profile: web → <home>/dsh-vyra-free-theme). */
+function run(args, { home }) {
+  return spawnSync(process.execPath, ['--import', tsxUrl, cliPath, ...args], {
+    cwd: home,
+    env: { ...process.env, DSH_HOME: home, NO_COLOR: '1' },
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
 }
 
-/**
- * Seed a user-directory theme to use as a `--from` source.
- *
- * The CLI used to be exercised against the bundled `mono` preset. Those six
- * presets were removed from the package on request, so the tests now carry
- * their own fixture: a minimal, valid theme written into the sandbox's user
- * themes directory before the command runs.
- *
- * `findTheme` resolves `--from` against the user directory too, so this is the
- * same code path the old tests took — the only change is where the source
- * comes from, which is what makes the suite independent of what the package
- * happens to ship.
- */
-function seedSample(home, id = "sample") {
-  /*
-   * Resolve the directory through the CLI's own path resolver rather than
-   * hard-coding it: the data directory is profile-dependent
-   * (`vyra-free-theme-desktop` vs `dsh-vyra-free-theme`), and a hand-written
-   * path silently seeds the wrong place — which is exactly how the first
-   * attempt at this fixture failed.
-   */
-  const dir = join(resolvePaths({ dshHome: home }).userThemesDir, id);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "theme.json"), JSON.stringify({
-    schema: 1,
-    id,
-    version: "0.1.0",
-    name: { zh: "样本", en: "Sample" },
-    /*
-     * Colours chosen to clear the scoring gate on their own (score >= 70):
-     * the brand has to be far enough from the base in both modes, and base
-     * vs layer-3 has to differ by >= 6% luminance. A hand-written sampling
-     * palette failed the gate at 59, which made the CLI tests fail for a
-     * reason that had nothing to do with the CLI.
-     */
-    colors: {
-      light: {
-        "--dsw-alias-bg-base": "#FAF8F4",
-        "--dsw-alias-bg-layer-1": "#FFFFFF",
-        "--dsw-alias-bg-layer-2": "#EFEAE1",
-        "--dsw-alias-bg-layer-3": "#DDD5C7",
-        "--dsw-alias-label-primary": "#1B1916",
-        "--dsw-alias-brand-primary": "#7A4B12",
-      },
-      dark: {
-        "--dsw-alias-bg-base": "#121110",
-        "--dsw-alias-bg-layer-1": "#1C1A18",
-        "--dsw-alias-bg-layer-2": "#292520",
-        "--dsw-alias-bg-layer-3": "#3A342C",
-        "--dsw-alias-label-primary": "#F7F3EC",
-        "--dsw-alias-brand-primary": "#E9B96A",
-      },
-    },
-    translucency: { web: 40, desktop: 66 },
-  }, null, 2));
-  return dir;
+function stateFile(home) {
+  return join(home, 'dsh-vyra-free-theme', 'state.json')
 }
 
-function cli(home, ...argv) {
-  return run([...argv, "--dsh-home-unused"], { dshHome: home });
-}
+test('--help and --version', () => {
+  const home = mkTmpDir()
+  const help = run(['--help'], { home })
+  assert.equal(help.status, 0, help.stderr)
+  assert.match(help.stdout, /vft .* — Vyra/)
+  assert.match(help.stdout, /apply <id\|mood:calm>/)
+  const version = run(['--version'], { home })
+  assert.equal(version.status, 0)
+  assert.equal(version.stdout.trim(), pkg.version)
+})
 
-/** run() reads DSH_HOME from options.dshHome; keep a thin wrapper for readability. */
-function vft(home, ...argv) {
-  return run(argv, { dshHome: home });
-}
+test('list --json shows the 8 built-in packs with the default active before any state exists', () => {
+  const home = mkTmpDir()
+  const r = run(['list', '--json'], { home })
+  assert.equal(r.status, 0, r.stderr)
+  const data = JSON.parse(r.stdout)
+  assert.equal(data.packs.length, 8)
+  assert.equal(data.active, 'official.mist')
+  assert.equal(data.packs.filter(p => p.builtin).length, 8)
 
-test("argument parsing handles flags, values and equals form", () => {
-  assert.deepEqual(parseArgs(["theme", "create", "--from", "sample", "--json"]), {
-    positionals: ["theme", "create"],
-    flags: { from: "sample", json: true },
-  });
-  assert.deepEqual(parseArgs(["a", "--x=1", "--y", "2"]), { positionals: ["a"], flags: { x: "1", y: "2" } });
-});
+  const human = run(['current'], { home })
+  assert.equal(human.status, 0)
+  assert.match(human.stdout, /当前主题：official\.mist/)
+})
 
-test("paths resolve to the new data directory and infer the profile", () => {
-  const home = sandbox();
-  mkdirSync(join(home, "vyra-free-theme-desktop"), { recursive: true });
-  const paths = resolvePaths({ dshHome: home });
-  assert.equal(paths.profile, "desktop");
-  assert.equal(paths.dataDir, join(home, "vyra-free-theme-desktop"));
-  const webPaths = resolvePaths({ dshHome: home, profile: "web" });
-  assert.equal(webPaths.dataDir, join(home, "dsh-vyra-free-theme"));
-});
+test('apply <id> switches, locks for 60 minutes and writes state under DSH_HOME', () => {
+  const home = mkTmpDir()
+  const r = run(['apply', 'official.ripple', '--json'], { home })
+  assert.equal(r.status, 0, r.stderr)
+  const data = JSON.parse(r.stdout)
+  assert.equal(data.from, 'official.mist')
+  assert.equal(data.to, 'official.ripple')
+  assert.equal(data.state.active, 'official.ripple')
+  assert.ok(data.state.lockUntil > Date.now() + 55 * 60_000)
+  assert.equal(data.state.history.at(-1).trigger, 'agent')
 
-test("list reports bundled themes and presets, with no selection yet", async () => {
-  const home = sandbox();
-  const { exitCode, payload } = await vft(home, "theme", "list", "--json");
-  assert.equal(exitCode, 0);
-  assert.equal(payload.active, null);
-  const ids = payload.themes.map((theme) => `${theme.kind}:${theme.id}`);
-  /*
-   * The five bundled themes and the six colour presets were both retired on
-   * request, so an empty catalogue is the correct state — this asserts that
-   * rather than that some specific entry survived. The loop below still checks
-   * whatever the catalogue does contain, so a theme added later is covered.
-   */
-  assert.equal(ids.filter((id) => id.startsWith("builtin:")).length, 0,
-    "no bundled themes should remain after retirement");
-  assert.equal(ids.filter((id) => id.startsWith("preset:")).length, 0,
-    "no colour presets should remain after retirement");
-  for (const theme of payload.themes) {
-    assert.equal(theme.error, undefined, JSON.stringify(theme));
-    assert.equal(theme.pass, true, `${theme.id} should pass the colour gate`);
-  }
-});
+  assert.ok(existsSync(stateFile(home)))
+  const saved = JSON.parse(readFileSync(stateFile(home), 'utf8'))
+  assert.equal(saved.active, 'official.ripple')
+})
 
-test("create copies a preset into the user directory and validates it", async () => {
-  const home = sandbox();
-  seedSample(home);
-  const created = await vft(home, "theme", "create", "--from", "sample", "--id", "mine", "--name", "我的主题", "--name-en", "Mine");
-  assert.equal(created.exitCode, 0, JSON.stringify(created.payload));
-  const file = join(home, "dsh-vyra-free-theme", "themes", "mine", "theme.json");
-  assert.ok(existsSync(file));
-  const raw = JSON.parse(readFileSync(file, "utf8"));
-  assert.equal(raw.id, "mine");
-  assert.deepEqual(raw.name, { zh: "我的主题", en: "Mine" });
+test('apply mood:<m> picks a matching pack and persists the mood; invalid input fails cleanly', () => {
+  const home = mkTmpDir()
+  const r = run(['apply', 'mood:focus', '--json'], { home })
+  assert.equal(r.status, 0, r.stderr)
+  const data = JSON.parse(r.stdout)
+  const picked = OFFICIAL_PACKS.find(p => p.id === data.to)
+  assert.ok(picked, data.to)
+  assert.ok(picked.tags.mood.includes('focus'), data.to)
+  assert.equal(data.state.auto.mood, 'focus')
+  assert.equal(data.trigger, 'agent:mood')
 
-  const again = await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  assert.equal(again.exitCode, 3, "creating over an existing id must need confirmation");
-});
+  const badMood = run(['apply', 'mood:grumpy'], { home })
+  assert.equal(badMood.status, 1)
+  assert.match(badMood.stderr, /unknown mood/)
 
-test("read-only sources are still protected from mutation", async () => {
-  const home = sandbox();
-  seedSample(home);
-  /*
-   * With no bundled themes or presets left, the read-only guard still has to
-   * work — it is the thing that stops `theme rename`/`sidebar set` from
-   * rewriting a package-owned file. A user theme is mutable, so the contrast
-   * is: a user source accepts a mutation, an unknown source is refused with
-   * the "not found" branch rather than being silently created.
-   */
-  const mutable = await vft(home, "sidebar", "set", "sample", "obsidian");
-  assert.equal(mutable.exitCode, 0, JSON.stringify(mutable.payload));
+  const unknownPack = run(['apply', 'official.nope'], { home })
+  assert.equal(unknownPack.status, 1)
+  assert.match(unknownPack.stderr, /not-installed|未安装|not installed/)
 
-  const missing = await vft(home, "sidebar", "set", "does-not-exist", "obsidian");
-  assert.notEqual(missing.exitCode, 0, "an unknown source must not succeed");
-});
+  const builtinUninstall = run(['uninstall', 'official.mist'], { home })
+  assert.equal(builtinUninstall.status, 1)
+  assert.match(builtinUninstall.stderr, /builtin/)
+})
 
-test("apply writes the host selection the client reads", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const applied = await vft(home, "theme", "apply", "mine");
-  assert.equal(applied.exitCode, 0, JSON.stringify(applied.payload));
-  assert.equal(readSelection(join(home, "dsh-vyra-free-theme")).skinId, "mine");
-  const list = await vft(home, "theme", "list", "--json");
-  assert.equal(list.payload.active, "mine");
+test('auto: status / off / on / mood / interval / triggers', () => {
+  const home = mkTmpDir()
+  const off = run(['auto', 'off', '--json'], { home })
+  assert.equal(off.status, 0, off.stderr)
+  assert.equal(JSON.parse(off.stdout).auto.enabled, false)
 
-  const official = await vft(home, "reset");
-  assert.equal(official.exitCode, 0);
-  assert.equal(readSelection(join(home, "dsh-vyra-free-theme")).skinId, "official");
-});
+  const on = run(['auto', 'on'], { home })
+  assert.equal(on.status, 0)
+  assert.match(on.stdout, /自动切换：开/)
 
-test("apply refuses an unknown id", async () => {
-  const home = sandbox();
-  const result = await vft(home, "theme", "apply", "ghost");
-  assert.equal(result.exitCode, 1);
-  assert.match(result.payload.error, /找不到主题/);
-});
+  const mood = run(['auto', 'mood', 'calm', '--json'], { home })
+  assert.equal(JSON.parse(mood.stdout).auto.mood, 'calm')
 
-test("check passes good themes and fails a broken one with the gate exit code", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const good = await vft(home, "theme", "check", "mine", "--json");
-  assert.equal(good.exitCode, 0);
-  assert.equal(good.payload.results[0].pass, true);
+  const interval = run(['auto', 'interval', '15', '--json'], { home })
+  assert.equal(JSON.parse(interval.stdout).auto.intervalMinutes, 15)
 
-  const broken = join(home, "dsh-vyra-free-theme", "themes", "broken");
-  mkdirSync(broken, { recursive: true });
-  writeFileSync(join(broken, "theme.json"), JSON.stringify({
-    schema: 1,
-    id: "broken",
-    name: { zh: "坏", en: "Broken" },
-    colors: {
-      light: { "--dsw-alias-bg-base": "#FFFFFF", "--dsw-alias-label-primary": "#FAFAFA", "--dsw-alias-brand-primary": "#F8F8F8" },
-      dark: { "--dsw-alias-bg-base": "#000000", "--dsw-alias-label-primary": "#050505", "--dsw-alias-brand-primary": "#070707" },
-    },
-  }));
-  const bad = await vft(home, "theme", "check", "broken", "--json");
-  assert.equal(bad.exitCode, 2);
-  assert.equal(bad.payload.results[0].pass, false);
-});
+  const triggers = run(['auto', 'triggers', 'mood,time', '--json'], { home })
+  assert.deepEqual(JSON.parse(triggers.stdout).auto.triggers, ['mood', 'time'])
 
-test("delete needs --force and then removes the directory", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const guarded = await vft(home, "theme", "delete", "mine");
-  assert.equal(guarded.exitCode, 3);
-  assert.ok(existsSync(join(home, "dsh-vyra-free-theme", "themes", "mine")));
-  const forced = await vft(home, "theme", "delete", "mine", "--force");
-  assert.equal(forced.exitCode, 0);
-  assert.ok(!existsSync(join(home, "dsh-vyra-free-theme", "themes", "mine")));
-});
+  const badInterval = run(['auto', 'interval', '7'], { home })
+  assert.equal(badInterval.status, 1)
 
-test("wallpaper add copies the file and rewrites the wallpaper block", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const source = join(home, "wall.webp");
-  writeFileSync(source, Buffer.from([1, 2, 3]));
-  const added = await vft(home, "wallpaper", "add", "mine", source);
-  assert.equal(added.exitCode, 0, JSON.stringify(added.payload));
-  const raw = JSON.parse(readFileSync(join(home, "dsh-vyra-free-theme", "themes", "mine", "theme.json"), "utf8"));
-  assert.equal(raw.wallpaper.kind, "image");
-  assert.equal(raw.wallpaper.light.src, "assets/wall.webp");
-  assert.ok(existsSync(join(home, "dsh-vyra-free-theme", "themes", "mine", "assets", "wall.webp")));
+  const badTrigger = run(['auto', 'triggers', 'telepathy'], { home })
+  assert.equal(badTrigger.status, 1)
 
-  const listed = await vft(home, "wallpaper", "list", "mine", "--json");
-  assert.deepEqual(listed.payload.files, ["wall.webp"]);
-});
+  const status = run(['auto', 'status', '--json'], { home })
+  const auto = JSON.parse(status.stdout).auto
+  assert.equal(auto.enabled, true)
+  assert.equal(auto.mood, 'calm')
+  assert.equal(auto.intervalMinutes, 15)
+  assert.deepEqual(auto.triggers, ['mood', 'time'])
+})
 
-test("appearance set writes coverage and translucency", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const result = await vft(home, "appearance", "set", "mine", "--coverage-shell", "on", "--scopes", "sidebar,topbar", "--translucency-web", "40");
-  assert.equal(result.exitCode, 0, JSON.stringify(result.payload));
-  const raw = JSON.parse(readFileSync(join(home, "dsh-vyra-free-theme", "themes", "mine", "theme.json"), "utf8"));
-  assert.equal(raw.coverage.shell, true);
-  assert.deepEqual(raw.coverage.scopes, ["sidebar", "topbar"]);
-  assert.equal(raw.translucency.web, 40);
-});
+test('market against an unreachable URL fails with a non-zero exit and a readable error', () => {
+  const home = mkTmpDir()
+  const seed = run(['auto', 'off'], { home }) // writes state.json
+  assert.equal(seed.status, 0, seed.stderr)
+  const file = stateFile(home)
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  state.marketUrl = 'http://127.0.0.1:9/index.json'
+  writeFileSync(file, JSON.stringify(state))
+  const r = run(['market'], { home })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /unreachable/)
+})
 
-test("colors suggest ranks three harmonies and can apply the best", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const suggested = await vft(home, "colors", "suggest", "mine", "--json");
-  assert.equal(suggested.exitCode, 0);
-  assert.equal(suggested.payload.candidates.length, 3);
-  assert.ok(suggested.payload.candidates[0].score >= suggested.payload.candidates[1].score);
-  const applied = await vft(home, "colors", "suggest", "mine", "--apply", "--json");
-  assert.equal(applied.exitCode, 0);
-  assert.equal(applied.payload.applied, true);
-  const scored = await vft(home, "theme", "check", "mine", "--json");
-  assert.equal(scored.payload.results[0].pass, true);
-});
+test('unknown command → exit 1 with help hint', () => {
+  const home = mkTmpDir()
+  const r = run(['frobnicate'], { home })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /未知命令/)
+})
 
-test("export then import round-trips a theme under a new id", async () => {
-  const home = sandbox();
-  seedSample(home);
-  await vft(home, "theme", "create", "--from", "sample", "--id", "mine");
-  const out = join(home, "exported");
-  const exported = await vft(home, "theme", "export", "mine", "--out", out);
-  assert.equal(exported.exitCode, 0);
-  assert.ok(existsSync(join(out, "theme.json")));
-  const imported = await vft(home, "theme", "import", out, "--id", "copied");
-  assert.equal(imported.exitCode, 0, JSON.stringify(imported.payload));
-  assert.ok(existsSync(join(home, "dsh-vyra-free-theme", "themes", "copied", "theme.json")));
-});
+test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and prints a comforting line', () => {
+  const home = mkTmpDir()
+  const list = run(['care', '--list', '--json'], { home })
+  assert.equal(list.status, 0, list.stderr)
+  assert.equal(JSON.parse(list.stdout).emotions.length, 10)
 
-test("unknown commands, missing prompts and blocked video generation report clearly", async () => {
-  const home = sandbox();
-  seedSample(home);
-  const unknown = await vft(home, "theme", "explode");
-  assert.equal(unknown.exitCode, 1);
-  // gen exists now but needs a prompt and a theme
-  const noPrompt = await vft(home, "wallpaper", "gen", "x");
-  assert.equal(noPrompt.exitCode, 1);
-  assert.match(noPrompt.payload.error, /--prompt/);
-  const noId = await vft(home, "wallpaper", "gen", "--prompt", "x");
-  assert.equal(noId.exitCode, 1);
-  assert.match(noId.payload.error, /缺少主题 id/);
-  // video needs a theme that exists before it can look for a still to animate
-  const video = await vft(home, "wallpaper", "video", "x");
-  assert.equal(video.exitCode, 1);
-  assert.match(video.payload.error, /找不到主题/);
-  /* `mono` seeds a theme with no wallpaper image, which is all this step
-     needs; the bundled themes it used to copy from are gone. */
-  const noImage = await vft(home, "theme", "create", "--from", "sample", "--id", "vid");
-  assert.equal(noImage.exitCode, 0, JSON.stringify(noImage.payload));
-  const videoNoImage = await vft(home, "wallpaper", "video", "vid");
-  assert.equal(videoNoImage.exitCode, 1);
-  assert.match(videoNoImage.payload.error, /找不到要动的图片/);
-});
+  const sad = run(['care', '今天真的好难过', '--json'], { home })
+  assert.equal(sad.status, 0, sad.stderr)
+  const s = JSON.parse(sad.stdout)
+  assert.equal(s.emotion, 'sad')
+  assert.equal(s.theme.id, 'official.sage')
+  assert.equal(s.wallpaper.id, 'wp.sage')
+  assert.equal(s.state.active, 'official.sage')
+  assert.equal(s.state.wallpaperId, 'wp.sage')
+  assert.equal(s.state.wallpaperEnabled, true)
+  assert.equal(s.state.history.at(-1).trigger, 'care:sad')
+  assert.ok(s.state.lockUntil > Date.now() + 80 * 60_000, 'care locks auto switching for ~90 minutes by default')
+  assert.match(s.message, /竹青/)
+
+  const happy = run(['care', '面试过了好开心', '--json'], { home })
+  assert.equal(happy.status, 0, happy.stderr)
+  const h = JSON.parse(happy.stdout)
+  assert.equal(h.emotion, 'happy')
+  assert.equal(h.theme.id, 'official.aurora')
+  assert.equal(h.wallpaper.id, 'wp.afterglow')
+
+  const human = run(['care', '焦虑', '--lock', '0'], { home })
+  assert.equal(human.status, 0, human.stderr)
+  assert.match(human.stdout, /天青/)
+
+  const careState = JSON.parse(readFileSync(stateFile(home), 'utf8'))
+  assert.equal(careState.active, 'official.ripple')
+  assert.equal(careState.wallpaperId, 'wp.ripple')
+  assert.equal(careState.lockUntil, 0)
+
+  const unknown = run(['care', 'zzz'], { home })
+  assert.equal(unknown.status, 1)
+  assert.match(unknown.stderr, /没认出/)
+})
+
+test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
+  const home = mkTmpDir()
+  const jpg = resolve(here, '..', 'assets', 'wallpapers', 'mist.jpg')
+
+  const initial = run(['wallpaper', 'list', '--json'], { home })
+  assert.equal(initial.status, 0, initial.stderr)
+  const init = JSON.parse(initial.stdout)
+  assert.equal(init.enabled, true)
+  assert.equal(init.mode, 'theme')
+  assert.equal(init.active, 'wp.mist', 'default theme official.mist recommends wp.mist')
+  assert.equal(init.wallpapers.length, 8)
+
+  const pinned = run(['wallpaper', 'apply', 'wp.sage', '--json'], { home })
+  assert.equal(pinned.status, 0, pinned.stderr)
+  assert.equal(JSON.parse(pinned.stdout).active, 'wp.sage')
+  assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperId, 'wp.sage')
+
+  const auto = run(['wallpaper', 'apply', 'auto', '--json'], { home })
+  assert.equal(auto.status, 0, auto.stderr)
+  assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperId, null)
+
+  const off = run(['wallpaper', 'apply', 'off', '--json'], { home })
+  assert.equal(off.status, 0, off.stderr)
+  assert.equal(JSON.parse(off.stdout).mode, 'off')
+  assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperEnabled, false)
+
+  const dim = run(['wallpaper', 'dim', '40', '--json'], { home })
+  assert.equal(dim.status, 0, dim.stderr)
+  assert.equal(JSON.parse(dim.stdout).wallpaperDim, 40)
+
+  const up = run(['wallpaper', 'upload', jpg, '--json'], { home })
+  assert.equal(up.status, 0, up.stderr)
+  const uploaded = JSON.parse(up.stdout)
+  assert.equal(uploaded.uploaded.source, 'user')
+  assert.equal(uploaded.uploaded.kind, 'image')
+  assert.match(uploaded.state.wallpaperId, /^upload\./)
+  assert.equal(uploaded.state.wallpaperEnabled, true)
+  assert.ok(existsSync(join(home, 'dsh-vyra-free-theme', 'uploads', uploaded.uploaded.file)))
+
+  const removed = run(['wallpaper', 'remove', uploaded.uploaded.id, '--json'], { home })
+  assert.equal(removed.status, 0, removed.stderr)
+  assert.equal(JSON.parse(removed.stdout).state.wallpaperId, null)
+  assert.equal(removed.status, 0)
+
+  const rmBuiltin = run(['wallpaper', 'remove', 'wp.mist', '--json'], { home })
+  assert.equal(rmBuiltin.status, 1)
+  assert.match(rmBuiltin.stderr, /not-installed/)
+})

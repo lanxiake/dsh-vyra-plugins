@@ -1,4 +1,3 @@
-#!/bin/sh
-# Repo-local launcher for the vyra-free-theme CLI (the plugin installs its own
-# copy into ~/.dsh/vyra-free-theme/bin/ at runtime).
-exec node "$(dirname "$0")/../cli/vft.mjs" "$@"
+#!/usr/bin/env node
+// vft launcher (dev + npm bin). The real CLI is the bundled lib/cli.mjs.
+import '../lib/cli.mjs'

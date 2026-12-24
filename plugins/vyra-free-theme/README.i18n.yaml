@@ -1,6 +1,0 @@
-# Bilingual README pairing record: the git blob hash of each side as of the
-# last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
-#   node scripts/verify-readme-pairing.mjs --write
-README.md: 9a53a37dc393f78cb07ff53a7738aaa04b34f821
-README.en.md: aa8ba6137b60b17b931779c92f714f68890ebd0f

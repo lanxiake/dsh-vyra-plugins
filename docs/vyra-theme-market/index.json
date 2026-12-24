@@ -1,0 +1,939 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-24T08:52:32.397Z",
+  "packs": [
+    {
+      "id": "official.mist",
+      "name": "黛蓝",
+      "nameEn": "Mist",
+      "glyph": "黛",
+      "poem": "山色有无中",
+      "description": "晨雾里的远山蓝灰，安静耐看，适合整日长时间书写。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "calm",
+          "focus"
+        ],
+        "time": [
+          "morning",
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "size": 1926,
+      "sha256": "1938f363c64bf82421d64bffc17e20c6db6d92c942affb0234563b1124f66c2c",
+      "url": "packs/official.mist-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(94.80% 0.026 240)",
+          "accent": "oklch(50% 0.130 240)"
+        },
+        "dark": {
+          "bg": "oklch(25% 0.032 240)",
+          "accent": "oklch(72% 0.170 240)"
+        }
+      }
+    },
+    {
+      "id": "official.cinnabar",
+      "name": "朱砂",
+      "nameEn": "Cinnabar",
+      "glyph": "朱",
+      "poem": "日出江花红胜火",
+      "description": "朱砂红，醒目而不刺眼，适合清晨与节庆气氛。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "energetic",
+          "festive"
+        ],
+        "time": [
+          "morning",
+          "dusk"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "size": 1919,
+      "sha256": "d7f2f87df2ad47909a2e46ab43b47381982f030f6714ccd150e3184888ac8eab",
+      "url": "packs/official.cinnabar-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(95.80% 0.026 25)",
+          "accent": "oklch(55% 0.200 25)"
+        },
+        "dark": {
+          "bg": "oklch(25% 0.032 25)",
+          "accent": "oklch(72% 0.170 25)"
+        }
+      }
+    },
+    {
+      "id": "official.petal",
+      "name": "桃夭",
+      "nameEn": "Petal",
+      "glyph": "桃",
+      "poem": "灼灼其华",
+      "description": "春日桃粉，柔和温暖，适合明亮的早晨。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "morning"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "size": 1878,
+      "sha256": "c18cc250ba49bc0c8129ac2d091e3a9b6f011940efc8981fc314f37cfc7e1225",
+      "url": "packs/official.petal-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 350)",
+          "accent": "oklch(55% 0.200 350)"
+        },
+        "dark": {
+          "bg": "oklch(25% 0.032 350)",
+          "accent": "oklch(75% 0.190 350)"
+        }
+      }
+    },
+    {
+      "id": "official.ripple",
+      "name": "天青",
+      "nameEn": "Ripple",
+      "glyph": "天",
+      "poem": "雨过天青云破处",
+      "description": "雨过天青的汝窑色，清透专注，适合白天工作。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "calm",
+          "focus"
+        ],
+        "time": [
+          "morning",
+          "day"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "size": 1918,
+      "sha256": "6497007a0c016f249868e82ba0b0cd7edb6f7ee0405ea2533723389bd5efee15",
+      "url": "packs/official.ripple-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(94.80% 0.026 195)",
+          "accent": "oklch(48% 0.170 195)"
+        },
+        "dark": {
+          "bg": "oklch(19% 0.032 195)",
+          "accent": "oklch(75% 0.170 195)"
+        }
+      }
+    },
+    {
+      "id": "official.sage",
+      "name": "竹青",
+      "nameEn": "Sage",
+      "glyph": "竹",
+      "poem": "绿竹猗猗",
+      "description": "竹青灰绿，克制护眼，是长时间专注的默认之选。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "focus",
+          "calm"
+        ],
+        "time": [
+          "day"
+        ],
+        "season": [
+          "spring",
+          "summer"
+        ]
+      },
+      "size": 1923,
+      "sha256": "07a05674edf49bda7e3e7d0bde296e45acbb819df847529f4ceae8da4371ca5d",
+      "url": "packs/official.sage-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(95.80% 0.026 112)",
+          "accent": "oklch(52.10% 0.161 115)"
+        },
+        "dark": {
+          "bg": "oklch(19% 0.030 112)",
+          "accent": "oklch(71.90% 0.170 115)"
+        }
+      }
+    },
+    {
+      "id": "official.stone",
+      "name": "赭石",
+      "nameEn": "Stone",
+      "glyph": "赭",
+      "poem": "秋山敛余照",
+      "description": "赭石暖灰，带一点秋日余晖的沉静。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "melancholy",
+          "warm"
+        ],
+        "time": [
+          "dusk",
+          "day"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "size": 1888,
+      "sha256": "643975467a2f0d96002457b0b4f8fa7c258b62d8815c8109ab422cafcef6710a",
+      "url": "packs/official.stone-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(94.70% 0.026 25)",
+          "accent": "oklch(49.90% 0.110 29)"
+        },
+        "dark": {
+          "bg": "oklch(19.10% 0.030 25)",
+          "accent": "oklch(75% 0.170 30)"
+        }
+      }
+    },
+    {
+      "id": "official.lapis",
+      "name": "青金",
+      "nameEn": "Lapis",
+      "glyph": "金",
+      "poem": "碧海青天夜夜心",
+      "description": "青金石蓝，夜色里最稳的一块深蓝。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "calm",
+          "melancholy"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "size": 1890,
+      "sha256": "65ace37007c4a0515f9b89a05149b7909213feb2662595ae60363ecfea1ff4ee",
+      "url": "packs/official.lapis-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 240)",
+          "accent": "oklch(50% 0.180 258)"
+        },
+        "dark": {
+          "bg": "oklch(22.10% 0.030 240)",
+          "accent": "oklch(74% 0.150 255)"
+        }
+      }
+    },
+    {
+      "id": "official.amber",
+      "name": "琥珀",
+      "nameEn": "Amber",
+      "glyph": "琥",
+      "poem": "玉碗盛来琥珀光",
+      "description": "琥珀暖金，黄昏到夜晚的暖调陪伴。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "warm"
+        ],
+        "time": [
+          "dusk",
+          "night"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "size": 1894,
+      "sha256": "af05903a2e33d04801ebb06d866e537479f865c7c8765bd5334c4df9ece4e35c",
+      "url": "packs/official.amber-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 74)",
+          "accent": "oklch(53.50% 0.170 70)"
+        },
+        "dark": {
+          "bg": "oklch(25% 0.029 74)",
+          "accent": "oklch(78% 0.160 70)"
+        }
+      }
+    },
+    {
+      "id": "official.aurora",
+      "name": "落霞",
+      "nameEn": "Afterglow",
+      "glyph": "霞",
+      "poem": "落霞与孤鹜齐飞",
+      "description": "落霞金橙，晚霞停留在屏幕上的颜色。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "dusk"
+        ],
+        "season": [
+          "summer",
+          "autumn"
+        ]
+      },
+      "size": 1907,
+      "sha256": "2bf890256c87e859869ce11216a115938a33471846aecb30a45c859e0860cb42",
+      "url": "packs/official.aurora-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 72)",
+          "accent": "oklch(54% 0.195 72)"
+        },
+        "dark": {
+          "bg": "oklch(23.50% 0.024 72)",
+          "accent": "oklch(80% 0.180 72)"
+        }
+      }
+    },
+    {
+      "id": "official.lavender",
+      "name": "青莲",
+      "nameEn": "Lavender",
+      "glyph": "莲",
+      "poem": "清水出芙蓉",
+      "description": "青莲灰紫，安静、带一点创作欲。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "calm",
+          "melancholy"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "size": 1892,
+      "sha256": "356866167e5d1f975448fa929a50146d6df7a9004730d8831ed57869257a2144",
+      "url": "packs/official.lavender-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(95.80% 0.029 295)",
+          "accent": "oklch(52% 0.160 295)"
+        },
+        "dark": {
+          "bg": "oklch(25% 0.032 295)",
+          "accent": "oklch(75% 0.160 295)"
+        }
+      }
+    },
+    {
+      "id": "official.mint",
+      "name": "草色",
+      "nameEn": "Mint",
+      "glyph": "草",
+      "poem": "草色遥看近却无",
+      "description": "草色嫩绿，清晨提神、春夏皆宜。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": true,
+      "tags": {
+        "mood": [
+          "focus",
+          "energetic"
+        ],
+        "time": [
+          "morning"
+        ],
+        "season": [
+          "spring",
+          "summer"
+        ]
+      },
+      "size": 1895,
+      "sha256": "e58a0377ac621156605c87d60114fc1c6a7dfdaca97298fd7d1b6e9651528fb6",
+      "url": "packs/official.mint-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 160)",
+          "accent": "oklch(51% 0.150 160)"
+        },
+        "dark": {
+          "bg": "oklch(23% 0.024 160)",
+          "accent": "oklch(82% 0.170 160)"
+        }
+      }
+    },
+    {
+      "id": "official.tangerine",
+      "name": "橙黄",
+      "nameEn": "Tangerine",
+      "glyph": "橙",
+      "poem": "最是橙黄橘绿时",
+      "description": "橙黄正橙，明快有活力，适合白天的好心情。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "energetic",
+          "warm"
+        ],
+        "time": [
+          "day"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "size": 1894,
+      "sha256": "fe9ab331c36ed4a54a71a52ae568172d8e870a7bdf0592c3f6594705d2a9bb45",
+      "url": "packs/official.tangerine-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 60)",
+          "accent": "oklch(55% 0.200 47)"
+        },
+        "dark": {
+          "bg": "oklch(23% 0.024 60)",
+          "accent": "oklch(73% 0.190 50)"
+        }
+      }
+    },
+    {
+      "id": "official.silverrose",
+      "name": "银红",
+      "nameEn": "Silver Rose",
+      "glyph": "银",
+      "poem": "银烛秋光冷画屏",
+      "description": "银红玫粉，冬日夜里的一点节日感。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "melancholy",
+          "festive"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "size": 1883,
+      "sha256": "fd32f9972ddc0acf327b2a21bed0031faa968529ed3d374637c04db1df00040e",
+      "url": "packs/official.silverrose-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 320)",
+          "accent": "oklch(50% 0.150 320)"
+        },
+        "dark": {
+          "bg": "oklch(22% 0.024 320)",
+          "accent": "oklch(78% 0.150 320)"
+        }
+      }
+    },
+    {
+      "id": "official.dawn",
+      "name": "粉霞",
+      "nameEn": "Dawn",
+      "glyph": "晓",
+      "poem": "晓看红湿处",
+      "description": "粉霞珊瑚，像清晨第一缕光。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "morning"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "size": 1854,
+      "sha256": "45239238f36fcd78dc0390519fe19f5f380c1369c3bcc2e0f55dd7d31ebe5442",
+      "url": "packs/official.dawn-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 8)",
+          "accent": "oklch(51% 0.200 8)"
+        },
+        "dark": {
+          "bg": "oklch(23% 0.024 8)",
+          "accent": "oklch(78% 0.180 8)"
+        }
+      }
+    },
+    {
+      "id": "official.osmanthus",
+      "name": "轻黄",
+      "nameEn": "Osmanthus",
+      "glyph": "桂",
+      "poem": "暗淡轻黄体性柔",
+      "description": "轻黄桂色，秋日午后的暖意。",
+      "version": "1.1.0",
+      "kind": "theme",
+      "license": "MIT",
+      "author": {
+        "name": "Vyra",
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+      },
+      "minApp": "0.3.0",
+      "builtin": false,
+      "tags": {
+        "mood": [
+          "warm",
+          "calm"
+        ],
+        "time": [
+          "day",
+          "dusk"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "size": 1873,
+      "sha256": "81535a8cc0685396e6b880fd592569db28e6ec01e07279243116545e0bac2f05",
+      "url": "packs/official.osmanthus-1.1.0.vyratheme",
+      "preview": {
+        "light": {
+          "bg": "oklch(96% 0.026 95)",
+          "accent": "oklch(50% 0.170 98)"
+        },
+        "dark": {
+          "bg": "oklch(23% 0.024 95)",
+          "accent": "oklch(86% 0.190 98)"
+        }
+      }
+    }
+  ],
+  "wallpapers": [
+    {
+      "id": "market.petal",
+      "name": "桃夭春色",
+      "poem": "灼灼其华",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "morning"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "theme": "official.petal",
+      "size": 170882,
+      "sha256": "2cbdae295ae8b9297b4fcd73458fe5283971fa095fbd7ea3cecdbff53f76cfcc",
+      "url": "wallpapers/petal.jpg",
+      "thumb": "wallpapers/thumbs/petal.jpg",
+      "thumbSha256": "099ccff6fed50d3fc545d709b39b2100dd8ec25ee7cb7e1c13a535fb73a0ab98",
+      "thumbSize": 10422,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#f6dfe2",
+        "bottom": "#fbf0ee"
+      }
+    },
+    {
+      "id": "market.stone",
+      "name": "赭石秋山",
+      "poem": "秋山敛余照",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "melancholy",
+          "warm"
+        ],
+        "time": [
+          "dusk",
+          "day"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "theme": "official.stone",
+      "size": 238186,
+      "sha256": "f8abe2177dd75aec2a82c22a9cac4f64609abff32bf91ac1d1e6b9c03ca2f460",
+      "url": "wallpapers/stone.jpg",
+      "thumb": "wallpapers/thumbs/stone.jpg",
+      "thumbSha256": "2afb107dd50382b95523979916aa8a2883a13b632cf8062c4470de8fd8ec2168",
+      "thumbSize": 12241,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#e4cdb8",
+        "bottom": "#f3e9dd"
+      }
+    },
+    {
+      "id": "market.lapis",
+      "name": "碧海星夜",
+      "poem": "碧海青天夜夜心",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "melancholy"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "theme": "official.lapis",
+      "size": 192767,
+      "sha256": "f72e4df24c507dfd6336fe35ae78fe7fe33f7e31a2edb6b62e302e17e53fc0b5",
+      "url": "wallpapers/lapis.jpg",
+      "thumb": "wallpapers/thumbs/lapis.jpg",
+      "thumbSha256": "6adde41f430f2740262735b263d1c81212b67a5710d05bb09baa60e33e2a2314",
+      "thumbSize": 7468,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#6f8cad",
+        "bottom": "#233b58"
+      }
+    },
+    {
+      "id": "market.tangerine",
+      "name": "橙黄橘绿",
+      "poem": "最是橙黄橘绿时",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "warm"
+        ],
+        "time": [
+          "day"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "theme": "official.tangerine",
+      "size": 213175,
+      "sha256": "829708a617a46d7cd0785ce21d0556bc30687c428add3782178f09ec487f6abc",
+      "url": "wallpapers/tangerine.jpg",
+      "thumb": "wallpapers/thumbs/tangerine.jpg",
+      "thumbSha256": "d649c41336d1794088910ec8145e35feaa45cf82dd45436f62275e5b33bc32d2",
+      "thumbSize": 17323,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#f1c58a",
+        "bottom": "#f8e7c8"
+      }
+    },
+    {
+      "id": "market.silverrose",
+      "name": "银红月夜",
+      "poem": "银烛秋光冷画屏",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "melancholy",
+          "festive"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "theme": "official.silverrose",
+      "size": 170604,
+      "sha256": "18f10b442ca934b9bf9afe21cf0b4d8c2acf8b0c11ea27ae29eb113a08913f3a",
+      "url": "wallpapers/silverrose.jpg",
+      "thumb": "wallpapers/thumbs/silverrose.jpg",
+      "thumbSha256": "7c09e7d056e5ed1390953c8156f2ba5dbcea018f57a04ffe2166c9882e91c3ad",
+      "thumbSize": 10380,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#d9cdd6",
+        "bottom": "#f2ecef"
+      }
+    },
+    {
+      "id": "market.dawn",
+      "name": "粉霞晓雾",
+      "poem": "晓看红湿处",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "morning"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "theme": "official.dawn",
+      "size": 137513,
+      "sha256": "6edcaf3099aa842ba81d1e739d93fe963e29f97bde88cfa33fb4630d422e8840",
+      "url": "wallpapers/dawn.jpg",
+      "thumb": "wallpapers/thumbs/dawn.jpg",
+      "thumbSha256": "4ca7aef47357faed02c62fea73c22f47bc3d5731899875b80fa3938a3bce7e67",
+      "thumbSize": 7071,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#f0d2d8",
+        "bottom": "#f8eef0"
+      }
+    },
+    {
+      "id": "market.osmanthus",
+      "name": "金桂月影",
+      "poem": "暗淡轻黄体性柔",
+      "kind": "image",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "calm"
+        ],
+        "time": [
+          "day",
+          "dusk"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "theme": "official.osmanthus",
+      "size": 151971,
+      "sha256": "ab2d31ff99703878fe6bd4bcb43293292a237db8bc664ee9f8b0821767826731",
+      "url": "wallpapers/osmanthus.jpg",
+      "thumb": "wallpapers/thumbs/osmanthus.jpg",
+      "thumbSha256": "ad900618ccd7623a4cf88b9699b44bbbf2c54ec67ad56ecbbb241fc19434d5ae",
+      "thumbSize": 9696,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#e9e0bf",
+        "bottom": "#f7f3e6"
+      }
+    },
+    {
+      "id": "market.afterglow-loop",
+      "name": "落霞流光",
+      "poem": "落霞与孤鹜齐飞",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "dusk"
+        ],
+        "season": [
+          "summer",
+          "autumn"
+        ]
+      },
+      "theme": "official.aurora",
+      "size": 765258,
+      "sha256": "d68495b4911e11bb8f01822bceb9691e644fd49fbe935082c8482481ac8ba107",
+      "url": "wallpapers/afterglow-loop.mp4",
+      "thumb": "wallpapers/thumbs/afterglow.jpg",
+      "thumbSha256": "a90f3f1051f7b1b0a4ed02ccff9f276f70355be351f3189f71da60e6947a018e",
+      "thumbSize": 7843,
+      "duration": 12,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#e6a892",
+        "bottom": "#f5e0d5"
+      }
+    },
+    {
+      "id": "market.lapis-loop",
+      "name": "星河潮汐",
+      "poem": "碧海青天夜夜心",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "melancholy"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "theme": "official.lapis",
+      "size": 785749,
+      "sha256": "856f4104fc2203052f4be73d464e4dc5ea4f4e4a75b913be0fa1ca6422121e2a",
+      "url": "wallpapers/lapis-loop.mp4",
+      "thumb": "wallpapers/thumbs/lapis.jpg",
+      "thumbSha256": "6adde41f430f2740262735b263d1c81212b67a5710d05bb09baa60e33e2a2314",
+      "thumbSize": 7468,
+      "duration": 12,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#6f8cad",
+        "bottom": "#233b58"
+      }
+    }
+  ]
+}

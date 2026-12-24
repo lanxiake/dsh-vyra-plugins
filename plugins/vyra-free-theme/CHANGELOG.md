@@ -1,0 +1,79 @@
+# Changelog
+
+本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## 0.4.0 — 2026-12-24 · 壁纸市场、上传与情绪关怀
+
+**「内置壁纸看不见、没有上传、没有壁纸市场、菜单是英文」真机反馈后的完整迭代**：主题与壁纸解耦，壁纸成为一等公民（内置 / 市场 / 我的上传三种来源），设置页三标签全中文，并内置情绪关怀技能。
+
+### 新增
+
+- **壁纸实体（`WallpaperMeta`）**：`wp.*` 内置、`market.*` 市场下载、`upload.*` 用户上传；主题与壁纸解耦，主题包用 `defaultWallpaper` 声明推荐壁纸（8 套内置包已声明），7 套市场主题由 `MARKET_WALLPAPERS[].theme` 配对。`state` 升到 v2：新增 `wallpaperId`（`null`=跟随主题推荐）、`wallpaperDim`（0–60，默认 24）、`installedWallpapers`；v1 → v2 迁移自动开启壁纸（修掉「内置壁纸默认看不到」）。
+- **内置原创壁纸**：8 张中式写意 AI 绘作随插件打包（`assets/wallpapers/*.jpg` + `thumbs/`），离线可用，CC0-1.0；壁纸层按 `WallpaperMeta` 渲染图片或循环视频（`<video autoplay muted loop playsinline>`），叠加 `.vyra-wp-scrim` 蒙版（`--vyra-scrim = wallpaperDim/100`）。
+- **上传壁纸 / 视频**：设置 › 壁纸 ›「选择图片或视频…」，支持 JPG / PNG / WebP（≤24 MB）与 MP4 / WebM（≤64 MB），魔数校验，存 `<dataDir>/uploads/`，上传后立即应用；「我的上传」可删除。
+- **壁纸市场**：`docs/vyra-theme-market/index.json` 升到 `schemaVersion: 2`，新增 9 条 `wallpapers`（7 图 + 2 段 12 s 循环视频，含 sha256 / 大小 / 缩略图 / 配对主题），`build-market.mjs` 自动产出 `wallpapers/` 与 `wallpapers/thumbs/`；设置页可浏览、点「下载并应用」、已下载可「应用 / 删除」。
+- **设置页三标签**（全中文，`lang.ts` 恒返回中文）：**主题**（当前主题卡 + 推荐壁纸缩略图、外观模式、8 张带壁纸缩略图的主题瓦片、官方主题市场）、**壁纸**（当前壁纸卡、开关、跟随主题、遮罩滑杆、上传、筛选：全部 / 内置壁纸 / 我的上传 / 壁纸市场、内置壁纸 8 卡、我的上传、壁纸市场列表）、**自动切换**（开关、心情、触发源、周期、避开最近、历史、情绪关怀说明卡）。页头切换器同样改为壁纸缩略图 + 中文。
+- **情绪关怀**：`src/shared/care.ts` 定义 10 种情绪 → 内置主题 + 壁纸 + 安慰话（sad→竹青·竹影清风、anxious→天青·天青烟雨、tired/lonely→琥珀·琥珀光阴、angry/focused→黛蓝·远山黛、happy→落霞·落霞孤鹜、calm→青莲·青莲月雾、festive→朱砂·江花日出、morning→草色·草色烟光）；`vft care <情绪词> [--lock 分钟]`（默认锁定 90 分钟，历史 `trigger=care:<emotion>`）、`vft care --list`；新增 `vft wallpaper list|apply <id|auto|off>|install|upload|remove|dim`。
+- **内置技能 `dsh-vyra-mood-care`**：`skill/dsh-vyra-mood-care/SKILL.md`，`installSkillAndShims()` 现在会扫描 `skill/` 下的子目录一并安装到 `<DSH_HOME>/skills/<目录名>/SKILL.md`（目录名与 frontmatter `name` 对齐）。
+- **宿主端点**：`POST /api/vyra-theme/state` 支持 `wallpaperId` / `wallpaperDim`（未知壁纸抛 `not-installed` → 400；设置 `wallpaperId` 自动开启壁纸）；新增 `POST /api/vyra-theme/upload`（原始二进制 body）、`POST /api/vyra-theme/wp-install`、`POST /api/vyra-theme/wp-remove`；`GET /api/vyra-theme/asset` 同时服务包内资产、市场已下载壁纸（`<dataDir>/wallpapers/<id>/`）与上传文件（仅 `meta.file` / `meta.thumb`，防越权）。
+
+### 修复（桌面客户端真机验证）
+
+- **设置弹窗透出下层页面**：宿主 token 覆盖层不再把 `--dsw-alias-bg-layer-2` 透明化 —— DSH 用 layer-2 画设置对话框和浮层，半透明会让下层内容透上来、影响可读性；`--dsw-alias-bg-base`（64%）/ `--dsw-specific-sidebar-fill`（66%）/ `--dsw-alias-bg-layer-1`（70%）仍保持半透明，壁纸照样透出。
+- **市场错误文案**：设置页不再直接显示 3 个候选 URL 和 `fetch failed` 原始错误，改为中文提示「官方市场暂时连不上（网络受限，或市场索引还没发布）…」；有缓存时显示「刷新失败，正在使用上次获取的市场索引」。
+- **切壁纸瞬间仍显示占位渐变**：image 类型壁纸立即写入 `background-image`，`img.onload` 兜底（`src/client/wallpaper.ts`）。
+- **子技能目录名**：`skill/mood-care` → `skill/dsh-vyra-mood-care`，与 frontmatter `name: dsh-vyra-mood-care` 一致。
+
+### 测试
+
+- `npm test`：87 例全绿（新增 `care` / `wallpaper` CLI 用例、上传 / 资产 / 删除路由、v2 状态迁移、市场 v2 产物校验、子技能安装）。
+- `npm run smoke`：43 项全绿（三标签 DOM、内置 8 壁纸、上传 JPG/MP4、市场图片与视频下载应用、主题配对、`vft care` 联动、零控制台错误）。
+- 桌面客户端真机（CDP）：设置页三标签与全中文文案、弹窗不透明、8 张内置壁纸缩略图、市场 9 条（本地静态镜像 `marketUrl` 覆盖）下载/应用/删除、UI 上传 JPG 与 MP4 并应用/删除、`vft care 难过` → 竹青 + 竹影清风 604 ms 内跟随。截图见 [docs/screenshots/v0.4](./docs/screenshots/v0.4)。
+
+### 变更
+
+- 15 套官方主题包升到 `1.1.0`（配色对比度重新校验；`lib/client.js` 79.8 KB / `lib/index.js` 97.5 KB / `lib/cli.mjs` 103.5 KB）。
+- `vft market` 输出新增壁纸行。
+
+## 0.3.0 — 2026-12-24 · 重写为「Vyra 主题壁纸商店」
+
+**破坏性重写**：0.2.0 的 `theme.json` 文件主题、个人图库、ComfyUI 生图、代码壁纸、左侧菜单样式、「美人志」皮肤与 22+ CLI 命令全部移除；旧版仍可从 git 历史取回。
+
+### 新增
+
+- **主题引擎**：15 套官方主题包（`pack.json` 纯数据），8 套内置（`official.mist` 默认 / `ripple` / `sage` / `amber` / `aurora` / `lavender` / `mint` / `cinnabar`）+ 7 套市场包（`petal` / `stone` / `lapis` / `tangerine` / `silverrose` / `dawn` / `osmanthus`）；每套含明暗两轨 OKLCH 配色（`accent / bg / tx / sf / sf2 / motion×3`）与渐变壁纸。
+- **壁纸层**：`#vyra-theme-wallpaper`，挂在 `[data-shell-overlay]` 首位（没有则 body 首位），双 buffer 600 ms 交叉淡入；支持 `gradient / image / video` 三种声明；壁纸开启时 4 个宿主表面变量自动 `color-mix` 透明化；`prefers-reduced-motion` 与标签页隐藏时暂停视频。
+- **自动换肤**：触发源 `mood / time / season / interval`（周期 5/15/30/60/120 分钟）；槽位幂等；候选池 交集 → 并集 → 全池；`avoidRecent`；确定性种子随机；手动/Agent 切换默认锁定 60 分钟；`mood:<m>` 同时持久化 `auto.mood`；历史 50 条。
+- **官方自托管市场**：静态 `docs/vyra-theme-market/index.json` + 15 个确定性 `.vyratheme` zip；GitHub Pages → jsDelivr → raw.githubusercontent → 本地缓存（5 分钟 TTL）；下载后 sha256 校验；`revoked` 撤回列表（已装被卸载并回落默认）；`marketUrl` 可指向任意静态镜像。
+- **安装器**：条目白名单 + pack schema 校验 + 壁纸引用校验 + 内置包 id 拒绝 + staging 原子换入；单包 ≤16 MB，zip 解析带硬上限（防 zip bomb / 路径穿越 / 重复条目）；内置 `src/host/zip.ts`（store + deflate，无第三方依赖）。
+- **宿主端点**：`/api/vyra-theme/{state,apply,tick,install,uninstall,market,asset}`，同源守卫（loopback peer 校验、`trustedHosts`、`sec-fetch-site`、`Origin`、`connection.requestRejection` 委派）。
+- **界面**：设置页新增「主题与壁纸」分区（当前主题卡、外观模式、壁纸开关、主题网格、自动切换面板、市场列表）；会话页头新增 Vyra 切换器（胶囊 + 网格弹层）。
+- **CLI + Agent**：`vft` 重写为 `list / current / apply / install / uninstall / auto / market`，全部支持 `--json`；随插件安装 `skill/SKILL.md` 与 `bin/vft(.cmd)` 垫片。
+- **构建与测试**：`scripts/build.mjs`（esbuild；`lib/client.js` ≤120 KB 硬预算）、`scripts/build-market.mjs`、`scripts/smoke-client.mjs`（无头 Chromium 端到端，35 项检查）；`tests/` 10 个文件 80 例（含真实市场产物逐条安装校验）。
+
+### 变更
+
+- 数据目录沿用 `<DSH_HOME>/dsh-vyra-free-theme`（Web）与 `<DSH_HOME>/vyra-free-theme-desktop`（Desktop）。
+- `state.json` 缺 `schemaVersion` 的旧状态按 v0 默认值迁移；损坏时回退 `state.json.bak` → 默认值。
+- `dsh.engines.dsh` 提升为 `>=0.2.2-rc.1`；客户端 peer 注入收敛为 `@deepseek-ai/dsh-client-ui-conversation` 与 `@deepseek-ai/dsh-client-locale`；运行时零依赖。
+- 包体积：`lib/client.js` 216 KB → 66.8 KB；`lib/cli.mjs` 147 KB → 79 KB。
+
+### 移除
+
+- `theme.json` 文件主题、`themes/`、`locale/`、个人图库上传、ComfyUI / AI 生图、代码壁纸、侧栏样式覆盖、`--profile` 私有配置、美人志（凡人修仙传同人）皮肤与相关素材。
+
+### 修复
+
+- 旧版「四不像」的定位问题：不再同时承担主题编辑器、图库、生图客户端和皮肤包。
+
+### 修复（DSH 桌面客户端真机验证）
+
+- **加载卡死**：宿主 `ctx.theme.overrideTokens()` 会同步 `emit('theme/change')`，原 `theme/change` 监听回调又走 `applyActive() → pushHostTokens() → overrideTokens()`，形成同步无限递归把渲染进程打满（真机卡在「Loading plugins…」）。监听现改为只 `refreshWallpaper()`；`pushHostTokens()` 增加 `pack@version:translucent` 幂等签名，同签名不再重复 `overrideTokens`。冒烟测试新增模拟宿主回归检查。
+- **`vft` 垫片误开新窗口**：桌面端 `process.execPath` 是 Electron 主程序，原垫片直接跑 `lib/cli.mjs` 会再拉起一个 DSH 窗口；`vft(.cmd)` 现注入 `ELECTRON_RUN_AS_NODE=1`。
+- **CLI 与桌面端读写不同步**：CLI 在任意 cwd（Agent shell / 终端）下原先固定落到 Web 数据目录，改不到桌面端 `vyra-free-theme-desktop/state.json`。垫片现写入 `DSH_VYRA_THEME_PROFILE=desktop`；`resolveDataDir()` 解析顺序改为 `VFT_DATA_DIR` → `DSH_VYRA_THEME_PROFILE` → cwd 位于 `profiles/` 下 → 自动探测（取最近写入 `state.json` 的目录，都没有时桌面版 profile 存在则 desktop）。
+- **市场缓存残留**：`market-cache.json` 写入改用临时文件 + `renameSync`，失败时降级复制后删除临时文件，不再遗留 `.tmp-<pid>`。
+- 测试：`tests/` 10 个文件 80 例（新增 `paths.test.mjs` 与垫片 profile 断言）；`scripts/smoke-client.mjs` 35 项检查。
+
+## 0.2.0 及更早
+
+见 git 历史（`git log -- plugins/vyra-free-theme`）。

@@ -1,3294 +1,2581 @@
 #!/usr/bin/env node
 
-// cli/vft.mjs
-import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync3, readdirSync, readFileSync as readFileSync3, renameSync as renameSync2, rmSync as rmSync2, statSync, writeFileSync as writeFileSync3 } from "node:fs";
-import { basename, dirname as dirname2, extname, join as join3, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// src/cli.ts
+import { readFileSync as readFileSync3 } from "node:fs";
+import { basename } from "node:path";
+
+// src/host/market.ts
+import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
+
+// src/host/store.ts
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync as statSync2,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, join as join2, resolve as resolve2, sep as sep2 } from "node:path";
+
+// src/host/paths.ts
+import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-
-// src/shared/personalization/catalog.js
-var GLOBAL_MAX_BYTES = 20 * 1024 * 1024;
-var GLOBAL_MAX_PIXELS = 4e7;
-var USER_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-var WALLPAPER_FIELD = {
-  key: "wallpaper",
-  type: "image",
-  scope: "single",
-  labelKey: "personalization.wallpaper",
-  default: null,
-  // filled per skin below
-  allowedUserMime: USER_IMAGE_MIMES,
-  maxBytes: GLOBAL_MAX_BYTES,
-  maxWidth: 16384,
-  maxHeight: 16384,
-  maxPixels: GLOBAL_MAX_PIXELS
+import { join, resolve, sep } from "node:path";
+var DATA_DIRS = {
+  web: "dsh-vyra-free-theme",
+  desktop: "vyra-free-theme-desktop"
 };
-var SKINS = {
-  // ADR-0004 (reversing design §9a): every catalog skin declares the same
-  // standard field set. Slogan defaults are single-sourced here (ADR-0014/B14)
-  // — the factories carry no static copies. panelOpacity defaults are each
-  // skin's 出厂锚 (GLOSSARY; 55/55/35 web, 66 desktop): they anchor the riding
-  // rebase and blur hinge inside skins/translucency.js, and the byte-equality
-  // at the anchor is pinned by tests/translucency-contract.test.mjs. Legacy
-  // wallpaper semantics (scrim never applies to user images, placeholder
-  // branch) live in the translucency projection kernel's wallpaper branches.
-  // openbmc 与 uefi-harness 随内置主题一并退役；meirenzhi 是现存的唯一编译皮肤。
-  // 美人志（v1.0.6 前的出厂皮肤）：6 张内置精选，出厂默认 yuntai
-  // （001合照）领头并对齐已移除 tgcf 皮肤的「出厂默认领先」惯例；panelOpacity 锚定
-  // 其二次曲线（projector 数学见 skins/meirenzhi/index.js）。
-  meirenzhi: {
-    builtinAssets: {
-      yuntai: { mime: "image/webp", labelKey: "personalization.meirenzhi.yuntai" },
-      mupeiling: { mime: "image/webp", labelKey: "personalization.meirenzhi.mupeiling" },
-      ziling: { mime: "image/webp", labelKey: "personalization.meirenzhi.ziling" },
-      nangongwan: { mime: "image/webp", labelKey: "personalization.meirenzhi.nangongwan" },
-      nangongque: { mime: "image/webp", labelKey: "personalization.meirenzhi.nangongque" },
-      yinyue: { mime: "image/webp", labelKey: "personalization.meirenzhi.yinyue" }
-    },
-    fields: [
-      {
-        ...WALLPAPER_FIELD,
-        default: "builtin:meirenzhi:yuntai",
-        builtinChoices: [
-          "yuntai",
-          "mupeiling",
-          "ziling",
-          "nangongwan",
-          "nangongque",
-          "yinyue"
-        ]
-      },
-      {
-        key: "slogan",
-        type: "text",
-        scope: "locale",
-        labelKey: "personalization.slogan",
-        maxLength: 40,
-        default: { zh: "风起凡尘 · 红颜问道", en: "From mortal dust, immortals bloom" }
-      },
-      {
-        key: "panelOpacity",
-        type: "range",
-        scope: "single",
-        labelKey: "personalization.panelTranslucency",
-        min: 0,
-        max: 100,
-        step: 1,
-        unit: "%",
-        default: 35
-      }
-    ]
-  }
-};
-
-// src/shared/personalization/sidebar-presets.js
-var SIDEBAR_PACKS = Object.freeze({
-  // Same tone as the rest of the theme: only radius/icon/states get touched.
-  inherit: { surface: "inherit", blur: 0, density: "cozy", radius: { card: 14, item: 8 } },
-  // Translucent panel floating over the wallpaper.
-  frost: { surface: "frost", blur: 14, density: "cozy", radius: { card: 16, item: 10 } },
-  // Paper-like: transparent fill, hairline separators.
-  hairline: { surface: "wallpaper", blur: 0, density: "compact", radius: { card: 0, item: 0 } },
-  // Deep solid card with a bright accent.
-  obsidian: { surface: "solid", blur: 0, density: "comfortable", radius: { card: 14, item: 10 } },
-  // Dark translucent with glowing edges.
-  neon: { surface: "frost", blur: 18, density: "cozy", radius: { card: 16, item: 12 } }
-});
-var SIDEBAR_SURFACES = ["inherit", "solid", "frost", "wallpaper", "custom"];
-var SIDEBAR_DENSITIES = ["compact", "cozy", "comfortable"];
-var DENSITY_METRICS = {
-  compact: { padY: 4, minHeight: 26, gap: 2 },
-  cozy: { padY: 6, minHeight: 30, gap: 4 },
-  comfortable: { padY: 9, minHeight: 34, gap: 6 }
-};
-function hexToRgbChannels(hex) {
-  const value = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (value === null) return null;
-  const int = parseInt(value[1], 16);
-  return `${int >> 16 & 255}, ${int >> 8 & 255}, ${int & 255}`;
+var STATE_FILE = "state.json";
+var MARKET_CACHE_FILE = "market-cache.json";
+var PACKS_DIR = "packs";
+var UPLOADS_DIR = "uploads";
+var WALLPAPERS_DIR = "wallpapers";
+var WALLPAPER_REGISTRY_FILE = "wallpapers.json";
+function expandHomePath(path) {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
+  return path;
 }
-function withAlpha(color, alpha) {
-  const channels = hexToRgbChannels(color);
-  if (channels === null) return color;
-  return `rgba(${channels}, ${alpha})`;
+function norm(p) {
+  const r = resolve(p);
+  return process.platform === "win32" ? r.toLowerCase() : r;
 }
-function resolveSidebar(theme) {
-  const explicit = theme.sidebar ?? {};
-  const packName = SIDEBAR_PACKS[explicit.pack] !== void 0 ? explicit.pack : "inherit";
-  const pack = SIDEBAR_PACKS[packName];
-  const surface = SIDEBAR_SURFACES.includes(explicit.surface) ? explicit.surface : pack.surface;
-  const density = SIDEBAR_DENSITIES.includes(explicit.density) ? explicit.density : pack.density;
-  const blur = Number.isInteger(explicit.blur) ? explicit.blur : pack.blur;
-  const radius = {
-    card: Number.isInteger(explicit.radius?.card) ? explicit.radius.card : pack.radius.card,
-    item: Number.isInteger(explicit.radius?.item) ? explicit.radius.item : pack.radius.item
-  };
-  const light = theme.colors.light;
-  const dark = theme.colors.dark;
-  const labelLight = light["--dsw-alias-label-secondary"] ?? light["--dsw-alias-label-primary"];
-  const labelDark = dark["--dsw-alias-label-secondary"] ?? dark["--dsw-alias-label-primary"];
-  const icon = explicit.icon ?? { light: labelLight, dark: labelDark };
-  const brandLight = light["--dsw-alias-brand-primary"] ?? labelLight;
-  const brandDark = dark["--dsw-alias-brand-primary"] ?? labelDark;
-  const states = {
-    hover: explicit.states?.hover ?? {
-      bg: withAlpha(light["--dsw-alias-label-primary"] ?? "#000000", "0.05"),
-      darkBg: withAlpha(dark["--dsw-alias-label-primary"] ?? "#ffffff", "0.07"),
-      fg: null
-    },
-    active: explicit.states?.active ?? {
-      bg: withAlpha(light["--dsw-alias-label-primary"] ?? "#000000", "0.08"),
-      darkBg: withAlpha(dark["--dsw-alias-label-primary"] ?? "#ffffff", "0.10"),
-      fg: null
-    },
-    selected: explicit.states?.selected ?? {
-      bg: withAlpha(brandLight, "0.14"),
-      darkBg: withAlpha(brandDark, "0.20"),
-      fg: brandLight,
-      darkFg: brandDark,
-      indicator: brandLight,
-      darkIndicator: brandDark
-    }
-  };
-  return {
-    pack: packName,
-    surface,
-    blur,
-    density,
-    metrics: DENSITY_METRICS[density],
-    radius,
-    icon: { light: icon.light, dark: icon.dark },
-    states,
-    divider: explicit.divider ?? null,
-    background: explicit.background ?? null
-  };
+function hostProfileFor(root, cwd = process.cwd()) {
+  return norm(cwd) === norm(join(expandHomePath(root), "profiles", "desktop")) ? "desktop" : "web";
 }
-var HOOK = {
-  col: '[class*="_sidebarCol"]',
-  root: '[class*="_root"]',
-  item: "[data-vft-sb-item]",
-  icon: "[data-vft-sb-item] svg"
-};
-function sidebarCss(spec, bodyAttribute) {
-  const scope = `body[data-${bodyAttribute}]`;
-  const dark = `${scope}[data-ds-dark-theme]`;
-  const metrics = spec.metrics;
-  const rules = [
-    `/* dsh-vyra-free-theme sidebar pack: ${spec.pack} / ${spec.surface} / ${spec.density} */`,
-    // The column never clips the wallpaper; the fill token decides opacity.
-    `${scope} ${HOOK.col}{background:transparent}`,
-    `${scope} ${HOOK.col} ${HOOK.root}{border-radius:${spec.radius.card}px}`
-  ];
-  if (spec.surface === "frost" || spec.blur > 0) {
-    const blur = spec.surface === "frost" ? Math.max(spec.blur, 8) : spec.blur;
-    rules.push(
-      `${scope} ${HOOK.col}{backdrop-filter:blur(${blur}px);-webkit-backdrop-filter:blur(${blur}px)}`,
-      `${scope} [class*="_scrollFade"]{background:linear-gradient(transparent, rgba(0,0,0,0.04))}`
-    );
-  }
-  if (spec.surface === "solid" || spec.surface === "custom") {
-    const fillLight = spec.background?.light ?? spec.states.selected.bg;
-    if (spec.surface === "solid") {
-      rules.push(
-        `${scope} ${HOOK.col}{background:var(--dsw-specific-sidebar-fill)}`,
-        `${scope} ${HOOK.col} ${HOOK.root}{background:transparent}`
-      );
-    } else if (spec.background !== null) {
-      rules.push(
-        `${scope} ${HOOK.col}{background:${spec.background.light ?? fillLight}}`,
-        `${dark} ${HOOK.col}{background:${spec.background.dark ?? spec.background.light ?? fillLight}}`
-      );
-    }
-  }
-  rules.push(
-    // Compact/comfortable: item rhythm, never the layout's own spacing contract.
-    `${scope} ${HOOK.item}{border-radius:${spec.radius.item}px;padding-top:${metrics.padY}px;padding-bottom:${metrics.padY}px;min-height:${metrics.minHeight}px;margin-bottom:${metrics.gap}px;transition:background-color 120ms ease,color 120ms ease}`,
-    // Icon tint: SVG inherits currentColor in the host, so colouring it here
-    // reaches every glyph inside an item.
-    `${scope} ${HOOK.icon}{color:${spec.icon.light}}`,
-    `${dark} ${HOOK.icon}{color:${spec.icon.dark}}`,
-    // Interactive states. `:hover` is the selector; the rest are attribute
-    // markers the host (or the runtime tagger) may set on the active surface.
-    `${scope} ${HOOK.item}:hover{background:${spec.states.hover.bg}}`,
-    `${dark} ${HOOK.item}:hover{background:${spec.states.hover.darkBg}}`,
-    `${scope} ${HOOK.item}:active{background:${spec.states.active.bg}}`,
-    `${dark} ${HOOK.item}:active{background:${spec.states.active.darkBg}}`,
-    `${scope} ${HOOK.item}[aria-current],${scope} ${HOOK.item}[data-active="true"],${scope} ${HOOK.item}[data-selected="true"]{position:relative;background:${spec.states.selected.bg};color:${spec.states.selected.fg ?? "inherit"}}`,
-    `${dark} ${HOOK.item}[aria-current],${dark} ${HOOK.item}[data-active="true"],${dark} ${HOOK.item}[data-selected="true"]{background:${spec.states.selected.darkBg};color:${spec.states.selected.darkFg ?? "inherit"}}`,
-    // Selected indicator: a 3px bar on the leading edge, drawn by pseudo-element
-    // so no host layout is touched.
-    `${scope} ${HOOK.item}[aria-current]::before,${scope} ${HOOK.item}[data-active="true"]::before,${scope} ${HOOK.item}[data-selected="true"]::before{content:"";position:absolute;inset-inline-start:0;top:20%;bottom:20%;width:3px;border-radius:999px;background:${spec.states.selected.indicator}}`,
-    `${dark} ${HOOK.item}[aria-current]::before,${dark} ${HOOK.item}[data-active="true"]::before,${dark} ${HOOK.item}[data-selected="true"]::before{background:${spec.states.selected.darkIndicator}}`
-  );
-  if (spec.divider !== null) {
-    rules.push(
-      `${scope} ${HOOK.item}{border-bottom:1px ${spec.divider.style ?? "solid"} ${spec.divider.color}}`
-    );
-  }
-  return rules.join("\n");
+function dataDirForProfile(root, profile) {
+  return join(expandHomePath(root), DATA_DIRS[profile]);
 }
-
-// src/shared/personalization/theme-model.js
-var THEME_SCHEMA_VERSION = 1;
-var TRANSLUCENT_TOKENS = [
-  "--dsw-alias-bg-base",
-  "--dsw-alias-bg-layer-1",
-  "--dsw-alias-bg-layer-2",
-  "--dsw-alias-bg-layer-3",
-  "--dsw-alias-bg-module-platform",
-  "--dsw-specific-sidebar-fill"
-];
-var COVERAGE_SCOPES = ["sidebar", "topbar", "rightpanel"];
-var ID_PATTERN = /^[a-z][a-z0-9-]{1,39}$/;
-var TOKEN_PATTERN = /^--[a-z0-9-]+$/;
-var HEX_PATTERN = /^#[0-9a-f]{6}$/i;
-var CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
-var KNOWN_KEYS = /* @__PURE__ */ new Set([
-  "schema",
-  "id",
-  "name",
-  "author",
-  "version",
-  "brand",
-  "colors",
-  "shape",
-  "translucency",
-  "wallpaper",
-  "coverage",
-  "sidebar",
-  "decorations"
-]);
-var TEXT_MAX = 64;
-var NAME_MAX = 60;
-var SLOGAN_MAX = 40;
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-function boundedText(value, max) {
-  return typeof value === "string" && value.length > 0 && value.length <= max && !CONTROL_CHARS.test(value);
-}
-function validLocalePair(value, max) {
-  return isPlainObject(value) && Object.keys(value).length === 2 && boundedText(value.zh, max) && boundedText(value.en, max);
-}
-function validColorPair(value) {
-  return isPlainObject(value) && Object.keys(value).length === 2 && boundedText(value.light, TEXT_MAX) && boundedText(value.dark, TEXT_MAX);
-}
-function parsePercent(value) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100 ? Math.round(value) : null;
-}
-function normalizeTheme(raw) {
-  const issues = [];
-  const fail2 = (code, path, message) => issues.push({ code, path, message });
-  if (!isPlainObject(raw)) {
-    fail2("bad-shape", "", "theme.json 必须是一个对象");
-    return { ok: false, issues };
-  }
-  for (const key of Object.keys(raw)) {
-    if (!KNOWN_KEYS.has(key)) fail2("unknown-key", key, `未知字段 "${key}"（schema v1 不接受）`);
-  }
-  if (raw.schema !== THEME_SCHEMA_VERSION) {
-    fail2("schema-version", "schema", `schema 必须是 ${THEME_SCHEMA_VERSION}`);
-  }
-  const id = raw.id;
-  if (typeof id !== "string" || !ID_PATTERN.test(id)) {
-    fail2("bad-id", "id", "id 必须是 2–40 位小写字母/数字/连字符，以字母开头");
-  }
-  if (!validLocalePair(raw.name, NAME_MAX)) {
-    fail2("bad-name", "name", "name 必须是 { zh, en } 两个非空字符串（各 ≤60 字）");
-  }
-  if (!isPlainObject(raw.colors)) {
-    fail2("bad-colors", "colors", "colors 必须是 { light, dark }");
-  } else {
-    for (const mode of ["light", "dark"]) {
-      const table = raw.colors[mode];
-      if (!isPlainObject(table) || Object.keys(table).length === 0) {
-        fail2("bad-colors", `colors.${mode}`, `${mode} 至少需要一个令牌`);
-        continue;
-      }
-      for (const [token, value] of Object.entries(table)) {
-        if (!TOKEN_PATTERN.test(token)) fail2("bad-token", `colors.${mode}.${token}`, `非法令牌名 "${token}"`);
-        if (!boundedText(value, TEXT_MAX)) {
-          fail2("bad-token-value", `colors.${mode}.${token}`, "令牌值必须是非空字符串（≤64 字）");
-        } else if (TRANSLUCENT_TOKENS.includes(token) && !HEX_PATTERN.test(value)) {
-          fail2("bad-translucent-color", `colors.${mode}.${token}`, "随动令牌必须是 #RRGGBB，才能按通透度换算 alpha");
-        }
-      }
-    }
-    const lightKeys = Object.keys(raw.colors.light ?? {}).sort();
-    const darkKeys = Object.keys(raw.colors.dark ?? {}).sort();
-    if (lightKeys.join() !== darkKeys.join()) {
-      fail2("color-token-mismatch", "colors", "light 与 dark 必须声明完全相同的令牌集合");
-    }
-    if (!isPlainObject(raw.colors.light) || !HEX_PATTERN.test(raw.colors.light["--dsw-alias-bg-base"] ?? "")) {
-      fail2("missing-bg-base", "colors.light.--dsw-alias-bg-base", "必须声明 #RRGGBB 形式的 --dsw-alias-bg-base");
-    }
-  }
-  if (raw.shape !== void 0) {
-    if (!isPlainObject(raw.shape)) fail2("bad-shape", "shape", "shape 必须是对象");
-    else {
-      for (const [token, value] of Object.entries(raw.shape)) {
-        if (!TOKEN_PATTERN.test(token)) fail2("bad-token", `shape.${token}`, `非法令牌名 "${token}"`);
-        if (!boundedText(value, TEXT_MAX)) fail2("bad-token-value", `shape.${token}`, "令牌值必须是非空字符串");
-      }
-    }
-  }
-  let translucency = { web: 55, desktop: 66, baked: {} };
-  if (raw.translucency !== void 0) {
-    if (!isPlainObject(raw.translucency)) {
-      fail2("bad-translucency", "translucency", "translucency 必须是对象");
-    } else {
-      for (const key of Object.keys(raw.translucency)) {
-        if (!["web", "desktop", "baked"].includes(key)) {
-          fail2("unknown-key", `translucency.${key}`, `未知字段 "${key}"`);
-        }
-      }
-      for (const mode of ["web", "desktop"]) {
-        if (raw.translucency[mode] === void 0) continue;
-        const value = parsePercent(raw.translucency[mode]);
-        if (value === null) fail2("bad-translucency", `translucency.${mode}`, "必须是 0–100 的数字");
-        else translucency[mode] = value;
-      }
-      if (raw.translucency.baked !== void 0) {
-        if (!isPlainObject(raw.translucency.baked)) {
-          fail2("bad-translucency", "translucency.baked", "baked 必须是 { 令牌: 0–100 }");
-        } else {
-          for (const [token, value] of Object.entries(raw.translucency.baked)) {
-            if (!TRANSLUCENT_TOKENS.includes(token)) {
-              fail2("bad-translucency", `translucency.baked.${token}`, "只有随动令牌可以声明 baked");
-            }
-            const points = parsePercent(value);
-            if (points === null) fail2("bad-translucency", `translucency.baked.${token}`, "必须是 0–100 的数字");
-            else translucency.baked[token] = points;
-          }
-        }
-      }
-    }
-  }
-  let brand = { title: null, mark: null, favicon: null, slogans: { zh: "", en: "" }, heroMark: "auto" };
-  if (raw.brand !== void 0) {
-    if (!isPlainObject(raw.brand)) fail2("bad-brand", "brand", "brand 必须是对象");
-    else {
-      for (const key of Object.keys(raw.brand)) {
-        if (!["title", "mark", "favicon", "slogans", "heroMark"].includes(key)) {
-          fail2("unknown-key", `brand.${key}`, `未知字段 "${key}"`);
-        }
-      }
-      if (raw.brand.heroMark !== void 0) {
-        if (!["auto", "ring", "text", "none"].includes(raw.brand.heroMark)) {
-          fail2("bad-brand", "brand.heroMark", "heroMark 必须是 auto / ring / text / none");
-        } else {
-          brand.heroMark = raw.brand.heroMark;
-        }
-      }
-      if (raw.brand.title !== void 0) {
-        if (!validLocalePair(raw.brand.title, NAME_MAX)) fail2("bad-brand", "brand.title", "title 必须是 { zh, en }");
-        else brand.title = { zh: raw.brand.title.zh, en: raw.brand.title.en };
-      }
-      if (raw.brand.mark !== void 0 && raw.brand.mark !== null) {
-        if (!boundedText(raw.brand.mark, 256)) fail2("bad-brand", "brand.mark", "mark 必须是路径或内联 SVG 字符串");
-        else brand.mark = raw.brand.mark;
-      }
-      if (raw.brand.favicon !== void 0 && raw.brand.favicon !== null) {
-        const favicon = raw.brand.favicon;
-        if (!isPlainObject(favicon) || !boundedText(favicon.href, 2048) || !boundedText(favicon.mime, 64)) {
-          fail2("bad-brand", "brand.favicon", "favicon 必须是 { href, mime }");
-        } else brand.favicon = { href: favicon.href, mime: favicon.mime };
-      }
-      if (raw.brand.slogans !== void 0) {
-        if (!validLocalePair(raw.brand.slogans, SLOGAN_MAX)) {
-          fail2("bad-brand", "brand.slogans", "slogans 必须是 { zh, en }（各 ≤40 字）");
-        } else brand.slogans = { zh: raw.brand.slogans.zh, en: raw.brand.slogans.en };
-      }
-    }
-  }
-  let wallpaper = null;
-  if (raw.wallpaper !== void 0 && raw.wallpaper !== null) {
-    if (!isPlainObject(raw.wallpaper)) fail2("bad-wallpaper", "wallpaper", "wallpaper 必须是对象");
-    else if (!["image", "video", "animated", "code"].includes(raw.wallpaper.kind)) {
-      fail2("unsupported-wallpaper-kind", "wallpaper.kind", "kind 必须是 image / video / animated / code");
-    } else if (raw.wallpaper.kind === "code") {
-      if (!boundedText(raw.wallpaper.entry, 256) || mimeForAssetPath(raw.wallpaper.entry) !== THEME_ASSET_MIME[".js"]) {
-        fail2("bad-wallpaper", "wallpaper.entry", "代码壁纸必须声明一个 theme 内的 .js 入口");
-      } else {
-        wallpaper = { kind: "code", entry: raw.wallpaper.entry };
-      }
-    } else if (raw.wallpaper.kind === "video") {
-      wallpaper = { kind: "video", light: raw.wallpaper.light ?? null, dark: raw.wallpaper.dark ?? null };
-      if (wallpaper.light === null && wallpaper.dark === null) {
-        fail2("bad-wallpaper", "wallpaper", "至少需要 light 或 dark 一侧");
-      }
-      for (const mode of ["light", "dark"]) {
-        const side = wallpaper[mode];
-        if (side === null) continue;
-        if (!isPlainObject(side) || !boundedText(side.src, 256)) {
-          fail2("bad-wallpaper", `wallpaper.${mode}`, "每一侧必须是 { src, poster?, overlay?, blur? }");
-          continue;
-        }
-        const mime = mimeForAssetPath(side.src);
-        if (mime !== "video/mp4" && mime !== "video/webm") {
-          fail2("bad-wallpaper", `wallpaper.${mode}.src`, "视频壁纸必须是 .mp4 或 .webm");
-        }
-        if (side.poster !== void 0 && side.poster !== null) {
-          const posterMime = mimeForAssetPath(side.poster);
-          if (!boundedText(side.poster, 256) || posterMime === null || !posterMime.startsWith("image/")) {
-            fail2("bad-wallpaper", `wallpaper.${mode}.poster`, "poster 必须是 theme 内的图片路径");
-          }
-        }
-      }
-    } else {
-      wallpaper = { kind: raw.wallpaper.kind, light: raw.wallpaper.light ?? null, dark: raw.wallpaper.dark ?? null };
-      if (wallpaper.light === null && wallpaper.dark === null) {
-        fail2("bad-wallpaper", "wallpaper", "至少需要 light 或 dark 一侧");
-      }
-      for (const mode of ["light", "dark"]) {
-        const side = wallpaper[mode];
-        if (side === null) continue;
-        if (!isPlainObject(side) || !boundedText(side.src, 256)) {
-          fail2("bad-wallpaper", `wallpaper.${mode}`, "每一侧必须是 { src, poster?, overlay?, blur? }");
-          continue;
-        }
-        const mime = mimeForAssetPath(side.src);
-        const allowed = raw.wallpaper.kind === "animated" ? ["image/gif", "image/webp"] : Object.values(THEME_ASSET_MIME).filter((value) => value.startsWith("image/"));
-        if (mime === null || !allowed.includes(mime)) {
-          fail2("bad-wallpaper", `wallpaper.${mode}.src`, raw.wallpaper.kind === "animated" ? "动图壁纸必须是 .gif 或 .webp" : "静态壁纸必须是 .webp / .png / .jpg / .avif");
-        }
-      }
-    }
-  }
-  let coverage = { shell: false, scopes: ["sidebar"] };
-  if (raw.coverage !== void 0) {
-    if (!isPlainObject(raw.coverage)) fail2("bad-coverage", "coverage", "coverage 必须是对象");
-    else {
-      if (raw.coverage.shell !== void 0) {
-        if (typeof raw.coverage.shell !== "boolean") fail2("bad-coverage", "coverage.shell", "shell 必须是布尔值");
-        else coverage.shell = raw.coverage.shell;
-      }
-      if (raw.coverage.scopes !== void 0) {
-        if (!Array.isArray(raw.coverage.scopes) || raw.coverage.scopes.some((scope) => !COVERAGE_SCOPES.includes(scope))) {
-          fail2("bad-coverage", "coverage.scopes", `scopes 只能取 ${COVERAGE_SCOPES.join(" / ")}`);
-        } else coverage.scopes = [...raw.coverage.scopes];
-      }
-    }
-  }
-  let sidebar = null;
-  if (raw.sidebar !== void 0 && raw.sidebar !== null) {
-    if (!isPlainObject(raw.sidebar)) {
-      fail2("bad-sidebar", "sidebar", "sidebar 必须是对象");
-    } else {
-      const known = ["pack", "surface", "blur", "radius", "density", "icon", "states", "divider", "background"];
-      for (const key of Object.keys(raw.sidebar)) {
-        if (!known.includes(key)) fail2("unknown-key", `sidebar.${key}`, `未知字段 "${key}"`);
-      }
-      if (raw.sidebar.pack !== void 0 && SIDEBAR_PACKS[raw.sidebar.pack] === void 0) {
-        fail2("bad-sidebar", "sidebar.pack", `pack 必须是 ${Object.keys(SIDEBAR_PACKS).join(" / ")}`);
-      }
-      if (raw.sidebar.surface !== void 0 && !SIDEBAR_SURFACES.includes(raw.sidebar.surface)) {
-        fail2("bad-sidebar", "sidebar.surface", `surface 必须是 ${SIDEBAR_SURFACES.join(" / ")}`);
-      }
-      if (raw.sidebar.density !== void 0 && !SIDEBAR_DENSITIES.includes(raw.sidebar.density)) {
-        fail2("bad-sidebar", "sidebar.density", `density 必须是 ${SIDEBAR_DENSITIES.join(" / ")}`);
-      }
-      if (raw.sidebar.blur !== void 0 && !(Number.isInteger(raw.sidebar.blur) && raw.sidebar.blur >= 0 && raw.sidebar.blur <= 24)) {
-        fail2("bad-sidebar", "sidebar.blur", "blur 必须是 0–24 的整数");
-      }
-      if (raw.sidebar.radius !== void 0) {
-        if (!isPlainObject(raw.sidebar.radius)) fail2("bad-sidebar", "sidebar.radius", "radius 必须是 { card, item }");
-        else {
-          for (const key of Object.keys(raw.sidebar.radius)) {
-            if (!["card", "item"].includes(key)) fail2("unknown-key", `sidebar.radius.${key}`, `未知字段 "${key}"`);
-            const value = raw.sidebar.radius[key];
-            if (!(Number.isInteger(value) && value >= 0 && value <= 32)) {
-              fail2("bad-sidebar", `sidebar.radius.${key}`, "必须是 0–32 的整数");
-            }
-          }
-        }
-      }
-      if (raw.sidebar.icon !== void 0) {
-        if (!validColorPair(raw.sidebar.icon)) fail2("bad-sidebar", "sidebar.icon", "icon 必须是 { light, dark }");
-      }
-      if (raw.sidebar.states !== void 0) {
-        if (!isPlainObject(raw.sidebar.states)) fail2("bad-sidebar", "sidebar.states", "states 必须是对象");
-        else {
-          for (const [state, values] of Object.entries(raw.sidebar.states)) {
-            if (!["hover", "active", "selected"].includes(state)) {
-              fail2("unknown-key", `sidebar.states.${state}`, `未知状态 "${state}"`);
-              continue;
-            }
-            if (!isPlainObject(values)) {
-              fail2("bad-sidebar", `sidebar.states.${state}`, "状态必须是对象");
-              continue;
-            }
-            for (const [field, value] of Object.entries(values)) {
-              if (!["bg", "fg", "darkBg", "darkFg", "indicator", "darkIndicator"].includes(field)) {
-                fail2("unknown-key", `sidebar.states.${state}.${field}`, `未知字段 "${field}"`);
-              } else if (!boundedText(value, TEXT_MAX)) {
-                fail2("bad-sidebar", `sidebar.states.${state}.${field}`, "必须是颜色字符串");
-              }
-            }
-          }
-        }
-      }
-      if (raw.sidebar.divider !== void 0 && raw.sidebar.divider !== null) {
-        const divider = raw.sidebar.divider;
-        if (!isPlainObject(divider) || !boundedText(divider.color, TEXT_MAX)) {
-          fail2("bad-sidebar", "sidebar.divider", "divider 必须是 { color, style? }");
-        } else if (divider.style !== void 0 && !["solid", "dashed", "none"].includes(divider.style)) {
-          fail2("bad-sidebar", "sidebar.divider.style", "style 必须是 solid / dashed / none");
-        }
-      }
-      if (raw.sidebar.background !== void 0 && raw.sidebar.background !== null) {
-        const background = raw.sidebar.background;
-        if (!isPlainObject(background) || !boundedText(background.light, TEXT_MAX) || background.dark !== void 0 && !boundedText(background.dark, TEXT_MAX)) {
-          fail2("bad-sidebar", "sidebar.background", "background 必须是 { light, dark? }");
-        }
-      }
-      if (!issues.some((issue) => issue.path.startsWith("sidebar"))) {
-        sidebar = { ...raw.sidebar };
-      }
-    }
-  }
-  if (raw.decorations !== void 0 && raw.decorations !== null && !Array.isArray(raw.decorations)) {
-    fail2("bad-decorations", "decorations", "decorations 必须是数组");
-  }
-  if (issues.length > 0) return { ok: false, issues };
-  return {
-    ok: true,
-    issues: [],
-    theme: {
-      schema: THEME_SCHEMA_VERSION,
-      id: raw.id,
-      name: { zh: raw.name.zh, en: raw.name.en },
-      author: typeof raw.author === "string" ? raw.author : null,
-      version: typeof raw.version === "string" ? raw.version : null,
-      brand,
-      colors: { light: { ...raw.colors.light }, dark: { ...raw.colors.dark } },
-      shape: raw.shape === void 0 ? {} : { ...raw.shape },
-      translucency,
-      wallpaper,
-      coverage,
-      sidebar,
-      decorations: raw.decorations ?? null
-    }
-  };
-}
-var THEME_ASSET_MIME = Object.freeze({
-  ".webp": "image/webp",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".gif": "image/gif",
-  ".avif": "image/avif",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".js": "text/plain; charset=utf-8"
-});
-function mimeForAssetPath(path) {
-  if (typeof path !== "string") return null;
-  const match = /\.[a-z0-9]+$/i.exec(path);
-  return match === null ? null : THEME_ASSET_MIME[match[0].toLowerCase()] ?? null;
-}
-function wallpaperField(theme) {
-  const hasArt = theme.wallpaper !== null && theme.wallpaper.kind === "image";
-  return {
-    key: "wallpaper",
-    type: "image",
-    scope: "single",
-    labelKey: "personalization.wallpaper",
-    default: hasArt ? `builtin:${theme.id}:art` : null,
-    allowedUserMime: USER_IMAGE_MIMES,
-    maxBytes: GLOBAL_MAX_BYTES,
-    maxWidth: 16384,
-    maxHeight: 16384,
-    maxPixels: GLOBAL_MAX_PIXELS,
-    builtinChoices: hasArt ? ["art"] : []
-  };
-}
-function fieldsFromTheme(theme, profile = "web") {
-  const opacity = profile === "desktop" ? theme.translucency.desktop : theme.translucency.web;
-  return [
-    wallpaperField(theme),
-    /*
-     * Brand name. The theme declares a default; the panel lets the user
-     * replace it. Scope `locale` because the host writes both a zh and an en
-     * document title, and one language's brand should not leak into the
-     * other's tab.
-     *
-     * `default` is what the theme itself ships, so clearing the input falls
-     * back to the theme's own name rather than to an empty window title.
-     */
-    {
-      key: "brandTitle",
-      type: "text",
-      scope: "locale",
-      labelKey: "personalization.brandTitle",
-      maxLength: NAME_MAX,
-      default: theme.brand.title ?? theme.name
-    },
-    {
-      key: "slogan",
-      type: "text",
-      scope: "locale",
-      labelKey: "personalization.slogan",
-      maxLength: SLOGAN_MAX,
-      default: theme.brand.slogans
-    },
-    {
-      key: "panelOpacity",
-      type: "range",
-      scope: "single",
-      labelKey: "personalization.panelTranslucency",
-      min: 0,
-      max: 100,
-      step: 1,
-      unit: "%",
-      default: opacity
-    }
-  ];
-}
-
-// src/shared/personalization/color-score.js
-var WEIGHTS = Object.freeze({
-  contrast: 30,
-  brand: 20,
-  luma: 20,
-  hue: 15,
-  interference: 15
-});
-var SCORE_THRESHOLD = 70;
-var CONTRAST_MIN = 4.5;
-var BRAND_MIN = 3;
-var LUMA_SPREAD_MIN = 0.01;
-var HEX3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i;
-var HEX6 = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i;
-var RGB_FN = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*(?:[,/]\s*([\d.]+%?)\s*)?\)$/i;
-function clampByte(value) {
-  return Math.min(255, Math.max(0, Math.round(value)));
-}
-function parseColor(value) {
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-  const short = HEX3.exec(text);
-  if (short !== null) {
-    return { r: parseInt(short[1] + short[1], 16), g: parseInt(short[2] + short[2], 16), b: parseInt(short[3] + short[3], 16), a: 1 };
-  }
-  const long = HEX6.exec(text);
-  if (long !== null) {
-    const int = parseInt(long[1], 16);
-    const alpha = long[2] === void 0 ? 1 : parseInt(long[2], 16) / 255;
-    return { r: int >> 16 & 255, g: int >> 8 & 255, b: int & 255, a: alpha };
-  }
-  const fn = RGB_FN.exec(text);
-  if (fn !== null) {
-    const alphaText = fn[4];
-    const alpha = alphaText === void 0 ? 1 : alphaText.endsWith("%") ? parseFloat(alphaText) / 100 : parseFloat(alphaText);
-    return { r: clampByte(Number(fn[1])), g: clampByte(Number(fn[2])), b: clampByte(Number(fn[3])), a: Math.min(1, Math.max(0, alpha)) };
-  }
-  return null;
-}
-function relativeLuminance({ r, g, b }) {
-  const channel = (value) => {
-    const c = value / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-function contrastRatio(foreground, background) {
-  const a = relativeLuminance(foreground);
-  const b = relativeLuminance(background);
-  const lighter = Math.max(a, b);
-  const darker = Math.min(a, b);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-function composite(foreground, background, alphaScale = 1) {
-  const a = Math.min(1, Math.max(0, (foreground.a ?? 1) * alphaScale));
-  return {
-    r: foreground.r * a + background.r * (1 - a),
-    g: foreground.g * a + background.g * (1 - a),
-    b: foreground.b * a + background.b * (1 - a),
-    a: 1
-  };
-}
-function rgbToHsl({ r, g, b }) {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  const lightness = (max + min) / 2;
-  if (max === min) return { h: 0, s: 0, l: lightness };
-  const delta = max - min;
-  const saturation = lightness > 0.5 ? delta / (2 - max - min) : delta / (max + min);
-  let hue;
-  if (max === rn) hue = ((gn - bn) / delta + (gn < bn ? 6 : 0)) / 6;
-  else if (max === gn) hue = ((bn - rn) / delta + 2) / 6;
-  else hue = ((rn - gn) / delta + 4) / 6;
-  return { h: hue * 360, s: saturation, l: lightness };
-}
-function hslToRgb({ h, s, l }) {
-  const hue = (h % 360 + 360) % 360 / 360;
-  if (s === 0) {
-    const value = clampByte(l * 255);
-    return { r: value, g: value, b: value, a: 1 };
-  }
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const channel = (t) => {
-    let temp = t;
-    if (temp < 0) temp += 1;
-    if (temp > 1) temp -= 1;
-    if (temp < 1 / 6) return p + (q - p) * 6 * temp;
-    if (temp < 1 / 2) return q;
-    if (temp < 2 / 3) return p + (q - p) * (2 / 3 - temp) * 6;
-    return p;
-  };
-  return {
-    r: clampByte(channel(hue + 1 / 3) * 255),
-    g: clampByte(channel(hue) * 255),
-    b: clampByte(channel(hue - 1 / 3) * 255),
-    a: 1
-  };
-}
-function toHex({ r, g, b }) {
-  return `#${[r, g, b].map((value) => clampByte(value).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
-}
-function circularDistance(a, b) {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
-}
-function hueHarmonyScore(brandHue, baseHue) {
-  const distance = circularDistance(brandHue, baseHue);
-  const bands = [[0, 15], [0, 45], [150, 210]];
-  let nearest = Infinity;
-  for (const [low, high] of bands) {
-    if (distance >= low && distance <= high) nearest = 0;
-    else nearest = Math.min(nearest, Math.min(Math.abs(distance - low), Math.abs(distance - high)));
-  }
-  return Math.round(Math.max(0, 100 - nearest / 45 * 100));
-}
-function luminanceSpread(tokens) {
-  const values = tokens.map((token) => parseColor(token)).filter((color) => color !== null).map((color) => rgbToHsl(color).l);
-  if (values.length < 2) return 0;
-  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
-  return Math.sqrt(variance);
-}
-function spreadScore(std) {
-  if (std >= 0.03) return 100;
-  return Math.round(Math.max(0, Math.min(100, std / 0.03 * 100)));
-}
-function interferenceScore(sampled) {
-  if (sampled === null || sampled === void 0) return null;
-  const edge = typeof sampled.edgeEnergy === "number" ? sampled.edgeEnergy : 0;
-  const std = typeof sampled.stdLuma === "number" ? sampled.stdLuma : 0;
-  const score = 100 - Math.min(100, edge / 0.16 * 55 + std / 0.3 * 45);
-  return Math.round(Math.max(0, score));
-}
-var SURFACE_TOKENS = ["--dsw-alias-bg-base", "--dsw-alias-bg-layer-1", "--dsw-alias-bg-layer-2", "--dsw-alias-bg-layer-3"];
-var TEXT_TOKENS = ["--dsw-alias-label-primary", "--dsw-alias-label-secondary"];
-function modeScore(theme, mode, sampled) {
-  const colors = theme.colors[mode];
-  const base = parseColor(colors["--dsw-alias-bg-base"]);
-  if (base === null) return null;
-  const surface = base;
-  const textRatios = TEXT_TOKENS.map((token) => colors[token]).filter((value) => typeof value === "string").map((value) => {
-    const parsed = parseColor(value);
-    if (parsed === null) return null;
-    const composited = parsed.a < 1 ? composite(parsed, surface) : parsed;
-    return contrastRatio(composited, surface);
-  }).filter((ratio) => ratio !== null);
-  const contrast = textRatios.length === 0 ? 0 : Math.min(...textRatios);
-  const brandColor = parseColor(colors["--dsw-alias-brand-primary"] ?? "");
-  const brand = brandColor === null ? 0 : contrastRatio(brandColor, surface);
-  const std = luminanceSpread(SURFACE_TOKENS.map((token) => colors[token]).filter(Boolean));
-  const baseHue = rgbToHsl(base).h;
-  const brandHue = brandColor === null ? baseHue : rgbToHsl(brandColor).h;
-  return {
-    contrast: {
-      value: Math.round(Math.min(100, Math.min(contrast, CONTRAST_MIN * 2) / (CONTRAST_MIN * 2) * 100)),
-      raw: Number(contrast.toFixed(2))
-    },
-    brand: {
-      value: Math.round(Math.min(100, Math.min(brand, BRAND_MIN * 2) / (BRAND_MIN * 2) * 100)),
-      raw: Number(brand.toFixed(2))
-    },
-    luma: { value: spreadScore(std), raw: Number(std.toFixed(4)) },
-    hue: { value: hueHarmonyScore(brandHue, baseHue), raw: Math.round(circularDistance(brandHue, baseHue)) },
-    interference: sampled === null || sampled === void 0 ? null : { value: interferenceScore(sampled), raw: sampled }
-  };
-}
-function failureFor(dimension, mode, entry) {
-  if (entry === null) return null;
-  if (dimension === "contrast" && entry.raw < CONTRAST_MIN) {
-    return {
-      dimension,
-      mode,
-      value: entry.raw,
-      threshold: CONTRAST_MIN,
-      fix: "把 label-primary / label-secondary 调向背景反方向（更亮或更暗），或调高 panelOpacity 压暗壁纸"
-    };
-  }
-  if (dimension === "brand" && entry.raw < BRAND_MIN) {
-    return { dimension, mode, value: entry.raw, threshold: BRAND_MIN, fix: "提高品牌色与背景的明度差（加饱和或拉开明度）" };
-  }
-  if (dimension === "luma" && entry.raw < LUMA_SPREAD_MIN) {
-    return {
-      dimension,
-      mode,
-      value: entry.raw,
-      threshold: LUMA_SPREAD_MIN,
-      fix: "图层之间几乎同亮度：把 base 与 layer-3 的明度拉开 ≥6%"
-    };
-  }
-  if (dimension === "hue" && entry.value < 50) {
-    return {
-      dimension,
-      mode,
-      value: entry.raw,
-      threshold: "0–45° 或 150–210°",
-      fix: "把品牌色相移进类似色（≤45°）或互补色（150–210°）区"
-    };
-  }
-  if (dimension === "interference" && entry.value < 50) {
-    return { dimension, mode, value: entry.value, threshold: 50, fix: "壁纸太花：提高 overlay 不透明度、加模糊，或换一张低细节壁纸" };
-  }
-  return null;
-}
-function scoreTheme(theme, { sampled = null } = {}) {
-  const breakdown = [];
-  const failures = [];
-  const modes = ["light", "dark"];
-  const perMode = {};
-  for (const mode of modes) {
-    perMode[mode] = modeScore(theme, mode, sampled?.[mode] ?? null);
-  }
-  const includeInterference = sampled !== null && sampled !== void 0 && modes.every((mode) => perMode[mode]?.interference !== null && perMode[mode]?.interference !== void 0);
-  for (const dimension of ["contrast", "brand", "luma", "hue", "interference"]) {
-    if (dimension === "interference" && !includeInterference) continue;
-    for (const mode of modes) {
-      const entry = perMode[mode]?.[dimension];
-      if (entry === null || entry === void 0) continue;
-      breakdown.push({ dimension, mode, weight: WEIGHTS[dimension], value: entry.value, raw: entry.raw });
-      const failure = failureFor(dimension, mode, entry);
-      if (failure !== null) failures.push(failure);
-    }
-  }
-  const weightSum = breakdown.reduce((sum, item) => sum + item.weight, 0);
-  const weighted = breakdown.reduce((sum, item) => sum + item.weight * item.value, 0);
-  const score = weightSum === 0 ? 0 : Math.round(weighted / weightSum);
-  return {
-    score,
-    threshold: SCORE_THRESHOLD,
-    pass: score >= SCORE_THRESHOLD,
-    sampled: includeInterference,
-    excluded: includeInterference ? [] : ["interference"],
-    breakdown,
-    failures
-  };
-}
-var HARMONIES = Object.freeze(["monochrome", "analogous", "complementary"]);
-var HUE_OFFSET = { monochrome: 8, analogous: 32, complementary: 180 };
-function brandFromSeed(hsl, mode, harmony) {
-  const hue = (hsl.h + HUE_OFFSET[harmony]) % 360;
-  const saturation = Math.min(0.92, Math.max(0.45, hsl.s + (harmony === "monochrome" ? 0.1 : 0.18)));
-  if (mode === "light") {
-    return hslToRgb({ h: hue, s: saturation, l: Math.min(0.42, Math.max(0.22, hsl.l * 0.55)) });
-  }
-  return hslToRgb({ h: hue, s: Math.min(0.9, saturation), l: Math.max(0.62, Math.min(0.78, hsl.l + 0.35)) });
-}
-function rgbaLabel(color, alpha) {
-  return `rgba(${color.r}, ${color.g}, ${color.b}, ${alpha})`;
-}
-function suggestPalette(seedHex, { harmony = "analogous" } = {}) {
-  const seed = parseColor(seedHex);
-  if (seed === null) throw new Error(`invalid seed colour "${seedHex}"`);
-  const harmonyKey = HARMONIES.includes(harmony) ? harmony : "analogous";
-  const hsl = rgbToHsl(seed);
-  const hue = hsl.h;
-  const tint = (l, s) => toHex(hslToRgb({ h: hue, s, l }));
-  const labelLight = hslToRgb({ h: hue, s: 0.18, l: 0.13 });
-  const labelDark = hslToRgb({ h: hue, s: 0.12, l: 0.94 });
-  const light = {
-    "--dsw-alias-bg-base": tint(0.96, Math.min(0.35, Math.max(0.12, hsl.s * 0.5))),
-    "--dsw-alias-bg-layer-1": tint(0.985, Math.min(0.28, Math.max(0.08, hsl.s * 0.4))),
-    "--dsw-alias-bg-layer-2": tint(0.93, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-alias-bg-layer-3": tint(0.89, Math.min(0.32, Math.max(0.12, hsl.s * 0.5))),
-    "--dsw-alias-bg-module-platform": tint(0.945, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-specific-sidebar-fill": tint(0.94, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-alias-brand-primary": toHex(brandFromSeed(hsl, "light", harmonyKey)),
-    "--dsw-alias-label-primary": toHex(labelLight),
-    "--dsw-alias-label-secondary": rgbaLabel(labelLight, 0.72)
-  };
-  const dark = {
-    "--dsw-alias-bg-base": tint(0.065, Math.min(0.32, Math.max(0.12, hsl.s * 0.5))),
-    "--dsw-alias-bg-layer-1": tint(0.105, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-alias-bg-layer-2": tint(0.145, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-alias-bg-layer-3": tint(0.185, Math.min(0.32, Math.max(0.12, hsl.s * 0.5))),
-    "--dsw-alias-bg-module-platform": tint(0.12, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-specific-sidebar-fill": tint(0.11, Math.min(0.3, Math.max(0.1, hsl.s * 0.45))),
-    "--dsw-alias-brand-primary": toHex(brandFromSeed(hsl, "dark", harmonyKey)),
-    "--dsw-alias-label-primary": toHex(labelDark),
-    "--dsw-alias-label-secondary": rgbaLabel(labelDark, 0.72)
-  };
-  return { light, dark };
-}
-function rankPalettes(seedHex, { baseTheme } = {}) {
-  return HARMONIES.map((harmony) => {
-    const colors = suggestPalette(seedHex, { harmony });
-    const theme = {
-      ...baseTheme ?? {},
-      schema: 1,
-      id: baseTheme?.id ?? "suggested",
-      name: baseTheme?.name ?? { zh: "建议", en: "Suggested" },
-      colors
-    };
-    const report = scoreTheme(theme);
-    return { harmony, colors, report };
-  }).sort((a, b) => b.report.score - a.report.score);
-}
-
-// src/host/themes/selection.js
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
-var SELECTION_FILE = "selection.json";
-var OFFICIAL_ID = "official";
-var ID_PATTERN2 = /^[a-z][a-z0-9-]{1,39}$/;
-function isSelectableId(id) {
-  return id === OFFICIAL_ID || typeof id === "string" && ID_PATTERN2.test(id);
-}
-function readSelection(dataDir) {
-  const file = join(dataDir, SELECTION_FILE);
-  if (!existsSync(file)) return null;
+function stateMtime(dir) {
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    if (parsed === null || typeof parsed !== "object") return null;
-    if (!isSelectableId(parsed.skinId)) return null;
-    return { skinId: parsed.skinId, updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null };
+    return statSync(join(dir, STATE_FILE)).mtimeMs;
   } catch {
-    return null;
+    return -1;
   }
 }
-function writeSelection(dataDir, skinId, { now = () => (/* @__PURE__ */ new Date()).toISOString() } = {}) {
-  if (!isSelectableId(skinId)) throw new Error(`invalid skin id "${skinId}"`);
-  mkdirSync(dataDir, { recursive: true });
-  const record = { skinId, updatedAt: now() };
-  const target = join(dataDir, SELECTION_FILE);
-  const stage = `${target}.tmp-${process.pid}`;
-  writeFileSync(stage, `${JSON.stringify(record, null, 2)}
-`, "utf8");
-  renameSync(stage, target);
-  return record;
+function autoProfile(root) {
+  const rootAbs = expandHomePath(root);
+  const desktopM = stateMtime(dataDirForProfile(rootAbs, "desktop"));
+  const webM = stateMtime(dataDirForProfile(rootAbs, "web"));
+  if (desktopM < 0 && webM < 0) {
+    return existsSync(join(rootAbs, "profiles", "desktop")) ? "desktop" : "web";
+  }
+  return desktopM >= webM ? "desktop" : "web";
+}
+function resolveDataDir(env = process.env, cwd = process.cwd()) {
+  const root = env.DSH_HOME?.trim() ? resolve(expandHomePath(env.DSH_HOME.trim())) : join(homedir(), ".dsh");
+  const explicitDir = env.VFT_DATA_DIR?.trim();
+  if (explicitDir) return resolve(expandHomePath(explicitDir));
+  const forced = env.DSH_VYRA_THEME_PROFILE?.trim().toLowerCase();
+  if (forced === "desktop" || forced === "web") return dataDirForProfile(root, forced);
+  const profilesDir = norm(join(expandHomePath(root), "profiles"));
+  const cwdNorm = norm(cwd);
+  if (cwdNorm === profilesDir || cwdNorm.startsWith(profilesDir + sep)) {
+    return dataDirForProfile(root, hostProfileFor(root, cwd));
+  }
+  return dataDirForProfile(root, autoProfile(root));
 }
 
-// src/shared/comfy-workflow.js
-var TURBO_SIGMAS = Object.freeze([
-  1,
-  0.978453,
-  0.95418,
-  0.926626,
-  0.89508,
-  0.845148,
-  0.704534,
-  0.414568,
-  0
-]);
-var QWEN_IMAGE_DEFAULTS = Object.freeze({
-  unet: "qwen_image_2.1_turbo_int8_convrot.safetensors",
-  clip: "qwen3vl_8b_w4a8.safetensors",
-  vae: "qwen_image_2.1_vae_bf16.safetensors",
-  sampler: "euler",
-  cfg: 1,
-  /** Bucket hint the 2.1 encoder wants; 1024 is the native conditioning size. */
-  resolution: 1024,
-  sigmas: TURBO_SIGMAS.join(", ")
-});
-var WALLPAPER_SIZES = Object.freeze({
-  desktop: { width: 2048, height: 1280 },
-  portrait: { width: 1024, height: 1536 },
-  square: { width: 1280, height: 1280 }
-});
-function buildQwenImageWorkflow(options) {
-  const {
-    prompt,
-    negative = "",
-    width = WALLPAPER_SIZES.desktop.width,
-    height = WALLPAPER_SIZES.desktop.height,
-    seed = 1,
-    cfg = QWEN_IMAGE_DEFAULTS.cfg,
-    sampler = QWEN_IMAGE_DEFAULTS.sampler,
-    resolution = QWEN_IMAGE_DEFAULTS.resolution,
-    sigmas = QWEN_IMAGE_DEFAULTS.sigmas,
-    unet = QWEN_IMAGE_DEFAULTS.unet,
-    clip = QWEN_IMAGE_DEFAULTS.clip,
-    vae = QWEN_IMAGE_DEFAULTS.vae,
-    filenamePrefix = "vft/wallpaper"
-  } = options;
-  if (typeof prompt !== "string" || prompt.trim().length === 0) throw new Error("prompt is required");
-  if (typeof sigmas !== "string" || sigmas.trim().length === 0) throw new Error("sigmas is required");
-  return {
-    "1": { class_type: "UNETLoader", inputs: { unet_name: unet, weight_dtype: "default" } },
-    "2": { class_type: "CLIPLoader", inputs: { clip_name: clip, type: "qwen_image", device: "default" } },
-    "3": { class_type: "VAELoader", inputs: { vae_name: vae } },
-    "4": {
-      class_type: "TextEncodeQwenImage21",
-      inputs: { clip: ["2", 0], prompt, negative_prompt: negative, resolution }
-    },
-    "5": { class_type: "QwenImage21Cache", inputs: { model: ["1", 0], device: "auto", dtype: "default" } },
-    "6": { class_type: "CFGGuider", inputs: { model: ["5", 0], positive: ["4", 0], negative: ["4", 1], cfg } },
-    "7": { class_type: "KSamplerSelect", inputs: { sampler_name: sampler } },
-    "8": { class_type: "RandomNoise", inputs: { noise_seed: seed } },
-    "9": { class_type: "ManualSigmas", inputs: { sigmas } },
-    "10": { class_type: "EmptyLatentImage", inputs: { width, height, batch_size: 1 } },
-    "11": {
-      class_type: "SamplerCustomAdvanced",
-      inputs: {
-        noise: ["8", 0],
-        guider: ["6", 0],
-        sampler: ["7", 0],
-        sigmas: ["9", 0],
-        latent_image: ["10", 0]
-      }
-    },
-    "12": { class_type: "VAEDecode", inputs: { samples: ["11", 0], vae: ["3", 0] } },
-    "13": { class_type: "SaveImage", inputs: { images: ["12", 0], filename_prefix: filenamePrefix } }
-  };
-}
-function validateWorkflow(workflow) {
-  const issues = [];
-  if (workflow === null || typeof workflow !== "object") return ["workflow must be an object"];
-  const ids = Object.keys(workflow);
-  if (ids.length === 0) return ["workflow is empty"];
-  for (const [id, node] of Object.entries(workflow)) {
-    if (typeof node?.class_type !== "string") issues.push(`node ${id}: missing class_type`);
-    if (node?.inputs === void 0 || typeof node.inputs !== "object") issues.push(`node ${id}: missing inputs`);
+// src/host/zip.ts
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+var ZipError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ZipError";
   }
-  const outputs = ids.filter((id) => workflow[id].class_type === "SaveImage");
-  if (outputs.length === 0) issues.push("no SaveImage node: the run would produce nothing retrievable");
-  for (const [id, node] of Object.entries(workflow)) {
-    for (const [key, value] of Object.entries(node.inputs ?? {})) {
-      if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string") {
-        if (workflow[value[0]] === void 0) issues.push(`node ${id}.${key} references missing node ${value[0]}`);
-      }
-    }
+};
+var ZIP_LIMITS = {
+  maxEntries: 64,
+  maxEntryBytes: 20 * 1024 * 1024,
+  maxTotalBytes: 40 * 1024 * 1024,
+  maxNameLength: 160
+};
+var EOCD_SIG = 101010256;
+var CENTRAL_SIG = 33639248;
+var LOCAL_SIG = 67324752;
+function isSafeZipName(name) {
+  if (name.length === 0 || name.length > ZIP_LIMITS.maxNameLength) return false;
+  if (name.startsWith("/") || name.includes("\\") || name.includes("\0")) return false;
+  if (/^[A-Za-z]:/.test(name)) return false;
+  const segments = name.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return false;
+  return true;
+}
+function findEocd(buf) {
+  const min = Math.max(0, buf.length - 65535 - 22);
+  for (let i = buf.length - 22; i >= min; i -= 1) {
+    if (buf.readUInt32LE(i) === EOCD_SIG) return i;
   }
-  const types = Object.values(workflow).map((node) => node.class_type);
-  if (!types.includes("ManualSigmas")) issues.push("no ManualSigmas: the turbo checkpoint needs its own schedule or it renders mosaic noise");
-  if (!types.includes("TextEncodeQwenImage21")) issues.push("no TextEncodeQwenImage21: a plain CLIPTextEncode does not fit the 2.1 text encoder");
-  return issues;
+  return -1;
 }
-
-// src/shared/comfy-video-workflow.js
-var HUNYUAN_I2V_DEFAULTS = Object.freeze({
-  unet: "hunyuanvideo1.5_720p_i2v_cfg_distilled_fp8_scaled.safetensors",
-  clip: "qwen_2.5_vl_7b_fp8_scaled.safetensors",
-  clipGlyph: "byt5_small_glyphxl_fp16.safetensors",
-  clipVision: "sigclip_vision_patch14_384.safetensors",
-  vae: "hunyuanvideo15_vae_fp16.safetensors",
-  width: 1280,
-  height: 720,
-  fps: 24,
-  steps: 20,
-  shift: 7,
-  cfg: 1,
-  sampler: "euler",
-  scheduler: "simple"
-});
-function framesForSeconds(seconds, fps = HUNYUAN_I2V_DEFAULTS.fps) {
-  const wanted = Math.max(1, Math.round(seconds * fps));
-  return Math.max(5, Math.round((wanted - 1) / 4) * 4 + 1);
-}
-function buildHunyuanI2VWorkflow(options) {
-  const {
-    image,
-    prompt = "The scene breathes slowly: soft light drifts, gradients bloom and fade, gentle organic motion. Fixed camera, no cuts.",
-    negative = "static, frozen, sudden motion, jump cut, shaking, text, watermark, people",
-    width = HUNYUAN_I2V_DEFAULTS.width,
-    height = HUNYUAN_I2V_DEFAULTS.height,
-    seconds = 2,
-    fps = HUNYUAN_I2V_DEFAULTS.fps,
-    seed = 1,
-    steps = HUNYUAN_I2V_DEFAULTS.steps,
-    shift = HUNYUAN_I2V_DEFAULTS.shift,
-    cfg = HUNYUAN_I2V_DEFAULTS.cfg,
-    sampler = HUNYUAN_I2V_DEFAULTS.sampler,
-    scheduler = HUNYUAN_I2V_DEFAULTS.scheduler,
-    unet = HUNYUAN_I2V_DEFAULTS.unet,
-    clip = HUNYUAN_I2V_DEFAULTS.clip,
-    clipGlyph = HUNYUAN_I2V_DEFAULTS.clipGlyph,
-    clipVision = HUNYUAN_I2V_DEFAULTS.clipVision,
-    vae = HUNYUAN_I2V_DEFAULTS.vae,
-    filenamePrefix = "vft/video",
-    tiled = true
-  } = options;
-  if (typeof image !== "string" || image.trim().length === 0) throw new Error("image is required");
-  const length = options.frames ?? framesForSeconds(seconds, fps);
-  return {
-    "1": { class_type: "UNETLoader", inputs: { unet_name: unet, weight_dtype: "default" } },
-    "2": {
-      class_type: "DualCLIPLoader",
-      inputs: { clip_name1: clip, clip_name2: clipGlyph, type: "hunyuan_video_15", device: "default" }
-    },
-    "3": { class_type: "VAELoader", inputs: { vae_name: vae } },
-    "4": { class_type: "CLIPVisionLoader", inputs: { clip_name: clipVision } },
-    "5": { class_type: "LoadImage", inputs: { image } },
-    "6": { class_type: "CLIPVisionEncode", inputs: { clip_vision: ["4", 0], image: ["5", 0], crop: "center" } },
-    "7": { class_type: "CLIPTextEncode", inputs: { text: prompt, clip: ["2", 0] } },
-    "8": { class_type: "CLIPTextEncode", inputs: { text: negative, clip: ["2", 0] } },
-    "9": {
-      class_type: "HunyuanVideo15ImageToVideo",
-      inputs: {
-        positive: ["7", 0],
-        negative: ["8", 0],
-        vae: ["3", 0],
-        start_image: ["5", 0],
-        clip_vision_output: ["6", 0],
-        width,
-        height,
-        length,
-        batch_size: 1
-      }
-    },
-    "10": { class_type: "ModelSamplingSD3", inputs: { model: ["1", 0], shift } },
-    "11": { class_type: "BasicScheduler", inputs: { model: ["10", 0], scheduler, steps, denoise: 1 } },
-    "12": { class_type: "KSamplerSelect", inputs: { sampler_name: sampler } },
-    "13": { class_type: "RandomNoise", inputs: { noise_seed: seed } },
-    "14": { class_type: "CFGGuider", inputs: { model: ["10", 0], positive: ["9", 0], negative: ["9", 1], cfg } },
-    "15": {
-      class_type: "SamplerCustomAdvanced",
-      inputs: {
-        noise: ["13", 0],
-        guider: ["14", 0],
-        sampler: ["12", 0],
-        sigmas: ["11", 0],
-        latent_image: ["9", 2]
-      }
-    },
-    // Long clips at 720p do not fit in one decode pass on a 16GB card: the model
-    // then thrashes for many minutes after sampling is already done. The tiled
-    // decode is the template's own answer to that, and is the default here.
-    "16": tiled ? {
-      class_type: "VAEDecodeTiled",
-      inputs: { samples: ["15", 0], vae: ["3", 0], tile_size: 512, overlap: 64, temporal_size: 64, temporal_overlap: 4096 }
-    } : { class_type: "VAEDecode", inputs: { samples: ["15", 0], vae: ["3", 0] } },
-    "17": { class_type: "CreateVideo", inputs: { images: ["16", 0], fps } },
-    "18": { class_type: "SaveVideo", inputs: { video: ["17", 0], filename_prefix: filenamePrefix, format: "auto", codec: "h264" } }
-  };
-}
-function validateVideoWorkflow(workflow) {
-  const issues = [];
-  if (workflow === null || typeof workflow !== "object") return ["workflow must be an object"];
-  const types = Object.values(workflow).map((node) => node?.class_type);
-  if (!types.includes("HunyuanVideo15ImageToVideo")) issues.push("no HunyuanVideo15ImageToVideo: the start image would be ignored");
-  if (!types.includes("LoadImage")) issues.push("no LoadImage: nothing to animate");
-  if (!types.includes("CLIPVisionEncode")) issues.push("no CLIPVisionEncode: the clip drifts away from the still");
-  if (!types.includes("ModelSamplingSD3")) issues.push("no ModelSamplingSD3: this checkpoint renders washed out without its shift");
-  if (!types.includes("SaveVideo")) issues.push("no SaveVideo: the run would produce no clip");
-  const video = Object.values(workflow).find((node) => node?.class_type === "SaveVideo");
-  const length = Object.values(workflow).find((node) => node?.class_type === "HunyuanVideo15ImageToVideo")?.inputs?.length;
-  if (typeof length === "number" && (length - 1) % 4 !== 0) issues.push(`length ${length} is not 4n+1: HunyuanVideo 1.5 drops the remainder`);
-  if (video !== void 0 && workflow[video.inputs.video?.[0]] === void 0) issues.push("SaveVideo references a missing node");
-  return issues;
-}
-
-// src/host/comfy.js
-var DEFAULT_BASE = "http://127.0.0.1:8188";
-function authHeader(auth) {
-  if (typeof auth !== "string" || auth.length === 0) return null;
-  if (auth.startsWith("Basic ")) return { authorization: auth };
-  if (auth.startsWith("Bearer ")) return { authorization: auth };
-  return { authorization: `Basic ${Buffer.from(auth, "utf8").toString("base64")}` };
-}
-function comfyConfigFromEnv(env = process.env) {
-  const baseUrl = env.COMFYUI_URL?.trim() || DEFAULT_BASE;
-  const auth = env.COMFYUI_AUTH?.trim() || env.COMFYUI_BASIC_AUTH?.trim() || "";
-  return { baseUrl: baseUrl.replace(/\/+$/, ""), auth };
-}
-function createComfyClient(options = {}) {
-  const defined = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== void 0));
-  const config = { ...comfyConfigFromEnv(options.env), ...defined };
-  const baseUrl = String(config.baseUrl ?? DEFAULT_BASE).replace(/\/+$/, "");
-  const fetchImpl = config.fetchImpl ?? fetch;
-  const sleep = config.sleep ?? ((ms) => new Promise((resolve2) => setTimeout(resolve2, ms)));
-  const headers = { "content-type": "application/json", ...authHeader(config.auth) ?? {} };
-  async function call(path, init = {}) {
-    const response = await fetchImpl(`${baseUrl}${path}`, { ...init, headers: { ...headers, ...init.headers ?? {} } });
-    if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(`ComfyUI ${path} → HTTP ${response.status}${body ? `: ${body.slice(0, 200)}` : ""}`);
-    }
-    return response;
-  }
-  return {
-    baseUrl,
-    /** Queue one API-format workflow; returns its prompt id. */
-    async submit(workflow, { clientId = "dsh-vyra-free-theme" } = {}) {
-      const response = await call("/prompt", { method: "POST", body: JSON.stringify({ prompt: workflow, client_id: clientId }) });
-      const body = await response.json();
-      if (body?.error !== void 0) throw new Error(`ComfyUI rejected the workflow: ${JSON.stringify(body.error).slice(0, 300)}`);
-      const promptId = body?.prompt_id;
-      if (typeof promptId !== "string") throw new Error("ComfyUI did not return a prompt_id");
-      return promptId;
-    },
-    /** Poll until the prompt appears in history; returns its output files. */
-    async wait(promptId, { timeoutMs = 6e5, intervalMs = 2e3, onTick } = {}) {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        const response = await call(`/history/${encodeURIComponent(promptId)}`);
-        const history = await response.json();
-        const entry = history?.[promptId];
-        if (entry !== void 0) {
-          const status = entry.status ?? {};
-          if (status.status_str === "error") {
-            const message = status.messages?.find((pair) => pair?.[0] === "execution_error")?.[1]?.exception_message ?? "execution error";
-            throw new Error(`ComfyUI execution failed: ${message}`);
-          }
-          const files = [];
-          for (const output of Object.values(entry.outputs ?? {})) {
-            for (const key of ["images", "videos", "gifs"]) {
-              for (const file of output?.[key] ?? []) files.push(file);
-            }
-          }
-          if (files.length > 0) {
-            const images = files.filter((file) => /\.(png|jpe?g|webp)$/i.test(file.filename ?? ""));
-            return { files, images, entry };
-          }
-        }
-        onTick?.({ promptId, waitedMs: timeoutMs - Math.max(0, deadline - Date.now()) });
-        await sleep(intervalMs);
-      }
-      throw new Error(`ComfyUI 在 ${Math.round(timeoutMs / 1e3)} 秒内没有完成 prompt ${promptId}`);
-    },
-    /**
-     * Upload one local image so a LoadImage node can reference it.
-     * Returns the filename to put in the node (ComfyUI may rename on conflict).
-     */
-    async uploadImage(buffer, filename, { overwrite = true } = {}) {
-      const type = /\.jpe?g$/i.test(filename) ? "image/jpeg" : /\.webp$/i.test(filename) ? "image/webp" : "image/png";
-      const form = new FormData();
-      form.append("image", new Blob([buffer], { type }), filename);
-      form.append("overwrite", overwrite ? "true" : "false");
-      const response = await fetchImpl(`${baseUrl}/upload/image`, {
-        method: "POST",
-        headers: { ...authHeader(config.auth) ?? {} },
-        body: form
-      });
-      if (!response.ok) {
-        const text = await response.text().catch(() => "");
-        throw new Error(`ComfyUI /upload/image → HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
-      }
-      const body = await response.json();
-      const stored = body?.name ?? filename;
-      return body?.subfolder ? `${body.subfolder}/${stored}` : stored;
-    },
-    /** Download one output image as bytes. */
-    async download(image) {
-      const query = new URLSearchParams({
-        filename: image.filename,
-        subfolder: image.subfolder ?? "",
-        type: image.type ?? "output"
-      });
-      const response = await call(`/view?${query.toString()}`);
-      const buffer = Buffer.from(await response.arrayBuffer());
-      return buffer;
-    },
-    /**
-     * Reachability probe with the HTTP status kept, so "down" and "needs auth"
-     * give different advice instead of one useless message. A 401 here is a
-     * configuration fact, not a crash: ComfyUI is running and wants COMFYUI_AUTH.
-     */
-    async probe() {
+function readZip(buf, limits = {}) {
+  const lim = { ...ZIP_LIMITS, ...limits };
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new ZipError("not a zip file (too small)");
+  const eocd = findEocd(buf);
+  if (eocd < 0) throw new ZipError("not a zip file (no end-of-central-directory record)");
+  const disk = buf.readUInt16LE(eocd + 4);
+  const cdDisk = buf.readUInt16LE(eocd + 6);
+  if (disk !== 0 || cdDisk !== 0) throw new ZipError("multi-disk archives are not supported");
+  const total = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (total === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) throw new ZipError("ZIP64 archives are not supported");
+  if (total > lim.maxEntries) throw new ZipError(`too many entries (${total} > ${lim.maxEntries})`);
+  if (cdOffset + cdSize > buf.length) throw new ZipError("central directory out of bounds");
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  let totalBytes = 0;
+  let p = cdOffset;
+  for (let i = 0; i < total; i += 1) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL_SIG) throw new ZipError("corrupt central directory");
+    const method = buf.readUInt16LE(p + 10);
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const uncompressedSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    p += 46 + nameLen + extraLen + commentLen;
+    if (!isSafeZipName(name)) throw new ZipError(`unsafe entry name: ${JSON.stringify(name.slice(0, 60))}`);
+    if (seen.has(name)) throw new ZipError(`duplicate entry: ${name}`);
+    seen.add(name);
+    if (method !== 0 && method !== 8) throw new ZipError(`unsupported compression method ${method} for ${name}`);
+    if (uncompressedSize > lim.maxEntryBytes) throw new ZipError(`entry too large: ${name}`);
+    totalBytes += uncompressedSize;
+    if (totalBytes > lim.maxTotalBytes) throw new ZipError("archive expands beyond the total size limit");
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOCAL_SIG) throw new ZipError(`bad local header for ${name}`);
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compressedSize > buf.length) throw new ZipError(`entry data out of bounds: ${name}`);
+    const raw = buf.subarray(dataStart, dataStart + compressedSize);
+    let data;
+    if (method === 0) {
+      data = Buffer.from(raw);
+    } else {
       try {
-        const response = await fetchImpl(`${baseUrl}/system_stats`, { headers });
-        return { reachable: true, ok: response.ok, status: response.status };
-      } catch (error) {
-        return { reachable: false, ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
+        data = inflateRawSync(raw, { maxOutputLength: lim.maxEntryBytes });
+      } catch {
+        throw new ZipError(`failed to inflate ${name}`);
       }
-    },
-    /** Cheap reachability probe used for a clear error instead of a hang. */
-    async ping() {
-      const probe = await this.probe();
-      return probe.ok;
     }
-  };
-}
-
-// src/shared/png-stats.js
-import { deflateSync, inflateSync } from "node:zlib";
-var PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-function isPng(buffer) {
-  return Buffer.isBuffer(buffer) && buffer.length > 8 && buffer.subarray(0, 8).equals(PNG_SIGNATURE);
+    if (data.length !== uncompressedSize) throw new ZipError(`size mismatch for ${name}`);
+    entries.push({ name, data });
+  }
+  return entries;
 }
 var CRC_TABLE = (() => {
   const table = new Uint32Array(256);
-  for (let index = 0; index < 256; index += 1) {
-    let value = index;
-    for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 3988292384 ^ value >>> 1 : value >>> 1;
-    table[index] = value >>> 0;
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    table[n] = c >>> 0;
   }
   return table;
 })();
-function crc32(buffer) {
-  let crc = 4294967295;
-  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 255] ^ crc >>> 8;
-  return (crc ^ 4294967295) >>> 0;
-}
-function paeth(a, b, c) {
-  const p = a + b - c;
-  const pa = Math.abs(p - a);
-  const pb = Math.abs(p - b);
-  const pc = Math.abs(p - c);
-  if (pa <= pb && pa <= pc) return a;
-  return pb <= pc ? b : c;
-}
-function decodePng(buffer) {
-  if (!isPng(buffer)) throw new Error("not a PNG");
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let bitDepth = 0;
-  let colorType = 0;
-  let interlace = 0;
-  const idat = [];
-  let palette = null;
-  while (offset + 8 <= buffer.length) {
-    const length = buffer.readUInt32BE(offset);
-    const type = buffer.toString("ascii", offset + 4, offset + 8);
-    const data = buffer.subarray(offset + 8, offset + 8 + length);
-    offset += 12 + length;
-    if (type === "IHDR") {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      bitDepth = data[8];
-      colorType = data[9];
-      interlace = data[12];
-    } else if (type === "PLTE") {
-      palette = data;
-    } else if (type === "IDAT") {
-      idat.push(data);
-    } else if (type === "IEND") {
-      break;
-    }
-  }
-  if (width <= 0 || height <= 0) throw new Error("PNG has no dimensions");
-  if (bitDepth !== 8) throw new Error(`unsupported PNG bit depth ${bitDepth}`);
-  if (interlace !== 0) throw new Error("interlaced PNG is not supported");
-  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
-  if (channels === void 0) throw new Error(`unsupported PNG colour type ${colorType}`);
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = width * channels;
-  const out = Buffer.alloc(stride * height);
-  let previous = Buffer.alloc(stride);
-  for (let row = 0; row < height; row += 1) {
-    const filter = raw[row * (stride + 1)];
-    const line = raw.subarray(row * (stride + 1) + 1, row * (stride + 1) + 1 + stride);
-    const target = out.subarray(row * stride, row * stride + stride);
-    for (let index = 0; index < stride; index += 1) {
-      const left = index >= channels ? target[index - channels] : 0;
-      const up = previous[index];
-      const upLeft = index >= channels ? previous[index - channels] : 0;
-      let value;
-      switch (filter) {
-        case 0:
-          value = line[index];
-          break;
-        case 1:
-          value = line[index] + left;
-          break;
-        case 2:
-          value = line[index] + up;
-          break;
-        case 3:
-          value = line[index] + (left + up >> 1);
-          break;
-        case 4:
-          value = line[index] + paeth(left, up, upLeft);
-          break;
-        default:
-          throw new Error(`unknown PNG filter ${filter}`);
-      }
-      target[index] = value & 255;
-    }
-    previous = target;
-  }
-  return { width, height, channels, colorType, palette, data: out };
-}
-function lumaAt(image, pixelIndex) {
-  const { channels, colorType, data, palette } = image;
-  if (colorType === 3) {
-    const entry = data[pixelIndex];
-    if (palette === null || entry * 3 + 2 >= palette.length) return 0;
-    const r = palette[entry * 3];
-    const g = palette[entry * 3 + 1];
-    const b = palette[entry * 3 + 2];
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  }
-  if (channels === 1) return data[pixelIndex];
-  if (channels === 2) return data[pixelIndex * 2];
-  const base = pixelIndex * channels;
-  return 0.2126 * data[base] + 0.7152 * data[base + 1] + 0.0722 * data[base + 2];
-}
-function imageStats(buffer, { step = 1 } = {}) {
-  const image = decodePng(buffer);
-  const stride = Math.max(1, Math.floor(step));
-  const values = [];
-  const rows = [];
-  for (let y = 0; y < image.height; y += stride) {
-    const row = [];
-    for (let x = 0; x < image.width; x += stride) {
-      const luma = lumaAt(image, y * image.width + x);
-      row.push(luma);
-      values.push(luma);
-    }
-    rows.push(row);
-  }
-  const count = values.length;
-  const mean = count === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / count;
-  const variance = count === 0 ? 0 : values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / count;
-  const stdLuma = Math.sqrt(variance) / 255;
-  let edgeTotal = 0;
-  let edgeCount = 0;
-  for (const row of rows) {
-    for (let index = 1; index < row.length; index += 1) {
-      edgeTotal += Math.abs(row[index] - row[index - 1]);
-      edgeCount += 1;
-    }
-  }
-  for (let y = 1; y < rows.length; y += 1) {
-    for (let x = 0; x < rows[y].length; x += 1) {
-      edgeTotal += Math.abs(rows[y][x] - rows[y - 1][x]);
-      edgeCount += 1;
-    }
-  }
-  const edgeEnergy = edgeCount === 0 ? 0 : Math.min(1, edgeTotal / edgeCount / 255);
-  return { width: image.width, height: image.height, stdLuma: Number(stdLuma.toFixed(4)), edgeEnergy: Number(edgeEnergy.toFixed(4)) };
-}
-function encodePng({ width, height, pixels }) {
-  const stride = width * 3;
-  const raw = Buffer.alloc((stride + 1) * height);
-  for (let y = 0; y < height; y += 1) {
-    raw[y * (stride + 1)] = 0;
-    pixels.copy(raw, y * (stride + 1) + 1, y * stride, y * stride + stride);
-  }
-  const chunk = (type, data) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const typeAndData = Buffer.concat([Buffer.from(type, "ascii"), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(typeAndData));
-    return Buffer.concat([length, typeAndData, crc]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8;
-  ihdr[9] = 2;
-  return Buffer.concat([
-    PNG_SIGNATURE,
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw)),
-    chunk("IEND", Buffer.alloc(0))
-  ]);
-}
 
-// src/shared/art-design.js
-var FOG = Object.freeze({ light: [232, 236, 240], dark: [18, 22, 30] });
-var clampByte2 = (value) => Math.min(255, Math.max(0, Math.round(value)));
-var lerp = (a, b, t) => a + (b - a) * t;
-var smoothstep = (t) => {
-  const x = Math.min(1, Math.max(0, t));
-  return x * x * (3 - 2 * x);
-};
-function grade(rgb, { shadowShift = [2, 4, 12], highlightShift = [6, 3, -4] } = {}) {
-  const [r, g, b] = rgb;
-  const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  const shadow = 1 - luma;
-  return [
-    clampByte2(r + shadowShift[0] * shadow + highlightShift[0] * luma),
-    clampByte2(g + shadowShift[1] * shadow + highlightShift[1] * luma),
-    clampByte2(b + shadowShift[2] * shadow + highlightShift[2] * luma)
-  ];
-}
-function tonalLadder(t, dark, mid, light) {
-  const x = Math.min(1, Math.max(0, t));
-  const eased = smoothstep(x);
-  const from = eased < 0.5 ? dark : mid;
-  const to = eased < 0.5 ? mid : light;
-  const local = eased < 0.5 ? eased * 2 : (eased - 0.5) * 2;
-  return [lerp(from[0], to[0], local), lerp(from[1], to[1], local), lerp(from[2], to[2], local)];
-}
-function atmosphere(rgb, fog, amount) {
-  const a = Math.min(1, Math.max(0, amount));
-  return [lerp(rgb[0], fog[0], a), lerp(rgb[1], fog[1], a), lerp(rgb[2], fog[2], a)];
-}
-function vignette(u, v, { strength = 0.28, radius = 0.75, cx = 0.5, cy = 0.5 } = {}) {
-  const d = Math.hypot(u - cx, v - cy) / radius;
-  return 1 - Math.min(1, d * d) * strength;
-}
-function quietZone(u, v, { cx = 0.42, cy = 0.44, rx = 0.62, ry = 0.52, strength = 0.34 } = {}) {
-  const d = Math.hypot((u - cx) / rx, (v - cy) / ry);
-  return smoothstep(1 - d) * strength;
-}
-var BAYER = [
-  [0, 8, 2, 10],
-  [12, 4, 14, 6],
-  [3, 11, 1, 9],
-  [15, 7, 13, 5]
+// src/shared/packs.ts
+var DEFAULT_PACK_ID = "official.mist";
+var OFFICIAL_PACKS = [
+  {
+    "schemaVersion": 1,
+    "id": "official.mist",
+    "name": "\u9EDB\u84DD",
+    "nameEn": "Mist",
+    "glyph": "\u9EDB",
+    "poem": "\u5C71\u8272\u6709\u65E0\u4E2D",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6668\u96FE\u91CC\u7684\u8FDC\u5C71\u84DD\u7070\uFF0C\u5B89\u9759\u8010\u770B\uFF0C\u9002\u5408\u6574\u65E5\u957F\u65F6\u95F4\u4E66\u5199\u3002",
+    "defaultWallpaper": "wp.mist",
+    "tags": {
+      "mood": [
+        "calm",
+        "focus"
+      ],
+      "time": [
+        "morning",
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.130 240)",
+      "accentD": "oklch(72% 0.170 240)",
+      "morandi": "146, 168, 179",
+      "bgL": "oklch(94.80% 0.026 240)",
+      "bgD": "oklch(25% 0.032 240)",
+      "txL": "oklch(25% 0.024 240)",
+      "txD": "oklch(96% 0.014 240)",
+      "sfL": "oklch(96.70% 0.022 240)",
+      "sfD": "oklch(30.60% 0.027 240)",
+      "sf2L": "oklch(92.40% 0.030 240)",
+      "sf2D": "oklch(35% 0.037 240)",
+      "motionL": [
+        "oklch(50% 0.120 240)",
+        "oklch(50% 0.140 210)",
+        "oklch(50% 0.130 275)"
+      ],
+      "motionD": [
+        "oklch(72% 0.160 240)",
+        "oklch(74% 0.170 210)",
+        "oklch(74% 0.150 275)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.cinnabar",
+    "name": "\u6731\u7802",
+    "nameEn": "Cinnabar",
+    "glyph": "\u6731",
+    "poem": "\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6731\u7802\u7EA2\uFF0C\u9192\u76EE\u800C\u4E0D\u523A\u773C\uFF0C\u9002\u5408\u6E05\u6668\u4E0E\u8282\u5E86\u6C14\u6C1B\u3002",
+    "defaultWallpaper": "wp.cinnabar",
+    "tags": {
+      "mood": [
+        "energetic",
+        "festive"
+      ],
+      "time": [
+        "morning",
+        "dusk"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 25)",
+      "accentD": "oklch(72% 0.170 25)",
+      "morandi": "215, 75, 75",
+      "bgL": "oklch(95.80% 0.026 25)",
+      "bgD": "oklch(25% 0.032 25)",
+      "txL": "oklch(25% 0.024 25)",
+      "txD": "oklch(96% 0.014 25)",
+      "sfL": "oklch(97.50% 0.022 25)",
+      "sfD": "oklch(30.60% 0.027 25)",
+      "sf2L": "oklch(93.40% 0.030 25)",
+      "sf2D": "oklch(35% 0.037 25)",
+      "motionL": [
+        "oklch(55% 0.200 25)",
+        "oklch(55% 0.200 65)",
+        "oklch(55% 0.190 350)"
+      ],
+      "motionD": [
+        "oklch(72% 0.160 25)",
+        "oklch(74% 0.180 65)",
+        "oklch(73% 0.170 350)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.petal",
+    "name": "\u6843\u592D",
+    "nameEn": "Petal",
+    "glyph": "\u6843",
+    "poem": "\u707C\u707C\u5176\u534E",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6625\u65E5\u6843\u7C89\uFF0C\u67D4\u548C\u6E29\u6696\uFF0C\u9002\u5408\u660E\u4EAE\u7684\u65E9\u6668\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 350)",
+      "accentD": "oklch(75% 0.190 350)",
+      "morandi": "232, 133, 155",
+      "bgL": "oklch(96% 0.026 350)",
+      "bgD": "oklch(25% 0.032 350)",
+      "txL": "oklch(25% 0.024 350)",
+      "txD": "oklch(98% 0.014 350)",
+      "sfL": "oklch(97.50% 0.022 350)",
+      "sfD": "oklch(30.60% 0.027 350)",
+      "sf2L": "oklch(93.60% 0.030 350)",
+      "sf2D": "oklch(35% 0.037 350)",
+      "motionL": [
+        "oklch(56.70% 0.200 350)",
+        "oklch(56.70% 0.200 310)",
+        "oklch(56.70% 0.200 20)"
+      ],
+      "motionD": [
+        "oklch(75% 0.200 350)",
+        "oklch(75% 0.180 310)",
+        "oklch(76% 0.180 20)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.ripple",
+    "name": "\u5929\u9752",
+    "nameEn": "Ripple",
+    "glyph": "\u5929",
+    "poem": "\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u96E8\u8FC7\u5929\u9752\u7684\u6C5D\u7A91\u8272\uFF0C\u6E05\u900F\u4E13\u6CE8\uFF0C\u9002\u5408\u767D\u5929\u5DE5\u4F5C\u3002",
+    "defaultWallpaper": "wp.ripple",
+    "tags": {
+      "mood": [
+        "calm",
+        "focus"
+      ],
+      "time": [
+        "morning",
+        "day"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(48% 0.170 195)",
+      "accentD": "oklch(75% 0.170 195)",
+      "morandi": "95, 168, 178",
+      "bgL": "oklch(94.80% 0.026 195)",
+      "bgD": "oklch(19% 0.032 195)",
+      "txL": "oklch(25% 0.024 195)",
+      "txD": "oklch(96% 0.014 195)",
+      "sfL": "oklch(96.70% 0.022 195)",
+      "sfD": "oklch(24.60% 0.027 195)",
+      "sf2L": "oklch(92.40% 0.030 195)",
+      "sf2D": "oklch(29% 0.037 195)",
+      "motionL": [
+        "oklch(51% 0.160 195)",
+        "oklch(51% 0.170 225)",
+        "oklch(51% 0.150 165)"
+      ],
+      "motionD": [
+        "oklch(75% 0.160 195)",
+        "oklch(76% 0.180 225)",
+        "oklch(77% 0.160 165)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.sage",
+    "name": "\u7AF9\u9752",
+    "nameEn": "Sage",
+    "glyph": "\u7AF9",
+    "poem": "\u7EFF\u7AF9\u7317\u7317",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7AF9\u9752\u7070\u7EFF\uFF0C\u514B\u5236\u62A4\u773C\uFF0C\u662F\u957F\u65F6\u95F4\u4E13\u6CE8\u7684\u9ED8\u8BA4\u4E4B\u9009\u3002",
+    "defaultWallpaper": "wp.sage",
+    "tags": {
+      "mood": [
+        "focus",
+        "calm"
+      ],
+      "time": [
+        "day"
+      ],
+      "season": [
+        "spring",
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(52.10% 0.161 115)",
+      "accentD": "oklch(71.90% 0.170 115)",
+      "morandi": "138, 154, 91",
+      "bgL": "oklch(95.80% 0.026 112)",
+      "bgD": "oklch(19% 0.030 112)",
+      "txL": "oklch(25% 0.024 112)",
+      "txD": "oklch(96% 0.014 112)",
+      "sfL": "oklch(97.50% 0.022 112)",
+      "sfD": "oklch(24.60% 0.026 112)",
+      "sf2L": "oklch(93.40% 0.030 112)",
+      "sf2D": "oklch(29% 0.035 112)",
+      "motionL": [
+        "oklch(54.10% 0.151 115)",
+        "oklch(54.10% 0.160 83)",
+        "oklch(53.10% 0.140 152)"
+      ],
+      "motionD": [
+        "oklch(71.90% 0.160 115)",
+        "oklch(71.90% 0.170 83)",
+        "oklch(71.90% 0.150 152)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.stone",
+    "name": "\u8D6D\u77F3",
+    "nameEn": "Stone",
+    "glyph": "\u8D6D",
+    "poem": "\u79CB\u5C71\u655B\u4F59\u7167",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8D6D\u77F3\u6696\u7070\uFF0C\u5E26\u4E00\u70B9\u79CB\u65E5\u4F59\u6656\u7684\u6C89\u9759\u3002",
+    "tags": {
+      "mood": [
+        "melancholy",
+        "warm"
+      ],
+      "time": [
+        "dusk",
+        "day"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(49.90% 0.110 29)",
+      "accentD": "oklch(75% 0.170 30)",
+      "morandi": "180, 160, 155",
+      "bgL": "oklch(94.70% 0.026 25)",
+      "bgD": "oklch(19.10% 0.030 25)",
+      "txL": "oklch(25% 0.024 25)",
+      "txD": "oklch(95.90% 0.014 25)",
+      "sfL": "oklch(96.60% 0.022 25)",
+      "sfD": "oklch(24.70% 0.026 25)",
+      "sf2L": "oklch(92.30% 0.030 25)",
+      "sf2D": "oklch(29.10% 0.035 25)",
+      "motionL": [
+        "oklch(49.90% 0.100 29)",
+        "oklch(49.90% 0.115 0)",
+        "oklch(49.90% 0.110 60)"
+      ],
+      "motionD": [
+        "oklch(75% 0.160 30)",
+        "oklch(75% 0.170 0)",
+        "oklch(75% 0.150 62)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.lapis",
+    "name": "\u9752\u91D1",
+    "nameEn": "Lapis",
+    "glyph": "\u91D1",
+    "poem": "\u78A7\u6D77\u9752\u5929\u591C\u591C\u5FC3",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u9752\u91D1\u77F3\u84DD\uFF0C\u591C\u8272\u91CC\u6700\u7A33\u7684\u4E00\u5757\u6DF1\u84DD\u3002",
+    "tags": {
+      "mood": [
+        "calm",
+        "melancholy"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.180 258)",
+      "accentD": "oklch(74% 0.150 255)",
+      "morandi": "47, 98, 172",
+      "bgL": "oklch(96% 0.026 240)",
+      "bgD": "oklch(22.10% 0.030 240)",
+      "txL": "oklch(23% 0.024 240)",
+      "txD": "oklch(96.10% 0.014 240)",
+      "sfL": "oklch(97.50% 0.022 240)",
+      "sfD": "oklch(27.70% 0.026 240)",
+      "sf2L": "oklch(93.60% 0.030 240)",
+      "sf2D": "oklch(32.10% 0.035 240)",
+      "motionL": [
+        "oklch(50% 0.170 258)",
+        "oklch(50% 0.160 226)",
+        "oklch(50% 0.150 295)"
+      ],
+      "motionD": [
+        "oklch(74% 0.140 255)",
+        "oklch(74% 0.150 225)",
+        "oklch(74% 0.140 292)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.amber",
+    "name": "\u7425\u73C0",
+    "nameEn": "Amber",
+    "glyph": "\u7425",
+    "poem": "\u7389\u7897\u76DB\u6765\u7425\u73C0\u5149",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7425\u73C0\u6696\u91D1\uFF0C\u9EC4\u660F\u5230\u591C\u665A\u7684\u6696\u8C03\u966A\u4F34\u3002",
+    "defaultWallpaper": "wp.amber",
+    "tags": {
+      "mood": [
+        "warm"
+      ],
+      "time": [
+        "dusk",
+        "night"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(53.50% 0.170 70)",
+      "accentD": "oklch(78% 0.160 70)",
+      "morandi": "159, 100, 1",
+      "bgL": "oklch(96% 0.026 74)",
+      "bgD": "oklch(25% 0.029 74)",
+      "txL": "oklch(24% 0.024 74)",
+      "txD": "oklch(95% 0.014 74)",
+      "sfL": "oklch(97.50% 0.022 74)",
+      "sfD": "oklch(30.60% 0.024 74)",
+      "sf2L": "oklch(93.60% 0.030 74)",
+      "sf2D": "oklch(35% 0.033 74)",
+      "motionL": [
+        "oklch(55.50% 0.160 70)",
+        "oklch(55.50% 0.150 38)",
+        "oklch(54.10% 0.160 100)"
+      ],
+      "motionD": [
+        "oklch(78% 0.150 70)",
+        "oklch(78% 0.160 38)",
+        "oklch(78% 0.150 100)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.aurora",
+    "name": "\u843D\u971E",
+    "nameEn": "Afterglow",
+    "glyph": "\u971E",
+    "poem": "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u843D\u971E\u91D1\u6A59\uFF0C\u665A\u971E\u505C\u7559\u5728\u5C4F\u5E55\u4E0A\u7684\u989C\u8272\u3002",
+    "defaultWallpaper": "wp.afterglow",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "dusk"
+      ],
+      "season": [
+        "summer",
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(54% 0.195 72)",
+      "accentD": "oklch(80% 0.180 72)",
+      "morandi": "218, 158, 72",
+      "bgL": "oklch(96% 0.026 72)",
+      "bgD": "oklch(23.50% 0.024 72)",
+      "txL": "oklch(24% 0.024 72)",
+      "txD": "oklch(95% 0.014 72)",
+      "sfL": "oklch(97.50% 0.022 72)",
+      "sfD": "oklch(29.10% 0.020 72)",
+      "sf2L": "oklch(93.60% 0.030 72)",
+      "sf2D": "oklch(33.50% 0.028 72)",
+      "motionL": [
+        "oklch(55% 0.185 72)",
+        "oklch(56% 0.190 50)",
+        "oklch(56% 0.170 32)"
+      ],
+      "motionD": [
+        "oklch(80% 0.170 72)",
+        "oklch(80% 0.180 50)",
+        "oklch(80% 0.160 32)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.lavender",
+    "name": "\u9752\u83B2",
+    "nameEn": "Lavender",
+    "glyph": "\u83B2",
+    "poem": "\u6E05\u6C34\u51FA\u8299\u84C9",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u9752\u83B2\u7070\u7D2B\uFF0C\u5B89\u9759\u3001\u5E26\u4E00\u70B9\u521B\u4F5C\u6B32\u3002",
+    "defaultWallpaper": "wp.lavender",
+    "tags": {
+      "mood": [
+        "calm",
+        "melancholy"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(52% 0.160 295)",
+      "accentD": "oklch(75% 0.160 295)",
+      "morandi": "164, 148, 190",
+      "bgL": "oklch(95.80% 0.029 295)",
+      "bgD": "oklch(25% 0.032 295)",
+      "txL": "oklch(25% 0.024 295)",
+      "txD": "oklch(96% 0.014 295)",
+      "sfL": "oklch(97.50% 0.024 295)",
+      "sfD": "oklch(30.60% 0.027 295)",
+      "sf2L": "oklch(93.40% 0.033 295)",
+      "sf2D": "oklch(35% 0.037 295)",
+      "motionL": [
+        "oklch(52% 0.150 295)",
+        "oklch(52% 0.140 265)",
+        "oklch(53% 0.160 325)"
+      ],
+      "motionD": [
+        "oklch(75% 0.150 295)",
+        "oklch(75% 0.150 265)",
+        "oklch(76% 0.160 325)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.mint",
+    "name": "\u8349\u8272",
+    "nameEn": "Mint",
+    "glyph": "\u8349",
+    "poem": "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8349\u8272\u5AE9\u7EFF\uFF0C\u6E05\u6668\u63D0\u795E\u3001\u6625\u590F\u7686\u5B9C\u3002",
+    "defaultWallpaper": "wp.mint",
+    "tags": {
+      "mood": [
+        "focus",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring",
+        "summer"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(51% 0.150 160)",
+      "accentD": "oklch(82% 0.170 160)",
+      "morandi": "128, 196, 166",
+      "bgL": "oklch(96% 0.026 160)",
+      "bgD": "oklch(23% 0.024 160)",
+      "txL": "oklch(24% 0.024 160)",
+      "txD": "oklch(96% 0.014 160)",
+      "sfL": "oklch(97.50% 0.022 160)",
+      "sfD": "oklch(28.60% 0.020 160)",
+      "sf2L": "oklch(93.60% 0.030 160)",
+      "sf2D": "oklch(33% 0.028 160)",
+      "motionL": [
+        "oklch(51% 0.140 160)",
+        "oklch(52% 0.140 135)",
+        "oklch(51% 0.130 185)"
+      ],
+      "motionD": [
+        "oklch(82% 0.160 160)",
+        "oklch(84% 0.160 135)",
+        "oklch(80% 0.140 185)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.tangerine",
+    "name": "\u6A59\u9EC4",
+    "nameEn": "Tangerine",
+    "glyph": "\u6A59",
+    "poem": "\u6700\u662F\u6A59\u9EC4\u6A58\u7EFF\u65F6",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u6A59\u9EC4\u6B63\u6A59\uFF0C\u660E\u5FEB\u6709\u6D3B\u529B\uFF0C\u9002\u5408\u767D\u5929\u7684\u597D\u5FC3\u60C5\u3002",
+    "tags": {
+      "mood": [
+        "energetic",
+        "warm"
+      ],
+      "time": [
+        "day"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(55% 0.200 47)",
+      "accentD": "oklch(73% 0.190 50)",
+      "morandi": "226, 128, 64",
+      "bgL": "oklch(96% 0.026 60)",
+      "bgD": "oklch(23% 0.024 60)",
+      "txL": "oklch(24% 0.024 60)",
+      "txD": "oklch(96% 0.014 60)",
+      "sfL": "oklch(97.50% 0.022 60)",
+      "sfD": "oklch(28.60% 0.020 60)",
+      "sf2L": "oklch(93.60% 0.030 60)",
+      "sf2D": "oklch(33% 0.028 60)",
+      "motionL": [
+        "oklch(55% 0.200 47)",
+        "oklch(56% 0.190 30)",
+        "oklch(57% 0.170 65)"
+      ],
+      "motionD": [
+        "oklch(73% 0.200 50)",
+        "oklch(74% 0.200 32)",
+        "oklch(78% 0.180 66)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.silverrose",
+    "name": "\u94F6\u7EA2",
+    "nameEn": "Silver Rose",
+    "glyph": "\u94F6",
+    "poem": "\u94F6\u70DB\u79CB\u5149\u51B7\u753B\u5C4F",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u94F6\u7EA2\u73AB\u7C89\uFF0C\u51AC\u65E5\u591C\u91CC\u7684\u4E00\u70B9\u8282\u65E5\u611F\u3002",
+    "tags": {
+      "mood": [
+        "melancholy",
+        "festive"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.150 320)",
+      "accentD": "oklch(78% 0.150 320)",
+      "morandi": "168, 145, 170",
+      "bgL": "oklch(96% 0.026 320)",
+      "bgD": "oklch(22% 0.024 320)",
+      "txL": "oklch(24% 0.024 320)",
+      "txD": "oklch(96% 0.014 320)",
+      "sfL": "oklch(97.50% 0.022 320)",
+      "sfD": "oklch(27.60% 0.020 320)",
+      "sf2L": "oklch(93.60% 0.030 320)",
+      "sf2D": "oklch(32% 0.028 320)",
+      "motionL": [
+        "oklch(50% 0.140 320)",
+        "oklch(51% 0.110 340)",
+        "oklch(50% 0.110 24)"
+      ],
+      "motionD": [
+        "oklch(78% 0.140 320)",
+        "oklch(79% 0.120 340)",
+        "oklch(78% 0.120 24)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.dawn",
+    "name": "\u7C89\u971E",
+    "nameEn": "Dawn",
+    "glyph": "\u6653",
+    "poem": "\u6653\u770B\u7EA2\u6E7F\u5904",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u7C89\u971E\u73CA\u745A\uFF0C\u50CF\u6E05\u6668\u7B2C\u4E00\u7F15\u5149\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "morning"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(51% 0.200 8)",
+      "accentD": "oklch(78% 0.180 8)",
+      "morandi": "219, 147, 151",
+      "bgL": "oklch(96% 0.026 8)",
+      "bgD": "oklch(23% 0.024 8)",
+      "txL": "oklch(24% 0.024 8)",
+      "txD": "oklch(96% 0.014 8)",
+      "sfL": "oklch(97.50% 0.022 8)",
+      "sfD": "oklch(28.60% 0.020 8)",
+      "sf2L": "oklch(93.60% 0.030 8)",
+      "sf2D": "oklch(33% 0.028 8)",
+      "motionL": [
+        "oklch(51% 0.190 8)",
+        "oklch(52% 0.160 8)",
+        "oklch(52% 0.150 50)"
+      ],
+      "motionD": [
+        "oklch(78% 0.170 8)",
+        "oklch(79% 0.160 8)",
+        "oklch(79% 0.150 50)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "official.osmanthus",
+    "name": "\u8F7B\u9EC4",
+    "nameEn": "Osmanthus",
+    "glyph": "\u6842",
+    "poem": "\u6697\u6DE1\u8F7B\u9EC4\u4F53\u6027\u67D4",
+    "version": "1.1.0",
+    "kind": "theme",
+    "license": "MIT",
+    "author": {
+      "name": "Vyra",
+      "url": "https://github.com/lanxiake/dsh-vyra-plugins"
+    },
+    "minApp": "0.3.0",
+    "description": "\u8F7B\u9EC4\u6842\u8272\uFF0C\u79CB\u65E5\u5348\u540E\u7684\u6696\u610F\u3002",
+    "tags": {
+      "mood": [
+        "warm",
+        "calm"
+      ],
+      "time": [
+        "day",
+        "dusk"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "tokens": {
+      "accentL": "oklch(50% 0.170 98)",
+      "accentD": "oklch(86% 0.190 98)",
+      "morandi": "214, 186, 92",
+      "bgL": "oklch(96% 0.026 95)",
+      "bgD": "oklch(23% 0.024 95)",
+      "txL": "oklch(24% 0.024 95)",
+      "txD": "oklch(96% 0.014 95)",
+      "sfL": "oklch(97.50% 0.022 95)",
+      "sfD": "oklch(28.60% 0.020 95)",
+      "sf2L": "oklch(93.60% 0.030 95)",
+      "sf2D": "oklch(33% 0.028 95)",
+      "motionL": [
+        "oklch(50% 0.160 98)",
+        "oklch(52% 0.150 80)",
+        "oklch(51% 0.140 120)"
+      ],
+      "motionD": [
+        "oklch(86% 0.180 98)",
+        "oklch(84% 0.170 80)",
+        "oklch(84% 0.160 120)"
+      ]
+    },
+    "changelog": "v1.1.0\uFF1Av0.4 \u914D\u8272\u91CD\u5851\uFF0C\u63D0\u9AD8\u5E95\u8272\u4E0E\u5F3A\u8C03\u8272\u7684\u5F69\u5EA6\uFF0C\u58C1\u7EB8\u6539\u4E3A\u72EC\u7ACB\u58C1\u7EB8\u5E93\u3002"
+  }
 ];
-function dither(x, y, amplitude = 1.6) {
-  const value = BAYER[y & 3][x & 3] / 15 - 0.5;
-  return value * amplitude;
-}
-function grain(x, y, seed, amplitude = 3.2) {
-  let h = x * 374761393 + y * 668265263 + seed * 2147483647 >>> 0;
-  h = (h ^ h >>> 13) * 1274126177 >>> 0;
-  h = (h ^ h >>> 16) >>> 0;
-  return (h % 1e3 / 1e3 - 0.5) * amplitude;
-}
-function screenBlend(rgb, glow2, amount) {
-  const a = Math.min(1, Math.max(0, amount));
-  const screen = (base, light) => 255 - (255 - base) * (255 - light) / 255;
-  return [
-    lerp(rgb[0], screen(rgb[0], glow2[0] * 255), a),
-    lerp(rgb[1], screen(rgb[1], glow2[1] * 255), a),
-    lerp(rgb[2], screen(rgb[2], glow2[2] * 255), a)
-  ];
-}
-function loopPhase(time, duration, cycles = 1, phase = 0) {
-  const span = duration > 0 ? duration : 1;
-  const cyclesInt = Math.max(1, Math.round(cycles));
-  const fraction = (time / span % 1 + 1) % 1;
-  return fraction * Math.PI * 2 * cyclesInt + phase;
-}
-function loopSwing(time, duration, cycles = 1, phase = 0) {
-  return 0.5 - 0.5 * Math.cos(loopPhase(time, duration, cycles, phase));
-}
-function softBlob(u, v, { cx, cy, radius, feather = 2.4 }) {
-  const d = Math.hypot(u - cx, v - cy) / radius;
-  if (d >= 1) return 0;
-  return (1 - d) ** feather;
-}
-function bloom(u, v, { cx, cy, radius, strength = 0.8 }) {
-  const d = Math.hypot(u - cx, v - cy) / radius;
-  if (d >= 1) return 0;
-  return (1 - d) ** 3 * strength;
-}
-function makeFbm(seed) {
-  let state = seed >>> 0;
-  const random = () => {
-    state = state * 1664525 + 1013904223 >>> 0;
-    return state / 4294967296;
-  };
-  const grids = [];
-  for (let octave = 0; octave < 4; octave += 1) {
-    const size = 4 << octave;
-    const table = new Float32Array((size + 1) * (size + 1));
-    for (let index = 0; index < table.length; index += 1) table[index] = random();
-    grids.push({ size, table });
-  }
-  const sample = (grid, u, v) => {
-    const x = u * grid.size;
-    const y = v * grid.size;
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const tx = smoothstep(x - x0);
-    const ty = smoothstep(y - y0);
-    const at = (gx, gy) => grid.table[gy % (grid.size + 1) * (grid.size + 1) + gx % (grid.size + 1)];
-    const top = lerp(at(x0, y0), at(x0 + 1, y0), tx);
-    const bottom = lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx);
-    return lerp(top, bottom, ty);
-  };
-  return (u, v, { octaves = 3, gain = 0.5 } = {}) => {
-    let value = 0;
-    let amplitude = 1;
-    let total = 0;
-    for (let octave = 0; octave < Math.min(octaves, grids.length); octave += 1) {
-      value += sample(grids[octave], u, v) * amplitude;
-      total += amplitude;
-      amplitude *= gain;
-    }
-    return value / total;
-  };
-}
-function finishPixel(rgb, { u, v, x, y, seed = 1, quiet = 0.34, vignetteStrength = 0.26, grainAmount = 2.6, ditherAmount = 1.4, surface = [20, 24, 32] }) {
-  let out = grade(rgb);
-  const calm = quietZone(u, v, { strength: quiet });
-  if (calm > 0) out = atmosphere(out, surface, calm);
-  const vig = vignette(u, v, { strength: vignetteStrength });
-  out = [out[0] * vig, out[1] * vig, out[2] * vig];
-  const offset = dither(x, y, ditherAmount) + grain(x, y, seed, grainAmount);
-  return [clampByte2(out[0] + offset), clampByte2(out[1] + offset), clampByte2(out[2] + offset)];
-}
+var OFFICIAL_BY_ID = new Map(OFFICIAL_PACKS.map((p) => [p.id, p]));
+var BUILTIN_PACK_IDS = [
+  "official.mist",
+  "official.ripple",
+  "official.sage",
+  "official.amber",
+  "official.aurora",
+  "official.lavender",
+  "official.mint",
+  "official.cinnabar"
+];
+var BUILTIN_PACKS = BUILTIN_PACK_IDS.map((id) => OFFICIAL_BY_ID.get(id)).filter((p) => p !== void 0);
+var BUILTIN_BY_ID = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
 
-// src/shared/art-recipes-premium.js
-var clampByte3 = (value) => Math.min(255, Math.max(0, Math.round(value)));
-var clamp01 = (value) => Math.min(1, Math.max(0, value));
-var lerp2 = (a, b, t) => a + (b - a) * t;
-function paintPixels(width, height, fn) {
-  const pixels = Buffer.alloc(width * height * 3);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const [r, g, b] = fn(x / width, y / height, x, y);
-      const base = (y * width + x) * 3;
-      pixels[base] = clampByte3(r);
-      pixels[base + 1] = clampByte3(g);
-      pixels[base + 2] = clampByte3(b);
-    }
+// src/shared/wallpapers.ts
+var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
+var LICENSE = "CC0-1.0";
+var SEEDS = [
+  {
+    id: "wp.mist",
+    key: "mist",
+    name: "\u8FDC\u5C71\u9EDB",
+    poem: "\u5C71\u8272\u6709\u65E0\u4E2D",
+    theme: "official.mist",
+    tags: { mood: ["calm", "focus"], time: ["morning", "night"], season: ["winter"] },
+    preview: { top: "#dfe8f0", bottom: "#f4f6f8" }
+  },
+  {
+    id: "wp.cinnabar",
+    key: "cinnabar",
+    name: "\u6C5F\u82B1\u65E5\u51FA",
+    poem: "\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B",
+    theme: "official.cinnabar",
+    tags: { mood: ["energetic", "festive"], time: ["morning", "dusk"], season: ["winter"] },
+    preview: { top: "#f2c9b6", bottom: "#f9e6d8" }
+  },
+  {
+    id: "wp.ripple",
+    key: "ripple",
+    name: "\u5929\u9752\u70DF\u96E8",
+    poem: "\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904",
+    theme: "official.ripple",
+    tags: { mood: ["calm", "focus"], time: ["morning", "day"], season: ["summer"] },
+    preview: { top: "#cfe4ec", bottom: "#e9f2f4" }
+  },
+  {
+    id: "wp.sage",
+    key: "sage",
+    name: "\u7AF9\u5F71\u6E05\u98CE",
+    poem: "\u7EFF\u7AF9\u7317\u7317",
+    theme: "official.sage",
+    tags: { mood: ["focus", "calm"], time: ["day"], season: ["spring", "summer"] },
+    preview: { top: "#dbe6d2", bottom: "#f0f4ea" }
+  },
+  {
+    id: "wp.amber",
+    key: "amber",
+    name: "\u7425\u73C0\u5149\u9634",
+    poem: "\u7389\u7897\u76DB\u6765\u7425\u73C0\u5149",
+    theme: "official.amber",
+    tags: { mood: ["warm"], time: ["dusk", "night"], season: ["autumn"] },
+    preview: { top: "#e7bf8f", bottom: "#f6e6cf" }
+  },
+  {
+    id: "wp.afterglow",
+    key: "afterglow",
+    name: "\u843D\u971E\u5B64\u9E5C",
+    poem: "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
+    theme: "official.aurora",
+    tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer", "autumn"] },
+    preview: { top: "#e6a892", bottom: "#f5e0d5" }
+  },
+  {
+    id: "wp.lavender",
+    key: "lavender",
+    name: "\u9752\u83B2\u6708\u96FE",
+    poem: "\u6E05\u6C34\u51FA\u8299\u84C9",
+    theme: "official.lavender",
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
+    preview: { top: "#d9d0e6", bottom: "#efe9f3" }
+  },
+  {
+    id: "wp.mint",
+    key: "mint",
+    name: "\u8349\u8272\u70DF\u5149",
+    poem: "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
+    theme: "official.mint",
+    tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
+    preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
   }
-  return pixels;
-}
-function paint(width, height, fn) {
-  return encodePng({ width, height, pixels: paintPixels(width, height, fn) });
-}
-function addLight(pixels, width, height, cx, cy, radius, colour, intensity) {
-  const reach = Math.ceil(radius);
-  for (let dy = -reach; dy <= reach; dy += 1) {
-    const py = Math.round(cy) + dy;
-    if (py < 0 || py >= height) continue;
-    for (let dx = -reach; dx <= reach; dx += 1) {
-      const px = Math.round(cx) + dx;
-      if (px < 0 || px >= width) continue;
-      const d = Math.hypot(dx, dy) / radius;
-      if (d >= 1) continue;
-      const weight = (1 - d) ** 3 * intensity;
-      const base = (py * width + px) * 3;
-      pixels[base] = clampByte3(pixels[base] + colour[0] * weight);
-      pixels[base + 1] = clampByte3(pixels[base + 1] + colour[1] * weight);
-      pixels[base + 2] = clampByte3(pixels[base + 2] + colour[2] * weight);
-    }
-  }
-}
-var seedRandom = (seed) => {
-  let state = seed >>> 0;
-  return () => {
-    state = state * 1664525 + 1013904223 >>> 0;
-    return state / 4294967296;
-  };
+];
+var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
+  id: s.id,
+  name: s.name,
+  poem: s.poem,
+  kind: "image",
+  source: "builtin",
+  version: "1.0.0",
+  file: `${s.key}.jpg`,
+  thumb: `thumbs/${s.key}.jpg`,
+  tags: s.tags,
+  theme: s.theme,
+  credit: CREDIT,
+  license: LICENSE,
+  preview: s.preview
+}));
+var BUILTIN_WALLPAPER_IDS = BUILTIN_WALLPAPERS.map((w) => w.id);
+
+// src/shared/types.ts
+var MOODS = ["calm", "focus", "energetic", "warm", "melancholy", "festive"];
+var TIMES = ["morning", "day", "dusk", "night"];
+var SEASONS = ["spring", "summer", "autumn", "winter"];
+var AUTO_TRIGGERS = ["mood", "time", "season", "interval"];
+var INTERVAL_MINUTES = [5, 15, 30, 60, 120];
+
+// src/shared/schema.ts
+var LIMITS = {
+  manifestBytes: 64 * 1024,
+  nameLength: 40,
+  idLength: 64,
+  versionLength: 24,
+  gradientLength: 2e3,
+  fileLength: 120,
+  packsPerIndex: 2e3,
+  wallpapersPerIndex: 500,
+  wallpaperBytes: 80 * 1024 * 1024
 };
-function starfield({ width, height, seed, time = 0, duration = 0, tone = "light" }) {
-  const fbm = makeFbm(seed);
-  const random = seedRandom(seed);
-  const stars = Array.from({ length: 780 }, () => ({
-    u: random(),
-    v: random(),
-    size: 0.5 + random() * 1.9,
-    bright: 0.35 + random() * 0.65,
-    warm: random() > 0.78,
-    // integer harmonics only: every star returns to its start on the last frame
-    cycle: 1 + Math.floor(random() * 2),
-    phase: random() * Math.PI * 2
-  }));
-  const drift = loopSwing(time, duration || 1, 1);
-  const pixels = paintPixels(width, height, (u, v, x, y) => {
-    const depth = clamp01((v - 0.08) / 0.92);
-    let rgb = tonalLadder(depth, [7, 8, 18], [12, 14, 34], [26, 22, 54]);
-    const veil = fbm(u * 1.5 + 0.11 + drift * 0.02, v * 1.25 - 0.07, { octaves: 4 });
-    const core = fbm(u * 3.1 - 0.23, v * 2.7 + 0.19, { octaves: 3 });
-    const band = Math.exp(-((v - 0.42 - drift * 0.01) ** 2) / 0.045);
-    rgb = screenBlend(rgb, [0.16, 0.1, 0.42], band * veil * 0.85);
-    rgb = screenBlend(rgb, [0.34, 0.12, 0.3], Math.max(0, core - 0.45) * 1.6);
-    rgb = screenBlend(rgb, [0.55, 0.42, 1], bloom(u, v, { cx: 0.34, cy: 0.36, radius: 0.46, strength: 0.42 }));
-    rgb = screenBlend(rgb, [0.3, 0.78, 0.86], bloom(u, v, { cx: 0.76, cy: 0.66, radius: 0.3, strength: 0.2 }));
-    return finishPixel(rgb, { u, v, x, y, seed, quiet: tone === "dark" ? 0.3 : 0.4, surface: [10, 11, 24], grainAmount: 2.2 });
-  });
-  for (const star of stars) {
-    const phase = loopPhase(time, duration || 1, star.cycle, star.phase);
-    const sway = Math.sin(phase) * 0.012;
-    const cx = (star.u + sway) * (width - 1);
-    const cy = star.v * (height - 1);
-    const twinkle = 0.72 + 0.28 * (0.5 + 0.5 * Math.cos(phase * 3));
-    addLight(pixels, width, height, cx, cy, Math.max(1.4, star.size * 2.4), star.warm ? [255, 214, 178] : [206, 218, 255], star.bright * twinkle);
+var ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+var SHA256_RE = /^[a-f0-9]{64}$/;
+var FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isStr = (v, max = 200) => typeof v === "string" && v.length > 0 && v.length <= max;
+var isEnumArray = (v, allowed) => Array.isArray(v) && v.length <= allowed.length && v.every((x) => typeof x === "string" && allowed.includes(x));
+function isSafePackPath(path) {
+  if (typeof path !== "string" || path.length === 0 || path.length > LIMITS.fileLength) return false;
+  if (!FILE_RE.test(path)) return false;
+  if (path.includes("..") || path.includes("//") || path.startsWith("/")) return false;
+  return true;
+}
+function checkTokens(raw, errors) {
+  if (!isRecord(raw)) {
+    errors.push("tokens: must be an object");
+    return false;
   }
-  return encodePng({ width, height, pixels });
-}
-function inkWash({ width, height, seed, time = 0, duration = 0, tone = "light" }) {
-  const fiber = makeFbm(seed + 17);
-  const cloud = makeFbm(seed + 41);
-  const dark = tone === "dark";
-  const paper = dark ? [26, 28, 33] : [247, 242, 232];
-  const paperLight = dark ? [40, 43, 50] : [253, 249, 242];
-  const ink = dark ? [176, 188, 200] : [24, 26, 28];
-  const fog = dark ? [18, 20, 26] : [236, 230, 218];
-  const ridges = [
-    { base: 0.5, amp: 0.055, freq: 1.7, phase: 0.2, density: 0.26, fog: 0.42 },
-    { base: 0.6, amp: 0.08, freq: 1.15, phase: 1.6, density: 0.42, fog: 0.3 },
-    { base: 0.72, amp: 0.055, freq: 2.3, phase: 3.1, density: 0.66, fog: 0.16 },
-    { base: 0.85, amp: 0.038, freq: 3.2, phase: 5.2, density: 0.9, fog: 0.05 }
-  ];
-  const drift = Math.sin(loopPhase(time, duration || 1, 1)) * 4e-3;
-  return paint(width, height, (u, v, x, y) => {
-    const fibre = fiber(u * 3.1, v * 3.1, { octaves: 3 });
-    const stain = cloud(u * 1.2 + 0.3, v * 1.1 - 0.2, { octaves: 2 });
-    let rgb = tonalLadder(0.25 + stain * 0.35, paper, paperLight, paperLight);
-    rgb = [rgb[0] + (fibre - 0.5) * 7, rgb[1] + (fibre - 0.5) * 6.4, rgb[2] + (fibre - 0.5) * 5.6];
-    for (const ridge of ridges) {
-      const warp = (cloud(u * 2.4 + ridge.phase, v * 0.6, { octaves: 3 }) - 0.5) * ridge.amp * 1.1;
-      const profile = ridge.base + Math.sin((u * ridge.freq + ridge.phase + drift) * Math.PI * 2) * ridge.amp + Math.sin((u * ridge.freq * 2.6 + ridge.phase) * Math.PI * 2) * ridge.amp * 0.3 + warp;
-      if (v < profile) continue;
-      const depth = Math.min(1, (v - profile) / 0.2);
-      const wet = Math.exp(-((v - profile) ** 2) / 35e-6) * 0.3;
-      const density = Math.min(1, ridge.density * (0.5 + depth * 0.7) + wet);
-      const texture = 0.9 + fiber(u * 7, v * 7, { octaves: 2 }) * 0.2;
-      const ridgeColour = atmosphere(ink, fog, ridge.fog + (1 - depth) * 0.1);
-      rgb = [
-        lerp2(rgb[0], ridgeColour[0], density * texture),
-        lerp2(rgb[1], ridgeColour[1], density * texture),
-        lerp2(rgb[2], ridgeColour[2], density * texture)
-      ];
+  const stringFields = ["accentL", "accentD", "morandi", "bgL", "bgD", "txL", "txD", "sfL", "sfD", "sf2L", "sf2D"];
+  let ok = true;
+  for (const f of stringFields) {
+    if (!isStr(raw[f], 80)) {
+      errors.push(`tokens.${f}: missing or too long`);
+      ok = false;
     }
-    const fade = clamp01((v - 0.8) / 0.2);
-    rgb = atmosphere(rgb, paper, fade ** 1.6 * 0.55);
-    return finishPixel(rgb, {
-      u,
-      v,
-      x,
-      y,
-      seed,
-      quiet: dark ? 0.34 : 0.28,
-      surface: paper,
-      grainAmount: dark ? 2.4 : 3,
-      vignetteStrength: dark ? 0.3 : 0.16
-    });
-  });
-}
-function fluid({ width, height, seed, time = 0, duration = 0, tone = "light" }) {
-  const warpField = makeFbm(seed);
-  const flowField = makeFbm(seed + 91);
-  const dark = tone === "dark";
-  const clock = loopSwing(time, duration || 1, 1) * 0.12;
-  const deep = dark ? [10, 16, 30] : [30, 34, 58];
-  const mid = dark ? [22, 62, 82] : [56, 132, 140];
-  const bright = dark ? [46, 132, 150] : [236, 178, 168];
-  return paint(width, height, (u, v, x, y) => {
-    const w1 = warpField(u + clock, v - clock * 0.6, { octaves: 4 });
-    const w2 = warpField(u + w1 * 0.42 - clock * 0.4, v - w1 * 0.3 + clock * 0.25, { octaves: 3 });
-    const flow = flowField(u + w2 * 0.55, v + w1 * 0.45 - clock * 0.18, { octaves: 3 });
-    const ridge = 1 - Math.abs(flow * 2 - 1);
-    let rgb = tonalLadder(ridge, deep, mid, bright);
-    rgb = screenBlend(rgb, [0.5, 0.75, 0.9], bloom(u, v, { cx: 0.66, cy: 0.34, radius: 0.42, strength: 0.22 }));
-    rgb = screenBlend(rgb, [0.9, 0.55, 0.5], bloom(u, v, { cx: 0.3, cy: 0.7, radius: 0.34, strength: 0.14 }));
-    return finishPixel(rgb, { u, v, x, y, seed, quiet: dark ? 0.3 : 0.36, surface: deep, grainAmount: 2.2, vignetteStrength: 0.24 });
-  });
-}
-function auroraBlobs({ width, height, seed, time = 0, duration = 0 }) {
-  const haze = makeFbm(seed + 13);
-  const span = duration || 1;
-  const slow = loopPhase(time, span, 1);
-  const breathe = loopPhase(time, span, 2);
-  const blobs = [
-    { tint: [0.909, 0.271, 0.604], cx: 0.34, cy: 0.4, r: 0.3, ox: 0.055, oy: 0.035, phase: 0, strength: 0.98 },
-    { tint: [1, 0.71, 0.278], cx: 0.63, cy: 0.32, r: 0.24, ox: 0.04, oy: 0.05, phase: 2.1, strength: 0.74 },
-    { tint: [0.478, 0.302, 1], cx: 0.5, cy: 0.68, r: 0.34, ox: 0.06, oy: 0.028, phase: 4.2, strength: 0.62 }
-  ];
-  const base = [11, 6, 16];
-  return paint(width, height, (u, v, x, y) => {
-    let rgb = tonalLadder(clamp01(v * 0.55 + 0.15), base, [24, 12, 32], [40, 21, 54]);
-    rgb = atmosphere(rgb, [11, 6, 16], 0.25);
-    const cloud = haze(u * 1.4 + slow * 0.06, v * 1.2, { octaves: 3 }) - 0.5;
-    rgb = [rgb[0] + cloud * 6, rgb[1] + cloud * 4, rgb[2] + cloud * 8];
-    let heat = 0;
-    for (const blob of blobs) {
-      const cx = blob.cx + Math.sin(slow + blob.phase) * blob.ox;
-      const cy = blob.cy + Math.cos(slow + blob.phase) * blob.oy;
-      const radius = blob.r * (1 + Math.sin(breathe + blob.phase) * 0.06);
-      const field = softBlob(u, v, { cx, cy, radius, feather: 2.6 });
-      heat += field * blob.strength;
-      rgb = screenBlend(rgb, blob.tint, field * blob.strength);
+  }
+  for (const f of ["motionL", "motionD"]) {
+    const arr = raw[f];
+    if (!Array.isArray(arr) || arr.length !== 3 || !arr.every((x) => isStr(x, 80))) {
+      errors.push(`tokens.${f}: must be an array of 3 strings`);
+      ok = false;
     }
-    rgb = screenBlend(rgb, [1, 0.94, 0.98], clamp01((heat - 0.58) / 0.5) * 0.55);
-    rgb = screenBlend(rgb, [0.35, 0.2, 0.5], bloom(u, v, { cx: 0.42, cy: 0.48, radius: 0.9, strength: 0.14 }));
-    return finishPixel(rgb, {
-      u,
-      v,
-      x,
-      y,
-      seed,
-      quiet: 0.22,
-      surface: [11, 6, 16],
-      grainAmount: 2.4,
-      vignetteStrength: 0.34,
-      ditherAmount: 1.8
-    });
-  });
+  }
+  const all = [...stringFields.map((f) => raw[f]), ...Array.isArray(raw.motionL) ? raw.motionL : [], ...Array.isArray(raw.motionD) ? raw.motionD : []];
+  if (all.some((v) => typeof v === "string" && /[;{}<>]/.test(v))) {
+    errors.push("tokens: value contains forbidden characters");
+    ok = false;
+  }
+  return ok;
 }
-function liquidBlob({ width, height, seed, time = 0, duration = 0 }) {
-  const surface = makeFbm(seed + 29);
-  const span = duration || 1;
-  const slow = loopPhase(time, span, 1);
-  const balls = [
-    { cx: 0.46, cy: 0.46, r: 0.26, ax: 0.1, ay: 0.07, phase: 0 },
-    { cx: 0.58, cy: 0.52, r: 0.2, ax: 0.08, ay: 0.09, phase: 1.7 },
-    { cx: 0.4, cy: 0.6, r: 0.17, ax: 0.07, ay: 0.05, phase: 3.4 },
-    { cx: 0.56, cy: 0.4, r: 0.13, ax: 0.09, ay: 0.06, phase: 5.1 }
-  ];
-  const ink = [86, 58, 255];
-  const deep = [9, 7, 20];
-  return paint(width, height, (u, v, x, y) => {
-    let field = 0;
-    for (const ball of balls) {
-      const cx = ball.cx + Math.sin(slow + ball.phase) * ball.ax;
-      const cy = ball.cy + Math.cos(slow * 2 + ball.phase) * ball.ay;
-      const radius = ball.r * (1 + Math.sin(slow + ball.phase * 1.5) * 0.1);
-      field += softBlob(u, v, { cx, cy, radius, feather: 3.2 }) * (0.55 + radius);
+function checkWallpaper(raw, label, errors) {
+  if (!isRecord(raw)) {
+    errors.push(`${label}: must be an object`);
+    return false;
+  }
+  const type = raw.type;
+  if (type === "gradient") {
+    if (!isStr(raw.value, LIMITS.gradientLength) || /[;{}<>]/.test(raw.value)) {
+      errors.push(`${label}.value: invalid gradient`);
+      return false;
     }
-    const body = clamp01((field - 0.42) / 0.34);
-    const rim = Math.exp(-((field - 0.46) ** 2) / 4e-3) * 0.9;
-    let rgb = tonalLadder(clamp01(v * 0.6), deep, [18, 13, 38], [28, 20, 54]);
-    const sheen = surface(u * 2.2 + slow * 0.08, v * 2 - slow * 0.05, { octaves: 3 });
-    rgb = screenBlend(rgb, [ink[0] / 255, ink[1] / 255, ink[2] / 255], body * (0.85 + sheen * 0.45));
-    rgb = screenBlend(rgb, [0.72, 0.62, 1], rim * 0.75);
-    rgb = [rgb[0] * (1 + body * 0.12), rgb[1] * (1 + body * 0.1), rgb[2] * (1 + body * 0.12)];
-    rgb = screenBlend(rgb, [0.86, 0.8, 1], clamp01((body - 0.5) / 0.5) * 0.4);
-    return finishPixel(rgb, {
-      u,
-      v,
-      x,
-      y,
-      seed,
-      quiet: 0.22,
-      surface: deep,
-      grainAmount: 2.4,
-      vignetteStrength: 0.32
-    });
-  });
+    return true;
+  }
+  if (type === "image" || type === "video") {
+    if (!isSafePackPath(raw.file)) {
+      errors.push(`${label}.file: unsafe or missing file path`);
+      return false;
+    }
+    return true;
+  }
+  errors.push(`${label}.type: must be gradient | image | video`);
+  return false;
 }
-function inkRibbon({ width, height, seed, time = 0, duration = 0, tone = "light" }) {
-  const paper = tone === "dark" ? [22, 23, 28] : [246, 243, 235];
-  const ink = tone === "dark" ? [188, 198, 210] : [22, 24, 27];
-  const accent = tone === "dark" ? [96, 156, 230] : [43, 84, 160];
-  const fibre = makeFbm(seed + 5);
-  const span = duration || 1;
-  const slow = loopPhase(time, span, 1);
-  const drift = Math.sin(slow) * 0.018;
-  return paint(width, height, (u, v, x, y) => {
-    const grainField = fibre(u * 3.4, v * 3.4, { octaves: 3 });
-    let rgb = [paper[0] + (grainField - 0.5) * 5, paper[1] + (grainField - 0.5) * 5, paper[2] + (grainField - 0.5) * 4];
-    const centre = 0.44 + Math.sin((u * 1.15 + 0.1 + drift) * Math.PI * 2) * 0.1 + Math.sin((u * 2.3 - 0.35) * Math.PI * 2) * 0.045;
-    const widthField = 0.035 + Math.sin((u * 1.7 + 0.6) * Math.PI * 2) * 0.012;
-    const d = Math.abs(v - centre);
-    if (d < widthField) {
-      const edge = clamp01(1 - (d / widthField) ** 4);
-      rgb = [lerp2(rgb[0], ink[0], edge), lerp2(rgb[1], ink[1], edge), lerp2(rgb[2], ink[2], edge)];
-    } else if (d < widthField * 2.4) {
-      const echo = 1 - (d - widthField) / (widthField * 1.4);
-      const weight = clamp01(echo) ** 2 * 0.22;
-      rgb = [lerp2(rgb[0], ink[0], weight), lerp2(rgb[1], ink[1], weight), lerp2(rgb[2], ink[2], weight)];
-    }
-    if (Math.abs(v - 0.52) < 0.03 && u > 0.12 && u < 0.42) {
-      rgb = [lerp2(rgb[0], accent[0], 0.85), lerp2(rgb[1], accent[1], 0.85), lerp2(rgb[2], accent[2], 0.85)];
-    }
-    rgb = atmosphere(rgb, paper, clamp01((u - 0.1) / 0.5) * 0.18);
-    return finishPixel(rgb, {
-      u,
-      v,
-      x,
-      y,
-      seed,
-      quiet: tone === "dark" ? 0.26 : 0.2,
-      surface: paper,
-      grainAmount: tone === "dark" ? 2.2 : 2.6,
-      vignetteStrength: tone === "dark" ? 0.28 : 0.14
-    });
-  });
-}
-function magnetField({ width, height, seed, time = 0, duration = 0, tone = "light" }) {
-  const dark = tone === "dark";
-  const paper = dark ? [24, 26, 30] : [244, 241, 234];
-  const charcoal = dark ? [214, 210, 200] : [30, 42, 47];
-  const accent = dark ? [42, 178, 160] : [15, 156, 140];
-  const span = duration || 1;
-  const slow = loopPhase(time, span, 1);
-  const dot = Math.max(1.6, Math.min(width, height) / 300);
-  const count = 1200;
-  const pixels = paintPixels(width, height, (u, v, x, y) => {
-    let rgb = paper;
-    const lift = dark ? 0 : 2.5;
-    rgb = [rgb[0] + lift, rgb[1] + lift, rgb[2] + lift];
-    return finishPixel(rgb, { u, v, x, y, seed, quiet: 0.16, surface: paper, grainAmount: dark ? 2 : 1.6, vignetteStrength: dark ? 0.24 : 0.1 });
-  });
-  for (let index = 0; index < count; index += 1) {
-    const angle = index * 2.399963229728653;
-    const radius = Math.sqrt(index / count) * 0.52;
-    const swirl = slow + radius * 2.4;
-    const u = 0.5 + Math.cos(angle + swirl) * radius * 1.18;
-    const v = 0.5 + Math.sin(angle + swirl) * radius * 0.94;
-    if (u < 0 || u > 1 || v < 0 || v > 1) continue;
-    const depth = clamp01(1 - radius / 0.52);
-    const focal = Math.hypot(u - 0.62, v - 0.38) < 0.16;
-    const colour = focal ? accent : charcoal;
-    const alpha = (0.55 + depth * 0.4) * (focal ? 1 : 0.9);
-    const cx = u * (width - 1);
-    const cy = v * (height - 1);
-    const half = dot / 2;
-    for (let dy = 0; dy < Math.ceil(dot); dy += 1) {
-      for (let dx = 0; dx < Math.ceil(dot); dx += 1) {
-        const px = Math.round(cx - half + dx);
-        const py = Math.round(cy - half + dy);
-        if (px < 0 || py < 0 || px >= width || py >= height) continue;
-        const base = (py * width + px) * 3;
-        pixels[base] = clampByte3(lerp2(pixels[base], colour[0], alpha));
-        pixels[base + 1] = clampByte3(lerp2(pixels[base + 1], colour[1], alpha));
-        pixels[base + 2] = clampByte3(lerp2(pixels[base + 2], colour[2], alpha));
+function validatePackManifest(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["manifest: must be a JSON object"] };
+  if (raw.schemaVersion !== 1) errors.push("schemaVersion: must be 1");
+  const id = raw.id;
+  if (!isStr(id, LIMITS.idLength) || !ID_RE.test(id)) errors.push("id: invalid (expected namespace.name, lowercase)");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing or too long");
+  if (raw.nameEn !== void 0 && !isStr(raw.nameEn, LIMITS.nameLength)) errors.push("nameEn: invalid");
+  if (raw.glyph !== void 0 && !isStr(raw.glyph, 4)) errors.push("glyph: invalid");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (raw.description !== void 0 && !isStr(raw.description, 300)) errors.push("description: invalid");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid semver");
+  if (raw.kind !== "theme") errors.push('kind: must be "theme"');
+  if (!isStr(raw.license, 60)) errors.push("license: missing");
+  if (!isRecord(raw.author) || !isStr(raw.author.name, 60)) errors.push("author.name: missing");
+  if (raw.minApp !== void 0 && (!isStr(raw.minApp, LIMITS.versionLength) || !VERSION_RE.test(raw.minApp))) errors.push("minApp: invalid semver");
+  if (raw.defaultWallpaper !== void 0 && (!isStr(raw.defaultWallpaper, LIMITS.idLength) || !ID_RE.test(raw.defaultWallpaper))) errors.push("defaultWallpaper: invalid");
+  const tags = raw.tags;
+  if (!isRecord(tags)) {
+    errors.push("tags: must be an object");
+  } else {
+    if (!isEnumArray(tags.mood, MOODS)) errors.push(`tags.mood: subset of ${MOODS.join("|")}`);
+    if (!isEnumArray(tags.time, TIMES)) errors.push(`tags.time: subset of ${TIMES.join("|")}`);
+    if (!isEnumArray(tags.season, SEASONS)) errors.push(`tags.season: subset of ${SEASONS.join("|")}`);
+  }
+  checkTokens(raw.tokens, errors);
+  if (raw.wallpaper !== void 0) {
+    if (!isRecord(raw.wallpaper)) {
+      errors.push("wallpaper: must be an object");
+    } else {
+      for (const mode of ["light", "dark"]) {
+        const ref = raw.wallpaper[mode];
+        if (ref === void 0) continue;
+        if (checkWallpaper(ref, `wallpaper.${mode}`, errors)) {
+          if (ref.credit !== void 0 && !isStr(ref.credit, 160)) errors.push(`wallpaper.${mode}.credit: invalid`);
+          if (ref.license !== void 0 && !isStr(ref.license, 60)) errors.push(`wallpaper.${mode}.license: invalid`);
+        }
       }
     }
   }
-  return encodePng({ width, height, pixels });
+  if (raw.changelog !== void 0 && !isStr(raw.changelog, 400)) errors.push("changelog: invalid");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
 }
-function silk({ width, height, seed, time = 0, duration = 0, tone = "dark" }) {
-  const folds = makeFbm(seed + 7);
-  const dark = tone === "dark";
-  const shadow = dark ? [16, 18, 26] : [222, 214, 206];
-  const mid = dark ? [38, 42, 56] : [238, 228, 216];
-  const light = dark ? [126, 132, 156] : [252, 248, 242];
-  const gold = [196, 168, 122];
-  const drift = Math.sin(loopPhase(time, duration || 1, 1)) * 0.05;
-  return paint(width, height, (u, v, x, y) => {
-    const s = u * 0.82 + v * 0.28 + drift;
-    const t = v * 0.94 - u * 0.16;
-    const fold = folds(s * 1.6, t * 3.4, { octaves: 4 });
-    const ridge = 1 - Math.abs(fold * 2 - 1);
-    const sheen = Math.max(0, ridge - 0.72) * 3.2;
-    let rgb = tonalLadder(ridge, shadow, mid, light);
-    rgb = screenBlend(rgb, [gold[0] / 255, gold[1] / 255, gold[2] / 255], sheen * 0.3);
-    rgb = screenBlend(rgb, [0.9, 0.93, 1], bloom(u, v, { cx: 0.62, cy: 0.3, radius: 0.5, strength: 0.12 }));
-    return finishPixel(rgb, { u, v, x, y, seed, quiet: 0.3, surface: shadow, grainAmount: 2.6, vignetteStrength: 0.3 });
-  });
-}
-function auroraVeil({ width, height, seed, time = 0, duration = 0 }) {
-  const curtains = makeFbm(seed + 3);
-  const random = seedRandom(seed + 5);
-  const stars = Array.from({ length: 220 }, () => ({ u: random(), v: random() * 0.7, b: 0.2 + random() * 0.6 }));
-  const span = duration || 1;
-  const slow = loopPhase(time, span, 1);
-  const ripplePhase = loopPhase(time, span, 2);
-  const pixels = paintPixels(width, height, (u, v, x, y) => {
-    let rgb = tonalLadder(Math.min(1, v / 0.9), [6, 8, 20], [10, 14, 34], [18, 22, 48]);
-    const layers = [
-      { cx: 0.32, width: 0.17, tint: [0.22, 0.85, 0.72], speed: 1, strength: 0.74 },
-      { cx: 0.52, width: 0.13, tint: [0.35, 0.95, 0.62], speed: 2, strength: 0.38 },
-      { cx: 0.71, width: 0.2, tint: [0.5, 0.45, 1], speed: 1, strength: 0.3 }
-    ];
-    for (const layer of layers) {
-      const sway = Math.sin(slow * layer.speed + layer.cx * 6) * 0.022;
-      const ripple = (curtains(u * 1.3 + layer.cx * 4, v * 0.55 + ripplePhase * 0.03, { octaves: 3 }) - 0.5) * 0.16;
-      const centre = layer.cx + sway + ripple * 0.4;
-      const d = Math.abs(u - centre) / layer.width;
-      const vertical = Math.exp(-((v - 0.3) ** 2) / 0.09) * (1 - clamp01((v - 0.55) / 0.45) * 0.6);
-      const edge = Math.exp(-(d ** 4));
-      rgb = screenBlend(rgb, layer.tint, edge * vertical * layer.strength);
+function validateMarketEntry(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["entry: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id)) errors.push("id: invalid");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid");
+  if (raw.kind !== "theme") errors.push('kind: must be "theme"');
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size) || raw.size <= 0 || raw.size > 40 * 1024 * 1024) errors.push("size: invalid");
+  if (typeof raw.sha256 !== "string" || !SHA256_RE.test(raw.sha256)) errors.push("sha256: invalid");
+  if (!isStr(raw.url, 300) || /[<>"']/.test(raw.url) || raw.url.includes("..")) errors.push("url: invalid");
+  if (raw.tags !== void 0) {
+    if (!isRecord(raw.tags) || !isEnumArray(raw.tags.mood, MOODS) || !isEnumArray(raw.tags.time, TIMES) || !isEnumArray(raw.tags.season, SEASONS)) {
+      errors.push("tags: invalid");
     }
-    rgb = screenBlend(rgb, [0.2, 0.6, 0.5], bloom(u, v, { cx: 0.5, cy: 0.78, radius: 0.55, strength: 0.16 }));
-    return finishPixel(rgb, { u, v, x, y, seed, quiet: 0.3, surface: [8, 10, 22], grainAmount: 2, vignetteStrength: 0.3 });
-  });
-  for (const star of stars) {
-    const cx = star.u * (width - 1);
-    const cy = star.v * (height - 1);
-    addLight(pixels, width, height, cx, cy, 2.2, [220, 230, 250], star.b * 0.8);
   }
-  return encodePng({ width, height, pixels });
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
 }
-var PREMIUM_FNS = Object.freeze({
-  starfield,
-  "ink-wash": inkWash,
-  fluid,
-  "aurora-blobs": auroraBlobs,
-  "liquid-blob": liquidBlob,
-  "ink-ribbon": inkRibbon,
-  "magnet-field": magnetField,
-  silk,
-  "aurora-veil": auroraVeil
-});
-var PREMIUM_META = Object.freeze({
-  "aurora-blobs": {
-    label: { zh: "极光色团", en: "Aurora blobs" },
-    description: "三团柔光色场 + 单一主光，深梅黑底，8 秒无缝循环；最接近高级主视觉的做法"
-  },
-  "liquid-blob": {
-    label: { zh: "液态色块", en: "Liquid blob" },
-    description: "单一高饱和色相的金属球融合，形状自身分裂回流，没有硬切"
-  },
-  "ink-ribbon": {
-    label: { zh: "墨带", en: "Ink ribbon" },
-    description: "纸面上只有一条丝带，带一层回声轮廓，文字区保持干净"
-  },
-  "magnet-field": {
-    label: { zh: "磁点场", en: "Magnet field" },
-    description: "暖纸底 + 一千余方形点缓慢涡旋，青色只出现在焦点环"
-  },
-  silk: {
-    label: { zh: "绸缎", en: "Silk" },
-    description: "斜向褶皱 + 金色光泽 + 最安静的对比，长文阅读友好"
-  },
-  "aurora-veil": {
-    label: { zh: "极光幕", en: "Aurora veil" },
-    description: "三层视差光幕 + 星点 + 地平辉光，无缝循环"
+function checkWallpaperTags(raw, errors, label) {
+  if (!isRecord(raw)) {
+    errors.push(`${label}: must be an object`);
+    return false;
   }
-});
-var PREMIUM_ANIMATED = Object.freeze([
-  "starfield",
-  "fluid",
-  "aurora-blobs",
-  "liquid-blob",
-  "magnet-field",
-  "aurora-veil"
-]);
+  if (!isEnumArray(raw.mood, MOODS)) errors.push(`${label}.mood: subset of ${MOODS.join("|")}`);
+  if (!isEnumArray(raw.time, TIMES)) errors.push(`${label}.time: subset of ${TIMES.join("|")}`);
+  if (!isEnumArray(raw.season, SEASONS)) errors.push(`${label}.season: subset of ${SEASONS.join("|")}`);
+  return true;
+}
+function checkPreview(raw, errors, label) {
+  if (raw === void 0) return true;
+  if (!isRecord(raw) || !isStr(raw.top, 80) || !isStr(raw.bottom, 80) || /[;{}<>]/.test(raw.top + raw.bottom)) {
+    errors.push(`${label}: must be { top, bottom } CSS colours`);
+    return false;
+  }
+  return true;
+}
+var WALLPAPER_KINDS = ["image", "video"];
+function validateWallpaperMeta(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["wallpaper: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id)) errors.push("id: invalid");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (!WALLPAPER_KINDS.includes(raw.kind)) errors.push("kind: must be image | video");
+  if (!["builtin", "market", "user"].includes(raw.source)) errors.push("source: invalid");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid semver");
+  if (!isSafePackPath(raw.file)) errors.push("file: unsafe or missing path");
+  if (raw.thumb !== void 0 && !isSafePackPath(raw.thumb)) errors.push("thumb: unsafe path");
+  checkWallpaperTags(raw.tags, errors, "tags");
+  if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
+  if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
+  checkPreview(raw.preview, errors, "preview");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function validateMarketWallpaperEntry(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["entry: must be an object"] };
+  if (!isStr(raw.id, LIMITS.idLength) || !ID_RE.test(raw.id) || !raw.id.startsWith("market.")) errors.push("id: invalid (market.<name>)");
+  if (!isStr(raw.name, LIMITS.nameLength)) errors.push("name: missing");
+  if (raw.poem !== void 0 && !isStr(raw.poem, 60)) errors.push("poem: invalid");
+  if (!WALLPAPER_KINDS.includes(raw.kind)) errors.push("kind: must be image | video");
+  if (!isStr(raw.version, LIMITS.versionLength) || !VERSION_RE.test(raw.version)) errors.push("version: invalid");
+  if (typeof raw.size !== "number" || !Number.isFinite(raw.size) || raw.size <= 0 || raw.size > LIMITS.wallpaperBytes) errors.push("size: invalid");
+  if (typeof raw.sha256 !== "string" || !SHA256_RE.test(raw.sha256)) errors.push("sha256: invalid");
+  if (!isStr(raw.url, 300) || /[<>"']/.test(raw.url) || raw.url.includes("..")) errors.push("url: invalid");
+  if (raw.thumb !== void 0 && (!isStr(raw.thumb, 300) || /[<>"']/.test(raw.thumb) || raw.thumb.includes(".."))) errors.push("thumb: invalid");
+  if (raw.thumbSha256 !== void 0 && (typeof raw.thumbSha256 !== "string" || !SHA256_RE.test(raw.thumbSha256))) errors.push("thumbSha256: invalid");
+  checkWallpaperTags(raw.tags, errors, "tags");
+  if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
+  if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
+  if (raw.duration !== void 0 && (typeof raw.duration !== "number" || !Number.isFinite(raw.duration) || raw.duration <= 0 || raw.duration > 3600)) errors.push("duration: invalid");
+  checkPreview(raw.preview, errors, "preview");
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function validateMarketIndex(raw) {
+  const errors = [];
+  if (!isRecord(raw)) return { ok: false, errors: ["index: must be a JSON object"] };
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2) errors.push("schemaVersion: must be 1 or 2");
+  if (!isStr(raw.generatedAt, 40)) errors.push("generatedAt: missing");
+  if (raw.baseUrl !== void 0 && !isStr(raw.baseUrl, 300)) errors.push("baseUrl: invalid");
+  if (raw.revoked !== void 0 && !(Array.isArray(raw.revoked) && raw.revoked.every((x) => typeof x === "string" && x.length <= 120))) errors.push("revoked: invalid");
+  if (!Array.isArray(raw.packs)) {
+    errors.push("packs: must be an array");
+  } else if (raw.packs.length > LIMITS.packsPerIndex) {
+    errors.push("packs: too many entries");
+  } else {
+    raw.packs.forEach((p, i) => {
+      const r = validateMarketEntry(p);
+      if (!r.ok) errors.push(`packs[${i}]: ${r.errors.join("; ")}`);
+    });
+  }
+  if (raw.wallpapers !== void 0) {
+    if (raw.schemaVersion !== 2) errors.push("wallpapers: requires schemaVersion 2");
+    if (!Array.isArray(raw.wallpapers)) errors.push("wallpapers: must be an array");
+    else if (raw.wallpapers.length > LIMITS.wallpapersPerIndex) errors.push("wallpapers: too many entries");
+    else {
+      const seen = /* @__PURE__ */ new Set();
+      raw.wallpapers.forEach((w, i) => {
+        const r = validateMarketWallpaperEntry(w);
+        if (!r.ok) errors.push(`wallpapers[${i}]: ${r.errors.join("; ")}`);
+        else if (seen.has(r.value.id)) errors.push(`wallpapers[${i}]: duplicate id ${r.value.id}`);
+        else seen.add(r.value.id);
+      });
+    }
+  }
+  return errors.length === 0 ? { ok: true, value: raw, errors } : { ok: false, errors };
+}
+function compareSemver(a, b) {
+  const pa = a.split("-");
+  const pb = b.split("-");
+  const na = pa[0].split(".").map(Number);
+  const nb = pb[0].split(".").map(Number);
+  for (let i = 0; i < Math.max(na.length, nb.length); i += 1) {
+    const d = (na[i] ?? 0) - (nb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  if (pa[1] === void 0 && pb[1] !== void 0) return 1;
+  if (pa[1] !== void 0 && pb[1] === void 0) return -1;
+  if (pa[1] !== void 0 && pb[1] !== void 0) return pa[1].localeCompare(pb[1]);
+  return 0;
+}
+function isAutoTrigger(v) {
+  return typeof v === "string" && AUTO_TRIGGERS.includes(v);
+}
 
-// src/shared/art-recipes.js
-var ART_RECIPES_BASE = Object.freeze({
-  starfield: {
-    label: { zh: "星云", en: "Starfield" },
-    description: "深空底色 + 星云光雾 + 三层星点，静帧版的星云主题"
-  },
-  "ink-wash": {
-    label: { zh: "水墨", en: "Ink wash" },
-    description: "宣纸底 + 米氏云山剪影 + 飞白噪点，静帧版的山水主题"
-  },
-  fluid: {
-    label: { zh: "流体", en: "Fluid" },
-    description: "域扭曲噪声 + 双色映射，柔和的抽象流体"
-  },
-  "neon-grid": {
-    label: { zh: "霓虹网格", en: "Neon grid" },
-    description: "地平线辉光 + 透视网格 + 扫描线"
-  },
-  "paper-grain": {
-    label: { zh: "纸纹", en: "Paper grain" },
-    description: "暖纸底 + 纤维噪声 + 暗角"
-  },
-  "ridge-dawn": {
-    label: { zh: "晨雾山脊", en: "Ridge at dawn" },
-    description: "分层山脊 + 大气透视 + 天光渐变"
+// src/shared/rules.ts
+function periodOf(date) {
+  const h = date.getHours();
+  if (h >= 6 && h < 11) return "morning";
+  if (h >= 11 && h < 17) return "day";
+  if (h >= 17 && h < 20) return "dusk";
+  return "night";
+}
+function seasonOf(date) {
+  const m = date.getMonth();
+  if (m >= 2 && m <= 4) return "spring";
+  if (m >= 5 && m <= 7) return "summer";
+  if (m >= 8 && m <= 10) return "autumn";
+  return "winter";
+}
+function intervalSlot(now, minutes) {
+  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
+  return Math.floor(now / span);
+}
+function hashSeed(input) {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
   }
-});
-var ART_RECIPES = Object.freeze({ ...ART_RECIPES_BASE, ...PREMIUM_META });
+  return h >>> 0;
+}
 function mulberry32(seed) {
-  let state = seed >>> 0;
+  let a = seed >>> 0;
   return () => {
-    state = state + 1831565813 >>> 0;
-    let t = state;
+    a = a + 1831565813 >>> 0;
+    let t = a;
     t = Math.imul(t ^ t >>> 15, t | 1);
     t ^= t + Math.imul(t ^ t >>> 7, t | 61);
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-var clamp = (value) => Math.min(255, Math.max(0, Math.round(value)));
-var mix = (a, b, t) => a + (b - a) * t;
-var smoothstep2 = (t) => t * t * (3 - 2 * t);
-function makeNoise(random, gridSize = 8) {
-  const table = new Float32Array((gridSize + 1) * (gridSize + 1));
-  for (let index = 0; index < table.length; index += 1) table[index] = random();
-  const at = (x, y) => table[y % (gridSize + 1) * (gridSize + 1) + x % (gridSize + 1)];
-  return (u, v) => {
-    const x = u * gridSize;
-    const y = v * gridSize;
-    const x0 = Math.floor(x);
-    const y0 = Math.floor(y);
-    const tx = smoothstep2(x - x0);
-    const ty = smoothstep2(y - y0);
-    const top = mix(at(x0, y0), at(x0 + 1, y0), tx);
-    const bottom = mix(at(x0, y0 + 1), at(x0 + 1, y0 + 1), tx);
-    return mix(top, bottom, ty);
+function currentSlotKey(state, now) {
+  const date = typeof now === "number" ? new Date(now) : now;
+  const t = state.auto.triggers;
+  const parts = [];
+  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
+  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
+  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
+  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
+  return parts.join("|") || "none";
+}
+function seededPick(items, key) {
+  const rand = mulberry32(hashSeed(key))();
+  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
+  return items[index];
+}
+function pickByMood(candidates, mood, salt = "", exclude = []) {
+  if (!candidates.length) return null;
+  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
+  if (pool.length === 0) pool = candidates;
+  if (exclude.length > 0 && pool.length > exclude.length) {
+    const excluded = new Set(exclude);
+    pool = pool.filter((c) => !excluded.has(c.id));
+  }
+  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
+}
+
+// src/shared/state.ts
+var STATE_SCHEMA_VERSION = 2;
+var MAX_HISTORY = 50;
+var DEFAULT_INTERVAL_MINUTES = 60;
+var DEFAULT_AVOID_RECENT = 3;
+var DEFAULT_WALLPAPER_DIM = 24;
+var MAX_WALLPAPER_DIM = 60;
+var DEFAULT_TRIGGERS = ["time", "season", "interval"];
+var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
+var MODES = ["system", "light", "dark"];
+function defaultState() {
+  return {
+    schemaVersion: STATE_SCHEMA_VERSION,
+    active: DEFAULT_PACK_ID,
+    themeMode: "system",
+    wallpaperEnabled: true,
+    wallpaperId: null,
+    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    auto: {
+      enabled: true,
+      triggers: [...DEFAULT_TRIGGERS],
+      mood: null,
+      intervalMinutes: DEFAULT_INTERVAL_MINUTES,
+      avoidRecent: DEFAULT_AVOID_RECENT
+    },
+    lockUntil: 0,
+    lastSlotKey: "",
+    history: [],
+    installed: {},
+    installedWallpapers: {}
   };
 }
-function paint2(width, height, fn) {
-  const pixels = Buffer.alloc(width * height * 3);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const [r, g, b] = fn(x / width, y / height, x, y);
-      const base = (y * width + x) * 3;
-      pixels[base] = clamp(r);
-      pixels[base + 1] = clamp(g);
-      pixels[base + 2] = clamp(b);
-    }
-  }
-  return pixels;
+var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+function normalizeHistoryEntry(raw) {
+  if (!isRecord2(raw)) return null;
+  if (typeof raw.at !== "string" || typeof raw.from !== "string" || typeof raw.to !== "string") return null;
+  if (typeof raw.trigger !== "string" || typeof raw.ok !== "boolean") return null;
+  if (raw.at.length > 40 || raw.from.length > 80 || raw.to.length > 80 || raw.trigger.length > 120) return null;
+  return { at: raw.at, from: raw.from, to: raw.to, trigger: raw.trigger, ok: raw.ok };
 }
-function finish(width, height, pixels) {
-  return encodePng({ width, height, pixels });
-}
-function glow(u, v, cx, cy, radius, strength) {
-  const dx = u - cx;
-  const dy = v - cy;
-  const d = Math.sqrt(dx * dx + dy * dy) / radius;
-  if (d >= 1) return 0;
-  return (1 - d) ** 2 * strength;
-}
-var RECIPE_FNS = {
-  starfield({ width, height, seed, time = 0 }) {
-    const random = mulberry32(seed);
-    const haze = makeNoise(random, 6);
-    const stars = Array.from({ length: 900 }, () => ({
-      u: random(),
-      v: random(),
-      size: 0.4 + random() * 1.8,
-      bright: 60 + random() * 195,
-      tint: random(),
-      phase: random() * Math.PI * 2,
-      speed: 3e-3 + random() * 0.01
-    }));
-    const shimmer = 0.5 + 0.5 * Math.sin(time * 0.9);
-    const px = paint2(width, height, (u, v) => {
-      const depth = 1 - v;
-      let r = mix(16, 6, depth);
-      let g = mix(13, 4, depth);
-      let b = mix(38, 12, depth);
-      const hazeValue = haze(u * 1.4 + 0.1, v * 1.1);
-      const band = Math.exp(-((v - 0.45) ** 2) / 0.05) * hazeValue * (0.8 + 0.4 * shimmer);
-      r += band * 70 + glow(u, v, 0.32, 0.34, 0.42, 42);
-      g += band * 34 + glow(u, v, 0.32, 0.34, 0.42, 24);
-      b += band * 120 + glow(u, v, 0.32, 0.34, 0.42, 92);
-      r += glow(u, v, 0.76, 0.66, 0.3, 46);
-      g += glow(u, v, 0.76, 0.66, 0.3, 18);
-      b += glow(u, v, 0.76, 0.66, 0.3, 74);
-      return [r, g, b];
-    });
-    for (const star of stars) {
-      const driftU = (star.u + time * star.speed) % 1;
-      const cx = Math.round(driftU * (width - 1));
-      const cy = Math.round(star.v * (height - 1));
-      const radius = star.size;
-      const twinkle = 0.78 + 0.22 * Math.sin(time * 2.1 + star.phase);
-      const bright = star.bright * twinkle;
-      const tintR = mix(bright, bright * 0.72, star.tint);
-      const tintB = mix(bright, bright * 1, star.tint);
-      for (let dy = -Math.ceil(radius * 2); dy <= Math.ceil(radius * 2); dy += 1) {
-        for (let dx = -Math.ceil(radius * 2); dx <= Math.ceil(radius * 2); dx += 1) {
-          const x = cx + dx;
-          const y = cy + dy;
-          if (x < 0 || y < 0 || x >= width || y >= height) continue;
-          const d = Math.sqrt(dx * dx + dy * dy) / (radius * 2);
-          if (d > 1) continue;
-          const weight = (1 - d) ** 3;
-          const base = (y * width + x) * 3;
-          px[base] = clamp(px[base] + tintR * weight);
-          px[base + 1] = clamp(px[base + 1] + tintR * 0.92 * weight);
-          px[base + 2] = clamp(px[base + 2] + tintB * weight);
-        }
-      }
-    }
-    return finish(width, height, px);
-  },
-  "ink-wash"({ width, height, seed, tone = "light" }) {
-    const random = mulberry32(seed);
-    const fiber = makeNoise(random, 24);
-    const dark = tone === "dark";
-    const paper = dark ? [22, 24, 28] : [246, 241, 231];
-    const inkTones = dark ? [0.42, 0.32, 0.22, 0.14] : [0.34, 0.52, 0.76, 0.95];
-    const ridges = [
-      { y: 0.52, amp: 0.055, freq: 2.1, shift: 0 },
-      { y: 0.62, amp: 0.075, freq: 1.5, shift: 1.7 },
-      { y: 0.76, amp: 0.05, freq: 2.8, shift: 3.1 },
-      { y: 0.88, amp: 0.035, freq: 3.6, shift: 5.3 }
-    ].map((ridge, index) => ({ ...ridge, tone: inkTones[index] }));
-    const specks = Array.from({ length: 420 }, () => ({ u: random(), v: 0.45 + random() * 0.55, s: random() }));
-    return finish(width, height, paint2(width, height, (u, v) => {
-      const grain2 = (fiber(u * 3, v * 3) - 0.5) * (dark ? 8 : 14);
-      let r = paper[0] + grain2;
-      let g = paper[1] + grain2;
-      let b = paper[2] + grain2 * 0.8;
-      r -= Math.abs(Math.sin(u * 220 + v * 8)) * 2.4;
-      g -= Math.abs(Math.sin(u * 220 + v * 8)) * 2.2;
-      const inkRgb = dark ? [186, 196, 206] : [28, 30, 30];
-      for (const ridge of ridges) {
-        const profile = ridge.y + Math.sin((u * ridge.freq + ridge.shift) * Math.PI * 2) * ridge.amp + Math.sin((u * ridge.freq * 2.7 + ridge.shift) * Math.PI * 2) * ridge.amp * 0.32;
-        if (v < profile) continue;
-        const depth = Math.min(1, (v - profile) / 0.22);
-        const wet = Math.exp(-((v - profile) ** 2) / 4e-5) * 0.35;
-        const ink = (ridge.tone * (0.55 + depth * 0.45) + wet) * (0.92 + fiber(u * 9, v * 9) * 0.16);
-        r = mix(r, inkRgb[0], Math.min(0.94, ink));
-        g = mix(g, inkRgb[1], Math.min(0.94, ink));
-        b = mix(b, inkRgb[2], Math.min(0.94, ink));
-      }
-      for (const speck of specks) {
-        const dx = (u - speck.u) * width;
-        const dy = (v - speck.v) * height;
-        if (dx * dx + dy * dy < 2.2 + speck.s * 3) {
-          r = mix(r, inkRgb[0], 0.35);
-          g = mix(g, inkRgb[1], 0.35);
-          b = mix(b, inkRgb[2], 0.35);
-        }
-      }
-      const fade = smoothstep2(Math.min(1, Math.max(0, (v - 0.82) / 0.18)));
-      return [
-        mix(r, paper[0] + 2, fade * 0.75),
-        mix(g, paper[1] + 2, fade * 0.75),
-        mix(b, paper[2] + 2, fade * 0.75)
-      ];
-    }));
-  },
-  fluid({ width, height, seed, time = 0 }) {
-    const random = mulberry32(seed);
-    const warp = makeNoise(random, 10);
-    const flow = makeNoise(random, 5);
-    const clock = time * 0.06;
-    return finish(width, height, paint2(width, height, (u, v) => {
-      const w1 = warp(u + clock, v - clock * 0.6);
-      const w2 = warp(u + w1 * 0.35 - clock * 0.4, v - w1 * 0.28 + clock * 0.3);
-      const t = Math.min(1, Math.max(0, flow(u + w2 * 0.5 + clock * 0.2, v + w1 * 0.4 - clock * 0.15)));
-      const violet = [58, 44, 128];
-      const teal = [38, 138, 148];
-      const blush = [214, 132, 168];
-      const mid = t < 0.5 ? t * 2 : (t - 0.5) * 2;
-      const base = t < 0.5 ? [mix(violet[0], teal[0], mid), mix(violet[1], teal[1], mid), mix(violet[2], teal[2], mid)] : [mix(teal[0], blush[0], mid), mix(teal[1], blush[1], mid), mix(teal[2], blush[2], mid)];
-      const sheen = (1 - Math.abs(w2 - 0.5) * 2) * 26;
-      return [base[0] + sheen, base[1] + sheen * 0.8, base[2] + sheen * 1.1];
-    }));
-  },
-  "neon-grid"({ width, height, seed }) {
-    const random = mulberry32(seed);
-    const sky = makeNoise(random, 7);
-    const horizon = 0.62;
-    return finish(width, height, paint2(width, height, (u, v) => {
-      if (v < horizon) {
-        const depth2 = 1 - v / horizon;
-        let r2 = mix(58, 12, depth2);
-        let g2 = mix(16, 6, depth2);
-        let b2 = mix(86, 22, depth2);
-        r2 += sky(u, v) * 40;
-        b2 += sky(u, v) * 70;
-        r2 += glow(u, v, 0.5, horizon, 0.45, 90);
-        g2 += glow(u, v, 0.5, horizon, 0.45, 30);
-        b2 += glow(u, v, 0.5, horizon, 0.45, 120);
-        return [r2, g2, b2];
-      }
-      const depth = (v - horizon) / (1 - horizon);
-      const scale = 1 / Math.max(1e-4, depth);
-      const horizonGlow = Math.exp(-depth * 5) * 120;
-      const gx = Math.abs(u * scale * 6 % 1 - 0.5);
-      const gy = Math.abs(scale * 0.9 % 1 - 0.5);
-      const line = Math.min(gx, gy);
-      const glowLine = Math.max(0, 1 - line / 0.06);
-      const scan = 0.5 + 0.5 * Math.sin(v * 900);
-      let r = 8 + horizonGlow * 0.5;
-      let g = 4 + horizonGlow * 0.25;
-      let b = 18 + horizonGlow * 0.8;
-      r += glowLine * (120 + 90 * (1 - depth));
-      g += glowLine * (40 + 30 * (1 - depth));
-      b += glowLine * (200 + 55 * (1 - depth));
-      const dim = 0.85 + scan * 0.15;
-      return [r * dim, g * dim, b * dim];
-    }));
-  },
-  "paper-grain"({ width, height, seed }) {
-    const random = mulberry32(seed);
-    const fiber = makeNoise(random, 36);
-    return finish(width, height, paint2(width, height, (u, v) => {
-      const grain2 = (fiber(u * 5, v * 5) - 0.5) * 10 + (random() - 0.5) * 6;
-      const vignette2 = 1 - Math.min(1, (Math.hypot(u - 0.5, v - 0.5) / 0.85) ** 2) * 0.28;
-      return [
-        (243 + grain2) * vignette2,
-        (234 + grain2) * vignette2,
-        (214 + grain2 * 0.9) * vignette2
-      ];
-    }));
-  },
-  "ridge-dawn"({ width, height, seed }) {
-    const random = mulberry32(seed);
-    const haze = makeNoise(random, 8);
-    const layers = [
-      { base: 0.5, amp: 0.06, freq: 1.7, tone: [148, 150, 168], phase: 0.4 },
-      { base: 0.6, amp: 0.08, freq: 1.2, tone: [112, 118, 140], phase: 1.9 },
-      { base: 0.72, amp: 0.06, freq: 2.4, tone: [74, 82, 104], phase: 3.4 },
-      { base: 0.84, amp: 0.04, freq: 3.1, tone: [42, 48, 66], phase: 5.1 }
-    ];
-    return finish(width, height, paint2(width, height, (u, v) => {
-      const skyT = Math.min(1, v / 0.65);
-      let r = mix(252, 214, skyT);
-      let g = mix(226, 186, skyT);
-      let b = mix(198, 176, skyT);
-      r += glow(u, v, 0.72, 0.34, 0.5, 60);
-      g += glow(u, v, 0.72, 0.34, 0.5, 40);
-      b += glow(u, v, 0.72, 0.34, 0.5, 18);
-      for (const layer of layers) {
-        const profile = layer.base + Math.sin((u * layer.freq + layer.phase) * Math.PI * 2) * layer.amp + Math.sin((u * layer.freq * 3.1 + layer.phase) * Math.PI * 2) * layer.amp * 0.28;
-        if (v < profile) continue;
-        const blend = 0.78 + haze(u * 2, v * 2) * 0.22;
-        r = mix(r, layer.tone[0] * blend, 0.9);
-        g = mix(g, layer.tone[1] * blend, 0.9);
-        b = mix(b, layer.tone[2] * blend, 0.9);
-      }
-      return [r, g, b];
-    }));
-  }
+var MIGRATIONS = {
+  // 0 → 1: legacy (pre-rewrite) state files had unrelated shapes; keep only what maps cleanly.
+  0: (raw) => ({ ...raw, schemaVersion: 1 }),
+  // 1 → 2: wallpapers became a first-class catalog. v1 shipped gradients with the
+  // wallpaper layer off by default, so upgrade turns the layer on (follow-the-theme).
+  1: (raw) => ({
+    ...raw,
+    schemaVersion: 2,
+    wallpaperEnabled: true,
+    wallpaperId: null,
+    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    installedWallpapers: {}
+  })
 };
-Object.assign(RECIPE_FNS, PREMIUM_FNS);
-function renderArt(recipe, options = {}) {
-  const fn = RECIPE_FNS[recipe];
-  if (fn === void 0) {
-    throw new Error(`unknown art recipe "${recipe}" (available: ${Object.keys(RECIPE_FNS).join(", ")})`);
-  }
-  const width = Math.max(16, Math.min(4096, Math.round(options.width ?? 1024)));
-  const height = Math.max(16, Math.min(4096, Math.round(options.height ?? 1536)));
-  const seed = Number.isFinite(options.seed) ? Math.abs(Math.floor(options.seed)) : 1;
-  const time = Number.isFinite(options.time) ? options.time : 0;
-  const duration = Number.isFinite(options.duration) && options.duration > 0 ? options.duration : 0;
-  return fn({ width, height, seed, time, duration, tone: options.tone === "dark" ? "dark" : "light" });
-}
-var ANIMATED_RECIPES = PREMIUM_ANIMATED;
-
-// src/host/art-video.js
-import { spawnSync } from "node:child_process";
-import { mkdirSync as mkdirSync2, mkdtempSync, readFileSync as readFileSync2, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname, join as join2 } from "node:path";
-import { tmpdir } from "node:os";
-var MAX_BYTES = 50 * 1024 * 1024;
-function hasFfmpeg(ffmpegPath = process.env.FFMPEG_PATH ?? "ffmpeg") {
-  const result = spawnSync(ffmpegPath, ["-version"], { encoding: "utf8" });
-  return result.status === 0;
-}
-function renderArtVideo(options) {
-  const {
-    recipe,
-    width,
-    height,
-    seed = 1,
-    tone = "light",
-    frames = 48,
-    fps = 24,
-    crf = 20,
-    output,
-    posterPath,
-    ffmpegPath = process.env.FFMPEG_PATH ?? "ffmpeg"
-  } = options;
-  const frameCount = Math.max(2, Math.min(240, Math.round(frames)));
-  const frameRate = Math.max(1, Math.min(60, Math.round(fps)));
-  const work = mkdtempSync(join2(tmpdir(), "vft-anim-"));
-  const duration = frameCount / frameRate;
-  try {
-    let poster = null;
-    for (let index = 0; index < frameCount; index += 1) {
-      const png = renderArt(recipe, { width, height, seed, tone, time: index / frameRate, duration });
-      if (index === 0) poster = png;
-      writeFileSync2(join2(work, `frame-${String(index).padStart(4, "0")}.png`), png);
+function normalizeState(raw) {
+  const base = defaultState();
+  if (!isRecord2(raw)) return base;
+  let working = raw;
+  let version = typeof working.schemaVersion === "number" ? working.schemaVersion : 0;
+  if (version !== STATE_SCHEMA_VERSION) {
+    let guard = 0;
+    while (version < STATE_SCHEMA_VERSION && guard < 8) {
+      const step = MIGRATIONS[version];
+      if (!step) break;
+      working = step(working);
+      version = typeof working.schemaVersion === "number" ? working.schemaVersion : version + 1;
+      guard += 1;
     }
-    mkdirSync2(dirname(output), { recursive: true });
-    const result = spawnSync(ffmpegPath, [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-framerate",
-      String(frameRate),
-      "-i",
-      join2(work, "frame-%04d.png"),
-      "-c:v",
-      "libx264",
-      "-pix_fmt",
-      "yuv420p",
-      "-crf",
-      String(crf),
-      "-movflags",
-      "+faststart",
-      "-an",
-      output
-    ], { encoding: "utf8" });
-    if (result.status !== 0) {
-      throw new Error(`ffmpeg failed: ${(result.stderr ?? "").slice(0, 400) || `exit ${result.status}`}`);
-    }
-    const bytes = readFileSync2(output).byteLength;
-    if (bytes > MAX_BYTES) throw new Error(`generated clip is ${Math.round(bytes / 1024 / 1024)}MB, over the 50MB wallpaper limit`);
-    if (posterPath !== void 0) writeFileSync2(posterPath, poster);
-    return { bytes, frames: frameCount, fps: frameRate, poster };
-  } finally {
-    rmSync(work, { recursive: true, force: true });
+    if (version !== STATE_SCHEMA_VERSION) return base;
   }
+  const next = { ...base };
+  if (typeof working.active === "string" && PACK_ID_RE.test(working.active) && working.active.length <= 64) next.active = working.active;
+  if (typeof working.themeMode === "string" && MODES.includes(working.themeMode)) next.themeMode = working.themeMode;
+  if (typeof working.wallpaperEnabled === "boolean") next.wallpaperEnabled = working.wallpaperEnabled;
+  if (working.wallpaperId === null) next.wallpaperId = null;
+  else if (typeof working.wallpaperId === "string" && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId;
+  if (typeof working.wallpaperDim === "number" && Number.isFinite(working.wallpaperDim)) {
+    next.wallpaperDim = Math.max(0, Math.min(MAX_WALLPAPER_DIM, Math.round(working.wallpaperDim)));
+  }
+  if (typeof working.lockUntil === "number" && Number.isFinite(working.lockUntil) && working.lockUntil >= 0) next.lockUntil = working.lockUntil;
+  if (typeof working.lastSlotKey === "string" && working.lastSlotKey.length <= 200) next.lastSlotKey = working.lastSlotKey;
+  if (typeof working.marketUrl === "string" && /^https?:\/\//.test(working.marketUrl) && working.marketUrl.length <= 300) next.marketUrl = working.marketUrl;
+  if (isRecord2(working.auto)) {
+    const a = working.auto;
+    if (typeof a.enabled === "boolean") next.auto.enabled = a.enabled;
+    if (Array.isArray(a.triggers)) {
+      next.auto.triggers = [...new Set(a.triggers.filter(isAutoTrigger))];
+    }
+    if (a.mood === null || typeof a.mood === "string" && MOODS.includes(a.mood)) {
+      next.auto.mood = a.mood;
+    }
+    if (typeof a.intervalMinutes === "number" && INTERVAL_MINUTES.includes(a.intervalMinutes)) {
+      next.auto.intervalMinutes = a.intervalMinutes;
+    }
+    if (typeof a.avoidRecent === "number" && Number.isFinite(a.avoidRecent)) {
+      next.auto.avoidRecent = Math.max(0, Math.min(20, Math.trunc(a.avoidRecent)));
+    }
+  }
+  if (Array.isArray(working.history)) {
+    next.history = working.history.map(normalizeHistoryEntry).filter((e) => e !== null).slice(-MAX_HISTORY);
+  }
+  if (isRecord2(working.installed)) {
+    for (const [id, ver] of Object.entries(working.installed)) {
+      if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installed[id] = ver;
+    }
+  }
+  if (isRecord2(working.installedWallpapers)) {
+    for (const [id, ver] of Object.entries(working.installedWallpapers)) {
+      if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installedWallpapers[id] = ver;
+    }
+  }
+  return next;
+}
+function pushHistory(state, entry) {
+  return { ...state, history: [...state.history, entry].slice(-MAX_HISTORY) };
+}
+function recordInstalled(state, id, version) {
+  return { ...state, installed: { ...state.installed, [id]: version } };
+}
+function recordUninstalled(state, id, fallbackId = DEFAULT_PACK_ID) {
+  const installed = { ...state.installed };
+  delete installed[id];
+  return { ...state, installed, active: state.active === id ? fallbackId : state.active };
+}
+function resolveWallpaperId(wallpaperId, knownIds) {
+  if (!wallpaperId) return null;
+  const known = new Set(knownIds);
+  return known.has(wallpaperId) ? wallpaperId : null;
 }
 
-// cli/vft.mjs
-var PACKAGE_ROOT = resolve(dirname2(fileURLToPath(import.meta.url)), "..");
-var EXIT = { ok: 0, error: 1, gate: 2, confirm: 3 };
-var THEME_ID = /^[a-z][a-z0-9-]{1,39}$/;
-function parseArgs(argv) {
-  const positionals = [];
-  const flags = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
-    if (!token.startsWith("--")) {
-      positionals.push(token);
-      continue;
-    }
-    const body = token.slice(2);
-    const eq = body.indexOf("=");
-    if (eq !== -1) {
-      flags[body.slice(0, eq)] = body.slice(eq + 1);
-      continue;
-    }
-    const next = argv[index + 1];
-    if (next !== void 0 && !next.startsWith("--")) {
-      flags[body] = next;
-      index += 1;
-    } else {
-      flags[body] = true;
-    }
+// src/host/store.ts
+var StoreError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "StoreError";
   }
-  return { positionals, flags };
+  code;
+};
+var PACK_ID_RE2 = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
+var MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
+var ALLOWED_EXACT = /* @__PURE__ */ new Set(["pack.json", "palette.json", "LICENSE", "CREDITS.md", "thumb.webp", "thumb.png", "thumb.jpg"]);
+var WALLPAPER_ENTRY_RE = /^wallpapers\/[A-Za-z0-9][A-Za-z0-9._-]*\.(webp|png|jpe?g|mp4|webm)$/i;
+function sha256(buf) {
+  return createHash("sha256").update(buf).digest("hex");
 }
-function fail(code, message, extra = {}) {
-  return { exitCode: code, payload: { ok: false, code, error: message, ...extra } };
+function isAllowedPackEntry(name) {
+  return ALLOWED_EXACT.has(name) || WALLPAPER_ENTRY_RE.test(name);
 }
-function resolvePaths({ dshHome, profile } = {}) {
-  const home = resolve(dshHome ?? process.env.DSH_HOME ?? join3(homedir(), ".dsh"));
-  const resolvedProfile = profile ?? (existsSync2(join3(home, "vyra-free-theme-desktop")) ? "desktop" : "web");
-  const dataDir = join3(home, resolvedProfile === "desktop" ? "vyra-free-theme-desktop" : "dsh-vyra-free-theme");
-  return {
-    home,
-    profile: resolvedProfile,
-    dataDir,
-    userThemesDir: join3(dataDir, "themes"),
-    selectionFile: join3(dataDir, "selection.json"),
-    stateFile: join3(dataDir, "state.json"),
-    packageRoot: PACKAGE_ROOT
-  };
-}
-function sources(paths) {
-  return [
-    { kind: "user", dir: paths.userThemesDir },
-    { kind: "builtin", dir: join3(paths.packageRoot, "themes") },
-    { kind: "preset", dir: join3(paths.packageRoot, "presets", "colors") }
-  ];
-}
-function listIds(dir) {
-  if (!existsSync2(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && existsSync2(join3(dir, entry.name, "theme.json"))).map((entry) => entry.name).sort();
-}
-function findTheme(paths, id) {
-  for (const source of sources(paths)) {
-    const dir = join3(source.dir, id);
-    const file = join3(dir, "theme.json");
-    if (!existsSync2(file)) continue;
-    let raw;
-    try {
-      raw = JSON.parse(readFileSync3(file, "utf8"));
-    } catch (error) {
-      return { kind: source.kind, id, dir, error: `theme.json 解析失败：${error.message}` };
-    }
-    return { kind: source.kind, id, dir, raw };
-  }
-  return null;
-}
-function normalizeOrThrow(raw) {
-  const result = normalizeTheme(raw);
-  if (!result.ok) {
-    const issues = result.issues.map((issue) => `${issue.code} ${issue.path}: ${issue.message}`).join("; ");
-    const error = new Error(`主题校验失败：${issues}`);
-    error.issues = result.issues;
-    throw error;
-  }
-  return result.theme;
-}
-function writeJsonAtomic(file, value) {
-  mkdirSync3(dirname2(file), { recursive: true });
-  const stage = `${file}.tmp-${process.pid}`;
-  writeFileSync3(stage, `${JSON.stringify(value, null, 2)}
-`, "utf8");
-  renameSync2(stage, file);
-}
-function mutateUserTheme(paths, id, mutate) {
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") {
-    return fail(EXIT.confirm, `"${id}" 是${found.kind === "builtin" ? "内置" : "预设"}主题，只读；先 vft theme create --from ${id} --id <新id>`, { kind: found.kind });
-  }
-  const next = { ...found.raw };
-  mutate(next);
-  const normalized = normalizeOrThrow(next);
-  writeJsonAtomic(join3(found.dir, "theme.json"), next);
-  return { exitCode: EXIT.ok, payload: { ok: true, id, theme: normalized } };
-}
-function summarise(paths, id, kind, raw) {
-  try {
-    const theme = normalizeOrThrow(raw);
-    const report = scoreTheme(theme);
-    return {
-      id,
-      kind,
-      name: theme.name,
-      wallpaper: theme.wallpaper === null ? null : theme.wallpaper.kind,
-      sidebar: resolveSidebar(theme).pack,
-      coverage: theme.coverage,
-      score: report.score,
-      pass: report.pass
-    };
-  } catch (error) {
-    return { id, kind, error: error.message };
-  }
-}
-function cmdThemeList(paths, { flags }) {
-  const rows = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const source of sources(paths)) {
-    for (const id of listIds(source.dir)) {
-      if (source.kind !== "user" && seen.has(id)) continue;
-      seen.add(id);
-      let raw;
-      try {
-        raw = JSON.parse(readFileSync3(join3(source.dir, id, "theme.json"), "utf8"));
-      } catch {
-        rows.push({ id, kind: source.kind, error: "theme.json 解析失败" });
-        continue;
-      }
-      rows.push(summarise(paths, id, source.kind, raw));
-    }
-  }
-  const active = readSelection(paths.dataDir);
-  if (flags.json === true) return { exitCode: EXIT.ok, payload: { ok: true, active: active?.skinId ?? null, themes: rows } };
-  const lines = rows.map((row) => {
-    const status = row.error !== void 0 ? "INVALID" : row.pass ? "pass" : "FAIL";
-    const score = row.error !== void 0 ? "  -" : String(row.score).padStart(3);
-    const marker = active?.skinId === row.id ? "*" : " ";
-    return `${marker} ${status.padEnd(7)} ${score}  ${row.kind.padEnd(7)} ${row.id}${row.error ? `  (${row.error})` : ""}`;
-  });
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, active: active?.skinId ?? null, themes: rows },
-    text: [`当前：${active?.skinId ?? "(未设置，跟随客户端)"}`, ...lines].join("\n")
-  };
-}
-function cmdThemeShow(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  const theme = normalizeOrThrow(found.raw);
-  const report = scoreTheme(theme);
-  const payload = {
-    ok: true,
-    id,
-    kind: found.kind,
-    theme,
-    resolved: { sidebar: resolveSidebar(theme), fields: fieldsFromTheme(theme, paths.profile) },
-    colour: report
-  };
-  return { exitCode: EXIT.ok, payload, text: flags.json === true ? void 0 : JSON.stringify(payload.theme, null, 2) };
-}
-function cmdThemeCreate(paths, { flags }) {
-  const from = flags.from;
-  const id = flags.id;
-  if (typeof from !== "string" || typeof id !== "string") return fail(EXIT.error, "用法：vft theme create --from <id> --id <新id> [--name 名称] [--name-en Name]");
-  if (!THEME_ID.test(id)) return fail(EXIT.error, `非法主题 id "${id}"（2–40 位小写字母/数字/连字符）`);
-  const found = findTheme(paths, from);
-  if (found === null) return fail(EXIT.error, `找不到来源主题 "${from}"`);
-  const targetDir = join3(paths.userThemesDir, id);
-  if (existsSync2(targetDir)) return fail(EXIT.confirm, `"${id}" 已存在；先删除或换一个 id`);
-  const next = JSON.parse(JSON.stringify(found.raw));
-  next.id = id;
-  if (typeof flags.name === "string") next.name = { zh: flags.name, en: typeof flags["name-en"] === "string" ? flags["name-en"] : flags.name };
-  if (typeof flags["name-en"] === "string" && next.name.en === next.name.zh) next.name.en = flags["name-en"];
-  next.version = next.version ?? "0.1.0";
-  normalizeOrThrow(next);
-  mkdirSync3(targetDir, { recursive: true });
-  writeJsonAtomic(join3(targetDir, "theme.json"), next);
-  const assetsDir = join3(found.dir, "assets");
-  if (existsSync2(assetsDir)) {
-    mkdirSync3(join3(targetDir, "assets"), { recursive: true });
-    for (const name of readdirSync(assetsDir)) {
-      copyFileSync(join3(assetsDir, name), join3(targetDir, "assets", name));
-    }
-  }
-  const entry = extname(found.dir) === ".js" ? null : join3(found.dir, found.raw.wallpaper?.entry ?? "");
-  if (found.raw.wallpaper?.kind === "code" && entry !== null && existsSync2(entry)) {
-    copyFileSync(entry, join3(targetDir, found.raw.wallpaper.entry));
-  }
-  return { exitCode: EXIT.ok, payload: { ok: true, id, from, kind: "user", dir: targetDir }, text: `已创建 ${id}（来源 ${from}）→ ${targetDir}` };
-}
-function cmdThemeRename(paths, { positionals, flags }) {
-  const id = positionals[0];
-  if (typeof flags.name !== "string" && typeof flags["name-en"] !== "string") return fail(EXIT.error, "用法：vft theme rename <id> --name <中文名> [--name-en <English>]");
-  return mutateUserTheme(paths, id, (raw) => {
-    raw.name = {
-      zh: typeof flags.name === "string" ? flags.name : raw.name.zh,
-      en: typeof flags["name-en"] === "string" ? flags["name-en"] : typeof flags.name === "string" ? flags.name : raw.name.en
-    };
-  });
-}
-function cmdThemeDelete(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") return fail(EXIT.confirm, `"${id}" 是${found.kind === "builtin" ? "内置" : "预设"}主题，不可删除`);
-  if (flags.force !== true) return fail(EXIT.confirm, `删除 "${id}" 不可撤销；确认后加 --force 重跑`, { id });
-  rmSync2(found.dir, { recursive: true, force: true });
-  return { exitCode: EXIT.ok, payload: { ok: true, id, deleted: true }, text: `已删除 ${id}` };
-}
-function cmdThemeApply(paths, { positionals, flags }) {
-  const id = positionals[0];
-  if (!isSelectableId(id)) return fail(EXIT.error, `非法主题 id "${id}"`);
-  if (id !== OFFICIAL_ID) {
-    const found = findTheme(paths, id);
-    if (found === null) return fail(EXIT.error, `找不到主题 "${id}"；先 theme list 看可用项`);
-  }
-  const record = writeSelection(paths.dataDir, id);
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, ...record, note: "客户端下次加载生效（已打开的页面刷新即生效）" },
-    text: `已选择 ${id}（客户端刷新后生效）`
-  };
-}
-function cmdReset(paths) {
-  const record = writeSelection(paths.dataDir, OFFICIAL_ID);
-  return { exitCode: EXIT.ok, payload: { ok: true, ...record }, text: "已回官方主题（客户端刷新后生效）" };
-}
-function cmdThemeReset(paths, { positionals }) {
-  const id = positionals[0];
-  if (!existsSync2(paths.stateFile)) return { exitCode: EXIT.ok, payload: { ok: true, id, cleared: false }, text: "没有个性化状态文件，无需复位" };
-  let state;
-  try {
-    state = JSON.parse(readFileSync3(paths.stateFile, "utf8"));
-  } catch (error) {
-    return fail(EXIT.error, `state.json 解析失败：${error.message}`);
-  }
-  if (state?.skins === void 0 || state.skins[id] === void 0) {
-    return { exitCode: EXIT.ok, payload: { ok: true, id, cleared: false }, text: `"${id}" 没有个性化覆盖` };
-  }
-  delete state.skins[id];
-  writeJsonAtomic(paths.stateFile, state);
-  return { exitCode: EXIT.ok, payload: { ok: true, id, cleared: true }, text: `已清掉 "${id}" 的个性化覆盖（回到出厂值）` };
-}
-function cmdThemeExport(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  const outDir = typeof flags.out === "string" ? resolve(flags.out) : resolve(process.cwd(), `${id}.vft`);
-  copyDirRecursive(found.dir, outDir);
-  return { exitCode: EXIT.ok, payload: { ok: true, id, out: outDir }, text: `已导出 ${id} → ${outDir}` };
-}
-function copyDirRecursive(from, to) {
-  mkdirSync3(to, { recursive: true });
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    const source = join3(from, entry.name);
-    const target = join3(to, entry.name);
-    if (entry.isDirectory()) copyDirRecursive(source, target);
-    else copyFileSync(source, target);
-  }
-}
-function cmdThemeImport(paths, { positionals, flags }) {
-  const fromDir = resolve(positionals[0] ?? "");
-  if (!existsSync2(join3(fromDir, "theme.json"))) return fail(EXIT.error, `"${fromDir}" 不是主题目录（缺 theme.json）`);
+var packsRoot = (dir) => join2(dir, PACKS_DIR);
+var packDirName = (id, version) => `${id}@${version}`;
+var statePath = (dir) => join2(dir, STATE_FILE);
+var marketCachePath = (dir) => join2(dir, MARKET_CACHE_FILE);
+var uploadsRoot = (dir) => join2(dir, UPLOADS_DIR);
+var wallpapersRoot = (dir) => join2(dir, WALLPAPERS_DIR);
+var wallpaperRegistryPath = (dir) => join2(dir, WALLPAPER_REGISTRY_FILE);
+function readState(dir) {
   let raw;
+  const file = statePath(dir);
   try {
-    raw = JSON.parse(readFileSync3(join3(fromDir, "theme.json"), "utf8"));
-  } catch (error) {
-    return fail(EXIT.error, `theme.json 解析失败：${error.message}`);
-  }
-  if (typeof flags.id === "string") raw.id = flags.id;
-  const theme = normalizeOrThrow(raw);
-  const targetDir = join3(paths.userThemesDir, theme.id);
-  if (existsSync2(targetDir)) return fail(EXIT.confirm, `"${theme.id}" 已存在；换 id 或先删除`);
-  copyDirRecursive(fromDir, targetDir);
-  writeJsonAtomic(join3(targetDir, "theme.json"), raw);
-  return { exitCode: EXIT.ok, payload: { ok: true, id: theme.id, dir: targetDir }, text: `已导入 ${theme.id} → ${targetDir}` };
-}
-var IMAGE_MIME = { ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".avif": "image/avif", ".gif": "image/gif" };
-function cmdWallpaperList(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  const assetsDir = join3(found.dir, "assets");
-  const files = existsSync2(assetsDir) ? readdirSync(assetsDir).filter((name) => IMAGE_MIME[extname(name).toLowerCase()] !== void 0) : [];
-  const wallpaper = found.raw.wallpaper ?? null;
-  const payload = { ok: true, id, kind: found.kind, wallpaper, files };
-  if (flags.json === true) return { exitCode: EXIT.ok, payload };
-  return {
-    exitCode: EXIT.ok,
-    payload,
-    text: [
-      `${id}：${wallpaper === null ? "无壁纸" : `${wallpaper.kind}${wallpaper.light ? ` light=${wallpaper.light.src}` : ""}${wallpaper.dark ? ` dark=${wallpaper.dark.src}` : ""}`}`,
-      ...files.map((name) => `  · ${name}`)
-    ].join("\n")
-  };
-}
-function cmdWallpaperAdd(paths, { positionals, flags }) {
-  const [id, ...files] = positionals;
-  if (files.length === 0) return fail(EXIT.error, "用法：vft wallpaper add <id> <图片...> [--mode light|dark|both]");
-  const mode = typeof flags.mode === "string" ? flags.mode : "both";
-  if (!["light", "dark", "both"].includes(mode)) return fail(EXIT.error, "--mode 只能是 light / dark / both");
-  return mutateUserTheme(paths, id, (raw) => {
-    const themeDir = join3(paths.userThemesDir, id);
-    mkdirSync3(join3(themeDir, "assets"), { recursive: true });
-    const added = [];
-    for (const file of files) {
-      const absolute = resolve(file);
-      if (!existsSync2(absolute)) throw new Error(`找不到文件 ${absolute}`);
-      const mime = IMAGE_MIME[extname(absolute).toLowerCase()];
-      if (mime === void 0) throw new Error(`${basename(absolute)}：只接受 webp/png/jpg/avif/gif`);
-      const name = basename(absolute);
-      copyFileSync(absolute, join3(themeDir, "assets", name));
-      if (extname(name).toLowerCase() === ".png") {
-        try {
-          recordWallpaperStats(themeDir, mode, readFileSync3(absolute));
-        } catch {
-        }
-      }
-      added.push({ src: `assets/${name}`, mime });
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    try {
+      raw = JSON.parse(readFileSync(`${file}.bak`, "utf8"));
+    } catch {
+      raw = void 0;
     }
-    const first = added[0];
-    const isAnimated = first.mime === "image/gif";
-    raw.wallpaper = {
-      kind: isAnimated ? "animated" : "image",
-      light: mode === "dark" ? raw.wallpaper?.light ?? null : { src: first.src },
-      dark: mode === "light" ? raw.wallpaper?.dark ?? null : { src: (added[1] ?? first).src }
-    };
-  });
-}
-function cmdWallpaperSet(paths, { positionals, flags }) {
-  const id = positionals[0];
-  if (typeof flags.src !== "string") return fail(EXIT.error, "用法：vft wallpaper set <id> --src assets/x.webp [--mode light|dark|both]");
-  const mode = typeof flags.mode === "string" ? flags.mode : "both";
-  return mutateUserTheme(paths, id, (raw) => {
-    const side = { src: flags.src };
-    raw.wallpaper = {
-      kind: raw.wallpaper?.kind ?? "image",
-      light: mode === "dark" ? raw.wallpaper?.light ?? null : side,
-      dark: mode === "light" ? raw.wallpaper?.dark ?? null : side
-    };
-  });
-}
-function cmdWallpaperRecipes({ flags }) {
-  const recipes = Object.entries(ART_RECIPES).map(([id, recipe]) => ({ id, ...recipe }));
-  if (flags.json === true) return { exitCode: EXIT.ok, payload: { ok: true, recipes } };
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, recipes },
-    text: recipes.map((recipe) => `${recipe.id.padEnd(12)} ${recipe.label.zh}  ${recipe.description}`).join("\n")
-  };
-}
-async function cmdWallpaperAnim(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const recipe = typeof flags.recipe === "string" ? flags.recipe : null;
-  if (recipe === null || !ANIMATED_RECIPES.includes(recipe)) {
-    return fail(EXIT.error, `用法：vft wallpaper anim <id> --recipe <${ANIMATED_RECIPES.join("|")}> [--size portrait|desktop|square] [--frames 48] [--fps 24] [--side light|dark|both] [--seed N]`);
   }
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") return fail(EXIT.confirm, `"${id}" 是${found.kind}主题，只读；先 theme create --from ${id} --id <新id>`);
-  const ffmpegPath = typeof flags.ffmpeg === "string" ? flags.ffmpeg : process.env.FFMPEG_PATH ?? "ffmpeg";
-  if (!hasFfmpeg(ffmpegPath)) {
-    return fail(EXIT.confirm, `找不到 ffmpeg（试过 "${ffmpegPath}"）：动态壁纸需要它编码 mp4；用 --ffmpeg 指定，或改用 wallpaper art 生成静帧`, { missing: "ffmpeg" });
-  }
-  const size = WALLPAPER_SIZES[typeof flags.size === "string" ? flags.size : "portrait"] ?? WALLPAPER_SIZES.portrait;
-  const seed = flags.seed === void 0 ? 1 : Number(flags.seed);
-  const frames = flags.frames === void 0 ? 48 : Number(flags.frames);
-  const fps = flags.fps === void 0 ? 24 : Number(flags.fps);
-  const side = typeof flags.side === "string" ? flags.side : "both";
-  if (!["light", "dark", "both"].includes(side)) return fail(EXIT.error, "--side 只能是 light / dark / both");
-  const themeDir = join3(paths.userThemesDir, id);
-  mkdirSync3(join3(themeDir, "assets"), { recursive: true });
-  const baseName = typeof flags.file === "string" ? flags.file.replace(/\.(mp4|webm)$/i, "") : `${recipe}-${seed}`;
-  const mp4 = join3(themeDir, "assets", `${baseName}.mp4`);
-  const poster = join3(themeDir, "assets", `${baseName}.png`);
-  const result = renderArtVideo({
-    recipe,
-    width: size.width,
-    height: size.height,
-    seed,
-    tone: flags.tone === "dark" ? "dark" : "light",
-    frames,
-    fps,
-    crf: flags.crf === void 0 ? 20 : Number(flags.crf),
-    output: mp4,
-    posterPath: poster,
-    ffmpegPath
-  });
-  const videoSide = { src: `assets/${baseName}.mp4`, poster: `assets/${baseName}.png` };
-  const applied = mutateUserTheme(paths, id, (raw) => {
-    raw.wallpaper = { kind: "video", light: videoSide, dark: videoSide };
-  });
-  if (applied.exitCode !== EXIT.ok) return applied;
-  const stats = recordWallpaperStats(themeDir, side, result.poster);
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, id, recipe, file: videoSide.src, poster: videoSide.poster, bytes: result.bytes, frames: result.frames, fps: result.fps, side, stats },
-    text: `已生成动态壁纸 ${videoSide.src}（${result.frames} 帧 @${result.fps}fps，${Math.round(result.bytes / 1024)} KB）`
-  };
+  const state = normalizeState(raw);
+  const known = /* @__PURE__ */ new Set([...BUILTIN_BY_ID.keys(), ...Object.keys(state.installed)]);
+  if (!known.has(state.active)) state.active = DEFAULT_PACK_ID;
+  const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map((w) => w.id));
+  if (pinned !== state.wallpaperId) state.wallpaperId = pinned;
+  return state;
 }
-async function cmdWallpaperArt(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const recipe = typeof flags.recipe === "string" ? flags.recipe : null;
-  if (recipe === null || ART_RECIPES[recipe] === void 0) {
-    return fail(EXIT.error, `用法：vft wallpaper art <id> --recipe <${Object.keys(ART_RECIPES).join("|")}> [--size portrait|desktop|square] [--side light|dark|both] [--seed N]`);
-  }
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") return fail(EXIT.confirm, `"${id}" 是${found.kind}主题，只读；先 theme create --from ${id} --id <新id>`);
-  const size = WALLPAPER_SIZES[typeof flags.size === "string" ? flags.size : "portrait"] ?? WALLPAPER_SIZES.portrait;
-  const seed = flags.seed === void 0 ? 1 : Number(flags.seed);
-  const side = typeof flags.side === "string" ? flags.side : "both";
-  if (!["light", "dark", "both"].includes(side)) return fail(EXIT.error, "--side 只能是 light / dark / both");
-  const buffer = renderArt(recipe, { width: size.width, height: size.height, seed });
-  const themeDir = join3(paths.userThemesDir, id);
-  mkdirSync3(join3(themeDir, "assets"), { recursive: true });
-  const fileName = typeof flags.file === "string" ? flags.file : `${recipe}-${seed}.png`;
-  writeFileSync3(join3(themeDir, "assets", fileName), buffer);
-  const src = `assets/${fileName}`;
-  const applied = mutateUserTheme(paths, id, (raw) => {
-    raw.wallpaper = {
-      kind: "image",
-      light: side === "dark" ? raw.wallpaper?.light ?? null : { src },
-      dark: side === "light" ? raw.wallpaper?.dark ?? null : { src }
-    };
-  });
-  if (applied.exitCode !== EXIT.ok) return applied;
-  const stats = recordWallpaperStats(themeDir, side, buffer);
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, id, recipe, file: src, seed, size, side, stats },
-    text: `已用 ${recipe} 生成 ${src}（${size.width}×${size.height}）${stats === null ? "" : ` · stdLuma ${stats.stdLuma} edge ${stats.edgeEnergy}`}`
-  };
-}
-var STATS_FILE = "wallpaper-stats.json";
-function recordWallpaperStats(themeDir, side, buffer) {
-  if (!isPng(buffer)) return null;
-  let stats;
+function writeState(dir, state) {
+  mkdirSync(dir, { recursive: true });
+  const normalized = normalizeState(state);
+  const file = statePath(dir);
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(2).toString("hex")}`;
+  writeFileSync(tmp, `${JSON.stringify(normalized, null, 2)}
+`, "utf8");
   try {
-    stats = imageStats(buffer);
+    if (existsSync2(file)) writeFileSync(`${file}.bak`, readFileSync(file));
+  } catch {
+  }
+  renameSync(tmp, file);
+  return normalized;
+}
+function readManifestAt(packDir) {
+  try {
+    const raw = JSON.parse(readFileSync(join2(packDir, "pack.json"), "utf8"));
+    const result = validatePackManifest(raw);
+    return result.ok ? result.value : null;
   } catch {
     return null;
   }
-  const file = join3(themeDir, STATS_FILE);
-  let all = {};
-  if (existsSync2(file)) {
+}
+function installedPacks(dir) {
+  const root = packsRoot(dir);
+  if (!existsSync2(root)) return [];
+  const out2 = [];
+  for (const name of readdirSync(root).sort()) {
+    if (name.startsWith(".")) continue;
+    const full = join2(root, name);
     try {
-      all = JSON.parse(readFileSync3(file, "utf8"));
+      if (!statSync2(full).isDirectory()) continue;
     } catch {
-      all = {};
-    }
-  }
-  const record = { stdLuma: stats.stdLuma, edgeEnergy: stats.edgeEnergy, width: stats.width, height: stats.height };
-  if (side === "dark") all.dark = record;
-  else if (side === "both") {
-    all.light = record;
-    all.dark = record;
-  } else all.light = record;
-  writeJsonAtomic(file, all);
-  return record;
-}
-async function cmdWallpaperGen(paths, { positionals, flags }) {
-  const id = positionals[0];
-  if (typeof flags.prompt !== "string" || flags.prompt.trim().length === 0) {
-    return fail(EXIT.error, '用法：vft wallpaper gen <id> --prompt "画面描述" [--size portrait|desktop|square] [--seed N] [--file 名称.png] [--mode light|dark|both] [--resolution 1024] [--sigmas 1.0,0.97,...]');
-  }
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") return fail(EXIT.confirm, `"${id}" 是${found.kind}主题，只读；先 theme create --from ${id} --id <新id>`);
-  const size = WALLPAPER_SIZES[typeof flags.size === "string" ? flags.size : "portrait"] ?? WALLPAPER_SIZES.portrait;
-  const seed = flags.seed === void 0 ? Math.floor(Math.random() * 2 ** 31) : Number(flags.seed);
-  const workflow = buildQwenImageWorkflow({
-    prompt: flags.prompt,
-    negative: typeof flags.negative === "string" ? flags.negative : "",
-    width: size.width,
-    height: size.height,
-    seed,
-    cfg: flags.cfg === void 0 ? QWEN_IMAGE_DEFAULTS.cfg : Number(flags.cfg),
-    resolution: flags.resolution === void 0 ? QWEN_IMAGE_DEFAULTS.resolution : Number(flags.resolution),
-    sigmas: typeof flags.sigmas === "string" ? flags.sigmas : QWEN_IMAGE_DEFAULTS.sigmas,
-    filenamePrefix: `vft/${id}`
-  });
-  const issues = validateWorkflow(workflow);
-  if (issues.length > 0) return fail(EXIT.gate, `工作流不合法：${issues.join("；")}`, { issues });
-  const client = createComfyClient({ baseUrl: typeof flags["comfy-url"] === "string" ? flags["comfy-url"] : void 0, auth: typeof flags["comfy-auth"] === "string" ? flags["comfy-auth"] : void 0 });
-  const probe = await client.probe();
-  if (!probe.ok) {
-    const reason = probe.status === 401 || probe.status === 403 ? `ComfyUI 在 ${client.baseUrl} 要求认证：${probe.status}。设 COMFYUI_AUTH=用户名:密码（或 Bearer <token>），或用 --comfy-auth 传` : `ComfyUI 不可达（${client.baseUrl}）。确认 ComfyUI 已启动，或用 --comfy-url / COMFYUI_URL 指定地址`;
-    return fail(EXIT.confirm, reason, { comfy: client.baseUrl, status: probe.status });
-  }
-  const promptId = await client.submit(workflow);
-  const timeoutMs = flags.timeout === void 0 ? 9e5 : Number(flags.timeout) * 1e3;
-  const { images } = await client.wait(promptId, { timeoutMs });
-  if (images.length === 0) return fail(EXIT.error, "ComfyUI 完成但没有任何输出图片");
-  const buffer = await client.download(images[0]);
-  const themeDir = join3(paths.userThemesDir, id);
-  mkdirSync3(join3(themeDir, "assets"), { recursive: true });
-  const fileName = typeof flags.file === "string" ? flags.file : `${id}-${seed}.png`;
-  const target = join3(themeDir, "assets", fileName);
-  writeFileSync3(target, buffer);
-  const mode = typeof flags.mode === "string" ? flags.mode : "both";
-  const side = `assets/${fileName}`;
-  mutateUserTheme(paths, id, (raw) => {
-    raw.wallpaper = {
-      kind: "image",
-      light: mode === "dark" ? raw.wallpaper?.light ?? null : { src: side },
-      dark: mode === "light" ? raw.wallpaper?.dark ?? null : { src: side }
-    };
-  });
-  const stats = recordWallpaperStats(themeDir, mode, buffer);
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, id, promptId, file: side, seed, size, stats },
-    text: `已生成 ${side}（prompt ${promptId}，seed ${seed}）${stats === null ? "" : ` · stdLuma ${stats.stdLuma} edge ${stats.edgeEnergy}`}`
-  };
-}
-async function cmdWallpaperVideo(paths, { positionals, flags }) {
-  const id = positionals[0];
-  if (id === void 0) return fail(EXIT.error, "用法：vft wallpaper video <id> --image assets/x.png [--prompt 运动描述] [--seconds 2] [--fps 24] [--size desktop] [--seed N]");
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  if (found.kind !== "user") return fail(EXIT.confirm, `"${id}" 是${found.kind}主题，只读；先 theme create --from ${id} --id <新id>`);
-  const themeDir = join3(paths.userThemesDir, id);
-  const theme = JSON.parse(readFileSync3(join3(themeDir, "theme.json"), "utf8"));
-  const side = typeof flags.side === "string" ? flags.side : theme.wallpaper?.dark === void 0 ? "light" : "dark";
-  if (!["light", "dark"].includes(side)) return fail(EXIT.error, "--side 只能是 light / dark");
-  let imagePath = typeof flags.image === "string" ? resolve(flags.image) : null;
-  if (imagePath === null) {
-    const entry = theme.wallpaper?.[side] ?? theme.wallpaper?.light ?? theme.wallpaper?.dark ?? {};
-    if (typeof entry.poster === "string" && /\.(png|jpe?g|webp)$/i.test(entry.poster)) imagePath = join3(themeDir, entry.poster);
-    else if (typeof entry.src === "string" && /\.(png|jpe?g|webp)$/i.test(entry.src)) imagePath = join3(themeDir, entry.src);
-    else if (typeof theme.wallpaper?.light?.src === "string" && /\.(png|jpe?g|webp)$/i.test(theme.wallpaper.light.src)) imagePath = join3(themeDir, theme.wallpaper.light.src);
-  }
-  if (imagePath === null || !existsSync2(imagePath)) {
-    return fail(EXIT.error, "找不到要动的图片：用 --image 指定一张 png/jpg，或先 vft wallpaper gen / art 生成一张");
-  }
-  const source = readFileSync3(imagePath);
-  const size = WALLPAPER_SIZES[typeof flags.size === "string" ? flags.size : "desktop"] ?? WALLPAPER_SIZES.desktop;
-  const fps = flags.fps === void 0 ? HUNYUAN_I2V_DEFAULTS.fps : Number(flags.fps);
-  const seconds = flags.seconds === void 0 ? 2 : Number(flags.seconds);
-  if (!(seconds > 0) || seconds > 10) return fail(EXIT.error, "--seconds 取 0-10 之间（受显存与时长限制）");
-  const seed = flags.seed === void 0 ? Math.floor(Math.random() * 2 ** 31) : Number(flags.seed);
-  const client = createComfyClient({
-    baseUrl: typeof flags["comfy-url"] === "string" ? flags["comfy-url"] : void 0,
-    auth: typeof flags["comfy-auth"] === "string" ? flags["comfy-auth"] : void 0
-  });
-  const probe = await client.probe();
-  if (!probe.ok) {
-    const reason = probe.status === 401 || probe.status === 403 ? `ComfyUI 在 ${client.baseUrl} 要求认证：${probe.status}。设 COMFYUI_AUTH=用户名:密码（或 Bearer <token>），或用 --comfy-auth 传` : `ComfyUI 不可达（${client.baseUrl}）。确认 ComfyUI 已启动，或用 --comfy-url / COMFYUI_URL 指定地址`;
-    return fail(EXIT.confirm, reason, { comfy: client.baseUrl, status: probe.status });
-  }
-  const uploaded = await client.uploadImage(source, `vft-${id}-${seed}.png`);
-  const workflow = buildHunyuanI2VWorkflow({
-    image: uploaded,
-    prompt: typeof flags.prompt === "string" ? flags.prompt : void 0,
-    negative: typeof flags.negative === "string" ? flags.negative : void 0,
-    width: size.width,
-    height: size.height,
-    fps,
-    seconds,
-    seed,
-    steps: flags.steps === void 0 ? HUNYUAN_I2V_DEFAULTS.steps : Number(flags.steps),
-    shift: flags.shift === void 0 ? HUNYUAN_I2V_DEFAULTS.shift : Number(flags.shift),
-    cfg: flags.cfg === void 0 ? HUNYUAN_I2V_DEFAULTS.cfg : Number(flags.cfg),
-    filenamePrefix: `vft/${id}`
-  });
-  const issues = validateVideoWorkflow(workflow);
-  if (issues.length > 0) return fail(EXIT.gate, `工作流不合法：${issues.join("；")}`, { issues });
-  const promptId = await client.submit(workflow);
-  const timeoutMs = flags.timeout === void 0 ? 18e5 : Number(flags.timeout) * 1e3;
-  const { files } = await client.wait(promptId, { timeoutMs });
-  const clip = files.find((file) => /\.(mp4|webm|mov)$/i.test(file.filename ?? ""));
-  if (clip === void 0) return fail(EXIT.error, "ComfyUI 完成但没有输出视频文件");
-  const buffer = await client.download(clip);
-  mkdirSync3(join3(themeDir, "assets"), { recursive: true });
-  const baseName = typeof flags.file === "string" ? flags.file.replace(/\.(mp4|webm)$/i, "") : `${id}-${seed}`;
-  const mp4 = join3(themeDir, "assets", `${baseName}.mp4`);
-  const posterName = `${baseName}.png`;
-  writeFileSync3(mp4, buffer);
-  writeFileSync3(join3(themeDir, "assets", posterName), source);
-  const videoSide = { src: `assets/${baseName}.mp4`, poster: `assets/${posterName}` };
-  const applied = mutateUserTheme(paths, id, (raw) => {
-    raw.wallpaper = { kind: "video", light: videoSide, dark: videoSide };
-  });
-  if (applied.exitCode !== EXIT.ok) return applied;
-  const stats = recordWallpaperStats(themeDir, side, source);
-  const frames = framesForSeconds(seconds, fps);
-  return {
-    exitCode: EXIT.ok,
-    payload: { ok: true, id, promptId, file: videoSide.src, poster: videoSide.poster, bytes: buffer.byteLength, frames, fps, side, stats },
-    text: `已生成动态壁纸 ${videoSide.src}（${frames} 帧 @${fps}fps，${Math.round(buffer.byteLength / 1024)} KB）· 首帧沿用 ${basename(imagePath)}`
-  };
-}
-function cmdSidebarList(paths, { flags }) {
-  const packs = Object.entries(SIDEBAR_PACKS).map(([id, pack]) => ({ id, ...pack }));
-  const payload = { ok: true, packs };
-  if (flags.json === true) return { exitCode: EXIT.ok, payload };
-  return {
-    exitCode: EXIT.ok,
-    payload,
-    text: packs.map((pack) => `${pack.id.padEnd(9)} surface=${pack.surface.padEnd(9)} blur=${String(pack.blur).padStart(2)} density=${pack.density}`).join("\n")
-  };
-}
-function cmdSidebarSet(paths, { positionals }) {
-  const [id, pack] = positionals;
-  if (pack === void 0 || SIDEBAR_PACKS[pack] === void 0) {
-    return fail(EXIT.error, `用法：vft sidebar set <id> <${Object.keys(SIDEBAR_PACKS).join("|")}>`);
-  }
-  return mutateUserTheme(paths, id, (raw) => {
-    raw.sidebar = { ...raw.sidebar ?? {}, pack };
-  });
-}
-function cmdSidebarTune(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const numeric = (value) => value === void 0 ? void 0 : Number(value);
-  const radiusCard = numeric(flags["radius-card"]);
-  const radiusItem = numeric(flags["radius-item"]);
-  return mutateUserTheme(paths, id, (raw) => {
-    const sidebar = { ...raw.sidebar ?? {} };
-    if (flags.blur !== void 0) sidebar.blur = numeric(flags.blur);
-    if (flags.density !== void 0) sidebar.density = flags.density;
-    if (radiusCard !== void 0 || radiusItem !== void 0) {
-      sidebar.radius = {
-        ...sidebar.radius ?? {},
-        ...radiusCard === void 0 ? {} : { card: radiusCard },
-        ...radiusItem === void 0 ? {} : { item: radiusItem }
-      };
-    }
-    if (flags["icon-light"] !== void 0 || flags["icon-dark"] !== void 0) {
-      sidebar.icon = {
-        light: flags["icon-light"] ?? sidebar.icon?.light ?? "#333333",
-        dark: flags["icon-dark"] ?? sidebar.icon?.dark ?? "#EEEEEE"
-      };
-    }
-    raw.sidebar = sidebar;
-  });
-}
-function cmdColorsSuggest(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const found = findTheme(paths, id);
-  if (found === null) return fail(EXIT.error, `找不到主题 "${id}"`);
-  const theme = normalizeOrThrow(found.raw);
-  const seed = typeof flags.seed === "string" ? flags.seed : theme.colors.light["--dsw-alias-brand-primary"];
-  const ranked = rankPalettes(seed, { baseTheme: theme });
-  const best = ranked[0];
-  if (flags.apply === true) {
-    if (found.kind !== "user") {
-      return fail(EXIT.confirm, `"${id}" 是${found.kind}主题，只读；先 theme create --from ${id} --id <新id>`);
-    }
-    mutateUserTheme(paths, id, (raw) => {
-      raw.colors = best.colors;
-    });
-  }
-  const payload = {
-    ok: true,
-    id,
-    seed,
-    applied: flags.apply === true,
-    candidates: ranked.map((entry) => ({ harmony: entry.harmony, score: entry.report.score, colors: entry.colors }))
-  };
-  if (flags.json === true) return { exitCode: EXIT.ok, payload };
-  return {
-    exitCode: EXIT.ok,
-    payload,
-    text: [`种子 ${seed}`, ...ranked.map((entry) => `  ${entry.harmony.padEnd(14)} ${String(entry.report.score).padStart(3)}`)].join("\n")
-  };
-}
-function cmdBrandSet(paths, { positionals, flags }) {
-  const id = positionals[0];
-  return mutateUserTheme(paths, id, (raw) => {
-    const brand = { ...raw.brand ?? {} };
-    if (flags.title !== void 0 || flags["title-en"] !== void 0) {
-      brand.title = {
-        zh: flags.title ?? brand.title?.zh ?? raw.name.zh,
-        en: flags["title-en"] ?? flags.title ?? brand.title?.en ?? raw.name.en
-      };
-    }
-    if (flags.slogan !== void 0 || flags["slogan-en"] !== void 0) {
-      brand.slogans = {
-        zh: flags.slogan ?? brand.slogans?.zh ?? "",
-        en: flags["slogan-en"] ?? flags.slogan ?? brand.slogans?.en ?? ""
-      };
-    }
-    if (flags.mark !== void 0) brand.mark = flags.mark;
-    if (flags["hero-mark"] !== void 0) brand.heroMark = flags["hero-mark"];
-    raw.brand = brand;
-  });
-}
-function cmdAppearanceSet(paths, { positionals, flags }) {
-  const id = positionals[0];
-  const number = (value) => Number(value);
-  return mutateUserTheme(paths, id, (raw) => {
-    if (flags["translucency-web"] !== void 0 || flags["translucency-desktop"] !== void 0) {
-      raw.translucency = {
-        ...raw.translucency ?? {},
-        ...flags["translucency-web"] === void 0 ? {} : { web: number(flags["translucency-web"]) },
-        ...flags["translucency-desktop"] === void 0 ? {} : { desktop: number(flags["translucency-desktop"]) }
-      };
-    }
-    if (flags["coverage-shell"] !== void 0 || flags.scopes !== void 0) {
-      const coverage = { ...raw.coverage ?? {} };
-      if (flags["coverage-shell"] !== void 0) {
-        coverage.shell = flags["coverage-shell"] === true || flags["coverage-shell"] === "on" || flags["coverage-shell"] === "true";
-      }
-      if (typeof flags.scopes === "string") coverage.scopes = flags.scopes.split(",").map((scope) => scope.trim()).filter(Boolean);
-      raw.coverage = coverage;
-    }
-  });
-}
-function cmdThemeCheck(paths, { positionals, flags }) {
-  const ids = positionals.length > 0 ? positionals : listIds(paths.userThemesDir);
-  if (ids.length === 0) return fail(EXIT.error, "没有可检查的用户主题；指定一个 id 或先创建主题");
-  const results = [];
-  for (const id of ids) {
-    const found = findTheme(paths, id);
-    if (found === null) {
-      results.push({ id, ok: false, error: "找不到主题", pass: false, score: 0 });
       continue;
     }
-    try {
-      const theme = normalizeOrThrow(found.raw);
-      let sampled = null;
-      const statsFile = join3(found.dir, STATS_FILE);
-      if (existsSync2(statsFile)) {
-        try {
-          const parsed = JSON.parse(readFileSync3(statsFile, "utf8"));
-          if (parsed?.light !== void 0 && parsed?.dark !== void 0) sampled = parsed;
-        } catch {
-        }
-      }
-      const report = scoreTheme(theme, { sampled });
-      results.push({ id, ok: true, score: report.score, pass: report.pass, failures: report.failures, excluded: report.excluded });
-    } catch (error) {
-      results.push({ id, ok: false, error: error.message, pass: false, score: 0, issues: error.issues ?? [] });
-    }
+    const manifest = readManifestAt(full);
+    if (!manifest) continue;
+    if (name !== packDirName(manifest.id, manifest.version)) continue;
+    out2.push(manifest);
   }
-  const failed = results.filter((result) => !result.pass);
-  const payload = { ok: failed.length === 0, threshold: SCORE_THRESHOLD, results };
-  if (flags.json === true) {
-    return { exitCode: failed.length === 0 ? EXIT.ok : EXIT.gate, payload };
-  }
-  const lines = results.map((result) => {
-    if (!result.ok) return `INVALID ${result.id}: ${result.error}`;
-    const head = `${result.pass ? "pass" : "FAIL"}  ${String(result.score).padStart(3)}  ${result.id}`;
-    const detail = result.failures.map((failure) => `
-         ! ${failure.dimension}/${failure.mode}: ${failure.fix}`);
-    return [head, ...detail].join("");
-  });
-  return {
-    exitCode: failed.length === 0 ? EXIT.ok : EXIT.gate,
-    payload,
-    text: [`配色门禁 · 阈值 ${SCORE_THRESHOLD}`, ...lines].join("\n")
-  };
+  return out2;
 }
-function usage() {
-  return [
-    "vft — dsh-vyra-free-theme CLI",
-    "",
-    "  vft theme list|show|create|rename|delete|apply|reset|export|import",
-    "  vft wallpaper list|add|set|gen|video",
-    "  vft sidebar list|set|tune",
-    "  vft colors suggest <id> [--apply] [--seed #RRGGBB]",
-    "  vft brand set <id> --title … --title-en … --slogan … --mark …",
-    "  vft appearance set <id> --translucency-web 45 --coverage-shell on --scopes sidebar",
-    "  vft theme check [id…] [--json]",
-    "  vft reset                     回官方主题",
-    "",
-    "  --profile desktop|web   默认按数据目录存在情况推断",
-    "  --json                  机器可读输出",
-    "  exit: 0 成功 · 2 校验/配色未过 · 3 需确认 · 1 错误"
-  ].join("\n");
+function knownPacks(dir) {
+  const map = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
+  for (const pack of installedPacks(dir)) map.set(pack.id, pack);
+  return [...map.values()];
 }
-async function run(argv, options = {}) {
-  const { positionals, flags } = parseArgs(argv);
-  const paths = resolvePaths({ dshHome: options.dshHome, profile: typeof flags.profile === "string" ? flags.profile : options.profile });
-  const [group, action, ...rest] = positionals;
-  const ctx = { positionals: rest, flags, paths };
-  if (group === void 0 || flags.help === true) return { exitCode: EXIT.ok, payload: { ok: true }, text: usage() };
-  if (group === "reset") return cmdReset(paths);
-  const NEEDS_ID = /* @__PURE__ */ new Set([
-    "theme:show",
-    "theme:rename",
-    "theme:delete",
-    "theme:apply",
-    "theme:reset",
-    "theme:export",
-    "theme:import",
-    "wallpaper:list",
-    "wallpaper:add",
-    "wallpaper:set",
-    "wallpaper:gen",
-    "wallpaper:video",
-    "wallpaper:art",
-    "wallpaper:anim",
-    "sidebar:set",
-    "sidebar:tune",
-    "colors:suggest",
-    "brand:set",
-    "appearance:set"
-  ]);
-  if (NEEDS_ID.has(`${group}:${action}`) && typeof rest[0] !== "string") {
-    return fail(EXIT.error, `缺少主题 id：vft ${group} ${action} <id>`);
+function installPackBuffer(dir, buf, opts = {}) {
+  if (buf.length > MAX_ARCHIVE_BYTES) throw new StoreError("unsafe-archive", "archive is larger than 16 MB");
+  if (opts.expectedSha256 !== void 0) {
+    const actual = sha256(buf);
+    if (actual !== opts.expectedSha256.toLowerCase()) throw new StoreError("checksum", `sha256 mismatch (expected ${opts.expectedSha256}, got ${actual})`);
   }
+  let entries;
   try {
-    if (group === "theme") {
-      switch (action) {
-        case "list":
-          return cmdThemeList(paths, ctx);
-        case "show":
-          return cmdThemeShow(paths, ctx);
-        case "create":
-          return cmdThemeCreate(paths, ctx);
-        case "rename":
-          return cmdThemeRename(paths, ctx);
-        case "delete":
-          return cmdThemeDelete(paths, ctx);
-        case "apply":
-          return cmdThemeApply(paths, ctx);
-        case "reset":
-          return cmdThemeReset(paths, ctx);
-        case "export":
-          return cmdThemeExport(paths, ctx);
-        case "import":
-          return cmdThemeImport(paths, ctx);
-        case "check":
-          return cmdThemeCheck(paths, ctx);
-        default:
-          return fail(EXIT.error, `未知子命令 theme ${action ?? ""}`.trim());
-      }
+    entries = readZip(buf);
+  } catch (err) {
+    throw new StoreError("unsafe-archive", err instanceof ZipError ? err.message : String(err));
+  }
+  for (const entry of entries) {
+    if (!isAllowedPackEntry(entry.name)) throw new StoreError("unsafe-archive", `entry not allowed: ${entry.name}`);
+  }
+  const manifestEntry = entries.find((e) => e.name === "pack.json");
+  if (!manifestEntry) throw new StoreError("invalid-manifest", "pack.json is missing");
+  if (manifestEntry.data.length > LIMITS.manifestBytes) throw new StoreError("invalid-manifest", "pack.json is too large");
+  let raw;
+  try {
+    raw = JSON.parse(manifestEntry.data.toString("utf8"));
+  } catch {
+    throw new StoreError("invalid-manifest", "pack.json is not valid JSON");
+  }
+  const validated = validatePackManifest(raw);
+  if (!validated.ok) throw new StoreError("invalid-manifest", validated.errors.join("; "));
+  const manifest = validated.value;
+  if (BUILTIN_BY_ID.has(manifest.id)) throw new StoreError("builtin", `${manifest.id} is built in; nothing to install`);
+  for (const mode of ["light", "dark"]) {
+    const wp = manifest.wallpaper?.[mode];
+    if (!wp || wp.type === "gradient") continue;
+    if (!entries.some((e) => e.name === wp.file)) throw new StoreError("invalid-manifest", `wallpaper.${mode}.file is not in the archive: ${wp.file}`);
+    const okExt = wp.type === "image" ? /\.(webp|png|jpe?g)$/i.test(wp.file) : /\.(mp4|webm)$/i.test(wp.file);
+    if (!okExt) throw new StoreError("invalid-manifest", `wallpaper.${mode}: unsupported file type (${wp.file})`);
+  }
+  const root = packsRoot(dir);
+  mkdirSync(root, { recursive: true });
+  const finalName = packDirName(manifest.id, manifest.version);
+  const staging = join2(root, `.staging-${randomBytes(6).toString("hex")}`);
+  mkdirSync(staging, { recursive: true });
+  try {
+    for (const entry of entries) {
+      const target = resolve2(staging, entry.name);
+      if (!target.startsWith(`${resolve2(staging)}${sep2}`)) throw new StoreError("unsafe-archive", `path escapes staging: ${entry.name}`);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, entry.data);
     }
-    if (group === "wallpaper") {
-      switch (action) {
-        case "list":
-          return cmdWallpaperList(paths, ctx);
-        case "add":
-          return cmdWallpaperAdd(paths, ctx);
-        case "set":
-          return cmdWallpaperSet(paths, ctx);
-        case "art":
-          return await cmdWallpaperArt(paths, ctx);
-        case "anim":
-          return await cmdWallpaperAnim(paths, ctx);
-        case "recipes":
-          return cmdWallpaperRecipes(ctx);
-        case "gen":
-          return await cmdWallpaperGen(paths, ctx);
-        case "video":
-          return await cmdWallpaperVideo(paths, ctx);
-        default:
-          return fail(EXIT.error, `未知子命令 wallpaper ${action ?? ""}`.trim());
-      }
+    for (const name of readdirSync(root)) {
+      if (name.startsWith(`${manifest.id}@`) && name !== finalName) rmSync(join2(root, name), { recursive: true, force: true });
     }
-    if (group === "sidebar") {
-      switch (action) {
-        case "list":
-          return cmdSidebarList(paths, ctx);
-        case "set":
-          return cmdSidebarSet(paths, ctx);
-        case "tune":
-          return cmdSidebarTune(paths, ctx);
-        default:
-          return fail(EXIT.error, `未知子命令 sidebar ${action ?? ""}`.trim());
-      }
+    const dest = join2(root, finalName);
+    if (existsSync2(dest)) rmSync(dest, { recursive: true, force: true });
+    renameSync(staging, dest);
+  } catch (err) {
+    rmSync(staging, { recursive: true, force: true });
+    if (err instanceof StoreError) throw err;
+    throw new StoreError("io", err instanceof Error ? err.message : String(err));
+  }
+  const state = writeState(dir, recordInstalled(readState(dir), manifest.id, manifest.version));
+  return { manifest, state };
+}
+function uninstallPack(dir, id) {
+  if (BUILTIN_BY_ID.has(id)) throw new StoreError("builtin", `${id} is built in and cannot be uninstalled`);
+  if (!PACK_ID_RE2.test(id)) throw new StoreError("invalid-argument", `invalid pack id: ${id}`);
+  const root = packsRoot(dir);
+  if (existsSync2(root)) {
+    for (const name of readdirSync(root)) {
+      if (name.startsWith(`${id}@`)) rmSync(join2(root, name), { recursive: true, force: true });
     }
-    if (group === "colors" && action === "suggest") return cmdColorsSuggest(paths, ctx);
-    if (group === "brand" && action === "set") return cmdBrandSet(paths, ctx);
-    if (group === "appearance" && action === "set") return cmdAppearanceSet(paths, ctx);
-    return fail(EXIT.error, `未知命令 ${positionals.join(" ")}`);
-  } catch (error) {
-    return fail(EXIT.error, String(error?.message ?? error), { issues: error?.issues ?? null });
+  }
+  let state = readState(dir);
+  const from = state.active;
+  state = recordUninstalled(state, id);
+  if (from === id) state = pushHistory(state, { at: (/* @__PURE__ */ new Date()).toISOString(), from, to: state.active, trigger: "uninstall", ok: true });
+  return writeState(dir, state);
+}
+function applyPackById(dir, spec, opts = {}) {
+  const now = opts.now ?? Date.now();
+  let state = readState(dir);
+  const from = state.active;
+  const known = knownPacks(dir);
+  let id;
+  let mood;
+  if (spec.startsWith("mood:")) {
+    const m = spec.slice(5);
+    if (!MOODS.includes(m)) throw new StoreError("invalid-argument", `unknown mood "${m}" (expected one of ${MOODS.join(", ")})`);
+    mood = m;
+    const picked = pickByMood(known, mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from]);
+    if (!picked) throw new StoreError("not-installed", "no packs available");
+    id = picked.id;
+  } else {
+    if (!known.some((p) => p.id === spec)) throw new StoreError("not-installed", `pack is not installed: ${spec}`);
+    id = spec;
+  }
+  const lockMinutes = Math.max(0, Math.min(24 * 60, opts.lockMinutes ?? 60));
+  let next = {
+    ...state,
+    active: id,
+    auto: mood ? { ...state.auto, mood } : state.auto,
+    lockUntil: lockMinutes > 0 ? now + lockMinutes * 6e4 : 0
+  };
+  next.lastSlotKey = currentSlotKey(next, now);
+  const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
+  if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
+  state = writeState(dir, next);
+  return { state, from, to: id, trigger };
+}
+function patchState(dir, patch) {
+  const current = readState(dir);
+  const next = { ...current };
+  if (patch.themeMode !== void 0) next.themeMode = patch.themeMode;
+  if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
+  if (patch.wallpaperDim !== void 0 && Number.isFinite(patch.wallpaperDim)) {
+    next.wallpaperDim = Math.max(0, Math.min(60, Math.round(patch.wallpaperDim)));
+  }
+  if (patch.wallpaperId !== void 0) {
+    if (patch.wallpaperId === null) {
+      next.wallpaperId = null;
+    } else if (localWallpapers(dir).some((w) => w.id === patch.wallpaperId)) {
+      next.wallpaperId = patch.wallpaperId;
+      next.wallpaperEnabled = true;
+    } else {
+      throw new StoreError("not-installed", `wallpaper is not available: ${patch.wallpaperId}`);
+    }
+  }
+  if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
+  if (patch.marketUrl === null) delete next.marketUrl;
+  else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
+  return writeState(dir, normalizeState(next));
+}
+function readWallpaperRegistry(dir) {
+  const empty = { user: [], market: [] };
+  try {
+    const raw = JSON.parse(readFileSync(wallpaperRegistryPath(dir), "utf8"));
+    if (typeof raw !== "object" || raw === null) return empty;
+    const rec = raw;
+    const pick = (list, source) => {
+      if (!Array.isArray(list)) return [];
+      const out2 = [];
+      for (const item of list) {
+        const v = validateWallpaperMeta(item);
+        if (v.ok && v.value.source === source) out2.push(v.value);
+      }
+      return out2;
+    };
+    return { user: pick(rec.user, "user"), market: pick(rec.market, "market") };
+  } catch {
+    return empty;
   }
 }
-function sidebarPreview(theme, bodyAttribute) {
-  return sidebarCss(resolveSidebar(theme), bodyAttribute);
+function writeWallpaperRegistry(dir, reg) {
+  mkdirSync(dir, { recursive: true });
+  const file = wallpaperRegistryPath(dir);
+  const tmp = `${file}.tmp-${process.pid}-${randomBytes(2).toString("hex")}`;
+  writeFileSync(tmp, `${JSON.stringify(reg, null, 2)}
+`, "utf8");
+  renameSync(tmp, file);
 }
-var isMain = process.argv[1] !== void 0 && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isMain) {
-  const { exitCode, payload, text } = await run(process.argv.slice(2));
-  const wantsJson = process.argv.includes("--json");
-  if (wantsJson) process.stdout.write(`${JSON.stringify(payload, null, 2)}
-`);
-  else if (text !== void 0) process.stdout.write(`${text}
-`);
-  else if (payload?.error !== void 0) process.stderr.write(`${payload.error}
-`);
-  process.exit(exitCode);
+function localWallpapers(dir) {
+  const reg = readWallpaperRegistry(dir);
+  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user];
 }
+var UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
+var UPLOAD_IMAGE_MAX_BYTES = 24 * 1024 * 1024;
+function detectWallpaperMedia(buf) {
+  if (buf.length < 16) return null;
+  const ascii = (start, end) => buf.subarray(start, end).toString("latin1");
+  if (buf[0] === 255 && buf[1] === 216 && buf[2] === 255) return { kind: "image", ext: "jpg" };
+  if (buf[0] === 137 && ascii(1, 4) === "PNG" && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) return { kind: "image", ext: "png" };
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { kind: "image", ext: "webp" };
+  if (ascii(4, 8) === "ftyp") return { kind: "video", ext: "mp4" };
+  if (buf[0] === 26 && buf[1] === 69 && buf[2] === 223 && buf[3] === 163) return { kind: "video", ext: "webm" };
+  return null;
+}
+function cleanUploadName(name, fallback) {
+  const cleaned = (name ?? "").replace(/\.[A-Za-z0-9]{1,5}$/, "").replace(/[\u0000-\u001f<>:"/\\|?*]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
+function addUserWallpaper(dir, input) {
+  const data = input.data;
+  if (!Buffer.isBuffer(data) || data.length === 0) throw new StoreError("invalid-argument", "uploaded file is empty");
+  if (data.length > UPLOAD_MAX_BYTES) throw new StoreError("invalid-argument", "file is larger than 64 MB");
+  const media = detectWallpaperMedia(data);
+  if (!media) throw new StoreError("invalid-argument", "\u4EC5\u652F\u6301 JPG / PNG / WebP \u56FE\u7247\u6216 MP4 / WebM \u89C6\u9891");
+  if (media.kind === "image" && data.length > UPLOAD_IMAGE_MAX_BYTES) throw new StoreError("invalid-argument", "\u56FE\u7247\u4E0D\u80FD\u8D85\u8FC7 24 MB");
+  const id = `upload.${Date.now().toString(36)}${randomBytes(3).toString("hex")}`;
+  const file = `${id}.${media.ext}`;
+  const root = uploadsRoot(dir);
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join2(root, file), data);
+  const meta = {
+    id,
+    name: cleanUploadName(input.name, media.kind === "image" ? "\u6211\u7684\u56FE\u7247\u58C1\u7EB8" : "\u6211\u7684\u89C6\u9891\u58C1\u7EB8"),
+    kind: media.kind,
+    source: "user",
+    version: "1.0.0",
+    file,
+    tags: { mood: [], time: [], season: [] },
+    size: data.length
+  };
+  const reg = readWallpaperRegistry(dir);
+  const next = { ...reg, user: [...reg.user, meta] };
+  writeWallpaperRegistry(dir, next);
+  let state = readState(dir);
+  if (input.apply) state = patchState(dir, { wallpaperId: id, wallpaperEnabled: true });
+  return { wallpaper: meta, state };
+}
+function installMarketWallpaper(dir, pack) {
+  const validated = validateMarketWallpaperEntry(pack.entry);
+  if (!validated.ok) throw new StoreError("invalid-manifest", validated.errors.join("; "));
+  const entry = validated.value;
+  const media = pack.media;
+  if (!Buffer.isBuffer(media) || media.length === 0 || media.length > LIMITS.wallpaperBytes) throw new StoreError("unsafe-archive", "wallpaper file size out of range");
+  const actual = sha256(media);
+  if (actual !== entry.sha256) throw new StoreError("checksum", `sha256 mismatch (expected ${entry.sha256}, got ${actual})`);
+  const sniffed = detectWallpaperMedia(media);
+  if (!sniffed || sniffed.kind !== entry.kind) throw new StoreError("unsafe-archive", "wallpaper file is not the declared media type");
+  const wsDir = join2(wallpapersRoot(dir), entry.id);
+  mkdirSync(wsDir, { recursive: true });
+  const file = `wallpaper.${sniffed.ext}`;
+  writeFileSync(join2(wsDir, file), media);
+  let thumbFile;
+  if (pack.thumb && pack.thumb.length > 0) {
+    if (entry.thumbSha256 && sha256(pack.thumb) !== entry.thumbSha256) throw new StoreError("checksum", "wallpaper thumbnail checksum mismatch");
+    const t = detectWallpaperMedia(pack.thumb);
+    if (t && t.kind === "image") {
+      thumbFile = `thumb.${t.ext}`;
+      writeFileSync(join2(wsDir, thumbFile), pack.thumb);
+    }
+  }
+  const meta = {
+    id: entry.id,
+    name: entry.name,
+    ...entry.poem ? { poem: entry.poem } : {},
+    kind: entry.kind,
+    source: "market",
+    version: entry.version,
+    file,
+    ...thumbFile ? { thumb: thumbFile } : {},
+    tags: entry.tags,
+    ...entry.theme ? { theme: entry.theme } : {},
+    ...entry.credit ? { credit: entry.credit } : {},
+    ...entry.license ? { license: entry.license } : {},
+    size: media.length,
+    ...entry.duration ? { duration: entry.duration } : {},
+    ...entry.preview ? { preview: entry.preview } : {}
+  };
+  const v = validateWallpaperMeta(meta);
+  if (!v.ok) throw new StoreError("invalid-manifest", v.errors.join("; "));
+  const reg = readWallpaperRegistry(dir);
+  const market = [...reg.market.filter((w) => w.id !== meta.id), meta];
+  writeWallpaperRegistry(dir, { ...reg, market });
+  const current = readState(dir);
+  const state = writeState(dir, { ...current, installedWallpapers: { ...current.installedWallpapers, [meta.id]: meta.version } });
+  return { wallpaper: meta, state };
+}
+function removeWallpaper(dir, id) {
+  if (!PACK_ID_RE2.test(id)) throw new StoreError("invalid-argument", `invalid wallpaper id: ${id}`);
+  const reg = readWallpaperRegistry(dir);
+  const isUser = reg.user.some((w) => w.id === id);
+  const isMarket = reg.market.some((w) => w.id === id);
+  if (!isUser && !isMarket) throw new StoreError("not-installed", `wallpaper is not installed: ${id}`);
+  if (isUser) {
+    for (const w of reg.user.filter((w2) => w2.id === id)) {
+      try {
+        unlinkSync(join2(uploadsRoot(dir), w.file));
+      } catch {
+      }
+    }
+    writeWallpaperRegistry(dir, { ...reg, user: reg.user.filter((w) => w.id !== id) });
+  } else {
+    rmSync(join2(wallpapersRoot(dir), id), { recursive: true, force: true });
+    writeWallpaperRegistry(dir, { ...reg, market: reg.market.filter((w) => w.id !== id) });
+  }
+  const current = readState(dir);
+  const installedWallpapers = { ...current.installedWallpapers };
+  delete installedWallpapers[id];
+  const next = {
+    ...current,
+    installedWallpapers,
+    wallpaperId: current.wallpaperId === id ? null : current.wallpaperId
+  };
+  return writeState(dir, next);
+}
+
+// src/shared/market.ts
+var MARKET_URL = "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json";
+var MARKET_FALLBACK_URLS = [
+  "https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json",
+  "https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json"
+];
+function isRevoked(revoked, id, version) {
+  if (!revoked || revoked.length === 0) return false;
+  if (revoked.includes(id)) return true;
+  return version !== void 0 && revoked.includes(`${id}@${version}`);
+}
+function resolveEntryUrl(index, entry, indexUrl) {
+  if (/^https?:\/\//i.test(entry.url)) return entry.url;
+  let base = index.baseUrl;
+  if (!base) {
+    const u = new URL(indexUrl);
+    u.search = "";
+    u.hash = "";
+    base = u.toString().replace(/[^/]*$/, "");
+  }
+  return new URL(entry.url, base.endsWith("/") ? base : `${base}/`).toString();
+}
+function entryStatus(entry, installedVersion, revoked) {
+  if (isRevoked(revoked, entry.id, entry.version)) return "revoked";
+  if (installedVersion === void 0) return "not-installed";
+  return compareSemver(entry.version, installedVersion) > 0 ? "update-available" : "installed";
+}
+function mergeMarket(index, installed) {
+  return index.packs.map((entry) => ({
+    ...entry,
+    status: entryStatus(entry, installed[entry.id], index.revoked),
+    installedVersion: installed[entry.id]
+  }));
+}
+function mergeWallpaperMarket(index, installedWallpapers) {
+  return (index.wallpapers ?? []).map((entry) => ({
+    ...entry,
+    status: entryStatus(entry, installedWallpapers[entry.id], index.revoked),
+    installedVersion: installedWallpapers[entry.id]
+  }));
+}
+function marketUrlFor(state) {
+  return state.marketUrl && /^https?:\/\//.test(state.marketUrl) ? state.marketUrl : MARKET_URL;
+}
+function marketUrlCandidates(state) {
+  const url = marketUrlFor(state);
+  return url === MARKET_URL ? [MARKET_URL, ...MARKET_FALLBACK_URLS] : [url];
+}
+
+// src/host/market.ts
+var MarketError = class extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+    this.name = "MarketError";
+  }
+  code;
+};
+var defaultFetch = (url, init) => globalThis.fetch(url, init);
+var CACHE_TTL_MS = 5 * 6e4;
+var MAX_INDEX_BYTES = 2 * 1024 * 1024;
+function readMarketCache(dir) {
+  try {
+    const raw = JSON.parse(readFileSync2(marketCachePath(dir), "utf8"));
+    if (typeof raw !== "object" || raw === null) return null;
+    const rec = raw;
+    if (typeof rec.url !== "string" || typeof rec.fetchedAt !== "string") return null;
+    const v = validateMarketIndex(rec.index);
+    return v.ok ? { url: rec.url, fetchedAt: rec.fetchedAt, index: v.value } : null;
+  } catch {
+    return null;
+  }
+}
+function writeMarketCache(dir, cache) {
+  try {
+    mkdirSync2(dir, { recursive: true });
+    const file = marketCachePath(dir);
+    const tmp = `${file}.tmp-${process.pid}`;
+    writeFileSync2(tmp, JSON.stringify(cache), "utf8");
+    try {
+      renameSync2(tmp, file);
+    } catch {
+      writeFileSync2(file, readFileSync2(tmp));
+      try {
+        unlinkSync2(tmp);
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+async function fetchMarketIndex(dir, state, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const cached = readMarketCache(dir);
+  if (!opts.force && cached && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
+    return { index: cached.index, url: cached.url, fromCache: true };
+  }
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const failures = [];
+  for (const url of marketUrlCandidates(state)) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8e3);
+    try {
+      const res = await fetchImpl(url, { signal: controller.signal });
+      if (!res.ok) {
+        failures.push(`${url} \u2192 HTTP ${res.status}`);
+        continue;
+      }
+      const raw = await res.json();
+      const validated = validateMarketIndex(raw);
+      if (!validated.ok) {
+        failures.push(`${url} \u2192 invalid index (${validated.errors[0]})`);
+        continue;
+      }
+      const fresh = { url, fetchedAt: new Date(now).toISOString(), index: validated.value };
+      writeMarketCache(dir, fresh);
+      return { index: fresh.index, url, fromCache: false };
+    } catch (err) {
+      failures.push(`${url} \u2192 ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (cached) return { index: cached.index, url: cached.url, fromCache: true };
+  throw new MarketError("unreachable", failures.join(" | ") || "market index unreachable");
+}
+async function downloadEntry(index, entry, indexUrl, opts = {}) {
+  const url = resolveEntryUrl(index, entry, indexUrl);
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 2e4);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal });
+    if (!res.ok) throw new MarketError("unreachable", `download failed: HTTP ${res.status} (${url})`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    const actual = sha256(buf);
+    if (actual !== entry.sha256) throw new MarketError("checksum", `sha256 mismatch for ${url} (expected ${entry.sha256}, got ${actual})`);
+    return buf;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function installFromMarket(dir, id, opts = {}) {
+  const state = readState(dir);
+  const fetched = await fetchMarketIndex(dir, state, opts);
+  const entry = fetched.index.packs.find((p) => p.id === id);
+  if (!entry) throw new MarketError("not-found", `pack not found in market index: ${id}`);
+  if (isRevoked(fetched.index.revoked, entry.id, entry.version)) throw new MarketError("revoked", `${id}@${entry.version} is revoked`);
+  const buf = await downloadEntry(fetched.index, entry, fetched.url, opts);
+  try {
+    return { result: installPackBuffer(dir, buf, { expectedSha256: entry.sha256 }), entry };
+  } catch (err) {
+    if (err instanceof StoreError) {
+      const code = err.code === "invalid-manifest" ? "invalid-manifest" : err.code === "io" ? "io" : err.code === "builtin" ? "builtin" : "unsafe-archive";
+      throw new MarketError(code, err.message);
+    }
+    throw err;
+  }
+}
+async function downloadAux(index, rel, expectedSha, indexUrl, opts = {}) {
+  const url = resolveEntryUrl(index, { url: rel }, indexUrl);
+  const fetchImpl = opts.fetchImpl ?? defaultFetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 2e4);
+  try {
+    const res = await fetchImpl(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (expectedSha && sha256(buf) !== expectedSha) return null;
+    return buf;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function installWallpaperFromMarket(dir, id, opts = {}) {
+  const state = readState(dir);
+  const fetched = await fetchMarketIndex(dir, state, opts);
+  const entry = (fetched.index.wallpapers ?? []).find((w) => w.id === id);
+  if (!entry) throw new MarketError("not-found", `wallpaper not found in market index: ${id}`);
+  if (isRevoked(fetched.index.revoked, entry.id, entry.version)) throw new MarketError("revoked", `${id}@${entry.version} is revoked`);
+  const media = await downloadEntry(fetched.index, entry, fetched.url, { ...opts, timeoutMs: opts.timeoutMs ?? 6e4 });
+  const thumb = entry.thumb ? await downloadAux(fetched.index, entry.thumb, entry.thumbSha256, fetched.url, opts) : null;
+  try {
+    const result = installMarketWallpaper(dir, { entry, media, thumb });
+    return { ...result, entry };
+  } catch (err) {
+    if (err instanceof StoreError) {
+      const code = err.code === "invalid-manifest" ? "invalid-manifest" : err.code === "io" ? "io" : err.code === "builtin" ? "builtin" : err.code === "checksum" ? "checksum" : "unsafe-archive";
+      throw new MarketError(code, err.message);
+    }
+    throw err;
+  }
+}
+
+// src/shared/care.ts
+var CARE_MAP = [
+  {
+    emotion: "sad",
+    label: "\u96BE\u8FC7\u4F4E\u843D",
+    keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "sad"],
+    theme: "official.sage",
+    wallpaper: "wp.sage",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7AF9\u9752 \xB7 \u7AF9\u5F71\u6E05\u98CE\u300D\u2014\u2014\u7EFF\u7AF9\u7317\u7317\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
+  },
+  {
+    emotion: "anxious",
+    label: "\u7126\u8651\u7D27\u5F20",
+    keywords: ["\u7126\u8651", "\u7D27\u5F20", "\u538B\u529B", "\u62C5\u5FC3", "\u5BB3\u6015", "\u4E0D\u5B89", "\u5FC3\u614C", "\u7740\u6025", "\u622A\u6B62", "\u7126\u8651\u75C7", "anxious", "anxiety"],
+    theme: "official.ripple",
+    wallpaper: "wp.ripple",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u5929\u9752\u70DF\u96E8\u300D\u2014\u2014\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904\uFF0C\u5929\u5927\u7684\u4E8B\u4E5F\u7B49\u96E8\u505C\u518D\u8BF4\uFF0C\u5148\u628A\u547C\u5438\u653E\u6162\u4E00\u70B9\u3002"
+  },
+  {
+    emotion: "tired",
+    label: "\u75B2\u60EB\u52B3\u7D2F",
+    keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "tired", "exhausted"],
+    theme: "official.amber",
+    wallpaper: "wp.amber",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u7425\u73C0\u5149\u9634\u300D\u2014\u2014\u6696\u5149\u843D\u5728\u684C\u89D2\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
+  },
+  {
+    emotion: "angry",
+    label: "\u751F\u6C14\u70E6\u8E81",
+    keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u5D29\u6E83", "angry", "annoyed"],
+    theme: "official.mist",
+    wallpaper: "wp.mist",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9EDB\u84DD \xB7 \u8FDC\u5C71\u9EDB\u300D\u2014\u2014\u5C71\u8272\u6709\u65E0\u4E2D\uFF0C\u5148\u628A\u8FD9\u53E3\u6C14\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
+  },
+  {
+    emotion: "happy",
+    label: "\u5F00\u5FC3\u5174\u594B",
+    keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "happy", "excited", "great"],
+    theme: "official.aurora",
+    wallpaper: "wp.afterglow",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u843D\u971E \xB7 \u843D\u971E\u5B64\u9E5C\u300D\u2014\u2014\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE\uFF0C\u597D\u5FC3\u60C5\u5C31\u8981\u914D\u6EE1\u5C4F\u7684\u971E\u5149\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
+  },
+  {
+    emotion: "calm",
+    label: "\u5E73\u9759\u653E\u677E",
+    keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "calm", "relaxed"],
+    theme: "official.lavender",
+    wallpaper: "wp.lavender",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6E05\u6C34\u51FA\u8299\u84C9\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
+  },
+  {
+    emotion: "lonely",
+    label: "\u5B64\u72EC\u60F3\u5FF5",
+    keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u5B64\u72EC\u611F", "lonely"],
+    theme: "official.amber",
+    wallpaper: "wp.amber",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u7425\u73C0\u5149\u9634\u300D\u2014\u2014\u50CF\u7559\u4E86\u4E00\u76CF\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
+  },
+  {
+    emotion: "festive",
+    label: "\u5E86\u795D\u597D\u6D88\u606F",
+    keywords: ["\u8FC7\u8282", "\u8282\u65E5", "\u5E86\u795D", "\u606D\u559C", "\u6210\u529F\u4E86", "\u4E0A\u5CB8", "offer", "\u901A\u8FC7", "\u4E2D\u5956", "\u751F\u65E5", "festive", "celebrate"],
+    theme: "official.cinnabar",
+    wallpaper: "wp.cinnabar",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6C5F\u82B1\u65E5\u51FA\u300D\u2014\u2014\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B\uFF0C\u503C\u5F97\u5E86\u795D\uFF01"
+  },
+  {
+    emotion: "focused",
+    label: "\u9700\u8981\u4E13\u6CE8",
+    keywords: ["\u4E13\u6CE8", "\u4E13\u5FC3", "\u5B66\u4E60", "\u5DE5\u4F5C", "\u5199\u4EE3\u7801", "\u8D76\u7A3F", "\u5907\u8003", "\u4E13\u6CE8\u529B", "focused", "focus"],
+    theme: "official.mist",
+    wallpaper: "wp.mist",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9EDB\u84DD \xB7 \u8FDC\u5C71\u9EDB\u300D\u2014\u2014\u8FDC\u5C71\u9759\u9ED8\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
+  },
+  {
+    emotion: "morning",
+    label: "\u6E05\u6668\u5143\u6C14",
+    keywords: ["\u65E9\u4E0A", "\u6E05\u6668", "\u8D77\u5E8A", "\u5143\u6C14", "\u65B0\u7684\u4E00\u5929", "\u65E9\u5B89", "morning"],
+    theme: "official.mint",
+    wallpaper: "wp.mint",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u8349\u8272 \xB7 \u8349\u8272\u70DF\u5149\u300D\u2014\u2014\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
+  }
+];
+function pickCare(input) {
+  const text = String(input ?? "").trim().toLowerCase();
+  if (!text) return null;
+  for (const entry of CARE_MAP) {
+    if (entry.emotion === text || entry.label === input) return entry;
+  }
+  let best = null;
+  for (const entry of CARE_MAP) {
+    for (const kw of entry.keywords) {
+      if (text.includes(kw.toLowerCase()) && (!best || kw.length > best.len)) best = { entry, len: kw.length };
+    }
+  }
+  return best?.entry ?? null;
+}
+function careEmotionList() {
+  return CARE_MAP.map((c) => c.emotion);
+}
+
+// src/meta.ts
+var PLUGIN_VERSION = "0.4.0";
+var API_PREFIX = "/api/vyra-theme";
+var ROUTES = {
+  state: `${API_PREFIX}/state`,
+  apply: `${API_PREFIX}/apply`,
+  tick: `${API_PREFIX}/tick`,
+  install: `${API_PREFIX}/install`,
+  uninstall: `${API_PREFIX}/uninstall`,
+  market: `${API_PREFIX}/market`,
+  asset: `${API_PREFIX}/asset`,
+  upload: `${API_PREFIX}/upload`,
+  wpInstall: `${API_PREFIX}/wp-install`,
+  wpRemove: `${API_PREFIX}/wp-remove`
+};
+
+// src/cli.ts
+var argv = process.argv.slice(2);
+var asJson = argv.includes("--json");
+var args = argv.filter((a) => a !== "--json");
+var [command, ...rest] = args;
+var out = (line) => process.stdout.write(`${line}
+`);
+var fail = (message, code = 1) => {
+  process.stderr.write(`${message}
+`);
+  process.exit(code);
+};
+function packLabel(p) {
+  return `${p.id}  ${p.name}${p.nameEn ? ` (${p.nameEn})` : ""}`;
+}
+function mmhh(ts) {
+  if (!ts) return "-";
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+function autoSummary(state) {
+  const a = state.auto;
+  const lock = state.lockUntil > Date.now() ? `\uFF1B\u9501\u5B9A\u81F3 ${mmhh(state.lockUntil)}` : "";
+  if (!a.enabled) return `\u81EA\u52A8\u5207\u6362\uFF1A\u5173${lock}`;
+  const parts = [`\u89E6\u53D1=${a.triggers.join("+") || "\u65E0"}`];
+  if (a.mood) parts.push(`\u5FC3\u60C5=${a.mood}`);
+  if (a.triggers.includes("interval")) parts.push(`\u5468\u671F=${a.intervalMinutes}\u5206\u949F`);
+  return `\u81EA\u52A8\u5207\u6362\uFF1A\u5F00\uFF08${parts.join("\uFF0C")}\uFF09${lock}`;
+}
+function stateLine(dir) {
+  const state = readState(dir);
+  const packs = knownPacks(dir);
+  const active = packs.find((p) => p.id === state.active);
+  return `\u5F53\u524D\u4E3B\u9898\uFF1A${active ? packLabel(active) : state.active}\uFF1B\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, state)}\uFF1B${autoSummary(state)}`;
+}
+function effectiveWallpaper(dir, state) {
+  if (!state.wallpaperEnabled) return { id: null, mode: "off" };
+  const pool = localWallpapers(dir);
+  if (state.wallpaperId) return { id: state.wallpaperId, mode: "pinned", wallpaper: pool.find((w) => w.id === state.wallpaperId) };
+  const pack = knownPacks(dir).find((p) => p.id === state.active);
+  const follow = (pack?.defaultWallpaper ? pool.find((w) => w.id === pack.defaultWallpaper) : void 0) ?? pool.find((w) => w.theme === state.active);
+  return { id: follow?.id ?? null, mode: "theme", wallpaper: follow };
+}
+function wallpaperSummary(dir, state) {
+  const eff = effectiveWallpaper(dir, state);
+  if (eff.mode === "off") return "\u5173\u95ED";
+  if (!eff.wallpaper) return "\u8DDF\u968F\u4E3B\u9898\uFF08\u65E0\u53EF\u7528\u63A8\u8350\u58C1\u7EB8\uFF09";
+  return `${eff.wallpaper.name}\uFF08${eff.wallpaper.id}\uFF0C${eff.mode === "theme" ? "\u8DDF\u968F\u4E3B\u9898" : "\u56FA\u5B9A"}\uFF09`;
+}
+function help() {
+  out(`vft ${PLUGIN_VERSION} \u2014 Vyra \u4E3B\u9898\u58C1\u7EB8\u5546\u5E97 CLI`);
+  out("");
+  out("\u7528\u6CD5\uFF1A");
+  out("  vft list [--json]                     \u5217\u51FA\u53EF\u7528\u4E0E\u5DF2\u5B89\u88C5\u7684\u4E3B\u9898");
+  out("  vft current [--json]                  \u5F53\u524D\u4E3B\u9898\u4E0E\u81EA\u52A8\u5207\u6362\u72B6\u6001");
+  out("  vft apply <id|mood:calm> [--lock \u5206\u949F]  \u5207\u6362\u4E3B\u9898\uFF08mood: \u7531\u5FC3\u60C5\u89C4\u5219\u9009\u4E00\u5957\uFF0C\u9ED8\u8BA4\u9501\u5B9A 60 \u5206\u949F\uFF09");
+  out("  vft install <id>                      \u4ECE\u5B98\u65B9\u5E02\u573A\u5B89\u88C5/\u66F4\u65B0\u4E3B\u9898\u5305");
+  out("  vft uninstall <id>                    \u5378\u8F7D\u5DF2\u5B89\u88C5\u7684\u4E3B\u9898\u5305\uFF08\u5185\u7F6E\u5305\u4E0D\u53EF\u5378\u8F7D\uFF09");
+  out("  vft wallpaper list                    \u5217\u51FA\u58C1\u7EB8\uFF08\u5185\u7F6E / \u5E02\u573A\u5DF2\u4E0B\u8F7D / \u6211\u7684\u4E0A\u4F20\uFF09");
+  out("  vft wallpaper apply <id|auto|off>     \u5207\u6362\u58C1\u7EB8\uFF1Bauto=\u8DDF\u968F\u5F53\u524D\u4E3B\u9898\u63A8\u8350\uFF0Coff=\u5173\u95ED\u58C1\u7EB8");
+  out("  vft wallpaper install <market-id>     \u4ECE\u58C1\u7EB8\u5E02\u573A\u4E0B\u8F7D\u5E76\u5E94\u7528\u4E00\u5F20\u58C1\u7EB8");
+  out("  vft wallpaper upload <\u6587\u4EF6\u8DEF\u5F84>        \u4E0A\u4F20\u672C\u5730\u56FE\u7247\u6216\u89C6\u9891\u4F5C\u4E3A\u58C1\u7EB8\u5E76\u5E94\u7528");
+  out("  vft wallpaper remove <id>             \u5220\u9664\u5DF2\u4E0A\u4F20/\u5DF2\u4E0B\u8F7D\u7684\u58C1\u7EB8\uFF08\u5185\u7F6E\u58C1\u7EB8\u4E0D\u53EF\u5220\uFF09");
+  out("  vft wallpaper dim <0-60>              \u8BBE\u7F6E\u58C1\u7EB8\u8499\u7248\u6D53\u5EA6\uFF08\u6570\u503C\u8D8A\u5927\u58C1\u7EB8\u8D8A\u6DE1\uFF09");
+  out("  vft care <\u60C5\u7EEA\u8BCD> [--lock \u5206\u949F]       \u60C5\u7EEA\u5173\u6000\uFF1A\u6309\u60C5\u7EEA\u81EA\u52A8\u6362\u4E00\u5957\u4E3B\u9898 + \u58C1\u7EB8\uFF0C\u5E76\u7ED9\u51FA\u4E00\u53E5\u5B89\u6170\uFF08\u9ED8\u8BA4\u9501\u5B9A 90 \u5206\u949F\uFF09");
+  out("  vft care --list                       \u67E5\u770B\u652F\u6301\u7684\u60C5\u7EEA\u4E0E\u5BF9\u5E94\u7684\u4E3B\u9898\u58C1\u7EB8");
+  out("  vft auto [status|on|off|mood <m>|interval <min>|triggers a,b]");
+  out("  vft market [--refresh]                \u67E5\u770B\u5B98\u65B9\u5E02\u573A\u7D22\u5F15");
+  out("  vft --json                           \u4EE5\u4E0A\u547D\u4EE4\u5747\u53EF\u52A0\uFF0C\u8F93\u51FA\u673A\u5668\u53EF\u8BFB JSON");
+  out("");
+  out(`\u5FC3\u60C5\u8BCD\u8868\uFF1A${MOODS.join(", ")}`);
+  out(`\u89E6\u53D1\u6E90\uFF1A${AUTO_TRIGGERS.join(", ")}\uFF1B\u5468\u671F\u53EF\u9009\uFF1A${INTERVAL_MINUTES.join("/")} \u5206\u949F`);
+}
+async function main() {
+  const dir = resolveDataDir();
+  if (!command || command === "--help" || command === "-h" || command === "help") {
+    help();
+    return;
+  }
+  if (command === "--version" || command === "-v") {
+    out(PLUGIN_VERSION);
+    return;
+  }
+  if (command === "list") {
+    const state = readState(dir);
+    const packs = knownPacks(dir);
+    if (asJson) {
+      out(JSON.stringify({ dir, active: state.active, packs: packs.map((p) => ({ ...p, active: p.id === state.active, builtin: BUILTIN_BY_ID.has(p.id), installed: state.installed[p.id] ?? (BUILTIN_BY_ID.has(p.id) ? p.version : void 0) })) }, null, 2));
+      return;
+    }
+    for (const p of packs) {
+      const mark = p.id === state.active ? "*" : " ";
+      const kind = BUILTIN_BY_ID.has(p.id) ? "\u5185\u7F6E" : `\u5DF2\u5B89\u88C5 ${state.installed[p.id] ?? ""}`.trim();
+      out(`${mark} ${packLabel(p)}  [${kind}]  \u60C5\u7EEA:${p.tags.mood.join("/")}`);
+    }
+    return;
+  }
+  if (command === "current") {
+    const state = readState(dir);
+    const active = knownPacks(dir).find((p) => p.id === state.active);
+    const eff = effectiveWallpaper(dir, state);
+    if (asJson) {
+      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperDim: state.wallpaperDim, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2));
+      return;
+    }
+    out(stateLine(dir));
+    const last = state.history[state.history.length - 1];
+    if (last) out(`\u6700\u8FD1\u4E00\u6B21\u5207\u6362\uFF1A${last.at}  ${last.from} \u2192 ${last.to}  (${last.trigger})`);
+    return;
+  }
+  if (command === "apply") {
+    const spec = rest[0];
+    if (!spec) fail("\u7528\u6CD5\uFF1Avft apply <id|mood:calm> [--lock \u5206\u949F]");
+    const lockIdx = rest.indexOf("--lock");
+    const lockMinutes = lockIdx >= 0 ? Number(rest[lockIdx + 1]) : void 0;
+    const result = applyPackById(dir, spec, {
+      trigger: spec.startsWith("mood:") ? `agent:mood` : "agent",
+      lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : void 0
+    });
+    const pack = knownPacks(dir).find((p) => p.id === result.to);
+    if (asJson) {
+      out(JSON.stringify({ from: result.from, to: result.to, trigger: result.trigger, state: result.state }, null, 2));
+      return;
+    }
+    out(`\u5DF2\u5207\u6362\uFF1A${result.from} \u2192 ${pack ? packLabel(pack) : result.to}`);
+    out(stateLine(dir));
+    return;
+  }
+  if (command === "install") {
+    const id = rest[0];
+    if (!id) fail("\u7528\u6CD5\uFF1Avft install <id>\uFF08\u7528 vft market \u67E5\u770B\u53EF\u5B89\u88C5\u7684\u5305\uFF09");
+    const { result, entry } = await installFromMarket(dir, id);
+    if (asJson) {
+      out(JSON.stringify({ installed: result.manifest.id, version: result.manifest.version, entry }, null, 2));
+      return;
+    }
+    out(`\u5DF2\u5B89\u88C5\uFF1A${packLabel(result.manifest)}  v${result.manifest.version}`);
+    out(`\u7528 vft apply ${result.manifest.id} \u5207\u6362\u5230\u5B83\u3002`);
+    return;
+  }
+  if (command === "uninstall") {
+    const id = rest[0];
+    if (!id) fail("\u7528\u6CD5\uFF1Avft uninstall <id>");
+    const state = uninstallPack(dir, id);
+    if (asJson) {
+      out(JSON.stringify({ removed: id, active: state.active }, null, 2));
+      return;
+    }
+    out(`\u5DF2\u5378\u8F7D\uFF1A${id}\uFF1B\u5F53\u524D\u4E3B\u9898\uFF1A${state.active}`);
+    return;
+  }
+  if (command === "care") {
+    if (rest[0] === "--list" || rest[0] === "list") {
+      if (asJson) {
+        out(JSON.stringify({ emotions: CARE_MAP.map((c) => ({ emotion: c.emotion, label: c.label, theme: c.theme, wallpaper: c.wallpaper, keywords: c.keywords })) }, null, 2));
+        return;
+      }
+      for (const c of CARE_MAP) out(`${c.emotion.padEnd(8)} ${c.label}  \u2192  ${c.theme} + ${c.wallpaper}  \uFF08${c.keywords.slice(0, 5).join("\u3001")}\u2026\uFF09`);
+      return;
+    }
+    const word = rest[0];
+    if (!word) fail(`\u7528\u6CD5\uFF1Avft care <\u60C5\u7EEA\u8BCD>\uFF08\u53EF\u9009\uFF1A${careEmotionList().join(" / ")}\uFF0C\u6216\u4E2D\u6587\u5982\u300C\u96BE\u8FC7\u300D\u300C\u7126\u8651\u300D\u300C\u5F00\u5FC3\u300D\uFF09`);
+    const mapping = pickCare(word);
+    if (!mapping) fail(`\u6CA1\u8BA4\u51FA\u300C${word}\u300D\u5BF9\u5E94\u7684\u60C5\u7EEA\uFF1B\u53EF\u7528\uFF1A${CARE_MAP.map((c) => `${c.emotion}(${c.label})`).join("\u3001")}`);
+    const lockIdx = rest.indexOf("--lock");
+    const lockMinutes = lockIdx >= 0 ? Number(rest[lockIdx + 1]) : 90;
+    const applied = applyPackById(dir, mapping.theme, {
+      trigger: `care:${mapping.emotion}`,
+      lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : 90
+    });
+    patchState(dir, { wallpaperId: mapping.wallpaper });
+    const state = readState(dir);
+    const pack = knownPacks(dir).find((p) => p.id === state.active);
+    const wp = localWallpapers(dir).find((w) => w.id === state.wallpaperId);
+    if (asJson) {
+      out(JSON.stringify({
+        emotion: mapping.emotion,
+        label: mapping.label,
+        message: mapping.message,
+        theme: { id: state.active, name: pack?.name ?? state.active, poem: pack?.poem ?? "" },
+        wallpaper: wp ? { id: wp.id, name: wp.name, poem: wp.poem ?? "" } : { id: state.wallpaperId },
+        from: applied.from,
+        state
+      }, null, 2));
+      return;
+    }
+    out(mapping.message);
+    out(`\u5DF2\u5207\u6362\u4E3B\u9898\uFF1A${pack ? packLabel(pack) : state.active}\uFF1B\u58C1\u7EB8\uFF1A${wp ? wp.name : state.wallpaperId}`);
+    return;
+  }
+  if (command === "wallpaper") {
+    const sub = rest[0] ?? "list";
+    const state = readState(dir);
+    if (sub === "list") {
+      const pool = localWallpapers(dir);
+      const eff = effectiveWallpaper(dir, state);
+      if (asJson) {
+        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, dim: state.wallpaperDim, wallpapers: pool.map((w) => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2));
+        return;
+      }
+      out(`\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, state)}\uFF08\u8499\u7248 ${state.wallpaperDim} / 100\uFF09`);
+      for (const w of pool) {
+        const mark = w.id === eff.id ? "*" : " ";
+        const src = w.source === "builtin" ? "\u5185\u7F6E" : w.source === "market" ? "\u5E02\u573A" : "\u6211\u7684";
+        out(`${mark} ${w.id}  ${w.name}  [${src}${w.kind === "video" ? "\xB7\u89C6\u9891" : ""}]${w.theme ? `  \u63A8\u8350\u4E3B\u9898:${w.theme}` : ""}`);
+      }
+      return;
+    }
+    if (sub === "apply") {
+      const target = rest[1];
+      if (!target) fail("\u7528\u6CD5\uFF1Avft wallpaper apply <id|auto|off>");
+      if (target === "auto") {
+        patchState(dir, { wallpaperId: null, wallpaperEnabled: true });
+        out(asJson ? JSON.stringify({ mode: "theme", state: readState(dir) }) : `\u58C1\u7EB8\u5DF2\u6539\u4E3A\u8DDF\u968F\u5F53\u524D\u4E3B\u9898\uFF1A${wallpaperSummary(dir, readState(dir))}`);
+        return;
+      }
+      if (target === "off") {
+        patchState(dir, { wallpaperEnabled: false });
+        out(asJson ? JSON.stringify({ mode: "off", state: readState(dir) }) : "\u58C1\u7EB8\u5DF2\u5173\u95ED\u3002");
+        return;
+      }
+      patchState(dir, { wallpaperId: target, wallpaperEnabled: true });
+      const next = readState(dir);
+      out(asJson ? JSON.stringify({ mode: "pinned", active: next.wallpaperId, state: next }) : `\u58C1\u7EB8\u5DF2\u5207\u6362\uFF1A${wallpaperSummary(dir, next)}`);
+      return;
+    }
+    if (sub === "install") {
+      const id = rest[1];
+      if (!id) fail("\u7528\u6CD5\uFF1Avft wallpaper install <market-id>\uFF08vft market --json \u7684 wallpapers \u91CC\u53EF\u67E5\u770B\uFF09");
+      const { wallpaper } = await installWallpaperFromMarket(dir, id);
+      patchState(dir, { wallpaperId: wallpaper.id, wallpaperEnabled: true });
+      out(asJson ? JSON.stringify({ installed: wallpaper, state: readState(dir) }, null, 2) : `\u5DF2\u4E0B\u8F7D\u5E76\u5E94\u7528\u58C1\u7EB8\uFF1A${wallpaper.name}\uFF08${wallpaper.id}\uFF09`);
+      return;
+    }
+    if (sub === "upload") {
+      const file = rest[1];
+      if (!file) fail("\u7528\u6CD5\uFF1Avft wallpaper upload <\u56FE\u7247\u6216\u89C6\u9891\u6587\u4EF6\u8DEF\u5F84>");
+      let data;
+      try {
+        data = readFileSync3(file);
+      } catch {
+        fail(`\u8BFB\u4E0D\u5230\u6587\u4EF6\uFF1A${file}`);
+      }
+      const { wallpaper } = addUserWallpaper(dir, { name: basename(file), data, apply: true });
+      out(asJson ? JSON.stringify({ uploaded: wallpaper, state: readState(dir) }, null, 2) : `\u5DF2\u4E0A\u4F20\u5E76\u5E94\u7528\u58C1\u7EB8\uFF1A${wallpaper.name}\uFF08${wallpaper.id}\uFF0C${wallpaper.kind === "video" ? "\u89C6\u9891" : "\u56FE\u7247"}\uFF09`);
+      return;
+    }
+    if (sub === "remove") {
+      const id = rest[1];
+      if (!id) fail("\u7528\u6CD5\uFF1Avft wallpaper remove <id>");
+      const next = removeWallpaper(dir, id);
+      out(asJson ? JSON.stringify({ removed: id, state: next }) : `\u5DF2\u5220\u9664\u58C1\u7EB8\uFF1A${id}\uFF1B\u5F53\u524D\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, next)}`);
+      return;
+    }
+    if (sub === "dim") {
+      const n = Number(rest[1]);
+      if (!Number.isFinite(n)) fail("\u7528\u6CD5\uFF1Avft wallpaper dim <0-60>");
+      const next = patchState(dir, { wallpaperDim: n });
+      out(asJson ? JSON.stringify({ wallpaperDim: next.wallpaperDim }) : `\u58C1\u7EB8\u8499\u7248\u6D53\u5EA6\uFF1A${next.wallpaperDim} / 60`);
+      return;
+    }
+    fail(`\u672A\u77E5\u5B50\u547D\u4EE4\uFF1Awallpaper ${sub}\uFF08\u53EF\u9009\uFF1Alist | apply | install | upload | remove | dim\uFF09`);
+  }
+  if (command === "market") {
+    const state = readState(dir);
+    const fetched = await fetchMarketIndex(dir, state, { force: rest.includes("--refresh") });
+    const rows = mergeMarket(fetched.index, state.installed);
+    const wpRows = mergeWallpaperMarket(fetched.index, state.installedWallpapers);
+    if (asJson) {
+      out(JSON.stringify({ url: fetched.url, fromCache: fetched.fromCache, generatedAt: fetched.index.generatedAt, packs: rows, wallpapers: wpRows }, null, 2));
+      return;
+    }
+    const labels = { "not-installed": "\u672A\u5B89\u88C5", installed: "\u5DF2\u5B89\u88C5", "update-available": "\u53EF\u66F4\u65B0", revoked: "\u5DF2\u64A4\u56DE" };
+    out(`\u5E02\u573A\u7D22\u5F15\uFF1A${fetched.url}${fetched.fromCache ? "\uFF08\u7F13\u5B58\uFF09" : ""}  \u751F\u6210\u4E8E ${fetched.index.generatedAt}`);
+    for (const row of rows) {
+      const bits = [labels[row.status] ?? row.status];
+      if (row.status === "update-available" && row.installedVersion) bits.push(`${row.installedVersion} \u2192 ${row.version}`);
+      if (row.status === "installed" && row.installedVersion) bits.push(row.installedVersion);
+      else if (row.status === "not-installed") bits.push(row.version);
+      out(`  ${row.id}  ${row.name}${row.nameEn ? ` (${row.nameEn})` : ""}  ${bits.join(" ")}  ${(row.size / 1024).toFixed(1)} KB`);
+    }
+    if (wpRows.length > 0) {
+      out("\u58C1\u7EB8\u5E02\u573A\uFF1A");
+      for (const row of wpRows) {
+        const status = labels[row.status] ?? row.status;
+        out(`  ${row.id}  ${row.name}${row.kind === "video" ? " [\u89C6\u9891]" : ""}  ${status}  ${(row.size / 1024).toFixed(1)} KB`);
+      }
+    }
+    return;
+  }
+  if (command === "auto") {
+    const sub = rest[0] ?? "status";
+    const state = readState(dir);
+    if (sub === "status") {
+      if (asJson) {
+        out(JSON.stringify({ auto: state.auto, lockUntil: state.lockUntil }, null, 2));
+        return;
+      }
+      out(autoSummary(state));
+      return;
+    }
+    if (sub === "on" || sub === "off") {
+      const next = patchState(dir, { auto: { enabled: sub === "on" } });
+      out(asJson ? JSON.stringify({ auto: next.auto }) : autoSummary(next));
+      return;
+    }
+    if (sub === "mood") {
+      const value = rest[1];
+      if (!value) fail(`\u7528\u6CD5\uFF1Avft auto mood <${MOODS.join("|")}|none>`);
+      const mood = value === "none" || value === "null" ? null : value;
+      if (mood !== null && !MOODS.includes(mood)) fail(`\u672A\u77E5\u5FC3\u60C5\uFF1A${value}\uFF08\u53EF\u9009\uFF1A${MOODS.join(", ")} \u6216 none\uFF09`);
+      const next = patchState(dir, { auto: { mood } });
+      out(asJson ? JSON.stringify({ auto: next.auto }) : autoSummary(next));
+      return;
+    }
+    if (sub === "interval") {
+      const minutes = Number(rest[1]);
+      if (!INTERVAL_MINUTES.includes(minutes)) fail(`\u5468\u671F\u53EA\u80FD\u662F\uFF1A${INTERVAL_MINUTES.join(" / ")} \u5206\u949F`);
+      const next = patchState(dir, { auto: { intervalMinutes: minutes } });
+      out(asJson ? JSON.stringify({ auto: next.auto }) : autoSummary(next));
+      return;
+    }
+    if (sub === "triggers") {
+      const list = (rest[1] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const bad = list.filter((t) => !AUTO_TRIGGERS.includes(t));
+      if (bad.length > 0 || list.length === 0) fail(`\u89E6\u53D1\u6E90\u53EA\u80FD\u662F ${AUTO_TRIGGERS.join(", ")} \u7684\u5B50\u96C6\uFF08\u9017\u53F7\u5206\u9694\uFF09`);
+      const next = patchState(dir, { auto: { triggers: list } });
+      out(asJson ? JSON.stringify({ auto: next.auto }) : autoSummary(next));
+      return;
+    }
+    fail(`\u672A\u77E5\u5B50\u547D\u4EE4\uFF1Aauto ${sub}\uFF08\u53EF\u9009\uFF1Astatus | on | off | mood | interval | triggers\uFF09`);
+  }
+  fail(`\u672A\u77E5\u547D\u4EE4\uFF1A${command}\uFF08\u7528 vft --help \u67E5\u770B\u7528\u6CD5\uFF09`);
+}
+main().catch((err) => {
+  if (err instanceof StoreError || err instanceof MarketError) fail(`\u5931\u8D25\uFF08${err.code}\uFF09\uFF1A${err.message}`);
+  fail(err instanceof Error ? `\u5931\u8D25\uFF1A${err.message}` : String(err));
+});
 export {
-  findTheme,
-  parseArgs,
-  resolvePaths,
-  run,
-  sidebarPreview
+  DEFAULT_PACK_ID
 };

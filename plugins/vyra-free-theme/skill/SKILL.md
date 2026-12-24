@@ -1,167 +1,72 @@
 ---
 name: dsh-vyra-free-theme
-description: 用 vft CLI 或直接编辑 theme.json 管理「自由主题」插件的主题、壁纸（静态/视频/动图/代码）、左侧菜单样式、品牌与覆盖开关，并对配色打分。当用户说「换主题」「做个壁纸」「配一下侧栏」「这套配色行不行」「导入/导出主题」时使用。
+description: 切换 DSH 的 Vyra 主题与壁纸（内置 8 套主题 + 壁纸、壁纸市场、本地上传、自动换肤、情绪关怀）。用户说“换个主题 / 换成 XX 心情的配色 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 装一套新主题 / 开自动换肤 / 心情不好换个壁纸”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
 ---
 
-# 自由主题（dsh-vyra-free-theme）
+# Vyra 主题壁纸（vft 0.4）
 
-**先记住一句话：`theme.json` 是唯一真相。** CLI 只是对它的谨慎编辑；CLI 不可用时，直接写文件再跑 `vft theme check` 同样成立。
+`vft` 是 `dsh-vyra-free-theme` 的命令行入口，装在 `<DSH_HOME>/dsh-vyra-free-theme/bin/vft`
+（Windows 为 `vft.cmd`；桌面端即 `C:\Users\<你>\.dsh\dsh-vyra-free-theme\bin\vft.cmd`）。PATH 里没有就直接用完整路径。
+所有命令都支持 `--json`，**脚本或 Agent 一律加 `--json`**，从 stdout 读一个 JSON 对象，出错时退出码为 1 且 stderr 有原因。
 
-## 位置
+数据目录：`<DSH_HOME>/dsh-vyra-free-theme/`（桌面端为 `vyra-free-theme-desktop/`）。
+宿主（浏览器半侧）每 2 秒轮询一次 `state.json`，所以 CLI 改完主题/壁纸界面会自己跟着变，不需要刷新。
 
-- 数据目录：Web `$DSH_HOME/dsh-vyra-free-theme/`　Desktop `$DSH_HOME/vyra-free-theme-desktop/`
-- 用户主题：`<数据目录>/themes/<id>/theme.json`（内置主题在包的 `themes/`，**只读**）
-- 配色预设：包的 `presets/colors/`（只读，用于 `theme create --from`）
-- 当前选择：`<数据目录>/selection.json`（宿主所有，客户端读它）
-- 个性化覆盖：`<数据目录>/state.json` 的 `skins.<id>`
-- CLI：`~/.dsh/dsh-vyra-free-theme/bin/vft`（sh）或 `vft.cmd`（PowerShell）
+## 常用操作
 
-不确定路径时先跑 `vft theme list --json`，返回里带 `active` 与每个主题的 `score`。
-
-## 命令表
-
-```
-vft theme list [--json]
-vft theme show <id> [--json]                       # 含 resolved.sidebar 与 colour 报告
-vft theme create --from <id> --id <新id> [--name 名称] [--name-en Name]
-vft theme rename <id> --name <中文名> [--name-en <English>]
-vft theme delete <id> --force
-vft theme apply <id>                               # 写 selection.json，客户端刷新后生效
-vft theme reset <id>                               # 清该主题的个性化覆盖（不是回官方）
-vft theme export <id> --out <目录>
-vft theme import <目录> [--id 新id]
-vft theme check [id…] [--json]                     # 校验 + 配色门禁（<70 退出码 2）
-
-vft wallpaper list <id> [--json]
-vft wallpaper add <id> <图片…> [--mode light|dark|both]
-vft wallpaper set <id> --src assets/x.webp [--mode …]
-vft wallpaper recipes                              # 程序化图形库（无需 GPU）
-vft wallpaper art <id> --recipe starfield [--size portrait|desktop|square] [--side both] [--seed 1]
-vft wallpaper anim <id> --recipe fluid [--frames 48] [--fps 24] [--size …]   # 需 ffmpeg
-vft wallpaper gen <id> --prompt "…" [--size …] [--seed N]   # 需本机 ComfyUI
-vft wallpaper video <id> …                         # 需视频工作流（未接线）
-
-vft sidebar list                                   # 5 款包
-vft sidebar set <id> <inherit|frost|hairline|obsidian|neon>
-vft sidebar tune <id> [--blur 14] [--radius-card 16] [--radius-item 10] \
-                      [--density compact|cozy|comfortable] [--icon-light #333] [--icon-dark #eee]
-
-vft colors suggest <id> [--seed #RRGGBB] [--apply]
-vft brand set <id> [--title 中文] [--title-en English] [--slogan 中文] [--slogan-en English] [--mark 路径或SVG]
-vft appearance set <id> [--translucency-web 45] [--translucency-desktop 66] \
-                        [--coverage-shell on|off] [--scopes sidebar,topbar]
-vft reset                                          # 回官方主题
-```
-
-退出码：`0` 成功 · `2` 校验或配色未过 · `3` 需要确认（删主题、改只读主题、功能未接线）· `1` 错误。所有命令都接受 `--json`。
-
-## 三条工作流
-
-### ① 一张图造主题
-
-```bash
-vft theme create --from mono --id my-kiro --name "我的主题" --name-en "My Theme"
-vft wallpaper add my-kiro ./wallpaper.webp
-vft colors suggest my-kiro --apply        # 从壁纸/品牌色派生一套过门禁的配色
-vft theme check my-kiro                    # 必须 exit 0 才算完成
-vft theme apply my-kiro
-```
-
-### ② 用代码出壁纸（推荐先走这条：零算力、可复现）
-
-```bash
-vft wallpaper recipes                     # 看有哪些程序化图形
-vft wallpaper art  my-kiro --recipe ink-wash --size desktop --side both
-vft wallpaper anim my-kiro --recipe fluid --size desktop --frames 48 --fps 24   # 动态壁纸
-```
-
-`art` 直接写 PNG（静帧，图片通道），`anim` 渲染 N 帧再用 ffmpeg 编成静音循环 mp4（视频通道，需要 ffmpeg）。
-内置主题里：`ink-landscape` 是代码生成的静帧，`aurora` 是代码生成的动态壁纸，`nebula` 是运行时 canvas 动画（`art.js`，不落文件）。
-
-### ③ 用 ComfyUI 出壁纸（需要本机 GPU）
-
-```bash
-vft wallpaper gen <id> --prompt "画面描述" [--size desktop|portrait|square] [--seed N] [--mode light|dark|both]
-```
-
-它走的是本机 Qwen-Image 2.1 turbo 的**正确管线**，不是「UNETLoader + CLIPTextEncode + KSampler」那种看起来能跑、出来却是马赛克的图：
-
-| 决定 | 值 | 错开会怎样 |
-| --- | --- | --- |
-| 文本编码器 | `qwen3vl_8b_*`（4096 维），`CLIPLoader` 的 type = `qwen_image` | 用 `qwen3.5_9b_*_pe_t2i` 会报 shape 不匹配——那是**提示词改写**模型，不是条件编码器 |
-| 条件节点 | `TextEncodeQwenImage21` | 裸 `CLIPTextEncode` 不匹配 2.1 |
-| 噪声计划 | `ManualSigmas` + 该 checkpoint 自带的下降序列 | **用 KSampler 默认计划就是满屏马赛克** |
-| 采样 | `SamplerCustomAdvanced` + `CFGGuider` + `KSamplerSelect(euler)` + `RandomNoise`，cfg=1 | — |
-| 模型包装 | `QwenImage21Cache` | 2.1 图要求它 |
-
-判据（同一 prompt、同一 seed 实测）：错的图边缘能量 0.019、相邻像素差 4.95（肉眼马赛克）；对的图 0.003 / 0.69（平滑渐变）。所以 `vft theme check` 之外，再看一眼 `stdLuma` 与 `edgeEnergy` 就能分辨。
-
-### ③b 让静帧动起来（图生视频，本机 HunyuanVideo 1.5）
-
-```bash
-vft wallpaper video <id> --image assets/x.png [--prompt 运动描述] [--seconds 2] [--fps 24] [--size desktop|portrait] [--seed N]
-```
-
-它把这张图上传成 **first frame**，用 `HunyuanVideo15ImageToVideo` 绑定首帧与 CLIP Vision，再按 `ModelSamplingSD3` shift 7 采样；cfg-distilled 的 checkpoint 跑 cfg=1。帧数会取成 4n+1（HunyuanVideo 1.5 会丢掉余数），静帧同时留作 poster，浏览器不自动播放时显示的仍是那张图。
-
-⚠️ ComfyUI 开了 Basic Auth 时，先设 `COMFYUI_AUTH=用户名:密码`（或 `--comfy-auth`）；401 与「不可达」是两种错，CLI 会分开报。
-
-### ④ 视频 / 代码壁纸的写法
-
-视频/代码壁纸的 `theme.json` 写法：
-
-```json
-"wallpaper": { "kind": "video",
-  "light": { "src": "assets/loop-light.mp4", "poster": "assets/loop-light.webp" },
-  "dark":  { "src": "assets/loop-dark.mp4",  "poster": "assets/loop-dark.webp" } }
-```
-
-```json
-"wallpaper": { "kind": "code", "entry": "art.js" }
-```
-
-代码壁纸契约（单文件、不得 `import`、≤256KB）：
-
-```js
-export const art = {
-  mount(canvas, env) {
-    // env = { width, height, dpr, mode: "light"|"dark", reducedMotion }
-    // 自己 requestAnimationFrame；返回 { destroy() {} }
-  },
-};
-```
-
-它跑在不透明源的沙箱 iframe 里，CSP 禁止一切网络；首帧 2 秒未出或抛错 → 自动降级成主题渐变，界面不受影响。
-
-### ⑤ 导入 / 导出 / 回滚
-
-```bash
-vft theme export my-kiro --out ./my-kiro.vft
-vft theme import ./my-kiro.vft --id my-kiro-2
-vft theme apply nebula      # 不满意就切回去
-```
-
-## 配色门禁
-
-五维：文字对比度 30、品牌色 20、明度分布 20、色相和谐 15、壁纸干扰度 15（无像素数据时该维**排除**并重归一化，报告里 `excluded` 会写出来）。
-
-`vft theme check` 低于 70 → 退出码 2，结果里每条 `failures` 都带 `fix` 建议。**没跑过 check 的主题不算交付。**
-
-## 铁律
-
-1. 先 `vft theme check`，再交付；改完 `theme.json` 一定重跑。
-2. 内置主题只读：要改先 `theme create --from <内置id> --id <新id>`。
-3. 删主题要用户确认；确认后才加 `--force`。
-4. 代码壁纸必须自带兜底：`mount` 里不要假设 canvas 上下文一定可用。
-5. 第三方 IP 角色图只放进标记为 `ip` 的主题，且卡片要有"非官方 · 版权归原作者"角标。
-6. 不要改宿主 DOM、不要改 `lib/`（构建产物）。
-
-## 出问题怎么查
-
-| 现象 | 查法 |
+| 用户意图 | 命令 |
 | --- | --- |
-| 面板里看不到主题 | `vft theme list` 有没有它；`theme.json` 是否 `dir 名 == id` |
-| 切换没反应 | `selection.json` 的 `skinId`；客户端要刷新 |
-| 壁纸不显示 | `vft wallpaper list <id>`；`wallpaper.light.src` 路径是否存在 |
-| 侧栏没变化 | `vft sidebar list` 看包名；该主题是否 `coverage.shell` |
-| 配色被打回 | `vft theme check <id> --json` 看 `failures[].fix` |
+| 看看有哪些主题 / 壁纸、现在是哪套 | `vft list --json` / `vft current --json` / `vft wallpaper list --json` |
+| 换成指定主题 | `vft apply official.ripple --json` |
+| 按心情换主题（算法从符合的包里挑一套，壁纸跟随主题） | `vft apply mood:calm --json` |
+| 情绪关怀：按具体情绪换主题 + 壁纸 + 安慰话 | `vft care 难过 --json`（见 `dsh-vyra-mood-care` 技能） |
+| 换指定壁纸 / 跟随主题 / 关闭壁纸 | `vft wallpaper apply wp.sage --json` / `auto` / `off` |
+| 上传本地图片或视频当壁纸 | `vft wallpaper upload D:\pics\sea.jpg --json`（同时应用） |
+| 从壁纸市场下载并应用 | `vft wallpaper install market.petal --json` |
+| 删除已上传 / 已下载的壁纸 | `vft wallpaper remove upload.xxx --json`（内置不可删） |
+| 调整壁纸蒙版浓度（越大壁纸越淡） | `vft wallpaper dim 30 --json`（0–60） |
+| 这几天先别自动换掉 | `vft apply official.ripple --lock 720 --json`（分钟） |
+| 装 / 卸一套市场主题 | `vft install official.petal --json` / `vft uninstall official.petal --json` |
+| 看市场里有什么（主题 + 壁纸） | `vft market --json`（加 `--refresh` 强制拉取） |
+| 开 / 关自动换肤 | `vft auto on` / `vft auto off` |
+| 设定自动换肤的心情 | `vft auto mood festive --json` |
+| 自动换肤的周期 | `vft auto interval 30 --json`（只接受 5/15/30/60/120） |
+| 自动换肤的依据 | `vft auto triggers mood,time --json`（mood / time / season / interval 任意组合） |
+| 当前自动设置 | `vft auto status --json` |
+
+`vft apply` 的值可以是：
+- 包 id：`official.` 命名空间下内置 8 套（mist 黛蓝、ripple 天青、sage 竹青、amber 琥珀、aurora 落霞、lavender 青莲、mint 草色、cinnabar 朱砂），
+  市场安装的包（official.petal 桃夭 / stone 青石 / lapis 夜山 / tangerine 橘颂 / silverrose 银红 / dawn 粉霞 / osmanthus 金桂）安装后也可用；
+- 心情：`mood:calm | focus | energetic | warm | melancholy | festive`。
+
+壁纸 id 前缀：`wp.*` 内置 8 张（wp.mist 远山黛 / wp.ripple 天青烟雨 / wp.sage 竹影清风 / wp.amber 琥珀光阴 / wp.afterglow 落霞孤鹜 / wp.lavender 青莲月雾 / wp.mint 草色烟光 / wp.cinnabar 江花日出）；`market.*` 壁纸市场（7 图 + 2 视频，`vft wallpaper install <id>` 下载后可用）；`upload.*` 用户上传（图片 jpg/png/webp 或视频 mp4/webm，≤64MB）。
+
+心情 / 时段 / 季节的中文对应：
+calm=宁静、focus=专注、energetic=活力、warm=温暖、melancholy=忧郁、festive=节庆；
+morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=夏、autumn=秋、winter=冬。
+
+## 规则（回答前先看）
+
+- 手动 `apply`（包括 `mood:`、`care`）会锁住自动换肤一段时间，默认 60 分钟（`care` 默认 90）；`--lock 0` 表示不锁。
+- `apply mood:xxx` 会同时把 `auto.mood` 记为 `xxx`，之后自动换肤按这个心情来。
+- 壁纸默认 `auto`（跟随当前主题推荐的那张）；一旦指定了具体壁纸就是固定，主题再变壁纸也不变，除非再 `wallpaper apply auto`。`care` 会同时设主题和对应壁纸。
+- 自动换肤（`auto`）只在「自动换肤已开启」且「当前时段/季节/周期槽位和上次不同」时才动作，
+  规则引擎优先找心情 ∩ 时段 ∩ 季节都匹配的包，没有再退回并集。
+- 内置包不能卸载（`uninstall` 会报 `builtin`）；卸载当前正在用的包会回落到 `official.mist`；内置壁纸不能删。
+- 市场索引默认来自 GitHub Pages（`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`），
+  失败会依次回落 jsDelivr、raw.githubusercontent，再回落本地缓存（`market-cache.json`）。
+- 不要直接编辑 `state.json`、`packs/`、`wallpapers.json` 或 `uploads/`：绕过校验会让宿主读不到状态。
+
+## 输出示例
+
+```json
+$ vft apply mood:calm --json
+{"from":"official.mist","to":"official.sage","trigger":"mood:calm","state":{...},"packs":[...],"official":[...],"ok":true}
+```
+
+`to` 是实际生效的包 id；把主题的中文名 `name` 和一句 `poem` 告诉用户即可。
+
+```json
+$ vft care sad --json
+{"emotion":"sad","label":"难过低落","message":"给你换上「竹青 · 竹影清风」——…","theme":{"id":"official.sage","name":"竹青","poem":"…"},"wallpaper":{"id":"wp.sage","name":"竹影清风"},"state":{...}}
+```

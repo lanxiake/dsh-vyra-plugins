@@ -1,0 +1,101 @@
+/**
+ * Built-in wallpapers — original artwork produced for Vyra Theme Studio
+ * (CC0-1.0, no third-party images). Files live in `assets/wallpapers/`:
+ *   <key>.jpg        1600×1000 JPEG, served by the asset route
+ *   thumbs/<key>.jpg 320×200 JPEG for cards
+ * Each built-in theme has one recommended pairing (`theme`).
+ */
+import type { PackTags, WallpaperMeta } from './types.js'
+
+const CREDIT = 'Vyra 画室 · 原创 AI 绘作'
+const LICENSE = 'CC0-1.0'
+
+interface Seed {
+  id: string
+  key: string
+  name: string
+  poem: string
+  theme: string
+  tags: PackTags
+  preview: { top: string; bottom: string }
+}
+
+const SEEDS: Seed[] = [
+  {
+    id: 'wp.mist', key: 'mist', name: '远山黛', poem: '山色有无中', theme: 'official.mist',
+    tags: { mood: ['calm', 'focus'], time: ['morning', 'night'], season: ['winter'] },
+    preview: { top: '#dfe8f0', bottom: '#f4f6f8' },
+  },
+  {
+    id: 'wp.cinnabar', key: 'cinnabar', name: '江花日出', poem: '日出江花红胜火', theme: 'official.cinnabar',
+    tags: { mood: ['energetic', 'festive'], time: ['morning', 'dusk'], season: ['winter'] },
+    preview: { top: '#f2c9b6', bottom: '#f9e6d8' },
+  },
+  {
+    id: 'wp.ripple', key: 'ripple', name: '天青烟雨', poem: '雨过天青云破处', theme: 'official.ripple',
+    tags: { mood: ['calm', 'focus'], time: ['morning', 'day'], season: ['summer'] },
+    preview: { top: '#cfe4ec', bottom: '#e9f2f4' },
+  },
+  {
+    id: 'wp.sage', key: 'sage', name: '竹影清风', poem: '绿竹猗猗', theme: 'official.sage',
+    tags: { mood: ['focus', 'calm'], time: ['day'], season: ['spring', 'summer'] },
+    preview: { top: '#dbe6d2', bottom: '#f0f4ea' },
+  },
+  {
+    id: 'wp.amber', key: 'amber', name: '琥珀光阴', poem: '玉碗盛来琥珀光', theme: 'official.amber',
+    tags: { mood: ['warm'], time: ['dusk', 'night'], season: ['autumn'] },
+    preview: { top: '#e7bf8f', bottom: '#f6e6cf' },
+  },
+  {
+    id: 'wp.afterglow', key: 'afterglow', name: '落霞孤鹜', poem: '落霞与孤鹜齐飞', theme: 'official.aurora',
+    tags: { mood: ['warm', 'energetic'], time: ['dusk'], season: ['summer', 'autumn'] },
+    preview: { top: '#e6a892', bottom: '#f5e0d5' },
+  },
+  {
+    id: 'wp.lavender', key: 'lavender', name: '青莲月雾', poem: '清水出芙蓉', theme: 'official.lavender',
+    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer'] },
+    preview: { top: '#d9d0e6', bottom: '#efe9f3' },
+  },
+  {
+    id: 'wp.mint', key: 'mint', name: '草色烟光', poem: '草色遥看近却无', theme: 'official.mint',
+    tags: { mood: ['focus', 'energetic'], time: ['morning'], season: ['spring', 'summer'] },
+    preview: { top: '#dbe7d7', bottom: '#f0f5ed' },
+  },
+]
+
+export const BUILTIN_WALLPAPERS: WallpaperMeta[] = SEEDS.map(s => ({
+  id: s.id,
+  name: s.name,
+  poem: s.poem,
+  kind: 'image',
+  source: 'builtin',
+  version: '1.0.0',
+  file: `${s.key}.jpg`,
+  thumb: `thumbs/${s.key}.jpg`,
+  tags: s.tags,
+  theme: s.theme,
+  credit: CREDIT,
+  license: LICENSE,
+  preview: s.preview,
+}))
+
+export const BUILTIN_WALLPAPER_IDS: string[] = BUILTIN_WALLPAPERS.map(w => w.id)
+
+export function builtinWallpaper(id: string): WallpaperMeta | undefined {
+  return BUILTIN_WALLPAPERS.find(w => w.id === id)
+}
+
+/** Wallpaper that belongs to a theme: explicit `defaultWallpaper` wins, else the first item paired by `theme`. */
+export function wallpaperForTheme(themeId: string, pool: WallpaperMeta[]): WallpaperMeta | undefined {
+  return pool.find(w => w.theme === themeId)
+}
+
+/** Wallpaper id prefix → source folder on disk / in package assets. */
+export type WallpaperFolder = 'builtin' | 'market' | 'user'
+
+export function wallpaperSourceOf(id: string): WallpaperFolder | null {
+  if (id.startsWith('wp.')) return 'builtin'
+  if (id.startsWith('market.')) return 'market'
+  if (id.startsWith('upload.')) return 'user'
+  return null
+}
