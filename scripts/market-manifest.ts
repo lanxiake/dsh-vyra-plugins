@@ -2518,6 +2518,41 @@ export const manifest: MarketManifest = {
       },
     },
     {
+      // 0.4.0 起整体重写为「主题壁纸商店」；0.4.4 重新上架（旧 0.1.x / 0.2.0 已随下架移除）。
+      // 4 套精选交互主题 + 官方原版 + 跟随壁纸 + 15 张内置壁纸（含默认 5 秒少女视频）+ 情绪关怀技能。
+      name: 'dsh-vyra-free-theme',
+      title: {
+        en: 'Vyra Themes & Wallpapers',
+        zh: 'Vyra 主题壁纸商店',
+      },
+      description: {
+        en: 'Redesigns DeepSeek Harness around four hand-tuned themes (Ripple, Lavender, Amber, Cinnabar) with their own button, menu, tab and dialog interaction skins, an Official Native mode that restores the stock look, and a Follow-Wallpaper mode that derives a WCAG-safe OKLCH palette from the active wallpaper. Ships 15 built-in wallpapers — including the default 5-second fixed-camera healing girl video — plus a domestic-mirror wallpaper market and local image/video uploads. Auto-switching follows mood, time of day, season or a schedule, and the bundled mood-care skill lets the agent comfort you and switch to a matching theme and wallpaper with vft care <emotion>.',
+        zh: '把 DSH 换成 4 套带专属按钮、菜单、标签页与弹窗交互设计的精选主题（天青 / 青莲 / 琥珀 / 朱砂），可一键回到「官方原版」或切到「跟随壁纸」按当前壁纸实时取色；内置 15 张壁纸（含默认 5 秒固定镜头治愈系少女视频「茶山少女」），带国内镜像的壁纸市场与本地图片/视频上传；支持按心情、时段、季节或周期自动换肤，内置情绪关怀技能，Agent 能按你的心情换一套主题和壁纸并安慰你。',
+      },
+      author: 'lanxiake',
+      homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
+      repository: {
+        url: 'https://github.com/lanxiake/dsh-vyra-plugins',
+        directory: 'plugins/vyra-free-theme',
+      },
+      icon: FREE_THEME_ICON,
+      versions: {
+        '0.4.4': {
+          publishTimestamp: 1798070400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'fbf0a382bafae2be4ff238d20b6438e9d8042964',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
+      },
+      metadata: {
+        category: 'appearance',
+        keywords: ['theme', 'wallpaper', 'wallpaper-market', 'appearance', 'skin', 'mood'],
+      },
+    },
+    {
       name: 'dsh-vyra-free-model',
       title: {
         en: 'Vyra Free Models',

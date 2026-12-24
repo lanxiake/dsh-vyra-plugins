@@ -2370,6 +2370,47 @@
       }
     },
     {
+      "name": "dsh-vyra-free-theme",
+      "title": {
+        "en": "Vyra Themes & Wallpapers",
+        "zh": "Vyra 主题壁纸商店"
+      },
+      "description": {
+        "en": "Redesigns DeepSeek Harness around four hand-tuned themes (Ripple, Lavender, Amber, Cinnabar) with their own button, menu, tab and dialog interaction skins, an Official Native mode that restores the stock look, and a Follow-Wallpaper mode that derives a WCAG-safe OKLCH palette from the active wallpaper. Ships 15 built-in wallpapers — including the default 5-second fixed-camera healing girl video — plus a domestic-mirror wallpaper market and local image/video uploads. Auto-switching follows mood, time of day, season or a schedule, and the bundled mood-care skill lets the agent comfort you and switch to a matching theme and wallpaper with vft care <emotion>.",
+        "zh": "把 DSH 换成 4 套带专属按钮、菜单、标签页与弹窗交互设计的精选主题（天青 / 青莲 / 琥珀 / 朱砂），可一键回到「官方原版」或切到「跟随壁纸」按当前壁纸实时取色；内置 15 张壁纸（含默认 5 秒固定镜头治愈系少女视频「茶山少女」），带国内镜像的壁纸市场与本地图片/视频上传；支持按心情、时段、季节或周期自动换肤，内置情绪关怀技能，Agent 能按你的心情换一套主题和壁纸并安慰你。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzYiIGhlaWdodD0iMzYiIHZpZXdCb3g9IjAgMCAzNiAzNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImRzaC1za2lucyI+DQogIDwhLS0gZHNoLXNraW5zIOearuiCpO+8muS4ieW8oOaJh+W9ouiJsuWNoe+8iOe0qy/pnZIv6JOd77yJ57uV5bqV6YOo5p6i6L20IMKxMzDCsCDlsZXlvIAgPSDlpJrlpZflk4HniYznmq7ogqTng63liIfmjaIgLS0+DQogIDxyZWN0IHg9IjExLjUiIHk9IjkuNSIgd2lkdGg9IjEzIiBoZWlnaHQ9IjE3LjUiIHJ4PSIzLjIiIGZpbGw9InVybCgjdikiIHRyYW5zZm9ybT0icm90YXRlKC0zMCAxOCAyOSkiLz4NCiAgPHJlY3QgeD0iMTEuNSIgeT0iOS41IiB3aWR0aD0iMTMiIGhlaWdodD0iMTcuNSIgcng9IjMuMiIgZmlsbD0idXJsKCN0KSIvPg0KICA8cmVjdCB4PSIxMS41IiB5PSI5LjUiIHdpZHRoPSIxMyIgaGVpZ2h0PSIxNy41IiByeD0iMy4yIiBmaWxsPSJ1cmwoI2IpIiB0cmFuc2Zvcm09InJvdGF0ZSgzMCAxOCAyOSkiLz4NCiAgPGRlZnM+DQogICAgPGxpbmVhckdyYWRpZW50IGlkPSJiIiB4MT0iMTEuNSIgeTE9IjkuNSIgeDI9IjI0LjUiIHkyPSIyNyIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPg0KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzY5QjlGRiIvPg0KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMzI0REUyIi8+DQogICAgPC9saW5lYXJHcmFkaWVudD4NCiAgICA8bGluZWFyR3JhZGllbnQgaWQ9InQiIHgxPSIxMS41IiB5MT0iOS41IiB4Mj0iMjQuNSIgeTI9IjI3IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+DQogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjNDVFN0E0Ii8+DQogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMwNTkwOUQiLz4NCiAgICA8L2xpbmVhckdyYWRpZW50Pg0KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0idiIgeDE9IjExLjUiIHkxPSI5LjUiIHgyPSIyNC41IiB5Mj0iMjciIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj4NCiAgICAgIDxzdG9wIHN0b3AtY29sb3I9IiNCMThDRkYiLz4NCiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzZDNERFMiIvPg0KICAgIDwvbGluZWFyR3JhZGllbnQ+DQogIDwvZGVmcz4NCjwvc3ZnPg0K",
+      "author": "lanxiake",
+      "homepage": "https://github.com/lanxiake/dsh-vyra-plugins#readme",
+      "repository": {
+        "url": "https://github.com/lanxiake/dsh-vyra-plugins",
+        "directory": "plugins/vyra-free-theme"
+      },
+      "versions": [
+        {
+          "version": "0.4.4",
+          "publishTimestamp": 1798070400,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/lanxiake/dsh-vyra-plugins.git",
+            "commit": "fbf0a382bafae2be4ff238d20b6438e9d8042964",
+            "path": "plugins/vyra-free-theme"
+          }
+        }
+      ],
+      "metadata": {
+        "category": "appearance",
+        "keywords": [
+          "theme",
+          "wallpaper",
+          "wallpaper-market",
+          "appearance",
+          "skin",
+          "mood"
+        ]
+      }
+    },
+    {
       "name": "dsh-vyra-free-model",
       "title": {
         "en": "Vyra Free Models",
