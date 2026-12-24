@@ -15,7 +15,8 @@ interface Seed {
   key: string
   name: string
   poem: string
-  theme: string
+  /** Recommended pairing with a built-in theme; healing collection wallpapers are unpinned (`undefined`). */
+  theme?: string
   tags: PackTags
   preview: { top: string; bottom: string }
 }
@@ -61,6 +62,37 @@ const SEEDS: Seed[] = [
     tags: { mood: ['focus', 'energetic'], time: ['morning'], season: ['spring', 'summer'] },
     preview: { top: '#dbe7d7', bottom: '#f0f5ed' },
   },
+  // ── 治愈系画作（v0.4.3 新增 6 张，不绑定固定主题，壁纸页 / 快捷切换 / vft 均可直接选） ──
+  {
+    id: 'wp.tea', key: 'tea', name: '云栖茶山', poem: '一山云雾一山茶',
+    tags: { mood: ['calm', 'focus'], time: ['morning'], season: ['spring', 'summer'] },
+    preview: { top: '#dcebe4', bottom: '#f0f6f1' },
+  },
+  {
+    id: 'wp.lighthouse', key: 'lighthouse', name: '海风灯塔', poem: '向海借一盏灯',
+    tags: { mood: ['warm', 'energetic'], time: ['dusk'], season: ['summer'] },
+    preview: { top: '#f1c7c0', bottom: '#fbeadf' },
+  },
+  {
+    id: 'wp.sakura', key: 'sakura', name: '春溪樱雪', poem: '落花逐水到桥西',
+    tags: { mood: ['warm', 'calm'], time: ['morning', 'day'], season: ['spring'] },
+    preview: { top: '#f2d3dc', bottom: '#eff3ee' },
+  },
+  {
+    id: 'wp.firefly', key: 'firefly', name: '星野萤火', poem: '一湖星子入梦来',
+    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer'] },
+    preview: { top: '#3d4a78', bottom: '#9aa8ce' },
+  },
+  {
+    id: 'wp.harvest', key: 'harvest', name: '秋日稻浪', poem: '稻花香里说丰年',
+    tags: { mood: ['warm', 'calm'], time: ['day', 'dusk'], season: ['autumn'] },
+    preview: { top: '#f0cf95', bottom: '#f8ecd0' },
+  },
+  {
+    id: 'wp.snowlamp', key: 'snowlamp', name: '雪屋暖灯', poem: '晚来天欲雪',
+    tags: { mood: ['warm', 'calm'], time: ['dusk', 'night'], season: ['winter'] },
+    preview: { top: '#c9d9ec', bottom: '#eef2f8' },
+  },
 ]
 
 export const BUILTIN_WALLPAPERS: WallpaperMeta[] = SEEDS.map(s => ({
@@ -73,7 +105,7 @@ export const BUILTIN_WALLPAPERS: WallpaperMeta[] = SEEDS.map(s => ({
   file: `${s.key}.jpg`,
   thumb: `thumbs/${s.key}.jpg`,
   tags: s.tags,
-  theme: s.theme,
+  ...(s.theme ? { theme: s.theme } : {}),
   credit: CREDIT,
   license: LICENSE,
   preview: s.preview,

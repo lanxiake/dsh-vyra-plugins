@@ -20,7 +20,7 @@ import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type Mar
 import { currentSlotKey, decide, pickByMood, type RuleCandidate } from '../shared/rules.js'
 import { defaultState, normalizeState, pushHistory, resolveActiveId } from '../shared/state.js'
 import { buildThemeCss, buildThemeTokenOverrides } from '../shared/tokens.js'
-import type { MarketIndex, Mood, PackManifest, VyraState, WallpaperMeta } from '../shared/types.js'
+import type { MarketIndex, Mood, PackManifest, ThemeMode, VyraState, WallpaperMeta } from '../shared/types.js'
 import { PLUGIN_ID, PLUGIN_VERSION } from '../meta.js'
 
 export interface Notice {
@@ -176,10 +176,59 @@ export function localMarketWallpaper(id: string): WallpaperMeta | undefined {
 
 // ── stylesheet + host token layer ──────────────────────────────────────────
 
-let hostThemeService: { overrideTokens?: (source: string, tokens: Record<string, string | { light: string; dark: string }>) => (() => void) | void; getTheme?: () => { preference?: string; active?: { colorScheme?: string } } } | null = null
+interface HostThemeService {
+  overrideTokens?: (source: string, tokens: Record<string, string | { light: string; dark: string }>) => (() => void) | void
+  /** DSH theme service: switch the host's light/dark preference (`system` | `light` | `dark`). */
+  setTheme?: (id: string) => void
+  getTheme?: () => { preference?: string; active?: { colorScheme?: string } }
+}
+
+let hostThemeService: HostThemeService | null = null
 let hostTokenDispose: (() => void) | null = null
 let hostTokenSig = ''
 let packsSignature = ''
+let adoptingThemeMode: ThemeMode | null = null
+
+function isThemeMode(value: unknown): value is ThemeMode {
+  return value === 'system' || value === 'light' || value === 'dark'
+}
+
+/**
+ * Push `state.themeMode` into the host theme service (`ctx.theme.setTheme`).
+ * DSH owns the actual appearance: it flips `body[data-ds-dark-theme]`, swaps its
+ * own tokens and emits `theme/change`. Without the host (offline preview) this
+ * is a no-op and the stored mode is simply kept for the next online session.
+ */
+function syncHostThemeMode(): void {
+  if (!hostThemeService || typeof hostThemeService.setTheme !== 'function') return
+  const mode = snap.state.themeMode
+  if (!isThemeMode(mode)) return
+  try {
+    const current = typeof hostThemeService.getTheme === 'function' ? hostThemeService.getTheme()?.preference : undefined
+    if (current === mode) return
+    hostThemeService.setTheme(mode)
+  } catch { /* host theme service optional */ }
+}
+
+/**
+ * Mirror a preference change made outside our UI (e.g. DSH 设置 › 通用设置 › 外观)
+ * back into plugin state so the settings page and the header switcher stay in sync
+ * and the next host poll does not flip the appearance back.
+ */
+export function adoptHostThemePreference(pref: unknown): void {
+  if (!isThemeMode(pref) || !snap.ready) return
+  if (snap.state.themeMode === pref) return
+  snap.state = { ...snap.state, themeMode: pref }
+  lastSig = signature()
+  persistLocal()
+  emit()
+  if (!snap.online) return
+  adoptingThemeMode = pref
+  void bridge.patchState({ themeMode: pref }).then(res => {
+    adoptingThemeMode = null
+    if (res && res.ok === true && res.state) applyPayload(res)
+  }).catch(() => { adoptingThemeMode = null })
+}
 
 function ensureStyle(): HTMLStyleElement {
   let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null
@@ -228,9 +277,10 @@ function pushHostTokens(): void {
 }
 
 /** Called by the client entry once `ctx.theme` is available. */
-export function setHostThemeService(service: typeof hostThemeService): () => void {
+export function setHostThemeService(service: HostThemeService | null): () => void {
   hostThemeService = service
   hostTokenSig = ''
+  syncHostThemeMode()
   pushHostTokens()
   return () => {
     try { hostTokenDispose?.() } catch { /* noop */ }
@@ -253,6 +303,9 @@ export function applyActive(): void {
   const id = pack?.id ?? DEFAULT_PACK_ID
   if (document.body.dataset.vyraPack !== id) document.body.dataset.vyraPack = id
   renderWallpaper(currentWallpaper(), snap.state, false, pack)
+  // Apply appearance before overriding tokens: overrideTokens emits `theme/change`
+  // with the host's current preference, which must already match `state.themeMode`.
+  syncHostThemeMode()
   pushHostTokens()
   try {
     window.dispatchEvent(new CustomEvent('vyra-theme:change', { detail: { id } }))
@@ -304,6 +357,8 @@ function applyPayload(payload: StateLike): void {
   for (const pack of payload.packs ?? []) map.set(pack.id, pack)
   const nextState = normalizeState(payload.state)
   nextState.active = resolveActiveId(nextState.active, map.keys(), DEFAULT_PACK_ID)
+  // While an externally-adopted appearance is still being persisted, ignore stale host polls.
+  if (adoptingThemeMode && nextState.themeMode !== adoptingThemeMode) nextState.themeMode = adoptingThemeMode
   snap.packs = map
   snap.state = nextState
   snap.wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]

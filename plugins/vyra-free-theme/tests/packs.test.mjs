@@ -84,6 +84,14 @@ test('every official pack names a recommended wallpaper; built-in packs pair wit
     assert.ok(MARKET_WALLPAPERS.some(w => w.theme === pack.id), pack.id)
   }
   // built-in wallpapers are real files on disk (full asset + thumbnail)
+  assert.equal(BUILTIN_WALLPAPERS.length, 14)
+  assert.equal(new Set(BUILTIN_WALLPAPER_IDS).size, 14)
+  for (const healingId of ['wp.tea', 'wp.lighthouse', 'wp.sakura', 'wp.firefly', 'wp.harvest', 'wp.snowlamp']) {
+    const wp = BUILTIN_WALLPAPERS.find(w => w.id === healingId)
+    assert.ok(wp, `healing wallpaper missing: ${healingId}`)
+    assert.equal(wp.theme, undefined, `${healingId} is a standalone healing wallpaper`)
+    assert.ok(wp.tags.mood.length >= 1 && wp.tags.time.length >= 1 && wp.tags.season.length >= 1, `${healingId} needs tags`)
+  }
   for (const wp of BUILTIN_WALLPAPERS) {
     assert.equal(wp.source, 'builtin')
     assert.equal(wp.kind, 'image')
@@ -92,7 +100,7 @@ test('every official pack names a recommended wallpaper; built-in packs pair wit
     const thumb = join(ROOT, 'assets', 'wallpapers', wp.thumb)
     assert.ok(existsSync(full) && statSync(full).size > 10_000, `${wp.id} asset missing: ${full}`)
     assert.ok(existsSync(thumb) && statSync(thumb).size > 1_000, `${wp.id} thumb missing: ${thumb}`)
-    assert.equal(BUILTIN_BY_ID.has(wp.theme), true)
+    if (wp.theme !== undefined) assert.equal(BUILTIN_BY_ID.has(wp.theme), true)
   }
 })
 

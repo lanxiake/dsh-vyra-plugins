@@ -1,6 +1,6 @@
 ---
 name: dsh-vyra-free-theme
-description: 切换 DSH 的 Vyra 主题与壁纸（内置 8 套主题 + 壁纸、壁纸市场、本地上传、自动换肤、情绪关怀）。用户说“换个主题 / 换成 XX 心情的配色 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 装一套新主题 / 开自动换肤 / 心情不好换个壁纸”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
+description: 切换 DSH 的 Vyra 主题与壁纸（内置 8 套主题 + 14 张壁纸含 6 张治愈系、壁纸市场、本地上传、自动换肤、情绪关怀）。用户说“换个主题 / 换成 XX 心情的配色 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 装一套新主题 / 开自动换肤 / 心情不好换个壁纸”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
 ---
 
 # Vyra 主题壁纸（vft 0.4）
@@ -39,7 +39,7 @@ description: 切换 DSH 的 Vyra 主题与壁纸（内置 8 套主题 + 壁纸�
   市场安装的包（official.petal 桃夭 / stone 青石 / lapis 夜山 / tangerine 橘颂 / silverrose 银红 / dawn 粉霞 / osmanthus 金桂）安装后也可用；
 - 心情：`mood:calm | focus | energetic | warm | melancholy | festive`。
 
-壁纸 id 前缀：`wp.*` 内置 8 张（wp.mist 远山黛 / wp.ripple 天青烟雨 / wp.sage 竹影清风 / wp.amber 琥珀光阴 / wp.afterglow 落霞孤鹜 / wp.lavender 青莲月雾 / wp.mint 草色烟光 / wp.cinnabar 江花日出）；`market.*` 壁纸市场（7 图 + 2 视频，`vft wallpaper install <id>` 下载后可用）；`upload.*` 用户上传（图片 jpg/png/webp 或视频 mp4/webm，≤64MB）。
+壁纸 id 前缀：`wp.*` 内置 14 张（8 张主题配对：wp.mist 远山黛 / wp.ripple 天青烟雨 / wp.sage 竹影清风 / wp.amber 琥珀光阴 / wp.afterglow 落霞孤鹜 / wp.lavender 青莲月雾 / wp.mint 草色烟光 / wp.cinnabar 江花日出；6 张治愈系独立壁纸：wp.tea 云栖茶山 / wp.lighthouse 海风灯塔 / wp.sakura 春溪樱雪 / wp.firefly 星野萤火 / wp.harvest 秋日稻浪 / wp.snowlamp 雪屋暖灯）；`market.*` 壁纸市场（7 图 + 2 视频，`vft wallpaper install <id>` 下载后可用）；`upload.*` 用户上传（图片 jpg/png/webp 或视频 mp4/webm，≤64MB）。
 
 心情 / 时段 / 季节的中文对应：
 calm=宁静、focus=专注、energetic=活力、warm=温暖、melancholy=忧郁、festive=节庆；

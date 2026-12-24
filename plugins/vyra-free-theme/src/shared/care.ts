@@ -1,7 +1,7 @@
 /**
  * 「情绪关怀」映射：把用户流露的情绪翻译成一套主题 + 一张壁纸 + 一句安慰。
  *
- * 全部落在内置主题（8 套）与内置壁纸（8 张）上，离线可用、不会因为市场下载
+ * 全部落在内置主题（8 套）与内置壁纸（14 张，含 6 张治愈系新作）上，离线可用、不会因为市场下载
  * 失败而卡住。`vft care <情绪词>` 与 `dsh-vyra-mood-care` 技能共用这张表。
  */
 export type CareEmotion =
@@ -46,8 +46,8 @@ export const CARE_MAP: CareMapping[] = [
   {
     emotion: 'tired', label: '疲惫劳累',
     keywords: ['累', '疲惫', '好困', '困', '没力气', '撑不住', '加班', '熬夜', 'tired', 'exhausted'],
-    theme: 'official.amber', wallpaper: 'wp.amber',
-    message: '给你换上「琥珀 · 琥珀光阴」——暖光落在桌角，今天辛苦了，先歇一会儿。',
+    theme: 'official.amber', wallpaper: 'wp.harvest',
+    message: '给你换上「琥珀 · 秋日稻浪」——稻香混着暖光，今天辛苦了，先歇一会儿。',
   },
   {
     emotion: 'angry', label: '生气烦躁',
@@ -58,20 +58,20 @@ export const CARE_MAP: CareMapping[] = [
   {
     emotion: 'happy', label: '开心兴奋',
     keywords: ['开心', '高兴', '快乐', '兴奋', '激动', '太棒', '好耶', '爽', '幸福', '哈哈', 'happy', 'excited', 'great'],
-    theme: 'official.aurora', wallpaper: 'wp.afterglow',
-    message: '给你换上「落霞 · 落霞孤鹜」——落霞与孤鹜齐飞，好心情就要配满屏的霞光，替你高兴！',
+    theme: 'official.aurora', wallpaper: 'wp.lighthouse',
+    message: '给你换上「落霞 · 海风灯塔」——晚霞落在海面上，好心情就该配一盏亮着的灯，替你高兴！',
   },
   {
     emotion: 'calm', label: '平静放松',
     keywords: ['平静', '放松', '安静', '舒服', '惬意', '悠闲', 'calm', 'relaxed'],
-    theme: 'official.lavender', wallpaper: 'wp.lavender',
-    message: '给你换上「青莲 · 青莲月雾」——清水出芙蓉，愿你此刻的安稳再久一点。',
+    theme: 'official.lavender', wallpaper: 'wp.firefly',
+    message: '给你换上「青莲 · 星野萤火」——月色与流萤都在，愿你此刻的安稳再久一点。',
   },
   {
     emotion: 'lonely', label: '孤独想念',
     keywords: ['孤独', '寂寞', '想家', '想念', '一个人', '孤独感', 'lonely'],
-    theme: 'official.amber', wallpaper: 'wp.amber',
-    message: '给你换上「琥珀 · 琥珀光阴」——像留了一盏灯等你，我在这里陪你。',
+    theme: 'official.amber', wallpaper: 'wp.snowlamp',
+    message: '给你换上「琥珀 · 雪屋暖灯」——雪夜里留着一盏暖灯等你，我在这里陪你。',
   },
   {
     emotion: 'festive', label: '庆祝好消息',

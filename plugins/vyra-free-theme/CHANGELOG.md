@@ -2,6 +2,35 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.3 — 2026-12-24 · 6 张治愈系内置壁纸、外观模式真正生效并可快捷切换
+
+### 新增
+
+- **6 张治愈系画作内置壁纸**（不绑定固定主题，1600×1000 JPG + 320×200 缩略图，离线可用）：
+  - `wp.tea` 云栖茶山（「一山云雾一山茶」）· 平静 / 专注 · 清晨 · 春夏
+  - `wp.lighthouse` 海风灯塔（「向海借一盏灯」）· 温暖 / 活力 · 黄昏 · 夏
+  - `wp.sakura` 春溪樱雪（「落花逐水到桥西」）· 温暖 / 平静 · 白天 · 春
+  - `wp.firefly` 星野萤火（「一湖星子入梦来」）· 平静 / 忧郁 · 夜晚 · 夏
+  - `wp.harvest` 秋日稻浪（「稻花香里说丰年」）· 温暖 / 平静 · 白天 / 黄昏 · 秋
+  - `wp.snowlamp` 雪屋暖灯（「晚来天欲雪」）· 温暖 / 平静 · 黄昏 / 夜晚 · 冬
+  - 内置壁纸总数 8 → 14；`BUILTIN_WALLPAPERS` 的 `theme` 改为可选（治愈系壁纸不占主题推荐位）。
+- **情绪关怀联动**：`vft care` 中疲惫 → 秋日稻浪 `wp.harvest`、开心 → 海风灯塔 `wp.lighthouse`、平静 → 星野萤火 `wp.firefly`、孤独 → 雪屋暖灯 `wp.snowlamp`（主题沿用琥珀 / 落霞 / 青莲，离线可用）。
+- **外观模式接入快捷切换器**：会话页头 Vyra 切换器面板在壁纸透明度滑杆下方新增「外观」三段开关（跟随系统 / 浅色 / 深色），与设置页「主题」标签的控件共用同一状态；点击后即时切换宿主浅深色并落盘。
+
+### 修复
+
+- **外观模式（跟随系统 / 浅色 / 深色）不生效**：此前 `state.themeMode` 只存插件自己的 `state.json` / `localStorage`，从未调用宿主。现在：
+  - `store.syncHostThemeMode()` 在 `applyActive()` 与 `setHostThemeService()` 时比对 `ctx.theme.getTheme().preference`，不一致就调用 `ctx.theme.setTheme(mode)`，由 DSH 真正切换 `body[data-ds-dark-theme]`、自身 token 与 `theme/change` 快照；
+  - `ctx.on('theme/change')` 监听里若发现用户在 DSH 自带「通用设置 › 外观」修改了偏好，会调用 `adoptHostThemePreference()` 反向同步回 `state.themeMode` 并写回插件状态（`adoptingThemeMode` 短暂护栏避免 2 秒 polling 旧状态把外观翻回去）；
+  - 调用顺序保证 `syncHostThemeMode()` 先于 `pushHostTokens()`，避免 `overrideTokens()` 同步发出的 `theme/change` 把刚选的模式冲掉。
+- **测试适配**：`packs.test.mjs` 断言内置壁纸 14 张、6 张治愈系 ID 与标签/文件/缩略图齐全、主题配对仅对绑定主题的壁纸校验；`host-routes.test.mjs` / `cli.test.mjs` 壁纸数量 8 → 14，`cli.test.mjs` 开心 → `wp.lighthouse`。
+
+### 测试
+
+- `npm test`：89 例全绿。
+- `npm run smoke`：56 项全绿（新增：设置页外观三段控件、`setTheme` 调用、宿主外部 `theme/change` 反向同步；切换器外观三段控件、深色/浅色/跟随系统点击与面板保持打开；内置壁纸数量 14）。
+- 桌面客户端真机验证：重启后插件保存的 `themeMode=dark` 自动把宿主切到深色（`data-ds-theme-source=dark`、`body[data-ds-dark-theme]`、layer-2 与弹窗底色同步变深）；设置页依次点浅色 / 跟随系统 / 深色，宿主 `data-ds-theme-source` 与整页明暗实时跟随；会话页头切换器面板点浅色 / 深色同样生效并保持面板打开；壁纸页展示 14 张内置壁纸（含 6 张治愈系并正常加载缩略图）；选「秋日稻浪」+ 浅色 80% 时主界面与设置弹窗背景均为治愈系壁纸。
+
 ## 0.4.2 — 2026-12-24 · 弹窗窗口铺壁纸、顶部切换器透明度滑杆
 
 **「进入窗口后背景需要替换成壁纸中的图片；在上方切换壁纸的地方可以设置壁纸透明度，方便需要时修改看清对话框字体」反馈后的迭代**。

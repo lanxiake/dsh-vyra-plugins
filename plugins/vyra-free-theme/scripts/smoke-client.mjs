@@ -179,9 +179,11 @@ try {
     })
     window.__exp = exp
     window.__tokenCalls = []
+    window.__themeCalls = []
+    window.__themePreference = 'light'
     window.__eventListeners = {}
     window.__emit = (name, payload) => { for (const fn of [...(window.__eventListeners[name] || [])]) fn(payload) }
-    window.__emitThemeChange = () => window.__emit('theme/change', { preference: 'light', active: { colorScheme: 'light' } })
+    window.__emitThemeChange = () => window.__emit('theme/change', { preference: window.__themePreference, active: { colorScheme: window.__themePreference === 'dark' ? 'dark' : 'light' } })
     window.__ctx = {
       slots: {
         inject(name, fn) { return fn() },
@@ -199,6 +201,14 @@ try {
                 window.__tokensReleased = (window.__tokensReleased || 0) + 1
                 window.__emitThemeChange()
               }
+            },
+            getTheme() {
+              return { preference: window.__themePreference, active: { colorScheme: window.__themePreference === 'dark' ? 'dark' : 'light' } }
+            },
+            setTheme(id) {
+              window.__themeCalls.push(id)
+              window.__themePreference = id
+              window.__emitThemeChange()
             },
           },
           effect(fn2) { fn2() },
@@ -226,8 +236,8 @@ try {
   check('boot: first paint sets default pack official.mist', true)
   await until(() => page.evaluate(async () => {
     const r = await (await fetch('/api/vyra-theme/state')).json()
-    return r.ok === true && r.state.active === 'official.mist' && Array.isArray(r.wallpapers) && r.wallpapers.length === 8
-  }), { label: 'host truth = mist + 8 built-in wallpapers' })
+    return r.ok === true && r.state.active === 'official.mist' && Array.isArray(r.wallpapers) && r.wallpapers.length === 14
+  }), { label: 'host truth = mist + 14 built-in wallpapers' })
   await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'built-in wallpaper layer visible' })
 
   // ── 2. engine: css blocks, built-in wallpaper layer, scrim, host tokens ────
@@ -287,6 +297,26 @@ try {
   check('settings: three Chinese tabs 主题 / 壁纸 / 自动切换, title 主题与壁纸, no English leftovers', zh.title === '主题与壁纸' && zh.tabs.length === 3 && zh.tabs[0].startsWith('theme:主题') && zh.tabs[1].startsWith('wall:壁纸') && zh.tabs[2].startsWith('auto:自动切换') && zh.noEnglish, JSON.stringify(zh))
   check('settings(主题): each theme tile shows its recommended wallpaper thumbnail', zh.tileHasThumb)
 
+  // ── 3b. appearance mode (跟随系统 / 浅色 / 深色) drives the host theme service ─
+  const modeInfo = await page.evaluate(() => ({
+    labels: [...document.querySelectorAll('#settings [data-action="mode"]')].map(b => b.dataset.mode + ':' + b.textContent.trim()),
+    on: document.querySelector('#settings [data-action="mode"].is-on')?.dataset.mode,
+  }))
+  check('settings(主题): 外观 segmented control offers 跟随系统 / 浅色 / 深色 with the persisted mode highlighted', modeInfo.labels.length === 3 && modeInfo.labels[0] === 'system:跟随系统' && modeInfo.labels[1] === 'light:浅色' && modeInfo.labels[2] === 'dark:深色' && modeInfo.on === 'system', JSON.stringify(modeInfo))
+  await page.click('#settings [data-action="mode"][data-mode="dark"]')
+  await until(() => diskState().themeMode === 'dark' && page.evaluate(() => window.__themePreference === 'dark'), { label: 'settings mode dark → host setTheme(dark)' })
+  check('appearance: clicking 深色 persists themeMode=dark and calls ctx.theme.setTheme(dark)', await page.evaluate(() => window.__themeCalls.includes('dark') && document.querySelector('#settings [data-action="mode"].is-on')?.dataset.mode === 'dark'))
+  await page.click('#settings [data-action="mode"][data-mode="light"]')
+  await until(() => diskState().themeMode === 'light' && page.evaluate(() => window.__themePreference === 'light'), { label: 'settings mode light → host setTheme(light)' })
+  check('appearance: clicking 浅色 persists themeMode=light and calls ctx.theme.setTheme(light)', await page.evaluate(() => window.__themeCalls.includes('light') && document.querySelector('#settings [data-action="mode"].is-on')?.dataset.mode === 'light'))
+  // External host change (DSH 通用设置 › 外观) is mirrored into plugin state.
+  await page.evaluate(() => { window.__themePreference = 'dark'; window.__emitThemeChange() })
+  await until(() => diskState().themeMode === 'dark', { label: 'host preference edit mirrored to plugin state' })
+  check('appearance: a preference change coming from DSH itself is mirrored into state.themeMode', await page.evaluate(() => document.querySelector('#settings [data-action="mode"].is-on')?.dataset.mode === 'dark'))
+  await page.click('#settings [data-action="mode"][data-mode="system"]')
+  await until(() => diskState().themeMode === 'system' && page.evaluate(() => window.__themePreference === 'system'), { label: 'settings mode system → host setTheme(system)' })
+  check('appearance: clicking 跟随系统 persists themeMode=system and calls ctx.theme.setTheme(system)', true)
+
   // ── 4. click a built-in pack: wallpaper follows the theme ─────────────────
   await page.click('#settings .vyra-pack-tile[data-id="official.ripple"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'), { label: 'click apply official.ripple → wp.ripple' })
@@ -301,7 +331,7 @@ try {
 
   // ── 5. wallpaper tab: built-ins, filters, apply / follow / dim / off ──────
   await page.click('#settings [data-action="tab"][data-tab="wall"]')
-  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 8 && document.querySelectorAll('#settings .vyra-market-wall').length === 9), { label: 'wallpaper tab: 8 built-in cards + 9 market wallpapers' })
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 14 && document.querySelectorAll('#settings .vyra-market-wall').length === 9), { label: 'wallpaper tab: 14 built-in cards + 9 market wallpapers' })
   const wallTabInfo = await page.evaluate(() => ({
     activeCard: document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id,
     filters: [...document.querySelectorAll('#settings .vyra-filter-row .vyra-chip-btn')].map(b => b.textContent.trim()),
@@ -497,6 +527,18 @@ try {
   })
   await until(() => diskState().wallpaperOpacity === 80, { label: 'switcher opacity restored 80' })
   check('switcher: releasing the slider persists wallpaperOpacity to disk (60 → 80)', true)
+  // Quick appearance switch in the header panel
+  const swModes = await page.evaluate(() => [...document.querySelectorAll('#hdr [data-vyra-action="mode"]')].map(b => b.dataset.mode + ':' + b.textContent.trim() + ':' + b.getAttribute('aria-pressed')))
+  check('switcher: panel carries 外观 跟随系统 / 浅色 / 深色 buttons (跟随系统 pressed)', swModes.length === 3 && swModes[0] === 'system:跟随系统:true' && swModes[1] === 'light:浅色:false' && swModes[2] === 'dark:深色:false', JSON.stringify(swModes))
+  await page.click('#hdr [data-vyra-action="mode"][data-mode="dark"]')
+  await until(() => diskState().themeMode === 'dark' && page.evaluate(() => window.__themePreference === 'dark'), { label: 'switcher mode dark' })
+  check('switcher: clicking 深色 flips appearance via host setTheme and keeps the panel open with 深色 active', await page.evaluate(() => Boolean(document.querySelector('#hdr .vyra-switcher-panel')) && document.querySelector('#hdr [data-vyra-action="mode"].is-active')?.dataset.mode === 'dark'))
+  await page.click('#hdr [data-vyra-action="mode"][data-mode="light"]')
+  await until(() => diskState().themeMode === 'light' && page.evaluate(() => window.__themePreference === 'light'), { label: 'switcher mode light' })
+  check('switcher: clicking 浅色 flips appearance and highlights 浅色', await page.evaluate(() => document.querySelector('#hdr [data-vyra-action="mode"].is-active')?.dataset.mode === 'light'))
+  await page.click('#hdr [data-vyra-action="mode"][data-mode="system"]')
+  await until(() => diskState().themeMode === 'system' && page.evaluate(() => window.__themePreference === 'system'), { label: 'switcher mode system' })
+  check('switcher: clicking 跟随系统 restores system preference', await page.evaluate(() => document.querySelector('#hdr [data-vyra-action="mode"].is-active')?.dataset.mode === 'system'))
   await page.click('#hdr .vyra-switcher-cell[data-id="official.sage"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.sage' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage'), { label: 'switcher pick sage → wp.sage' })
   check('switcher: clicking a cell applies the pack + closes the panel + wallpaper follows', diskState().active === 'official.sage' && await page.evaluate(() => !document.querySelector('#hdr .vyra-switcher-panel')))

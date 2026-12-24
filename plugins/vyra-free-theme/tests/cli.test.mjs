@@ -167,7 +167,7 @@ test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and
   const h = JSON.parse(happy.stdout)
   assert.equal(h.emotion, 'happy')
   assert.equal(h.theme.id, 'official.aurora')
-  assert.equal(h.wallpaper.id, 'wp.afterglow')
+  assert.equal(h.wallpaper.id, 'wp.lighthouse')
 
   const human = run(['care', '焦虑', '--lock', '0'], { home })
   assert.equal(human.status, 0, human.stderr)
@@ -193,7 +193,7 @@ test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
   assert.equal(init.enabled, true)
   assert.equal(init.mode, 'theme')
   assert.equal(init.active, 'wp.mist', 'default theme official.mist recommends wp.mist')
-  assert.equal(init.wallpapers.length, 8)
+  assert.equal(init.wallpapers.length, 14)
 
   const pinned = run(['wallpaper', 'apply', 'wp.sage', '--json'], { home })
   assert.equal(pinned.status, 0, pinned.stderr)

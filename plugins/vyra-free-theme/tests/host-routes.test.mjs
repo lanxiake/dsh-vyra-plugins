@@ -123,7 +123,7 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   assert.equal(payload.official.length, 8)
   assert.equal(payload.defaultPack, 'official.mist')
   assert.equal(payload.state.active, 'official.mist')
-  assert.equal(payload.wallpapers.length, 8)
+  assert.equal(payload.wallpapers.length, 14)
   assert.equal(payload.wallpapers[0].source, 'builtin')
   assert.equal(payload.state.schemaVersion, 3)
   assert.equal(payload.state.wallpaperId, null)

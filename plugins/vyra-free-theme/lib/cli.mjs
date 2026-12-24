@@ -1084,6 +1084,55 @@ var SEEDS = [
     theme: "official.mint",
     tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
     preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
+  },
+  // ── 治愈系画作（v0.4.3 新增 6 张，不绑定固定主题，壁纸页 / 快捷切换 / vft 均可直接选） ──
+  {
+    id: "wp.tea",
+    key: "tea",
+    name: "\u4E91\u6816\u8336\u5C71",
+    poem: "\u4E00\u5C71\u4E91\u96FE\u4E00\u5C71\u8336",
+    tags: { mood: ["calm", "focus"], time: ["morning"], season: ["spring", "summer"] },
+    preview: { top: "#dcebe4", bottom: "#f0f6f1" }
+  },
+  {
+    id: "wp.lighthouse",
+    key: "lighthouse",
+    name: "\u6D77\u98CE\u706F\u5854",
+    poem: "\u5411\u6D77\u501F\u4E00\u76CF\u706F",
+    tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer"] },
+    preview: { top: "#f1c7c0", bottom: "#fbeadf" }
+  },
+  {
+    id: "wp.sakura",
+    key: "sakura",
+    name: "\u6625\u6EAA\u6A31\u96EA",
+    poem: "\u843D\u82B1\u9010\u6C34\u5230\u6865\u897F",
+    tags: { mood: ["warm", "calm"], time: ["morning", "day"], season: ["spring"] },
+    preview: { top: "#f2d3dc", bottom: "#eff3ee" }
+  },
+  {
+    id: "wp.firefly",
+    key: "firefly",
+    name: "\u661F\u91CE\u8424\u706B",
+    poem: "\u4E00\u6E56\u661F\u5B50\u5165\u68A6\u6765",
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
+    preview: { top: "#3d4a78", bottom: "#9aa8ce" }
+  },
+  {
+    id: "wp.harvest",
+    key: "harvest",
+    name: "\u79CB\u65E5\u7A3B\u6D6A",
+    poem: "\u7A3B\u82B1\u9999\u91CC\u8BF4\u4E30\u5E74",
+    tags: { mood: ["warm", "calm"], time: ["day", "dusk"], season: ["autumn"] },
+    preview: { top: "#f0cf95", bottom: "#f8ecd0" }
+  },
+  {
+    id: "wp.snowlamp",
+    key: "snowlamp",
+    name: "\u96EA\u5C4B\u6696\u706F",
+    poem: "\u665A\u6765\u5929\u6B32\u96EA",
+    tags: { mood: ["warm", "calm"], time: ["dusk", "night"], season: ["winter"] },
+    preview: { top: "#c9d9ec", bottom: "#eef2f8" }
   }
 ];
 var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
@@ -1096,7 +1145,7 @@ var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
   file: `${s.key}.jpg`,
   thumb: `thumbs/${s.key}.jpg`,
   tags: s.tags,
-  theme: s.theme,
+  ...s.theme ? { theme: s.theme } : {},
   credit: CREDIT,
   license: LICENSE,
   preview: s.preview
@@ -2154,8 +2203,8 @@ var CARE_MAP = [
     label: "\u75B2\u60EB\u52B3\u7D2F",
     keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "tired", "exhausted"],
     theme: "official.amber",
-    wallpaper: "wp.amber",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u7425\u73C0\u5149\u9634\u300D\u2014\u2014\u6696\u5149\u843D\u5728\u684C\u89D2\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
+    wallpaper: "wp.harvest",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u79CB\u65E5\u7A3B\u6D6A\u300D\u2014\u2014\u7A3B\u9999\u6DF7\u7740\u6696\u5149\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
   },
   {
     emotion: "angry",
@@ -2170,24 +2219,24 @@ var CARE_MAP = [
     label: "\u5F00\u5FC3\u5174\u594B",
     keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "happy", "excited", "great"],
     theme: "official.aurora",
-    wallpaper: "wp.afterglow",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u843D\u971E \xB7 \u843D\u971E\u5B64\u9E5C\u300D\u2014\u2014\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE\uFF0C\u597D\u5FC3\u60C5\u5C31\u8981\u914D\u6EE1\u5C4F\u7684\u971E\u5149\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
+    wallpaper: "wp.lighthouse",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u843D\u971E \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
   },
   {
     emotion: "calm",
     label: "\u5E73\u9759\u653E\u677E",
     keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "calm", "relaxed"],
     theme: "official.lavender",
-    wallpaper: "wp.lavender",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6E05\u6C34\u51FA\u8299\u84C9\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
+    wallpaper: "wp.firefly",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u6708\u8272\u4E0E\u6D41\u8424\u90FD\u5728\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
   },
   {
     emotion: "lonely",
     label: "\u5B64\u72EC\u60F3\u5FF5",
     keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u5B64\u72EC\u611F", "lonely"],
     theme: "official.amber",
-    wallpaper: "wp.amber",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u7425\u73C0\u5149\u9634\u300D\u2014\u2014\u50CF\u7559\u4E86\u4E00\u76CF\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
+    wallpaper: "wp.snowlamp",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u96EA\u5C4B\u6696\u706F\u300D\u2014\u2014\u96EA\u591C\u91CC\u7559\u7740\u4E00\u76CF\u6696\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
   },
   {
     emotion: "festive",
@@ -2233,7 +2282,7 @@ function careEmotionList() {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.2";
+var PLUGIN_VERSION = "0.4.3";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,

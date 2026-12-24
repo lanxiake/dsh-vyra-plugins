@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.2";
+var PLUGIN_VERSION = "0.4.3";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -1338,6 +1338,55 @@ var SEEDS = [
     theme: "official.mint",
     tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
     preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
+  },
+  // ── 治愈系画作（v0.4.3 新增 6 张，不绑定固定主题，壁纸页 / 快捷切换 / vft 均可直接选） ──
+  {
+    id: "wp.tea",
+    key: "tea",
+    name: "\u4E91\u6816\u8336\u5C71",
+    poem: "\u4E00\u5C71\u4E91\u96FE\u4E00\u5C71\u8336",
+    tags: { mood: ["calm", "focus"], time: ["morning"], season: ["spring", "summer"] },
+    preview: { top: "#dcebe4", bottom: "#f0f6f1" }
+  },
+  {
+    id: "wp.lighthouse",
+    key: "lighthouse",
+    name: "\u6D77\u98CE\u706F\u5854",
+    poem: "\u5411\u6D77\u501F\u4E00\u76CF\u706F",
+    tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer"] },
+    preview: { top: "#f1c7c0", bottom: "#fbeadf" }
+  },
+  {
+    id: "wp.sakura",
+    key: "sakura",
+    name: "\u6625\u6EAA\u6A31\u96EA",
+    poem: "\u843D\u82B1\u9010\u6C34\u5230\u6865\u897F",
+    tags: { mood: ["warm", "calm"], time: ["morning", "day"], season: ["spring"] },
+    preview: { top: "#f2d3dc", bottom: "#eff3ee" }
+  },
+  {
+    id: "wp.firefly",
+    key: "firefly",
+    name: "\u661F\u91CE\u8424\u706B",
+    poem: "\u4E00\u6E56\u661F\u5B50\u5165\u68A6\u6765",
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
+    preview: { top: "#3d4a78", bottom: "#9aa8ce" }
+  },
+  {
+    id: "wp.harvest",
+    key: "harvest",
+    name: "\u79CB\u65E5\u7A3B\u6D6A",
+    poem: "\u7A3B\u82B1\u9999\u91CC\u8BF4\u4E30\u5E74",
+    tags: { mood: ["warm", "calm"], time: ["day", "dusk"], season: ["autumn"] },
+    preview: { top: "#f0cf95", bottom: "#f8ecd0" }
+  },
+  {
+    id: "wp.snowlamp",
+    key: "snowlamp",
+    name: "\u96EA\u5C4B\u6696\u706F",
+    poem: "\u665A\u6765\u5929\u6B32\u96EA",
+    tags: { mood: ["warm", "calm"], time: ["dusk", "night"], season: ["winter"] },
+    preview: { top: "#c9d9ec", bottom: "#eef2f8" }
   }
 ];
 var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
@@ -1350,7 +1399,7 @@ var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
   file: `${s.key}.jpg`,
   thumb: `thumbs/${s.key}.jpg`,
   tags: s.tags,
-  theme: s.theme,
+  ...s.theme ? { theme: s.theme } : {},
   credit: CREDIT,
   license: LICENSE,
   preview: s.preview

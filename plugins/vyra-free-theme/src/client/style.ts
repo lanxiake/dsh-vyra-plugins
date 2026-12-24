@@ -101,5 +101,11 @@ export const UI_CSS = `
 .vyra-switcher-opacity input{flex:1;min-width:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .vyra-switcher-opacity input:disabled{opacity:.4;cursor:default}
 .vyra-switcher-opacity b{flex:none;width:34px;text-align:right;font-weight:600;color:var(--dsw-alias-label-primary)}
+.vyra-switcher-mode{display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 2px 0;font-size:11px;color:var(--dsw-alias-label-secondary)}
+.vyra-switcher-mode-lab{flex:none;white-space:nowrap}
+.vyra-switcher-seg{flex:1;display:flex;gap:2px;padding:2px;border-radius:8px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2)}
+.vyra-switcher-mode-btn{flex:1;padding:4px 2px;border-radius:6px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font:inherit;font-size:11px;line-height:16px;white-space:nowrap}
+.vyra-switcher-mode-btn:hover{color:var(--dsw-alias-label-primary)}
+.vyra-switcher-mode-btn.is-active{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 0 0 1px var(--dsw-alias-border-l2)}
 .vyra-switcher-foot{margin-top:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1);font-size:11px;color:var(--dsw-alias-label-tertiary);display:flex;justify-content:space-between;gap:8px;align-items:center}
 `

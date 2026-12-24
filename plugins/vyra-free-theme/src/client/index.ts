@@ -12,7 +12,7 @@ import { PLUGIN_ID } from '../meta.js'
 import { L } from './lang.js'
 import { UI_CSS } from './style.js'
 import { WALLPAPER_CSS, mountWallpaper } from './wallpaper.js'
-import { init, refreshWallpaper, setHostThemeService, snap, teardown, watchColorMode } from './store.js'
+import { adoptHostThemePreference, init, refreshWallpaper, setHostThemeService, snap, teardown, watchColorMode } from './store.js'
 import { createSettingsComponent } from './ui-settings.js'
 import { createSwitcherComponent } from './ui-switcher.js'
 
@@ -78,12 +78,16 @@ if (loader && typeof loader.load === 'function') {
         })
 
         // DSH broadcasts theme/change on preference changes and OS light/dark flips.
-        // IMPORTANT: this handler must only refresh the wallpaper. `ctx.theme.overrideTokens()`
-        // itself emits `theme/change`, so calling back into applyActive()/pushHostTokens() here
-        // would recurse forever (overrideTokens → theme/change → overrideTokens → …).
+        // Refresh the wallpaper layer, and mirror preference edits made in DSH's own
+        // 通用设置 › 外观 row into our state (so the settings segmented control and the
+        // header switcher stay in sync). Do NOT call overrideTokens()/setTheme() from
+        // here — `overrideTokens()` itself emits `theme/change` and would recurse.
         if (typeof ctx.on === 'function') {
-          const onThemeChange = () => {
-            if (snap.ready) refreshWallpaper()
+          const onThemeChange = (snapshot?: unknown) => {
+            if (!snap.ready) return
+            refreshWallpaper()
+            const pref = (snapshot as { preference?: unknown } | null | undefined)?.preference
+            adoptHostThemePreference(pref)
           }
           if (typeof ctx.effect === 'function') ctx.effect(() => ctx.on?.('theme/change', onThemeChange), `${PLUGIN_ID}: theme change`)
           else ctx.on('theme/change', onThemeChange)

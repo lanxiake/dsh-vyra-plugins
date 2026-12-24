@@ -7,8 +7,10 @@
  * it (locks auto rules for 60 minutes, same as the settings grid).
  */
 import { L } from './lang.js'
+import { modeLabel } from './labels.js'
 import { currentPack, currentWallpaper, orderedPacks, patch, previewWallpaperOpacity, snap, subscribe, switchTo, wallpaperForPack, wallpaperThumbUrl } from './store.js'
 import { esc } from './ui-settings.js'
+import type { ThemeMode } from '../shared/types.js'
 
 type ReactLike = {
   createElement(type: string, props: Record<string, unknown>): unknown
@@ -47,6 +49,10 @@ function renderSwitcher(el: HTMLElement, open: boolean): void {
         <input type="range" min="0" max="100" step="2" value="${opacity}" data-vyra-opacity aria-label="${esc(L('壁纸透明度'))}"${wp ? '' : ' disabled'}/>
         <b class="vyra-switcher-op-val">${opacity}%</b>
       </label>
+      <div class="vyra-switcher-mode">
+        <span class="vyra-switcher-mode-lab">${esc(L('外观'))}</span>
+        <div class="vyra-switcher-seg" role="group" aria-label="${esc(L('外观'))}">${(['system', 'light', 'dark'] as const).map(m => `<button type="button" class="vyra-switcher-mode-btn${snap.state.themeMode === m ? ' is-active' : ''}" data-vyra-action="mode" data-mode="${m}" aria-pressed="${snap.state.themeMode === m}">${esc(modeLabel(m))}</button>`).join('')}</div>
+      </div>
       <div class="vyra-switcher-foot"><span>${esc(wp ? L('更多壁纸与上传：设置 › 主题与壁纸') : L('壁纸已关闭 · 设置 › 主题与壁纸'))}</span></div>
     </div>` : ''}`
 }
@@ -70,6 +76,9 @@ export function createSwitcherComponent(React: ReactLike) {
           open = false
           void switchTo(target.dataset.id, { trigger: 'manual' })
           render()
+        } else if (action === 'mode' && target.dataset.mode) {
+          // Keep the panel open so the user sees the three-way state update in place.
+          void patch({ themeMode: target.dataset.mode as ThemeMode })
         }
       }
       const onInput = (ev: Event) => {
