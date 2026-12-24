@@ -372,7 +372,7 @@ export interface StatePatch {
   themeMode?: ThemeMode
   wallpaperEnabled?: boolean
   wallpaperId?: string | null
-  wallpaperDim?: number
+  wallpaperOpacity?: number
   marketUrl?: string | null
   auto?: Partial<AutoConfig>
 }
@@ -383,8 +383,8 @@ export function patchState(dir: string, patch: StatePatch): VyraState {
   const next: VyraState = { ...current }
   if (patch.themeMode !== undefined) next.themeMode = patch.themeMode
   if (patch.wallpaperEnabled !== undefined) next.wallpaperEnabled = patch.wallpaperEnabled
-  if (patch.wallpaperDim !== undefined && Number.isFinite(patch.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(60, Math.round(patch.wallpaperDim)))
+  if (patch.wallpaperOpacity !== undefined && Number.isFinite(patch.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(100, Math.round(patch.wallpaperOpacity)))
   }
   if (patch.wallpaperId !== undefined) {
     if (patch.wallpaperId === null) {

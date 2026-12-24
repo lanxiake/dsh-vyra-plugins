@@ -84,7 +84,7 @@ export interface FetchedMarket {
   fromCache: boolean
 }
 
-/** Fetch the market index, trying the Pages URL then mirrors; falls back to the last cached copy. */
+/** Fetch the market index, trying the domestic mirror first, then the fallback ladder; falls back to the last cached copy. */
 export async function fetchMarketIndex(dir: string, state: Pick<VyraState, 'marketUrl'>, opts: FetchMarketOptions = {}): Promise<FetchedMarket> {
   const now = opts.now ?? Date.now()
   const cached = readMarketCache(dir)

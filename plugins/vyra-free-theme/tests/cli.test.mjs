@@ -209,9 +209,15 @@ test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
   assert.equal(JSON.parse(off.stdout).mode, 'off')
   assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperEnabled, false)
 
-  const dim = run(['wallpaper', 'dim', '40', '--json'], { home })
-  assert.equal(dim.status, 0, dim.stderr)
-  assert.equal(JSON.parse(dim.stdout).wallpaperDim, 40)
+  const opacity = run(['wallpaper', 'opacity', '40', '--json'], { home })
+  assert.equal(opacity.status, 0, opacity.stderr)
+  assert.equal(JSON.parse(opacity.stdout).wallpaperOpacity, 40)
+  const clamped = run(['wallpaper', 'opacity', '150', '--json'], { home })
+  assert.equal(clamped.status, 0, clamped.stderr)
+  assert.equal(JSON.parse(clamped.stdout).wallpaperOpacity, 100)
+  const opaque = run(['wallpaper', 'opacity', '80', '--json'], { home })
+  assert.equal(opaque.status, 0, opaque.stderr)
+  assert.equal(JSON.parse(opaque.stdout).wallpaperOpacity, 80)
 
   const up = run(['wallpaper', 'upload', jpg, '--json'], { home })
   assert.equal(up.status, 0, up.stderr)

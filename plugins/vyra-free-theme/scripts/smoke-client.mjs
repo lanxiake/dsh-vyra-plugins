@@ -125,7 +125,7 @@ const diskState = () => JSON.parse(readFileSync(join(dataDir, 'state.json'), 'ut
 const wpInfo = () => ({
   on: Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')),
   id: document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper ?? '',
-  scrim: document.getElementById('vyra-theme-wallpaper')?.style.getPropertyValue('--vyra-scrim') ?? '',
+  opacity: document.getElementById('vyra-theme-wallpaper')?.style.getPropertyValue('--vyra-wp-opacity') ?? '',
   bg: document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '',
   video: Boolean(document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')),
   videoSrc: document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')?.getAttribute('src') ?? '',
@@ -244,7 +244,7 @@ try {
       wallpaperOn: Boolean(wl?.classList.contains('is-on')),
       wallpaperId: wl?.dataset.wallpaper,
       wallpaperBg: buf?.style.backgroundImage ?? '',
-      scrim: wl?.style.getPropertyValue('--vyra-scrim'),
+      opacity: wl?.style.getPropertyValue('--vyra-wp-opacity'),
       hasScrimEl: Boolean(wl?.querySelector('.vyra-wp-scrim')),
       anchoredFirst: wl ? wl.parentElement?.hasAttribute('data-shell-overlay') && wl.parentElement.firstElementChild === wl : false,
       tokenCalls: window.__tokenCalls.length,
@@ -253,8 +253,8 @@ try {
   })
   check('engine: theme CSS has light+dark blocks for all 8 built-in packs', engine.hasLightSelector && engine.hasDarkSelector && engine.lightBlocks === 8 && engine.darkBlocks === 8, JSON.stringify({ light: engine.lightBlocks, dark: engine.darkBlocks }))
   check('engine: no --bloom-* token leaks into the stylesheet', engine.noBloomLeak)
-  check('engine: built-in wallpaper wp.mist is rendered (image asset, anchored first, scrim 0.24)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.mist' && engine.wallpaperBg.includes('id=wp.mist') && engine.wallpaperBg.includes('mist.jpg') && engine.scrim === '0.24' && engine.hasScrimEl, JSON.stringify(engine))
-  check('engine: host theme service received 4 surface tokens, 3 translucent + opaque layer-2 dialog surface (wallpaper on)', engine.tokenCalls > 0 && engine.lastTokens.source === 'dsh-vyra-free-theme' && Object.keys(engine.lastTokens.tokens).length === 4 && JSON.stringify(engine.lastTokens).includes('color-mix') && !JSON.stringify(engine.lastTokens.tokens['--dsw-alias-bg-layer-2']).includes('color-mix'), JSON.stringify(engine.lastTokens))
+  check('engine: built-in wallpaper wp.mist is rendered (image asset, anchored first, opacity 0.8, scrim el present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.mist' && engine.wallpaperBg.includes('id=wp.mist') && engine.wallpaperBg.includes('mist.jpg') && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
+  check('engine: host theme service received 4 surface tokens — transparent base, 20% sidebar, 84% layer-1, opaque layer-2 dialog surface (wallpaper on)', engine.tokenCalls > 0 && engine.lastTokens.source === 'dsh-vyra-free-theme' && Object.keys(engine.lastTokens.tokens).length === 4 && engine.lastTokens.tokens['--dsw-alias-bg-base'].light === 'transparent' && engine.lastTokens.tokens['--dsw-alias-bg-base'].dark === 'transparent' && engine.lastTokens.tokens['--dsw-specific-sidebar-fill'].light.includes(' 20%, transparent') && engine.lastTokens.tokens['--dsw-alias-bg-layer-1'].light.includes(' 84%, transparent') && !JSON.stringify(engine.lastTokens.tokens['--dsw-alias-bg-layer-2']).includes('color-mix'), JSON.stringify(engine.lastTokens))
 
   // ── 2b. theme/change feedback-loop guard ──────────────────────────────────
   const loopCheck = await page.evaluate(() => {
@@ -303,10 +303,10 @@ try {
     emptyUpload: Boolean(document.querySelector('#settings .vyra-empty')),
     marketVideos: document.querySelectorAll('#settings .vyra-market-wall .vyra-wall-badge').length,
     installBtns: document.querySelectorAll('#settings [data-action="wp-install"]').length,
-    scrimLabel: document.querySelector('#settings .vyra-dim-val')?.textContent,
+    scrimLabel: document.querySelector('#settings .vyra-opacity-val')?.textContent,
   }))
   check('wallpaper tab: follow-theme highlight on wp.ripple, filters 全部/内置壁纸/我的上传/壁纸市场, empty upload hint', wallTabInfo.activeCard === 'wp.ripple' && wallTabInfo.filters.length === 4 && wallTabInfo.filters[3].startsWith('壁纸市场') && wallTabInfo.emptyUpload, JSON.stringify(wallTabInfo))
-  check('wallpaper tab: market lists 9 wallpapers (2 videos badged) with 下载并应用', wallTabInfo.installBtns === 9 && wallTabInfo.marketVideos === 2 && wallTabInfo.scrimLabel === '24%', JSON.stringify(wallTabInfo))
+  check('wallpaper tab: market lists 9 wallpapers (2 videos badged) with 下载并应用, opacity label 80%', wallTabInfo.installBtns === 9 && wallTabInfo.marketVideos === 2 && wallTabInfo.scrimLabel === '80%', JSON.stringify(wallTabInfo))
 
   await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
   await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage'), { label: 'apply wp.sage' })
@@ -316,19 +316,21 @@ try {
   await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'), { label: 'follow theme → wp.ripple' })
   check('wallpaper follow theme: wallpaperId back to null, resolves to wp.ripple', diskState().wallpaperId === null)
 
-  // scrim slider (input = live preview, change = persist)
+  // opacity slider (input = live preview, change = persist)
   await page.evaluate(() => {
-    const r = document.querySelector('#settings input[data-action="wp-dim"]')
+    const r = document.querySelector('#settings input[data-action="wp-opacity"]')
     r.value = '42'
     r.dispatchEvent(new Event('input', { bubbles: true }))
     r.dispatchEvent(new Event('change', { bubbles: true }))
   })
-  await until(async () => diskState().wallpaperDim === 42, { label: 'wallpaperDim=42' })
-  const scrim = await page.evaluate(() => ({
-    v: document.getElementById('vyra-theme-wallpaper')?.style.getPropertyValue('--vyra-scrim'),
-    label: document.querySelector('#settings .vyra-dim-val')?.textContent,
+  await until(async () => diskState().wallpaperOpacity === 42, { label: 'wallpaperOpacity=42' })
+  await until(() => page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-scrubbing')), { label: 'scrubbing class cleared' })
+  const opacity = await page.evaluate(() => ({
+    v: document.getElementById('vyra-theme-wallpaper')?.style.getPropertyValue('--vyra-wp-opacity'),
+    label: document.querySelector('#settings .vyra-opacity-val')?.textContent,
+    scrubbing: Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-scrubbing')),
   }))
-  check('scrim slider: live preview + persisted 42% → --vyra-scrim 0.42', scrim.v === '0.42' && scrim.label === '42%', JSON.stringify(scrim))
+  check('opacity slider: live preview + persisted 42% → --vyra-wp-opacity 0.42, scrubbing class cleared after commit', opacity.v === '0.42' && opacity.label === '42%' && opacity.scrubbing === false, JSON.stringify(opacity))
 
   await page.click('#settings [data-action="wallpaper-toggle"]')
   await until(() => page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'wallpaper off' })

@@ -5,12 +5,20 @@
 import { compareSemver } from './schema.js'
 import type { MarketEntry, MarketIndex, MarketWallpaperEntry, VyraState } from './types.js'
 
-/** GitHub Pages (docs/ is the Pages root of lanxiake/dsh-vyra-plugins). */
-export const MARKET_URL = 'https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json'
-/** Mirrors tried in order when the Pages URL is unreachable; the first valid index wins. */
+const MARKET_PATH = 'lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json'
+
+/**
+ * Default market index URL: domestic mirror first (ghproxy.net proxies
+ * raw.githubusercontent.com, reachable in mainland China and never stale).
+ */
+export const MARKET_URL = `https://ghproxy.net/https://raw.githubusercontent.com/${MARKET_PATH}`
+/** Mirror ladder tried in order when the default URL is unreachable; the first valid index wins. */
 export const MARKET_FALLBACK_URLS = [
-  'https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json',
-  'https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json',
+  `https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://gcore.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  'https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json',
+  `https://raw.githubusercontent.com/${MARKET_PATH}`,
 ]
 
 export type MarketStatus = 'not-installed' | 'installed' | 'update-available' | 'revoked'

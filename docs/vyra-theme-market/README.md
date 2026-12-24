@@ -2,8 +2,9 @@
 
 这个目录是插件的静态市场索引，由 GitHub Pages 直接托管（仓库 `docs/` 为 Pages 根）：
 
-- 索引：`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`
-- 镜像：`https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`、`https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`
+- 默认（国内优先）：`https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`
+- 回落镜像：`https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`、`https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`、`https://gcore.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`
+- 源站：`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`（GitHub Pages，仓库 `docs/` 为 Pages 根）、`https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`
 
 **不要手改这里的内容。** 修改 `plugins/vyra-free-theme/src/shared/packs.ts` / `wallpapers.ts` 后在插件目录执行：
 

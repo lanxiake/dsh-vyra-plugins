@@ -26,7 +26,7 @@ export interface StatePatchBody {
   themeMode?: VyraState['themeMode']
   wallpaperEnabled?: boolean
   wallpaperId?: string | null
-  wallpaperDim?: number
+  wallpaperOpacity?: number
   marketUrl?: string | null
   auto?: Partial<VyraState['auto']>
 }

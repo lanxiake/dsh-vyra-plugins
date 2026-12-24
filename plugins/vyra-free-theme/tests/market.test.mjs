@@ -122,36 +122,44 @@ test('resolveEntryUrl resolves relative urls against baseUrl or the index locati
   assert.equal(resolveEntryUrl({ baseUrl: 'https://cdn.test/packs/' }, { url: 'a.vyratheme' }, INDEX_URL), 'https://cdn.test/packs/a.vyratheme')
 })
 
-test('marketUrlCandidates: default tries Pages then mirrors; an override replaces the list', () => {
+test('marketUrlCandidates: default tries the domestic mirror first, then jsDelivr / Pages / raw fallbacks; an override replaces the list', () => {
   const def = marketUrlCandidates({})
   assert.equal(def[0], MARKET_URL)
-  assert.equal(def.length, 3)
+  assert.ok(MARKET_URL.startsWith('https://ghproxy.net/https://raw.githubusercontent.com/'), MARKET_URL)
+  assert.equal(def.length, 6)
+  assert.ok(def[1].startsWith('https://fastly.jsdelivr.net/gh/'))
+  assert.ok(def[2].startsWith('https://cdn.jsdelivr.net/gh/'))
+  assert.ok(def[3].startsWith('https://gcore.jsdelivr.net/gh/'))
+  assert.ok(def.some(u => u.startsWith('https://lanxiake.github.io/')))
+  assert.ok(def.at(-1).startsWith('https://raw.githubusercontent.com/'))
+  assert.equal(new Set(def).size, def.length, 'no duplicate candidates')
   assert.deepEqual(marketUrlCandidates({ marketUrl: 'https://x.test/i.json' }), ['https://x.test/i.json'])
 })
 
-test('fetchMarketIndex: falls through mirrors, caches to disk, and serves the cache inside the TTL', async () => {
+test('fetchMarketIndex: tries the domestic mirror first, falls through to the next mirror, caches to disk, and serves the cache inside the TTL', async () => {
   const dir = mkTmpDir()
   const state = patchState(dir, { marketUrl: null })
   const zip = packZip(petal)
   const idx = indexOf([entryFor(petal, zip)])
-  // first candidate fails, second returns the index → custom override is a single url, so use the default list with fake fetch
-  const { fetchImpl, calls } = fakeFetch({ [MARKET_URL]: idx })
+  const cands = marketUrlCandidates(state)
+  // first candidate (ghproxy.net) is unreachable → the second one (fastly.jsdelivr.net) answers
+  const { fetchImpl, calls } = fakeFetch({ [cands[1]]: idx })
   const fresh = await fetchMarketIndex(dir, state, { fetchImpl })
   assert.equal(fresh.fromCache, false)
-  assert.equal(fresh.url, MARKET_URL)
+  assert.equal(fresh.url, cands[1])
   assert.equal(fresh.index.packs.length, 1)
-  assert.equal(calls.length, 1)
+  assert.deepEqual(calls, [cands[0], cands[1]], 'candidate order must be domestic mirror first')
   assert.ok(readMarketCache(dir))
   assert.deepEqual(readdirSync(dir).filter(f => f.includes('.tmp-')), [], 'cache write must not leave a .tmp-* file behind')
 
   // second call within TTL: no network at all
   const cached = await fetchMarketIndex(dir, state, { fetchImpl })
   assert.equal(cached.fromCache, true)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
 
   // force bypasses the TTL
   await fetchMarketIndex(dir, state, { fetchImpl, force: true })
-  assert.equal(calls.length, 2)
+  assert.equal(calls.length, 4)
 })
 
 test('fetchMarketIndex: invalid index is skipped; all failures → cached copy; no cache → MarketError', async () => {

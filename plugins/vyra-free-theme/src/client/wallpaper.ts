@@ -1,12 +1,16 @@
 /**
  * Wallpaper layer: one fixed, pointer-events:none layer behind the app with
  * two stacked buffers for cross-fading, a single <video> for video wallpapers,
- * and a scrim whose opacity is driven by `state.wallpaperDim` (0–60).
+ * and a direct opacity control driven by `state.wallpaperOpacity` (0–100).
+ *
+ * The layer paints the active theme's base colour itself, so lowering the
+ * wallpaper opacity blends the picture into the theme colour (0% = theme
+ * colour only) instead of revealing a blank canvas behind the app.
  *
  * Anchoring: inserted as the FIRST child of `[data-shell-overlay]` when the
  * host provides it (the same anchor dsh-wallpaper-rotation uses), else the
  * first child of <body>. `position: fixed; inset: 0; z-index: 0` keeps it
- * behind app content; opaque base planes become translucent through the
+ * behind app content; the shell planes go clear/glass through the host
  * tokens (see shared/tokens.ts, `translucent`).
  */
 import { bridge } from './bridge.js'
@@ -70,17 +74,18 @@ function hide(): void {
   stopVideo()
 }
 
-function clampDim(value: number): number {
+function clampOpacity(value: number): number {
   const n = Number(value)
   if (!Number.isFinite(n)) return 0
-  return Math.max(0, Math.min(60, n)) / 100
+  return Math.max(0, Math.min(100, n)) / 100
 }
 
 /**
- * Render the wallpaper for `wp` according to `state` (enabled + dim).
+ * Render the wallpaper for `wp` according to `state` (enabled + opacity).
+ * `scrubbing` disables the buffer transition while the opacity slider is dragged.
  * Passing `undefined` hides the layer.
  */
-export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperDim'>): void {
+export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperOpacity'>, scrubbing = false): void {
   if (typeof document === 'undefined') return
   if (!wp || !state.wallpaperEnabled) {
     hide()
@@ -88,7 +93,8 @@ export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraS
   }
   ensureLayer()
   if (!layer || !bufA || !bufB) return
-  layer.style.setProperty('--vyra-scrim', String(clampDim(state.wallpaperDim)))
+  layer.style.setProperty('--vyra-wp-opacity', String(clampOpacity(state.wallpaperOpacity)))
+  layer.classList.toggle('is-scrubbing', scrubbing)
 
   const key = `${wp.id}@${wp.version}:${wp.kind}:${wp.file}`
   if (key === currentKey && layer.classList.contains('is-on')) return
@@ -169,11 +175,13 @@ export function mountWallpaper(): () => void {
 }
 
 export const WALLPAPER_CSS = `
-.vyra-wallpaper{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .45s ease;--vyra-scrim:.24}
+.vyra-wallpaper{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .45s ease;background:var(--dsw-alias-bg-layer-2,#fff);--vyra-wp-opacity:.8}
 .vyra-wallpaper.is-on{opacity:1}
 .vyra-wp-buf{position:absolute;inset:0;background-position:center;background-repeat:no-repeat;background-size:cover;opacity:0;transition:opacity ${FADE_MS}ms ease}
-.vyra-wp-buf.is-active{opacity:1}
+.vyra-wp-buf.is-active{opacity:var(--vyra-wp-opacity,.8)}
+.vyra-wallpaper.is-scrubbing .vyra-wp-buf{transition:none}
 .vyra-wp-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.vyra-wp-scrim{position:absolute;inset:0;background:var(--dsw-alias-bg-base,#0b0e14);opacity:var(--vyra-scrim,.24);transition:opacity .2s ease}
-@media (prefers-reduced-motion: reduce){.vyra-wp-buf{transition:none}.vyra-wallpaper{transition:none}}
+.vyra-wp-scrim{position:absolute;inset:0;background:var(--dsw-alias-bg-layer-2,#fff);opacity:.08;transition:opacity .2s ease}
+body[data-ds-dark-theme] .vyra-wp-scrim{opacity:.45}
+@media (prefers-reduced-motion: reduce){.vyra-wp-buf,.vyra-wallpaper,.vyra-wp-scrim{transition:none}}
 `

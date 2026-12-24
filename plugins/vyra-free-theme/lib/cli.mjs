@@ -1418,12 +1418,12 @@ function pickByMood(candidates, mood, salt = "", exclude = []) {
 }
 
 // src/shared/state.ts
-var STATE_SCHEMA_VERSION = 2;
+var STATE_SCHEMA_VERSION = 3;
 var MAX_HISTORY = 50;
 var DEFAULT_INTERVAL_MINUTES = 60;
 var DEFAULT_AVOID_RECENT = 3;
-var DEFAULT_WALLPAPER_DIM = 24;
-var MAX_WALLPAPER_DIM = 60;
+var DEFAULT_WALLPAPER_OPACITY = 80;
+var MAX_WALLPAPER_OPACITY = 100;
 var DEFAULT_TRIGGERS = ["time", "season", "interval"];
 var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -1435,7 +1435,7 @@ function defaultState() {
     themeMode: "system",
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
     auto: {
       enabled: true,
       triggers: [...DEFAULT_TRIGGERS],
@@ -1468,9 +1468,15 @@ var MIGRATIONS = {
     schemaVersion: 2,
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
     installedWallpapers: {}
-  })
+  }),
+  // 2 → 3: the scrim knob (`wallpaperDim`, 0-60) was replaced by a direct wallpaper
+  // opacity (`wallpaperOpacity`, 0-100): the wallpaper layer now fades itself over the
+  // theme base colour instead of dimming behind a scrim.
+  2: (raw) => {
+    const { wallpaperDim: _legacyDim, ...rest2 } = raw;
+    return { ...rest2, schemaVersion: 3, wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY };
+  }
 };
 function normalizeState(raw) {
   const base = defaultState();
@@ -1494,8 +1500,8 @@ function normalizeState(raw) {
   if (typeof working.wallpaperEnabled === "boolean") next.wallpaperEnabled = working.wallpaperEnabled;
   if (working.wallpaperId === null) next.wallpaperId = null;
   else if (typeof working.wallpaperId === "string" && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId;
-  if (typeof working.wallpaperDim === "number" && Number.isFinite(working.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(MAX_WALLPAPER_DIM, Math.round(working.wallpaperDim)));
+  if (typeof working.wallpaperOpacity === "number" && Number.isFinite(working.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(MAX_WALLPAPER_OPACITY, Math.round(working.wallpaperOpacity)));
   }
   if (typeof working.lockUntil === "number" && Number.isFinite(working.lockUntil) && working.lockUntil >= 0) next.lockUntil = working.lockUntil;
   if (typeof working.lastSlotKey === "string" && working.lastSlotKey.length <= 200) next.lastSlotKey = working.lastSlotKey;
@@ -1752,8 +1758,8 @@ function patchState(dir, patch) {
   const next = { ...current };
   if (patch.themeMode !== void 0) next.themeMode = patch.themeMode;
   if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
-  if (patch.wallpaperDim !== void 0 && Number.isFinite(patch.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(60, Math.round(patch.wallpaperDim)));
+  if (patch.wallpaperOpacity !== void 0 && Number.isFinite(patch.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(100, Math.round(patch.wallpaperOpacity)));
   }
   if (patch.wallpaperId !== void 0) {
     if (patch.wallpaperId === null) {
@@ -1926,10 +1932,14 @@ function removeWallpaper(dir, id) {
 }
 
 // src/shared/market.ts
-var MARKET_URL = "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json";
+var MARKET_PATH = "lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json";
+var MARKET_URL = `https://ghproxy.net/https://raw.githubusercontent.com/${MARKET_PATH}`;
 var MARKET_FALLBACK_URLS = [
-  "https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json",
-  "https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json"
+  `https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://gcore.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json",
+  `https://raw.githubusercontent.com/${MARKET_PATH}`
 ];
 function isRevoked(revoked, id, version) {
   if (!revoked || revoked.length === 0) return false;
@@ -2223,7 +2233,7 @@ function careEmotionList() {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.0";
+var PLUGIN_VERSION = "0.4.1";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -2301,7 +2311,7 @@ function help() {
   out("  vft wallpaper install <market-id>     \u4ECE\u58C1\u7EB8\u5E02\u573A\u4E0B\u8F7D\u5E76\u5E94\u7528\u4E00\u5F20\u58C1\u7EB8");
   out("  vft wallpaper upload <\u6587\u4EF6\u8DEF\u5F84>        \u4E0A\u4F20\u672C\u5730\u56FE\u7247\u6216\u89C6\u9891\u4F5C\u4E3A\u58C1\u7EB8\u5E76\u5E94\u7528");
   out("  vft wallpaper remove <id>             \u5220\u9664\u5DF2\u4E0A\u4F20/\u5DF2\u4E0B\u8F7D\u7684\u58C1\u7EB8\uFF08\u5185\u7F6E\u58C1\u7EB8\u4E0D\u53EF\u5220\uFF09");
-  out("  vft wallpaper dim <0-60>              \u8BBE\u7F6E\u58C1\u7EB8\u8499\u7248\u6D53\u5EA6\uFF08\u6570\u503C\u8D8A\u5927\u58C1\u7EB8\u8D8A\u6DE1\uFF09");
+  out("  vft wallpaper opacity <0-100>         \u8BBE\u7F6E\u58C1\u7EB8\u900F\u660E\u5EA6\uFF08\u6570\u503C\u8D8A\u5927\u58C1\u7EB8\u8D8A\u6E05\u6670\uFF0C0 \u53EA\u5269\u5F53\u524D\u4E3B\u9898\u5E95\u8272\uFF09");
   out("  vft care <\u60C5\u7EEA\u8BCD> [--lock \u5206\u949F]       \u60C5\u7EEA\u5173\u6000\uFF1A\u6309\u60C5\u7EEA\u81EA\u52A8\u6362\u4E00\u5957\u4E3B\u9898 + \u58C1\u7EB8\uFF0C\u5E76\u7ED9\u51FA\u4E00\u53E5\u5B89\u6170\uFF08\u9ED8\u8BA4\u9501\u5B9A 90 \u5206\u949F\uFF09");
   out("  vft care --list                       \u67E5\u770B\u652F\u6301\u7684\u60C5\u7EEA\u4E0E\u5BF9\u5E94\u7684\u4E3B\u9898\u58C1\u7EB8");
   out("  vft auto [status|on|off|mood <m>|interval <min>|triggers a,b]");
@@ -2340,7 +2350,7 @@ async function main() {
     const active = knownPacks(dir).find((p) => p.id === state.active);
     const eff = effectiveWallpaper(dir, state);
     if (asJson) {
-      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperDim: state.wallpaperDim, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2));
+      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperOpacity: state.wallpaperOpacity, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2));
       return;
     }
     out(stateLine(dir));
@@ -2435,10 +2445,10 @@ async function main() {
       const pool = localWallpapers(dir);
       const eff = effectiveWallpaper(dir, state);
       if (asJson) {
-        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, dim: state.wallpaperDim, wallpapers: pool.map((w) => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2));
+        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, opacity: state.wallpaperOpacity, wallpapers: pool.map((w) => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2));
         return;
       }
-      out(`\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, state)}\uFF08\u8499\u7248 ${state.wallpaperDim} / 100\uFF09`);
+      out(`\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, state)}\uFF08\u900F\u660E\u5EA6 ${state.wallpaperOpacity} / 100\uFF09`);
       for (const w of pool) {
         const mark = w.id === eff.id ? "*" : " ";
         const src = w.source === "builtin" ? "\u5185\u7F6E" : w.source === "market" ? "\u5E02\u573A" : "\u6211\u7684";
@@ -2492,14 +2502,14 @@ async function main() {
       out(asJson ? JSON.stringify({ removed: id, state: next }) : `\u5DF2\u5220\u9664\u58C1\u7EB8\uFF1A${id}\uFF1B\u5F53\u524D\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, next)}`);
       return;
     }
-    if (sub === "dim") {
+    if (sub === "opacity") {
       const n = Number(rest[1]);
-      if (!Number.isFinite(n)) fail("\u7528\u6CD5\uFF1Avft wallpaper dim <0-60>");
-      const next = patchState(dir, { wallpaperDim: n });
-      out(asJson ? JSON.stringify({ wallpaperDim: next.wallpaperDim }) : `\u58C1\u7EB8\u8499\u7248\u6D53\u5EA6\uFF1A${next.wallpaperDim} / 60`);
+      if (!Number.isFinite(n)) fail("\u7528\u6CD5\uFF1Avft wallpaper opacity <0-100>");
+      const next = patchState(dir, { wallpaperOpacity: n });
+      out(asJson ? JSON.stringify({ wallpaperOpacity: next.wallpaperOpacity }) : `\u58C1\u7EB8\u900F\u660E\u5EA6\uFF1A${next.wallpaperOpacity} / 100`);
       return;
     }
-    fail(`\u672A\u77E5\u5B50\u547D\u4EE4\uFF1Awallpaper ${sub}\uFF08\u53EF\u9009\uFF1Alist | apply | install | upload | remove | dim\uFF09`);
+    fail(`\u672A\u77E5\u5B50\u547D\u4EE4\uFF1Awallpaper ${sub}\uFF08\u53EF\u9009\uFF1Alist | apply | install | upload | remove | opacity\uFF09`);
   }
   if (command === "market") {
     const state = readState(dir);

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.0";
+var PLUGIN_VERSION = "0.4.1";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -1430,12 +1430,12 @@ function pickByMood(candidates, mood, salt = "", exclude = []) {
 }
 
 // src/shared/state.ts
-var STATE_SCHEMA_VERSION = 2;
+var STATE_SCHEMA_VERSION = 3;
 var MAX_HISTORY = 50;
 var DEFAULT_INTERVAL_MINUTES = 60;
 var DEFAULT_AVOID_RECENT = 3;
-var DEFAULT_WALLPAPER_DIM = 24;
-var MAX_WALLPAPER_DIM = 60;
+var DEFAULT_WALLPAPER_OPACITY = 80;
+var MAX_WALLPAPER_OPACITY = 100;
 var DEFAULT_TRIGGERS = ["time", "season", "interval"];
 var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
@@ -1447,7 +1447,7 @@ function defaultState() {
     themeMode: "system",
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
     auto: {
       enabled: true,
       triggers: [...DEFAULT_TRIGGERS],
@@ -1480,9 +1480,15 @@ var MIGRATIONS = {
     schemaVersion: 2,
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
     installedWallpapers: {}
-  })
+  }),
+  // 2 → 3: the scrim knob (`wallpaperDim`, 0-60) was replaced by a direct wallpaper
+  // opacity (`wallpaperOpacity`, 0-100): the wallpaper layer now fades itself over the
+  // theme base colour instead of dimming behind a scrim.
+  2: (raw) => {
+    const { wallpaperDim: _legacyDim, ...rest } = raw;
+    return { ...rest, schemaVersion: 3, wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY };
+  }
 };
 function normalizeState(raw) {
   const base = defaultState();
@@ -1506,8 +1512,8 @@ function normalizeState(raw) {
   if (typeof working.wallpaperEnabled === "boolean") next.wallpaperEnabled = working.wallpaperEnabled;
   if (working.wallpaperId === null) next.wallpaperId = null;
   else if (typeof working.wallpaperId === "string" && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId;
-  if (typeof working.wallpaperDim === "number" && Number.isFinite(working.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(MAX_WALLPAPER_DIM, Math.round(working.wallpaperDim)));
+  if (typeof working.wallpaperOpacity === "number" && Number.isFinite(working.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(MAX_WALLPAPER_OPACITY, Math.round(working.wallpaperOpacity)));
   }
   if (typeof working.lockUntil === "number" && Number.isFinite(working.lockUntil) && working.lockUntil >= 0) next.lockUntil = working.lockUntil;
   if (typeof working.lastSlotKey === "string" && working.lastSlotKey.length <= 200) next.lastSlotKey = working.lastSlotKey;
@@ -1780,8 +1786,8 @@ function patchState(dir, patch) {
   const next = { ...current };
   if (patch.themeMode !== void 0) next.themeMode = patch.themeMode;
   if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
-  if (patch.wallpaperDim !== void 0 && Number.isFinite(patch.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(60, Math.round(patch.wallpaperDim)));
+  if (patch.wallpaperOpacity !== void 0 && Number.isFinite(patch.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(100, Math.round(patch.wallpaperOpacity)));
   }
   if (patch.wallpaperId !== void 0) {
     if (patch.wallpaperId === null) {
@@ -2004,10 +2010,14 @@ function resolveAsset(dir, packageRoot, id, version, file) {
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync2, renameSync as renameSync2, unlinkSync as unlinkSync2, writeFileSync as writeFileSync2 } from "node:fs";
 
 // src/shared/market.ts
-var MARKET_URL = "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json";
+var MARKET_PATH = "lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json";
+var MARKET_URL = `https://ghproxy.net/https://raw.githubusercontent.com/${MARKET_PATH}`;
 var MARKET_FALLBACK_URLS = [
-  "https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json",
-  "https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json"
+  `https://fastly.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  `https://gcore.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/docs/vyra-theme-market/index.json`,
+  "https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json",
+  `https://raw.githubusercontent.com/${MARKET_PATH}`
 ];
 function isRevoked(revoked, id, version) {
   if (!revoked || revoked.length === 0) return false;
@@ -2500,7 +2510,7 @@ function sanitizePatch(raw) {
   if (typeof raw.wallpaperEnabled === "boolean") out.wallpaperEnabled = raw.wallpaperEnabled;
   if (raw.wallpaperId === null) out.wallpaperId = null;
   else if (typeof raw.wallpaperId === "string" && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(raw.wallpaperId) && raw.wallpaperId.length <= 64) out.wallpaperId = raw.wallpaperId;
-  if (typeof raw.wallpaperDim === "number" && Number.isFinite(raw.wallpaperDim)) out.wallpaperDim = raw.wallpaperDim;
+  if (typeof raw.wallpaperOpacity === "number" && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity;
   if (raw.marketUrl === null) out.marketUrl = null;
   else if (typeof raw.marketUrl === "string" && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl;
   if (raw.auto && typeof raw.auto === "object") {

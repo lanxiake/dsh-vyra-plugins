@@ -125,20 +125,20 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   assert.equal(payload.state.active, 'official.mist')
   assert.equal(payload.wallpapers.length, 8)
   assert.equal(payload.wallpapers[0].source, 'builtin')
-  assert.equal(payload.state.schemaVersion, 2)
+  assert.equal(payload.state.schemaVersion, 3)
   assert.equal(payload.state.wallpaperId, null)
-  assert.equal(payload.state.wallpaperDim, 24)
+  assert.equal(payload.state.wallpaperOpacity, 80)
 
   const posted = await call(routes, ROUTES.state, {
     method: 'POST',
     headers: LOCAL,
-    body: { themeMode: 'dark', wallpaperEnabled: false, wallpaperDim: 36, hacked: true, auto: { enabled: false, intervalMinutes: 15, triggers: ['mood', 42], bogus: 1 } },
+    body: { themeMode: 'dark', wallpaperEnabled: false, wallpaperOpacity: 36, hacked: true, auto: { enabled: false, intervalMinutes: 15, triggers: ['mood', 42], bogus: 1 } },
   })
   assert.equal(posted.statusCode, 200)
   const st = posted.json().state
   assert.equal(st.themeMode, 'dark')
   assert.equal(st.wallpaperEnabled, false)
-  assert.equal(st.wallpaperDim, 36)
+  assert.equal(st.wallpaperOpacity, 36)
   assert.equal(st.auto.enabled, false)
   assert.equal(st.auto.intervalMinutes, 15)
   assert.deepEqual(st.auto.triggers, ['mood'])

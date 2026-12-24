@@ -6,7 +6,7 @@
  * change within a couple of seconds. No HTTP port to discover, no token.
  *
  *   vft list | current | apply <id|mood:calm> | install <id> | uninstall <id>
- *   vft wallpaper list | apply <id|auto|off> | install <id> | upload <file> | remove <id> | dim <0-60>
+ *   vft wallpaper list | apply <id|auto|off> | install <id> | upload <file> | remove <id> | opacity <0-100>
  *   vft auto [status | on | off | mood <m> | interval <min> | triggers a,b]
  *   vft market [--refresh]
  */
@@ -91,7 +91,7 @@ function help(): void {
   out('  vft wallpaper install <market-id>     从壁纸市场下载并应用一张壁纸')
   out('  vft wallpaper upload <文件路径>        上传本地图片或视频作为壁纸并应用')
   out('  vft wallpaper remove <id>             删除已上传/已下载的壁纸（内置壁纸不可删）')
-  out('  vft wallpaper dim <0-60>              设置壁纸蒙版浓度（数值越大壁纸越淡）')
+  out('  vft wallpaper opacity <0-100>         设置壁纸透明度（数值越大壁纸越清晰，0 只剩当前主题底色）')
   out('  vft care <情绪词> [--lock 分钟]       情绪关怀：按情绪自动换一套主题 + 壁纸，并给出一句安慰（默认锁定 90 分钟）')
   out('  vft care --list                       查看支持的情绪与对应的主题壁纸')
   out('  vft auto [status|on|off|mood <m>|interval <min>|triggers a,b]')
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     const active = knownPacks(dir).find(p => p.id === state.active)
     const eff = effectiveWallpaper(dir, state)
     if (asJson) {
-      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperDim: state.wallpaperDim, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2))
+      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperOpacity: state.wallpaperOpacity, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2))
       return
     }
     out(stateLine(dir))
@@ -233,10 +233,10 @@ async function main(): Promise<void> {
       const pool = localWallpapers(dir)
       const eff = effectiveWallpaper(dir, state)
       if (asJson) {
-        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, dim: state.wallpaperDim, wallpapers: pool.map(w => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2))
+        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, opacity: state.wallpaperOpacity, wallpapers: pool.map(w => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2))
         return
       }
-      out(`壁纸：${wallpaperSummary(dir, state)}（蒙版 ${state.wallpaperDim} / 100）`)
+      out(`壁纸：${wallpaperSummary(dir, state)}（透明度 ${state.wallpaperOpacity} / 100）`)
       for (const w of pool) {
         const mark = w.id === eff.id ? '*' : ' '
         const src = w.source === 'builtin' ? '内置' : w.source === 'market' ? '市场' : '我的'
@@ -286,14 +286,14 @@ async function main(): Promise<void> {
       out(asJson ? JSON.stringify({ removed: id, state: next }) : `已删除壁纸：${id}；当前壁纸：${wallpaperSummary(dir, next)}`)
       return
     }
-    if (sub === 'dim') {
+    if (sub === 'opacity') {
       const n = Number(rest[1])
-      if (!Number.isFinite(n)) fail('用法：vft wallpaper dim <0-60>')
-      const next = patchState(dir, { wallpaperDim: n })
-      out(asJson ? JSON.stringify({ wallpaperDim: next.wallpaperDim }) : `壁纸蒙版浓度：${next.wallpaperDim} / 60`)
+      if (!Number.isFinite(n)) fail('用法：vft wallpaper opacity <0-100>')
+      const next = patchState(dir, { wallpaperOpacity: n })
+      out(asJson ? JSON.stringify({ wallpaperOpacity: next.wallpaperOpacity }) : `壁纸透明度：${next.wallpaperOpacity} / 100`)
       return
     }
-    fail(`未知子命令：wallpaper ${sub}（可选：list | apply | install | upload | remove | dim）`)
+    fail(`未知子命令：wallpaper ${sub}（可选：list | apply | install | upload | remove | opacity）`)
   }
 
   if (command === 'market') {

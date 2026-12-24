@@ -128,13 +128,16 @@ function tokenBody(p: PackPalette, dark: boolean, translucent: boolean): string 
   const tx = dark ? p.txD : p.txL
   const a = readableAccent(p, dark)
   const shift = (c: string) => `color-mix(in oklch, ${c}, ${dark ? 'white' : 'black'} 8%)`
-  // Wallpaper mode: glass planes — the wallpaper reads clearly through the base planes
-  // while the wallpaper's own scrim (wallpaper.ts) keeps text contrast intact.
-  const bgSurface = translucent ? `color-mix(in oklch, ${bg} 62%, transparent)` : bg
-  const sfSurface = translucent ? `color-mix(in oklch, ${sf} 66%, transparent)` : sf
-  const sf2Surface = translucent ? `color-mix(in oklch, ${sf2} 72%, transparent)` : sf2
-  const sidebarSurface = translucent ? `color-mix(in oklch, ${sidebar} 58%, transparent)` : sidebar
-  const inputSurface = translucent ? `color-mix(in oklch, ${bg} 80%, transparent)` : bg
+  // Wallpaper mode: the shell planes go clear / glass so the wallpaper layer actually
+  // reads through them. DSH stacks 4–5 full-viewport planes (body, frame, centerCol,
+  // tabHost, vms-root) on top of the wallpaper; even 64% alpha per plane multiplies to
+  // ~0.5% visibility, so base must be fully transparent and only the sidebar brush and
+  // cards keep a thin tint. Dialogs (layer-2) stay opaque for readability.
+  const bgSurface = translucent ? 'transparent' : bg
+  const sfSurface = translucent ? `color-mix(in oklch, ${sf} 84%, transparent)` : sf
+  const sf2Surface = sf2
+  const sidebarSurface = translucent ? `color-mix(in oklch, ${sidebar} 20%, transparent)` : sidebar
+  const inputSurface = translucent ? `color-mix(in oklch, ${bg} 88%, transparent)` : bg
   return `${baseVars(p, dark)}${sharedDswTokens(p, dark)}
   --dsw-alias-bg-base: ${bgSurface};
   --dsw-alias-bg-layer-1: ${sfSurface};
@@ -219,20 +222,21 @@ export function buildThemeCss(packs: Array<Pick<PackManifest, 'id' | 'tokens'>>,
 
 /**
  * Token overrides handed to DSH's official `ctx.theme.overrideTokens` layer.
- * When a wallpaper is showing, the shell planes (base / sidebar / layer-1) go
- * translucent so the wallpaper shows through. `--dsw-alias-bg-layer-2` stays
- * opaque on purpose: DSH paints dialogs and popovers with it, and a
- * translucent dialog lets the page underneath bleed through and hurts
- * readability (observed in the real desktop client in v0.4 smoke).
+ * When a wallpaper is showing, the shell planes must not paint over the wallpaper layer:
+ *   · `--dsw-alias-bg-base` → transparent (body / frame / centerCol / tabHost / vms-root)
+ *   · `--dsw-specific-sidebar-fill` → 20% tint (frame on Windows + sidebar column, brushed)
+ *   · `--dsw-alias-bg-layer-1` → 84% glass (cards, menus, composer)
+ *   · `--dsw-alias-bg-layer-2` stays opaque on purpose: DSH paints dialogs and popovers
+ *     with it, and a translucent dialog lets the page underneath bleed through.
  */
 export function buildThemeTokenOverrides(p: PackPalette, translucent = false): Record<string, { light: string; dark: string }> {
   const light = surfacePalette(p, false)
   const dark = surfacePalette(p, true)
   const t = (c: string, pct: number) => (translucent ? `color-mix(in oklch, ${c} ${pct}%, transparent)` : c)
   return {
-    '--dsw-specific-sidebar-fill': { light: t(light.sidebar, 66), dark: t(dark.sidebar, 66) },
-    '--dsw-alias-bg-base': { light: t(light.base, 64), dark: t(dark.base, 64) },
-    '--dsw-alias-bg-layer-1': { light: t(light.layer1, 70), dark: t(dark.layer1, 70) },
+    '--dsw-specific-sidebar-fill': { light: t(light.sidebar, 20), dark: t(dark.sidebar, 20) },
+    '--dsw-alias-bg-base': { light: translucent ? 'transparent' : light.base, dark: translucent ? 'transparent' : dark.base },
+    '--dsw-alias-bg-layer-1': { light: t(light.layer1, 84), dark: t(dark.layer1, 84) },
     '--dsw-alias-bg-layer-2': { light: light.layer2, dark: dark.layer2 },
   }
 }

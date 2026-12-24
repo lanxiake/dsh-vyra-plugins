@@ -119,14 +119,18 @@ test('buildThemeCss emits a light and a dark block per pack, keyed on data-vyra-
   assert.ok(css.indexOf(`body[data-vyra-pack="${pack.id}"]`) < css.indexOf(`body[data-ds-dark-theme][data-vyra-pack="${pack.id}"]`))
 })
 
-test('wallpaper mode makes base planes translucent; without wallpaper they stay opaque', () => {
+test('wallpaper mode makes base planes clear / glass; without wallpaper they stay opaque', () => {
   const withWp = packBlock(OFFICIAL_PACKS[1], { translucent: true })
-  assert.ok(/--dsw-alias-bg-base:\s*color-mix\(in oklch, [^;]+transparent\)/.test(withWp))
+  assert.ok(/--dsw-alias-bg-base:\s*transparent;/.test(withWp))
+  assert.ok(/--dsw-specific-sidebar-fill:\s*color-mix\(in oklch, [^;]+ 20%, transparent\)/.test(withWp))
+  assert.ok(/--dsw-alias-bg-layer-1:\s*color-mix\(in oklch, [^;]+ 84%, transparent\)/.test(withWp))
+  assert.ok(/--dsw-alias-bg-layer-2:\s*oklch\(/.test(withWp))
   const noWp = packBlock(OFFICIAL_PACKS[1])
+  assert.ok(!/--dsw-alias-bg-base:\s*transparent/.test(noWp))
   assert.ok(!/--dsw-alias-bg-base:\s*color-mix/.test(noWp))
 })
 
-test('host token overrides: 4 surface vars, optional translucency', () => {
+test('host token overrides: 4 surface vars, optional wallpaper translucency', () => {
   const plain = buildThemeTokenOverrides(OFFICIAL_PACKS[0].tokens)
   assert.deepEqual(Object.keys(plain).sort(), ['--dsw-alias-bg-base', '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2', '--dsw-specific-sidebar-fill'])
   for (const v of Object.values(plain)) {
@@ -134,9 +138,13 @@ test('host token overrides: 4 surface vars, optional translucency', () => {
     assert.match(v.dark, /^oklch\(/)
   }
   const translucent = buildThemeTokenOverrides(OFFICIAL_PACKS[0].tokens, true)
-  for (const key of ['--dsw-alias-bg-base', '--dsw-specific-sidebar-fill', '--dsw-alias-bg-layer-1']) {
-    assert.match(translucent[key].light, /^color-mix\(in oklch, .* transparent\)$/, `${key} goes translucent with a wallpaper`)
-    assert.match(translucent[key].dark, /^color-mix\(in oklch, .* transparent\)$/)
+  // The shell planes must not paint over the wallpaper layer: base goes fully transparent,
+  // the sidebar brush keeps a 20% tint and cards/menus a 84% glass tint.
+  assert.equal(translucent['--dsw-alias-bg-base'].light, 'transparent')
+  assert.equal(translucent['--dsw-alias-bg-base'].dark, 'transparent')
+  for (const [key, pct] of [['--dsw-specific-sidebar-fill', 20], ['--dsw-alias-bg-layer-1', 84]]) {
+    assert.match(translucent[key].light, new RegExp(`^color-mix\\(in oklch, .* ${pct}%, transparent\\)$`), `${key} goes translucent with a wallpaper`)
+    assert.match(translucent[key].dark, new RegExp(`^color-mix\\(in oklch, .* ${pct}%, transparent\\)$`))
   }
   // Dialogs/popovers are painted with layer-2 in DSH: keep it opaque or the page bleeds through.
   assert.match(translucent['--dsw-alias-bg-layer-2'].light, /^oklch\(/)

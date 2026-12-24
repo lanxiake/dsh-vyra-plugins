@@ -3,11 +3,11 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
 [![Status](https://img.shields.io/badge/status-private%20%C2%B7%20source--only-lightgrey)](#安装)
-[![Version](https://img.shields.io/badge/version-0.4.0-informational)](./package.json)
+[![Version](https://img.shields.io/badge/version-0.4.1-informational)](./package.json)
 
 为 DeepSeek Harness 提供 **主题包 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：15 套 OKLCH 双轨配色，8 套内置开箱即用、7 套一键安装；8 张原创中式写意壁纸随插件离线可用，另有壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以让 Agent 用 `vft care <情绪>` 按你的心情换一套主题壁纸并安慰你。
 
-> 0.4.0 在 0.3.0 重写的基础上把壁纸变成一等公民（内置 / 市场 / 上传三种来源），设置页三标签全中文，并内置 `dsh-vyra-mood-care` 技能。界面截图见 [docs/screenshots/v0.4](./docs/screenshots/v0.4)。设计取舍见 [重设计调研稿](../../docs/research/2026-12-24-free-theme-redesign-and-wallpaper-market-research.md)。
+> 0.4.1 修复真机上壁纸被多层半透明壳层盖住的问题（壳层 `--dsw-alias-bg-base` 透明、侧栏 20% 薄染、卡片 84% 玻璃，壁纸真正透出），把「遮罩浓淡」换成直接的「壁纸透明度」滑杆（0–100%，默认 80%），壁纸市场默认改走国内镜像（ghproxy.net 优先，jsDelivr / Pages / raw 兜底）。0.4.0 把壁纸变成一等公民（内置 / 市场 / 上传三种来源），设置页三标签全中文，并内置 `dsh-vyra-mood-care` 技能。界面截图见 [docs/screenshots/v0.4](./docs/screenshots/v0.4)。设计取舍见 [重设计调研稿](../../docs/research/2026-12-24-free-theme-redesign-and-wallpaper-market-research.md)。
 
 ## 它做什么 / 不做什么
 
@@ -23,7 +23,7 @@
 
 ## 安装
 
-当前版本 **v0.4.0** 为源码维护状态（`package.json` 标记 `private: true`），不通过 npm 分发，请从本仓库挂载：
+当前版本 **v0.4.1** 为源码维护状态（`package.json` 标记 `private: true`），不通过 npm 分发，请从本仓库挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -46,11 +46,13 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 
 | 位置 | 能做什么 |
 |---|---|
-| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色）、8 张带推荐壁纸缩略图的主题瓦片、官方主题市场（安装 / 卸载 / 更新 / 刷新）<br>**壁纸**：当前壁纸卡、壁纸开关、跟随主题、遮罩浓淡滑杆（0–60%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 / 我的上传 / 壁纸市场）、8 张内置壁纸、我的上传、壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、情绪关怀说明卡 |
+| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色）、8 张带推荐壁纸缩略图的主题瓦片、官方主题市场（安装 / 卸载 / 更新 / 刷新）<br>**壁纸**：当前壁纸卡、壁纸开关、跟随主题、壁纸透明度滑杆（0–100%，默认 80%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 / 我的上传 / 壁纸市场）、8 张内置壁纸、我的上传、壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、情绪关怀说明卡 |
 | **会话页头 · Vyra 切换器**（`conversation.session.header.utilities` 槽位） | 一个带当前壁纸缩略图的胶囊；点开是全部已安装主题的网格（每格带壁纸缩略图），一键切换 |
 | `vft` 命令（Agent / 终端） | 见下表 |
 
 截图：[主题标签](./docs/screenshots/v0.4/01-theme-tab.png) · [内置壁纸](./docs/screenshots/v0.4/02-wallpaper-builtin.png) · [壁纸市场](./docs/screenshots/v0.4/03-wallpaper-market.png) · [上传视频](./docs/screenshots/v0.4/04-upload-video.png) · [自动切换](./docs/screenshots/v0.4/05-auto-tab.png) · [情绪关怀后的桌面](./docs/screenshots/v0.4/06-mood-care-home.png)
+
+0.4.1 真机截图：[壁纸透出的主界面](./docs/screenshots/v0.4.1/01-home-wallpaper.png) · [壁纸透明度滑杆](./docs/screenshots/v0.4.1/02-wallpaper-opacity.png) · [100% 清晰](./docs/screenshots/v0.4.1/03-opacity-100.png) · [40% 淡入主题色](./docs/screenshots/v0.4.1/04-opacity-40.png)
 
 ## 主题包目录（15 套）
 
@@ -78,7 +80,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 - 8 套内置随插件走，**不可卸载、不可被市场覆盖**；7 套市场包在「官方主题市场」点「安装」后可用。
 - 心情词表：`calm 宁静`、`focus 专注`、`energetic 活力`、`warm 温暖`、`melancholy 忧郁`、`festive 节庆`。
 
-每套包在页面上等价于：`body[data-vyra-pack="<id>"]`（浅色）与 `body[data-ds-dark-theme][data-vyra-pack="<id>"]`（深色）两块规则，覆盖主色、底色、文字色、两层 surface 与 3 个 motion 色；同时通过 `theme.overrideTokens()` 把 4 个表面变量报给宿主。**壁纸开启时** `--dsw-alias-bg-base`（64%）、`--dsw-specific-sidebar-fill`（66%）、`--dsw-alias-bg-layer-1`（70%）混入透明让壁纸透出；`--dsw-alias-bg-layer-2` 保持不透明——DSH 用 layer-2 画设置对话框与浮层，透明会让下层内容透上来（v0.4 真机验证修复）。
+每套包在页面上等价于：`body[data-vyra-pack="<id>"]`（浅色）与 `body[data-ds-dark-theme][data-vyra-pack="<id>"]`（深色）两块规则，覆盖主色、底色、文字色、两层 surface 与 3 个 motion 色；同时通过 `theme.overrideTokens()` 把 4 个表面变量报给宿主。**壁纸开启时**壳层必须让路，否则 DSH 从 `body` → `frame` → `centerCol` → `tabHost` → `vms-root` 叠了 4–5 层同色底，哪怕每层 64% 不透明叠起来也会把壁纸压到几乎看不见：现在 `--dsw-alias-bg-base` 直接 `transparent`，`--dsw-specific-sidebar-fill`（Windows 标题栏 frame + 侧栏列）保留 20% 薄染做层次，`--dsw-alias-bg-layer-1`（卡片 / 菜单 / 输入区）保留 84% 玻璃感，`--dsw-alias-bg-layer-2` 保持不透明——DSH 用 layer-2 画设置对话框与浮层，透明会让下层内容透上来（真机验证）。壁纸关闭或无壁纸时 4 个变量全部回到不透明主题色。
 
 ## 壁纸
 
@@ -91,7 +93,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 | 上传 | `upload.*` | `<dataDir>/uploads/<id>.<ext>` | 用户本地图片或视频，只存本机，可删除 |
 
 - 壁纸层 `#vyra-theme-wallpaper`：双 buffer 交叉淡入；图片用 `background-image`，视频用 `<video autoplay muted loop playsinline>`，在 `prefers-reduced-motion` 或标签页隐藏时暂停。
-- 蒙版 `.vyra-wp-scrim`：`--vyra-scrim = wallpaperDim / 100`（`wallpaperDim` 0–60，默认 24；越大壁纸越淡、文字越清楚）。
+- 壁纸透明度：`state.wallpaperOpacity`（0–100，默认 80）驱动 buffer 的 `--vyra-wp-opacity`；壁纸层自带当前主题底色（`--dsw-alias-bg-layer-2`），调低透明度是图片向主题底色渐隐（0% 只剩主题底色），不会露出空白画布。`.vyra-wp-scrim` 只叠一层很轻的底色薄雾（浅色 8% / 深色 45%），保证文字可读。拖动滑杆时实时预览（暂时关闭 buffer 过渡），松手后写入 `state.json`。
 - 状态 `state.wallpaperId`：`null` = 跟随当前主题推荐壁纸；具体 id = 固定壁纸。`wallpaperEnabled=false` 时整层隐藏，宿主表面变量回到不透明。
 - 上传限制：JPG / PNG / WebP ≤ 24 MB，MP4 / WebM ≤ 64 MB；宿主按文件魔数校验，不信任扩展名；`GET /asset` 只服务 `meta.file` / `meta.thumb` 两个文件。
 
@@ -139,7 +141,7 @@ vft wallpaper apply <id|auto|off>        切换壁纸；auto=跟随当前主题�
 vft wallpaper install <market-id>        从壁纸市场下载并应用一张壁纸
 vft wallpaper upload <文件路径>           上传本地图片或视频作为壁纸并应用
 vft wallpaper remove <id>                删除已上传/已下载的壁纸（内置壁纸不可删）
-vft wallpaper dim <0-60>                 设置壁纸蒙版浓度（数值越大壁纸越淡）
+vft wallpaper opacity <0-100>            设置壁纸透明度（数值越大壁纸越清晰，0 只剩当前主题底色）
 vft care <情绪词> [--lock 分钟]           情绪关怀：按情绪自动换一套主题 + 壁纸，并给出一句安慰（默认锁定 90 分钟）
 vft care --list                          查看支持的情绪与对应的主题壁纸
 vft auto [status|on|off|mood <m>|interval <min>|triggers a,b]
@@ -166,7 +168,7 @@ docs/vyra-theme-market/                 ← GitHub Pages 根（docs/）下的子
     └── thumbs/<name>.jpg               320×200 缩略图（市场列表与角标用）
 ```
 
-- 索引地址：`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`；失败时依次回落 jsDelivr 与 `raw.githubusercontent.com` 镜像（见 `src/shared/market.ts`），再回落本地缓存 `market-cache.json`。`state.marketUrl` 可覆盖默认索引（指向任意静态镜像，真实设备验证时可指向本地 HTTP 服务）。
+- 索引地址：默认走国内镜像 `https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`（代理 raw，国内可直连且不缓存旧索引）；失败依次回落 `fastly.jsdelivr.net` → `cdn.jsdelivr.net` → `gcore.jsdelivr.net` → GitHub Pages（`lanxiake.github.io/dsh-vyra-plugins`）→ `raw.githubusercontent.com`（见 `src/shared/market.ts`），再回落本地缓存 `market-cache.json`。`state.marketUrl` 可覆盖默认索引（指向任意静态镜像，真实设备验证时可指向本地 HTTP 服务）。
 - entry 的 `url` 是相对路径，相对索引地址解析；`baseUrl` 可覆盖。
 - 主题包下载后校验 `sha256` 与 `size`，再走白名单安装器；壁纸同样校验 `sha256`（`index.wallpapers[].sha256`），存 `<dataDir>/wallpapers/<id>/`。
 - 设置页市场失败时只显示一句中文提示（网络受限，或索引还没发布），不暴露候选 URL 与 `fetch` 原始错误；有缓存时提示「刷新失败，正在使用上次获取的市场索引」。
@@ -206,7 +208,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 
 | 文件 | 说明 |
 |---|---|
-| `state.json`（+ `state.json.bak`） | 唯一真相（schemaVersion 2）：`active`、`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题）、`wallpaperDim`（0–60）、`auto{enabled,mood,triggers,intervalMinutes,avoidRecent}`、`lockUntil`、`lastSlotKey`、`history[≤50]`、`installed`、`installedWallpapers`、可选 `marketUrl`。临时文件 + rename 原子写，写前备份上一版；JSON 损坏或 `active` 不可用时自动回退 `.bak` → 默认值；v1 状态迁移到 v2 时自动开启壁纸 |
+| `state.json`（+ `state.json.bak`） | 唯一真相（schemaVersion 3）：`active`、`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题）、`wallpaperOpacity`（0–100，默认 80）、`auto{enabled,mood,triggers,intervalMinutes,avoidRecent}`、`lockUntil`、`lastSlotKey`、`history[≤50]`、`installed`、`installedWallpapers`、可选 `marketUrl`。临时文件 + rename 原子写，写前备份上一版；JSON 损坏或 `active` 不可用时自动回退 `.bak` → 默认值；v1 → v2 迁移自动开启壁纸，v2 → v3 丢弃旧 `wallpaperDim` 并设 `wallpaperOpacity=80` |
 | `packs/<id>@<version>/` | 已安装的非内置主题包 |
 | `wallpapers/<id>/wallpaper.<ext>` + `thumb.<ext>` | 已下载的市场壁纸 |
 | `uploads/<id>.<ext>` | 用户上传的壁纸 / 视频 |
@@ -219,7 +221,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 | 方法与路径 | 作用 |
 |---|---|
 | `GET /api/vyra-theme/state` | `{ ok, state, packs, official, defaultPack, wallpapers, marketWallpapers, marketUrl, appVersion }` |
-| `POST /api/vyra-theme/state` | 白名单 patch：`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题；未知 id → 400 `not-installed`）、`wallpaperDim`、`auto.*`、`marketUrl`（`null` 清除）；设置 `wallpaperId` 自动开启壁纸 |
+| `POST /api/vyra-theme/state` | 白名单 patch：`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题；未知 id → 400 `not-installed`）、`wallpaperOpacity`、`auto.*`、`marketUrl`（`null` 清除）；设置 `wallpaperId` 自动开启壁纸 |
 | `POST /api/vyra-theme/apply` | `{ spec: '<id>' \| 'mood:<m>', lockMinutes?, trigger?, seed?, setState? }` |
 | `POST /api/vyra-theme/tick` | 提交一次自动切换结果 `{ from, to, slotKey, trigger, reason }`（`to` 必须是已知包） |
 | `POST /api/vyra-theme/install` / `uninstall` | 从市场安装 / 卸载主题包 `{ id }` |
@@ -236,16 +238,16 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 cd plugins/vyra-free-theme
 npm run build         # esbuild → lib/client.js (IIFE, ≤120 KB 硬预算) + lib/index.js + lib/cli.mjs
 npm run build:market  # 生成 docs/vyra-theme-market/（index.json schemaVersion 2 + 15 个 .vyratheme + 9 条壁纸）
-npm test              # node --import tsx --test tests/*.test.mjs（87 例）
+npm test              # node --import tsx --test tests/*.test.mjs（89 例）
 npm run smoke         # 无头 Chromium 端到端冒烟（真宿主路由 + 真 bundle + 真市场，43 项检查）
 npm run check         # build + node --check 三个产物 + npm test
 ```
 
 | 测试文件 | 覆盖 |
 |---|---|
-| `tests/packs.test.mjs` | 15 套包完整性、内置/市场划分、对比度、标签覆盖、`defaultWallpaper`、宿主 token 覆盖键（layer-2 保持不透明） |
+| `tests/packs.test.mjs` | 15 套包完整性、内置/市场划分、对比度、标签覆盖、`defaultWallpaper`、宿主 token 覆盖键（壁纸模式 base 透明 / 侧栏 20% / layer-1 84% / layer-2 不透明） |
 | `tests/rules.test.mjs` | 时段/季节/周期槽位、`currentSlotKey`、`decide()` 的交集→并集→全池、`avoidRecent`、确定性、`pickByMood` |
-| `tests/state.test.mjs` | 默认状态、v0/v1 → v2 迁移（自动开启壁纸）、`wallpaperId` / `wallpaperDim` 边界、历史截断、安装/卸载回落 |
+| `tests/state.test.mjs` | 默认状态、v0/v1 → v3 迁移（自动开启壁纸）、v2 → v3 迁移（丢弃 `wallpaperDim`、`wallpaperOpacity=80`）、`wallpaperId` / `wallpaperOpacity` 边界、历史截断、安装/卸载回落 |
 | `tests/zip.test.mjs` | CRC32、确定性 zip、路径/重复/数量/大小上限、篡改检测 |
 | `tests/store.test.mjs` | 状态原子写与 .bak 恢复、安装校验各失败分支、版本替换、资源解析（包内 / 市场 / 上传）、上传壁纸、市场壁纸安装与删除、卸载回落、`applyPackById` / `commitAuto` / `patchState` |
 | `tests/market.test.mjs` | 索引校验（v2 + wallpapers）、`entryStatus`/`mergeMarket`/`mergeWallpaperMarket`、镜像回落与缓存 TTL、下载 sha256 校验、撤回、内置包拒绝 |
@@ -253,7 +255,7 @@ npm run check         # build + node --check 三个产物 + npm test
 | `tests/cli.test.mjs` | `vft` 全部子命令（含 `care` / `wallpaper`）、JSON 输出、错误退出码 |
 | `tests/host-routes.test.mjs` | 同源守卫矩阵、10 条路由、官方 rejection 钩子、上传 / 资产 / 删除路由、skill+子技能+shim 安装、`apply()` 接线 |
 
-`scripts/smoke-client.mjs` 在一个页面里同时装好三半：`mountRoutes()` 起真宿主路由、`lib/client.js` 走 `__ModuleLoader__.load` 契约加载、`state.marketUrl` 指向本地 `docs/vyra-theme-market`；然后在 Chromium 里真点设置页三标签和切换器，覆盖加载、CSS 注块、内置壁纸、宿主 token、点击换肤与壁纸联动、遮罩滑杆、开关、上传 JPG / 删除、市场主题与壁纸安装 / 应用 / 卸载、自动规则 UI、情绪关怀说明卡、`vft care` → 界面 2 秒内同步、零控制台错误、组件卸载。需要本机有 Playwright Chromium（`%LOCALAPPDATA%/ms-playwright` 或 `npx playwright-core install chromium`）。
+`scripts/smoke-client.mjs` 在一个页面里同时装好三半：`mountRoutes()` 起真宿主路由、`lib/client.js` 走 `__ModuleLoader__.load` 契约加载、`state.marketUrl` 指向本地 `docs/vyra-theme-market`；然后在 Chromium 里真点设置页三标签和切换器，覆盖加载、CSS 注块、内置壁纸、宿主 token（透明 base / 20% 侧栏 / 84% layer-1 / 不透明 layer-2）、点击换肤与壁纸联动、透明度滑杆与实时预览、开关、上传 JPG / 删除、市场主题与壁纸安装 / 应用 / 卸载、自动规则 UI、情绪关怀说明卡、`vft care` → 界面 2 秒内同步、零控制台错误、组件卸载。需要本机有 Playwright Chromium（`%LOCALAPPDATA%/ms-playwright` 或 `npx playwright-core install chromium`）。
 
 依赖：运行时 **零依赖**；开发期仅 `esbuild` 与 `playwright-core`。
 
@@ -269,6 +271,7 @@ npm run check         # build + node --check 三个产物 + npm test
 
 ## 版本与迁移
 
+- **0.4.1**：真机修复壁纸被多层半透明壳层盖住（`--dsw-alias-bg-base` 透明、sidebar 20%、layer-1 84%、layer-2 不透明）；`state.json` v2 → v3 迁移（`wallpaperDim` → `wallpaperOpacity`，默认 80），设置页与 CLI 改为「壁纸透明度」滑杆 / `vft wallpaper opacity <0-100>`；壁纸市场默认候选改为国内镜像优先（ghproxy.net → fastly / cdn / gcore.jsdelivr → Pages → raw.githubusercontent）。详细变更见 [CHANGELOG.md](./CHANGELOG.md)。
 - **0.4.0**：`state.json` v1 → v2 读时自动迁移（`wallpaperEnabled` 置为 `true`、`wallpaperId=null`、`wallpaperDim=24`、`installedWallpapers={}`）；15 套主题包 1.1.0；市场 `index.json` 升到 schemaVersion 2（旧版只读 `packs` 仍兼容）。详细变更见 [CHANGELOG.md](./CHANGELOG.md)，第三方归属见 [NOTICE.md](./NOTICE.md)。
 - **0.3.0**：相对 0.2.0 是破坏性重写，旧 `theme.json` / `themes/` / 个人图库 / 生图 / 代码壁纸不再读取。
 

@@ -12,12 +12,12 @@ import {
 
 test('defaultState: sane defaults (8 built-ins includes the default pack)', () => {
   const s = defaultState()
-  assert.equal(s.schemaVersion, 2)
+  assert.equal(s.schemaVersion, 3)
   assert.equal(s.active, 'official.mist')
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
   assert.equal(s.wallpaperId, null)
-  assert.equal(s.wallpaperDim, 24)
+  assert.equal(s.wallpaperOpacity, 80)
   assert.deepEqual(s.auto.triggers, ['time', 'season', 'interval'])
   assert.equal(s.auto.mood, null)
   assert.equal(s.auto.intervalMinutes, 60)
@@ -34,12 +34,12 @@ test('normalizeState: garbage in → defaults out (never throws)', () => {
 
 test('normalizeState: repairs every field instead of trusting it', () => {
   const raw = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     active: 'Not A Valid Id!!',
     themeMode: 'sepia',
     wallpaperEnabled: 'yes',
     wallpaperId: '../evil',
-    wallpaperDim: 999,
+    wallpaperOpacity: 999,
     lockUntil: -5,
     lastSlotKey: 123,
     auto: { enabled: 'true', triggers: ['time', 'nope', 'time', 'mood'], mood: 'grumpy', intervalMinutes: 7, avoidRecent: 99 },
@@ -53,7 +53,7 @@ test('normalizeState: repairs every field instead of trusting it', () => {
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
   assert.equal(s.wallpaperId, null)
-  assert.equal(s.wallpaperDim, 60) // clamped to MAX_WALLPAPER_DIM
+  assert.equal(s.wallpaperOpacity, 100) // clamped to MAX_WALLPAPER_OPACITY
   assert.equal(s.lockUntil, 0)
   assert.equal(s.lastSlotKey, '')
   assert.equal(s.auto.enabled, true) // 'true' is not boolean → default kept
@@ -68,23 +68,47 @@ test('normalizeState: repairs every field instead of trusting it', () => {
 })
 
 test('normalizeState: an explicit empty trigger list is kept (user turned everything off)', () => {
-  const s = normalizeState({ schemaVersion: 2, auto: { triggers: [] } })
+  const s = normalizeState({ schemaVersion: 3, auto: { triggers: [] } })
   assert.deepEqual(s.auto.triggers, [])
 })
 
-test('normalizeState: v1 → v2 migration turns the wallpaper layer on and resets wallpaper fields', () => {
+test('normalizeState: wallpaperOpacity clamps low values, rounds fractions and ignores non-numbers', () => {
+  assert.equal(normalizeState({ schemaVersion: 3, wallpaperOpacity: -5 }).wallpaperOpacity, 0)
+  assert.equal(normalizeState({ schemaVersion: 3, wallpaperOpacity: 42.6 }).wallpaperOpacity, 43)
+  assert.equal(normalizeState({ schemaVersion: 3, wallpaperOpacity: '65' }).wallpaperOpacity, 80)
+})
+
+test('normalizeState: v1 → v3 migration turns the wallpaper layer on and sets the default opacity', () => {
   const migrated = normalizeState({ schemaVersion: 1, active: 'official.cinnabar', wallpaperEnabled: false, auto: { enabled: true } })
-  assert.equal(migrated.schemaVersion, 2)
+  assert.equal(migrated.schemaVersion, 3)
   assert.equal(migrated.active, 'official.cinnabar')
   assert.equal(migrated.wallpaperEnabled, true)
   assert.equal(migrated.wallpaperId, null)
-  assert.equal(migrated.wallpaperDim, 24)
+  assert.equal(migrated.wallpaperOpacity, 80)
   assert.deepEqual(migrated.installedWallpapers, {})
+})
+
+test('normalizeState: v2 → v3 migration drops the legacy scrim knob and keeps wallpapers/install state', () => {
+  const migrated = normalizeState({
+    schemaVersion: 2,
+    active: 'official.ripple',
+    wallpaperEnabled: true,
+    wallpaperId: 'wp.sage',
+    wallpaperDim: 48,
+    wallpaperOpacity: 12,
+    installedWallpapers: { 'market.petal': '1.0.0' },
+  })
+  assert.equal(migrated.schemaVersion, 3)
+  assert.equal(migrated.active, 'official.ripple')
+  assert.equal(migrated.wallpaperId, 'wp.sage')
+  assert.equal(migrated.wallpaperOpacity, 80)
+  assert.equal('wallpaperDim' in migrated, false)
+  assert.deepEqual(migrated.installedWallpapers, { 'market.petal': '1.0.0' })
 })
 
 test('normalizeState: legacy schemaVersion 0 is migrated; future versions fall back to defaults', () => {
   const old = normalizeState({ active: 'official.ripple', auto: { enabled: false } })
-  assert.equal(old.schemaVersion, 2)
+  assert.equal(old.schemaVersion, 3)
   assert.equal(old.active, 'official.ripple')
   assert.equal(old.auto.enabled, false)
 

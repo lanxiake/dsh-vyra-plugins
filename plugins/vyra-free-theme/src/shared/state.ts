@@ -19,12 +19,12 @@ import {
   type VyraState,
 } from './types.js'
 
-export const STATE_SCHEMA_VERSION = 2 as const
+export const STATE_SCHEMA_VERSION = 3 as const
 export const MAX_HISTORY = 50
 export const DEFAULT_INTERVAL_MINUTES = 60
 export const DEFAULT_AVOID_RECENT = 3
-export const DEFAULT_WALLPAPER_DIM = 24
-export const MAX_WALLPAPER_DIM = 60
+export const DEFAULT_WALLPAPER_OPACITY = 80
+export const MAX_WALLPAPER_OPACITY = 100
 export const DEFAULT_TRIGGERS: AutoTrigger[] = ['time', 'season', 'interval']
 
 const PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
@@ -38,7 +38,7 @@ export function defaultState(): VyraState {
     themeMode: 'system',
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
+    wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
     auto: {
       enabled: true,
       triggers: [...DEFAULT_TRIGGERS],
@@ -65,7 +65,7 @@ function normalizeHistoryEntry(raw: unknown): HistoryEntry | null {
   return { at: raw.at, from: raw.from, to: raw.to, trigger: raw.trigger, ok: raw.ok }
 }
 
-/** Migrations are applied in order; v2 is the current shape. */
+/** Migrations are applied in order; v3 is the current shape. */
 const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {
   // 0 → 1: legacy (pre-rewrite) state files had unrelated shapes; keep only what maps cleanly.
   0: raw => ({ ...raw, schemaVersion: 1 }),
@@ -76,9 +76,15 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
     schemaVersion: 2,
     wallpaperEnabled: true,
     wallpaperId: null,
-    wallpaperDim: DEFAULT_WALLPAPER_DIM,
     installedWallpapers: {},
   }),
+  // 2 → 3: the scrim knob (`wallpaperDim`, 0-60) was replaced by a direct wallpaper
+  // opacity (`wallpaperOpacity`, 0-100): the wallpaper layer now fades itself over the
+  // theme base colour instead of dimming behind a scrim.
+  2: raw => {
+    const { wallpaperDim: _legacyDim, ...rest } = raw
+    return { ...rest, schemaVersion: 3, wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY }
+  },
 }
 
 /** Repair any input into a valid VyraState. Never throws. */
@@ -108,8 +114,8 @@ export function normalizeState(raw: unknown): VyraState {
   if (typeof working.wallpaperEnabled === 'boolean') next.wallpaperEnabled = working.wallpaperEnabled
   if (working.wallpaperId === null) next.wallpaperId = null
   else if (typeof working.wallpaperId === 'string' && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId
-  if (typeof working.wallpaperDim === 'number' && Number.isFinite(working.wallpaperDim)) {
-    next.wallpaperDim = Math.max(0, Math.min(MAX_WALLPAPER_DIM, Math.round(working.wallpaperDim)))
+  if (typeof working.wallpaperOpacity === 'number' && Number.isFinite(working.wallpaperOpacity)) {
+    next.wallpaperOpacity = Math.max(0, Math.min(MAX_WALLPAPER_OPACITY, Math.round(working.wallpaperOpacity)))
   }
   if (typeof working.lockUntil === 'number' && Number.isFinite(working.lockUntil) && working.lockUntil >= 0) next.lockUntil = working.lockUntil
   if (typeof working.lastSlotKey === 'string' && working.lastSlotKey.length <= 200) next.lastSlotKey = working.lastSlotKey

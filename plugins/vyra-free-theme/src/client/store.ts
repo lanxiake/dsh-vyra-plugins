@@ -282,7 +282,7 @@ let lastSig = ''
 
 function signature(state: VyraState = snap.state, packs: Map<string, PackManifest> = snap.packs, wallpapers: WallpaperMeta[] = snap.wallpapers): string {
   return JSON.stringify([
-    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperId, state.wallpaperDim, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers,
+    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers,
     [...packs.entries()].map(([id, p]) => `${id}@${p.version}`).sort(),
     wallpapers.map(w => `${w.id}@${w.version}:${w.kind}:${w.file}`).sort(),
   ])
@@ -383,7 +383,7 @@ export async function patch(patchBody: StatePatchBody): Promise<void> {
     ...(patchBody.themeMode !== undefined ? { themeMode: patchBody.themeMode } : {}),
     ...(patchBody.wallpaperEnabled !== undefined ? { wallpaperEnabled: patchBody.wallpaperEnabled } : {}),
     ...(patchBody.wallpaperId !== undefined ? { wallpaperId: patchBody.wallpaperId } : {}),
-    ...(patchBody.wallpaperDim !== undefined ? { wallpaperDim: patchBody.wallpaperDim } : {}),
+    ...(patchBody.wallpaperOpacity !== undefined ? { wallpaperOpacity: patchBody.wallpaperOpacity } : {}),
     auto: patchBody.auto ? { ...snap.state.auto, ...patchBody.auto } : snap.state.auto,
   }
   snap.state = normalizeState(merged)
@@ -411,14 +411,14 @@ export async function followThemeWallpaper(): Promise<void> {
   notify('ok', wp ? L(`已改为跟随主题：${wp.name}`, `Following theme: ${wp.name}`) : L('已改为跟随主题', 'Following theme'))
 }
 
-/** Live preview while dragging the dim slider (no emit → does not re-render under the pointer). */
-export function previewWallpaperDim(value: number): number {
-  const dim = Math.max(0, Math.min(60, Math.round(Number(value) || 0)))
-  if (snap.state.wallpaperDim !== dim) {
-    snap.state = { ...snap.state, wallpaperDim: dim }
-    refreshWallpaper()
+/** Live preview while dragging the opacity slider (no emit → does not re-render under the pointer). */
+export function previewWallpaperOpacity(value: number): number {
+  const opacity = Math.max(0, Math.min(100, Math.round(Number(value) || 0)))
+  if (snap.state.wallpaperOpacity !== opacity) {
+    snap.state = { ...snap.state, wallpaperOpacity: opacity }
   }
-  return dim
+  renderWallpaper(currentWallpaper(), snap.state, true)
+  return opacity
 }
 
 export async function uploadWallpaper(file: File): Promise<boolean> {

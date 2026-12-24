@@ -24,7 +24,7 @@ description: 切换 DSH 的 Vyra 主题与壁纸（内置 8 套主题 + 壁纸�
 | 上传本地图片或视频当壁纸 | `vft wallpaper upload D:\pics\sea.jpg --json`（同时应用） |
 | 从壁纸市场下载并应用 | `vft wallpaper install market.petal --json` |
 | 删除已上传 / 已下载的壁纸 | `vft wallpaper remove upload.xxx --json`（内置不可删） |
-| 调整壁纸蒙版浓度（越大壁纸越淡） | `vft wallpaper dim 30 --json`（0–60） |
+| 调整壁纸透明度（越大越清晰，0 只剩主题底色） | `vft wallpaper opacity 60 --json`（0–100） |
 | 这几天先别自动换掉 | `vft apply official.ripple --lock 720 --json`（分钟） |
 | 装 / 卸一套市场主题 | `vft install official.petal --json` / `vft uninstall official.petal --json` |
 | 看市场里有什么（主题 + 壁纸） | `vft market --json`（加 `--refresh` 强制拉取） |
@@ -53,8 +53,8 @@ morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=�
 - 自动换肤（`auto`）只在「自动换肤已开启」且「当前时段/季节/周期槽位和上次不同」时才动作，
   规则引擎优先找心情 ∩ 时段 ∩ 季节都匹配的包，没有再退回并集。
 - 内置包不能卸载（`uninstall` 会报 `builtin`）；卸载当前正在用的包会回落到 `official.mist`；内置壁纸不能删。
-- 市场索引默认来自 GitHub Pages（`https://lanxiake.github.io/dsh-vyra-plugins/vyra-theme-market/index.json`），
-  失败会依次回落 jsDelivr、raw.githubusercontent，再回落本地缓存（`market-cache.json`）。
+- 市场索引默认走国内镜像（`https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`），
+  失败会依次回落 jsDelivr（fastly / cdn / gcore）、GitHub Pages、raw.githubusercontent，再回落本地缓存（`market-cache.json`）。
 - 不要直接编辑 `state.json`、`packs/`、`wallpapers.json` 或 `uploads/`：绕过校验会让宿主读不到状态。
 
 ## 输出示例

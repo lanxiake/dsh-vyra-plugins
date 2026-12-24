@@ -195,14 +195,14 @@ export interface AutoConfig {
 }
 
 export interface VyraState {
-  schemaVersion: 2
+  schemaVersion: 3
   active: string
   themeMode: ThemeMode
   wallpaperEnabled: boolean
   /** `null` = follow the active theme's recommended wallpaper; otherwise a pinned wallpaper id. */
   wallpaperId: string | null
-  /** Scrim opacity over the wallpaper, 0–60 (percent). */
-  wallpaperDim: number
+  /** Wallpaper image opacity, 0–100 (percent). Higher = clearer wallpaper; 0 = theme colour only. */
+  wallpaperOpacity: number
   auto: AutoConfig
   /** Epoch ms until which manual/agent choices are not overridden by rules. */
   lockUntil: number

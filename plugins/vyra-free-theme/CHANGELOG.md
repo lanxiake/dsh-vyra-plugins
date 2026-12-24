@@ -2,6 +2,27 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.1 — 2026-12-24 · 壁纸真正透出、透明度控制、国内镜像
+
+**「只改了背景颜色，没有叠加背景图片；可以设置背景图片的透明度；壁纸市场使用国内镜像源」真机反馈后的修复**。
+
+### 修复
+
+- **壁纸被壳层盖住**：DSH 在 `body` → `frame` → `centerCol` → `tabHost` → `vms-root` 上叠了 4–5 层同色底（`--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`），旧版每层 64%–66% 不透明叠乘后壁纸只剩约 0.5% 可见度，真机上看起来就是纯色背景。现在壁纸开启时：`--dsw-alias-bg-base` = `transparent`（壳层完全让路）、`--dsw-specific-sidebar-fill` = 20% 薄染（Windows 标题栏 frame + 侧栏列保留层次）、`--dsw-alias-bg-layer-1` = 84% 玻璃（卡片 / 菜单 / 输入区可读）、`--dsw-alias-bg-layer-2` 保持不透明（设置对话框）；`packBlock(..., { translucent: true })` 的无宿主兜底同步调整。
+- **壁纸层自带主题底色**：`.vyra-wallpaper` 用 `--dsw-alias-bg-layer-2` 铺底，buffer 透明度变化时是图片向当前主题色渐隐（0% 只剩主题底色），不会露出空白画布；`.vyra-wp-scrim` 改为不透明底色的轻薄雾（浅色 8% / 深色 45%），不再依赖已变透明的 `--dsw-alias-bg-base`。
+
+### 变更
+
+- **壁纸透明度**：`state.wallpaperOpacity`（0–100，默认 80）取代旧的「遮罩浓淡」`wallpaperDim`（0–60）；设置页「壁纸透明度」滑杆（0–100，步进 2，拖动实时预览、松手写入，拖动时关闭 buffer 过渡），CLI `vft wallpaper dim` → `vft wallpaper opacity <0-100>`，`vft current --json` / `vft wallpaper list --json` 输出 `wallpaperOpacity` / `opacity`；`POST /api/vyra-theme/state` 白名单字段改名为 `wallpaperOpacity`。
+- **状态 schema v3**：`v2 → v3` 自动迁移丢弃旧 `wallpaperDim` 并设 `wallpaperOpacity = 80`（保留主题、壁纸固定、安装记录与历史）；`v1 → v2 → v3` 链路同步更新。
+- **壁纸市场国内镜像优先**：默认索引 `MARKET_URL` 改为 `https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`，回落顺序为 `fastly.jsdelivr.net` → `cdn.jsdelivr.net` → `gcore.jsdelivr.net` → GitHub Pages → `raw.githubusercontent.com` → 本地缓存（见 `src/shared/market.ts`、`skill/SKILL.md`、`docs/vyra-theme-market/README.md`）。
+
+### 测试
+
+- `npm test`：89 例全绿（新增 `wallpaperOpacity` 夹取 / 取整、v2 → v3 迁移、国内镜像候选顺序、`vft wallpaper opacity` CLI 用例；`packs.test.mjs` 断言透明 base / 20% 侧栏 / 84% layer-1 / 不透明 layer-2）。
+- `npm run smoke`：43 项全绿（新增壁纸层 `--vyra-wp-opacity` 0.8、宿主 token 精确值、透明度滑杆 42% 实时预览与落盘）。
+- 桌面客户端真机验证：天青烟雨壁纸在浅色主界面清晰透出（侧栏薄染、卡片 / 输入区可读、设置对话框不透明），透明度 40% / 80% / 100% 均有明显差异并实时生效；`state.json` 自动从 v2 升到 v3。
+
 ## 0.4.0 — 2026-12-24 · 壁纸市场、上传与情绪关怀
 
 **「内置壁纸看不见、没有上传、没有壁纸市场、菜单是英文」真机反馈后的完整迭代**：主题与壁纸解耦，壁纸成为一等公民（内置 / 市场 / 我的上传三种来源），设置页三标签全中文，并内置情绪关怀技能。

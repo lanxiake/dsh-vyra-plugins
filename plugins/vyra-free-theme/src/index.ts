@@ -402,7 +402,7 @@ function sanitizePatch(raw: StatePatch): StatePatch {
   if (typeof raw.wallpaperEnabled === 'boolean') out.wallpaperEnabled = raw.wallpaperEnabled
   if (raw.wallpaperId === null) out.wallpaperId = null
   else if (typeof raw.wallpaperId === 'string' && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(raw.wallpaperId) && raw.wallpaperId.length <= 64) out.wallpaperId = raw.wallpaperId
-  if (typeof raw.wallpaperDim === 'number' && Number.isFinite(raw.wallpaperDim)) out.wallpaperDim = raw.wallpaperDim
+  if (typeof raw.wallpaperOpacity === 'number' && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity
   if (raw.marketUrl === null) out.marketUrl = null
   else if (typeof raw.marketUrl === 'string' && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl
   if (raw.auto && typeof raw.auto === 'object') {

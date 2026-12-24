@@ -23,7 +23,7 @@ import {
   marketAssetUrl,
   orderedPacks,
   patch,
-  previewWallpaperDim,
+  previewWallpaperOpacity,
   removeWallpaperById,
   snap,
   subscribe,
@@ -308,10 +308,10 @@ function wallTab(): string {
         <span class="vyra-note">${enabled && follow ? '当前跟随主题推荐' : '点「跟随主题」可恢复联动'}</span>
       </div>
       <div class="vyra-row">
-        <span class="vyra-lab">遮罩浓淡</span>
-        <input type="range" class="vyra-range" min="0" max="60" step="2" value="${st.wallpaperDim}" data-action="wp-dim" aria-label="壁纸遮罩浓淡"/>
-        <span class="vyra-note vyra-dim-val">${st.wallpaperDim}%</span>
-        <span class="vyra-note">越大壁纸越淡、文字越清楚（0 最清晰艳丽）</span>
+        <span class="vyra-lab">壁纸透明度</span>
+        <input type="range" class="vyra-range" min="0" max="100" step="2" value="${st.wallpaperOpacity}" data-action="wp-opacity" aria-label="壁纸透明度"/>
+        <span class="vyra-note vyra-opacity-val">${st.wallpaperOpacity}%</span>
+        <span class="vyra-note">数值越大壁纸越清晰；0% 只保留当前主题底色</span>
       </div>
       <div class="vyra-row">
         <span class="vyra-lab">上传壁纸</span>
@@ -483,17 +483,17 @@ function bind(el: HTMLElement): void {
   }
   el.oninput = ev => {
     const t = ev.target as HTMLInputElement | null
-    if (t?.dataset?.action !== 'wp-dim') return
-    const dim = previewWallpaperDim(Number(t.value))
-    const label = el.querySelector<HTMLElement>('.vyra-dim-val')
-    if (label) label.textContent = `${dim}%`
+    if (t?.dataset?.action !== 'wp-opacity') return
+    const opacity = previewWallpaperOpacity(Number(t.value))
+    const label = el.querySelector<HTMLElement>('.vyra-opacity-val')
+    if (label) label.textContent = `${opacity}%`
   }
   el.onchange = ev => {
     const t = ev.target as HTMLInputElement | HTMLSelectElement | null
     const action = t?.dataset?.action
     if (!t || !action) return
-    if (action === 'wp-dim') {
-      void patch({ wallpaperDim: Number(t.value) })
+    if (action === 'wp-opacity') {
+      void patch({ wallpaperOpacity: Number(t.value) })
     } else if (action === 'wp-upload') {
       const input = t as HTMLInputElement
       const file = input.files?.[0]
