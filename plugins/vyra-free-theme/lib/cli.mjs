@@ -2233,7 +2233,7 @@ function careEmotionList() {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.1";
+var PLUGIN_VERSION = "0.4.2";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,

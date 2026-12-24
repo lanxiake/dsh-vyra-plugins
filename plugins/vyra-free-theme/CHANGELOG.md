@@ -2,6 +2,26 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.2 — 2026-12-24 · 弹窗窗口铺壁纸、顶部切换器透明度滑杆
+
+**「进入窗口后背景需要替换成壁纸中的图片；在上方切换壁纸的地方可以设置壁纸透明度，方便需要时修改看清对话框字体」反馈后的迭代**。
+
+### 新增
+
+- **对话框窗口以壁纸图片为背景**：壁纸开启且为图片类型时，`renderWallpaper()` 在 `<body>` 上写入 `--vyra-dialog-image-light` / `--vyra-dialog-image-dark`（当前壁纸 `url()` + 一层主题色 `color-mix` 玻璃渐变）并加 `body.vyra-wp-on`；注入样式 `body.vyra-wp-on [role="dialog"]` 将 DSH 的设置等对话框背景替换成该图片（`cover / center / fixed`）。玻璃层浓度跟 `wallpaperOpacity` 联动（浅色 `1 − 0.34k`、深色 `1 − 0.26k`，k = 透明度/100；默认 80% → 73% / 79%）：弹窗里能清楚看到当前壁纸、文字保持可读，调低透明度时弹窗背景同步变淡。视频壁纸或壁纸关闭时对话框回到宿主不透明主题色；`store.teardown()` / `mountWallpaper()` 卸载时清理 class 与 CSS 变量。
+- **顶部切换器里的「壁纸透明度」滑杆**：会话页头 Vyra 切换器面板（网格下方）新增 0–100 滑杆 + 百分比，拖动实时预览（`previewWallpaperOpacity` 同时更新页头滑杆标签、壁纸层与弹窗背景），松手通过 `patch({ wallpaperOpacity })` 持久化；壁纸关闭时滑杆禁用并提示「壁纸已关闭」。面板宽度 264 → 280px，全中文。
+
+### 修复
+
+- **body[class] 观察者死循环风险**：`store.watchColorMode()` 监听 `body` 的 `class` 属性，而 `classList.add/remove` 即使 token 已存在/不存在也会重写属性；`applyDialogBackground()` / `clearDialogWallpaper()` 改为先 `contains()` 再增删，并对 `--vyra-dialog-image-*` 做同值跳过，避免 `renderWallpaper ↔ MutationObserver` 无限循环（冒烟测试中暴露并修复）。
+- **冒烟测试两处时序**：设置页透明度测试改为 42% 验证后恢复默认 80%；市场壁纸删除后等待列表重渲染出 9 个「下载并应用」按钮再断言，消除竞态。
+
+### 测试
+
+- `npm test`：89 例全绿。
+- `npm run smoke`：47 项全绿（新增：`body.vyra-wp-on`、`--vyra-dialog-image-light/dark` 含当前壁纸与 73%/79% 玻璃浓度、`[role="dialog"]` CSS 规则注入、切换器滑杆 0–100 显示与 60% 实时预览 / 落盘恢复）。
+- 桌面客户端真机验证：设置弹窗背景显示当前壁纸（天青烟雨、青莲月雾截图验证：月亮与莲花清晰可见、文字可读）；拖动设置页滑杆到 40% 时弹窗渐变实时从 73% → 86%；会话页头切换器面板出现「壁纸透明度」滑杆，拖到 0% 整页回到主题底色，恢复 80% 正常。
+
 ## 0.4.1 — 2026-12-24 · 壁纸真正透出、透明度控制、国内镜像
 
 **「只改了背景颜色，没有叠加背景图片；可以设置背景图片的透明度；壁纸市场使用国内镜像源」真机反馈后的修复**。

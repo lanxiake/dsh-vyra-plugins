@@ -13,7 +13,7 @@
  */
 import { bridge, type StatePatchBody } from './bridge.js'
 import { L } from './lang.js'
-import { renderWallpaper } from './wallpaper.js'
+import { clearDialogWallpaper, renderWallpaper } from './wallpaper.js'
 import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, OFFICIAL_PACKS } from '../shared/packs.js'
 import { BUILTIN_WALLPAPERS, builtinWallpaper, wallpaperForTheme } from '../shared/wallpapers.js'
 import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type MarketRow, type WallpaperMarketRow } from '../shared/market.js'
@@ -243,7 +243,7 @@ export function setHostThemeService(service: typeof hostThemeService): () => voi
 /** Re-render only the wallpaper (after DSH theme/change or OS dark-mode flip). Never touches host tokens. */
 export function refreshWallpaper(): void {
   if (typeof document === 'undefined') return
-  renderWallpaper(currentWallpaper(), snap.state)
+  renderWallpaper(currentWallpaper(), snap.state, false, currentPack())
 }
 
 /** Apply the active pack: body attribute (selects the CSS block) + wallpaper + host tokens. */
@@ -252,7 +252,7 @@ export function applyActive(): void {
   const pack = currentPack()
   const id = pack?.id ?? DEFAULT_PACK_ID
   if (document.body.dataset.vyraPack !== id) document.body.dataset.vyraPack = id
-  renderWallpaper(currentWallpaper(), snap.state)
+  renderWallpaper(currentWallpaper(), snap.state, false, pack)
   pushHostTokens()
   try {
     window.dispatchEvent(new CustomEvent('vyra-theme:change', { detail: { id } }))
@@ -417,7 +417,7 @@ export function previewWallpaperOpacity(value: number): number {
   if (snap.state.wallpaperOpacity !== opacity) {
     snap.state = { ...snap.state, wallpaperOpacity: opacity }
   }
-  renderWallpaper(currentWallpaper(), snap.state, true)
+  renderWallpaper(currentWallpaper(), snap.state, true, currentPack())
   return opacity
 }
 
@@ -700,6 +700,7 @@ export function teardown(): void {
   try {
     document.getElementById(STYLE_ID)?.remove()
     document.body.removeAttribute('data-vyra-pack')
+    clearDialogWallpaper()
   } catch { /* noop */ }
   try { hostTokenDispose?.() } catch { /* noop */ }
   hostTokenDispose = null

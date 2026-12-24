@@ -3,7 +3,7 @@
   "private": true,
   "description": "Vyra 主题壁纸商店：15 套官方主题包 + 壁纸层 + 自动换肤（心情 / 时段 / 季节 / 周期 / Agent），零运行时依赖。",
   "icon": "./icon.svg",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

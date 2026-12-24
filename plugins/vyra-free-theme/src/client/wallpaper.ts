@@ -14,7 +14,8 @@
  * tokens (see shared/tokens.ts, `translucent`).
  */
 import { bridge } from './bridge.js'
-import type { VyraState, WallpaperMeta } from '../shared/types.js'
+import { surfacePalette } from '../shared/tokens.js'
+import type { PackManifest, VyraState, WallpaperMeta } from '../shared/types.js'
 
 const LAYER_ID = 'vyra-theme-wallpaper'
 const FADE_MS = 600
@@ -74,6 +75,44 @@ function hide(): void {
   stopVideo()
 }
 
+/** Drop the body-level dialog wallpaper state (class + CSS vars). */
+export function clearDialogWallpaper(): void {
+  if (typeof document === 'undefined') return
+  // Guard the class write: classList.add/remove rewrites the class attribute even
+  // when the token is already absent/present, and store.watchColorMode observes
+  // body[class] → an unguarded toggle would loop renderWallpaper forever.
+  if (document.body.classList.contains('vyra-wp-on')) document.body.classList.remove('vyra-wp-on')
+  document.body.style.removeProperty('--vyra-dialog-image-light')
+  document.body.style.removeProperty('--vyra-dialog-image-dark')
+}
+
+/**
+ * DSH paints dialogs (settings, confirms…) with `--dsw-alias-bg-layer-2`.
+ * In wallpaper mode we want the dialog window itself to sit on the wallpaper
+ * picture: set `--vyra-dialog-image-*` to the active image layered under a
+ * theme-coloured tint whose alpha follows `wallpaperOpacity`, so dragging the
+ * opacity down fades the picture out of the dialog too and makes its text
+ * easier to read. Video wallpapers keep the host's opaque dialog surface.
+ */
+function applyDialogBackground(wp: WallpaperMeta, opacityPct: number, pack: PackManifest | undefined, url: string): void {
+  if (wp.kind !== 'image' || !pack) {
+    clearDialogWallpaper()
+    return
+  }
+  const k = opacityPct / 100
+  const lightPct = Math.round((1 - 0.34 * k) * 100)
+  const darkPct = Math.round((1 - 0.26 * k) * 100)
+  const light = surfacePalette(pack.tokens, false).layer2
+  const dark = surfacePalette(pack.tokens, true).layer2
+  const gradient = (color: string, pct: number) => `linear-gradient(color-mix(in oklch, ${color} ${pct}%, transparent), color-mix(in oklch, ${color} ${pct}%, transparent)), url("${url}")`
+  const nextLight = gradient(light, lightPct)
+  const nextDark = gradient(dark, darkPct)
+  if (document.body.style.getPropertyValue('--vyra-dialog-image-light') !== nextLight) document.body.style.setProperty('--vyra-dialog-image-light', nextLight)
+  if (document.body.style.getPropertyValue('--vyra-dialog-image-dark') !== nextDark) document.body.style.setProperty('--vyra-dialog-image-dark', nextDark)
+  // Same guard as clearDialogWallpaper(): body[class] is observed by watchColorMode.
+  if (!document.body.classList.contains('vyra-wp-on')) document.body.classList.add('vyra-wp-on')
+}
+
 function clampOpacity(value: number): number {
   const n = Number(value)
   if (!Number.isFinite(n)) return 0
@@ -85,16 +124,20 @@ function clampOpacity(value: number): number {
  * `scrubbing` disables the buffer transition while the opacity slider is dragged.
  * Passing `undefined` hides the layer.
  */
-export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperOpacity'>, scrubbing = false): void {
+export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperOpacity'>, scrubbing = false, pack?: PackManifest): void {
   if (typeof document === 'undefined') return
   if (!wp || !state.wallpaperEnabled) {
+    clearDialogWallpaper()
     hide()
     return
   }
   ensureLayer()
   if (!layer || !bufA || !bufB) return
+  const opacityPct = Math.round(clampOpacity(state.wallpaperOpacity) * 100)
   layer.style.setProperty('--vyra-wp-opacity', String(clampOpacity(state.wallpaperOpacity)))
   layer.classList.toggle('is-scrubbing', scrubbing)
+  const url = bridge.assetUrl(wp.id, wp.version, wp.file)
+  applyDialogBackground(wp, opacityPct, pack, url)
 
   const key = `${wp.id}@${wp.version}:${wp.kind}:${wp.file}`
   if (key === currentKey && layer.classList.contains('is-on')) return
@@ -105,8 +148,6 @@ export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraS
   next.style.backgroundImage = ''
   next.style.backgroundColor = ''
   stopVideo()
-
-  const url = bridge.assetUrl(wp.id, wp.version, wp.file)
   // Two-stop placeholder from the catalog while the real asset loads / decodes.
   if (wp.preview) {
     next.style.backgroundColor = wp.preview.bottom
@@ -166,6 +207,7 @@ export function mountWallpaper(): () => void {
     if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
     onVisibility = null
     stopVideo()
+    clearDialogWallpaper()
     if (layer && layer.parentNode) layer.parentNode.removeChild(layer)
     layer = null
     bufA = null
@@ -183,5 +225,7 @@ export const WALLPAPER_CSS = `
 .vyra-wp-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .vyra-wp-scrim{position:absolute;inset:0;background:var(--dsw-alias-bg-layer-2,#fff);opacity:.08;transition:opacity .2s ease}
 body[data-ds-dark-theme] .vyra-wp-scrim{opacity:.45}
+body.vyra-wp-on [role="dialog"]{background-image:var(--vyra-dialog-image-light) !important;background-size:cover !important;background-position:center !important;background-repeat:no-repeat !important;background-attachment:fixed !important}
+body.vyra-wp-on[data-ds-dark-theme] [role="dialog"]{background-image:var(--vyra-dialog-image-dark) !important}
 @media (prefers-reduced-motion: reduce){.vyra-wp-buf,.vyra-wallpaper,.vyra-wp-scrim{transition:none}}
 `

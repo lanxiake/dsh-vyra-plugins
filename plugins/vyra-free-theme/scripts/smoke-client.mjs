@@ -246,6 +246,10 @@ try {
       wallpaperBg: buf?.style.backgroundImage ?? '',
       opacity: wl?.style.getPropertyValue('--vyra-wp-opacity'),
       hasScrimEl: Boolean(wl?.querySelector('.vyra-wp-scrim')),
+      wpOnClass: document.body.classList.contains('vyra-wp-on'),
+      dialogVarLight: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
+      dialogVarDark: document.body.style.getPropertyValue('--vyra-dialog-image-dark'),
+      dialogCss: [...document.querySelectorAll('style')].some(s => (s.textContent ?? '').includes('body.vyra-wp-on [role="dialog"]')),
       anchoredFirst: wl ? wl.parentElement?.hasAttribute('data-shell-overlay') && wl.parentElement.firstElementChild === wl : false,
       tokenCalls: window.__tokenCalls.length,
       lastTokens: window.__tokenCalls.at(-1) ?? null,
@@ -255,6 +259,7 @@ try {
   check('engine: no --bloom-* token leaks into the stylesheet', engine.noBloomLeak)
   check('engine: built-in wallpaper wp.mist is rendered (image asset, anchored first, opacity 0.8, scrim el present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.mist' && engine.wallpaperBg.includes('id=wp.mist') && engine.wallpaperBg.includes('mist.jpg') && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
   check('engine: host theme service received 4 surface tokens — transparent base, 20% sidebar, 84% layer-1, opaque layer-2 dialog surface (wallpaper on)', engine.tokenCalls > 0 && engine.lastTokens.source === 'dsh-vyra-free-theme' && Object.keys(engine.lastTokens.tokens).length === 4 && engine.lastTokens.tokens['--dsw-alias-bg-base'].light === 'transparent' && engine.lastTokens.tokens['--dsw-alias-bg-base'].dark === 'transparent' && engine.lastTokens.tokens['--dsw-specific-sidebar-fill'].light.includes(' 20%, transparent') && engine.lastTokens.tokens['--dsw-alias-bg-layer-1'].light.includes(' 84%, transparent') && !JSON.stringify(engine.lastTokens.tokens['--dsw-alias-bg-layer-2']).includes('color-mix'), JSON.stringify(engine.lastTokens))
+  check('engine: dialog background uses the active wallpaper image (body.vyra-wp-on + --vyra-dialog-image-light/dark tinted 73%/79% at opacity 80, [role="dialog"] CSS rule injected)', engine.wpOnClass && engine.dialogCss && engine.dialogVarLight.includes('id=wp.mist') && engine.dialogVarLight.includes('mist.jpg') && engine.dialogVarLight.includes(' 73%, transparent') && engine.dialogVarDark.includes(' 79%, transparent'), JSON.stringify({ on: engine.wpOnClass, css: engine.dialogCss, light: engine.dialogVarLight.slice(0, 140), dark: engine.dialogVarDark.slice(0, 140) }))
 
   // ── 2b. theme/change feedback-loop guard ──────────────────────────────────
   const loopCheck = await page.evaluate(() => {
@@ -331,6 +336,14 @@ try {
     scrubbing: Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-scrubbing')),
   }))
   check('opacity slider: live preview + persisted 42% → --vyra-wp-opacity 0.42, scrubbing class cleared after commit', opacity.v === '0.42' && opacity.label === '42%' && opacity.scrubbing === false, JSON.stringify(opacity))
+  // restore 80% so later checks (dialog background tint, switcher slider) see the default
+  await page.evaluate(() => {
+    const r = document.querySelector('#settings input[data-action="wp-opacity"]')
+    r.value = '80'
+    r.dispatchEvent(new Event('input', { bubbles: true }))
+    r.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await until(() => diskState().wallpaperOpacity === 80, { label: 'wallpaperOpacity restored 80' })
 
   await page.click('#settings [data-action="wallpaper-toggle"]')
   await until(() => page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'wallpaper off' })
@@ -407,6 +420,7 @@ try {
   await until(() => diskState().installedWallpapers['market.petal'] === undefined && !existsSync(join(dataDir, 'wallpapers', 'market.petal')), { label: 'market.petal removed' })
   await page.click('#settings [data-action="wp-remove"][data-id="market.afterglow-loop"]')
   await until(() => diskState().installedWallpapers['market.afterglow-loop'] === undefined && !existsSync(join(dataDir, 'wallpapers', 'market.afterglow-loop')), { label: 'market.afterglow-loop removed' })
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 9), { label: 'market rows re-rendered as 9 下载并应用 buttons' })
   check('market wallpaper delete: media + dirs removed, installedWallpapers empty', Object.keys(diskState().installedWallpapers).length === 0 && await page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 9))
 
   // uninstall the active theme pack → falls back to official.mist + wp.mist
@@ -454,6 +468,35 @@ try {
   await page.click('#hdr .vyra-switcher-btn')
   await until(() => page.evaluate(() => document.querySelectorAll('#hdr .vyra-switcher-cell').length === 8), { label: 'switcher grid open' })
   check('switcher: panel lists 8 packs with wallpaper swatches and the active one highlighted', await page.evaluate(() => document.querySelectorAll('#hdr .vyra-switcher-cell.is-active').length === 1 && [...document.querySelectorAll('#hdr .vyra-switcher-swatch')].every(s => (s.getAttribute('style') ?? '').includes('id=wp.')) && document.querySelector('#hdr .vyra-switcher-foot').textContent.includes('主题与壁纸')))
+  const swOp = await page.evaluate(() => {
+    const r = document.querySelector('#hdr input[data-vyra-opacity]')
+    return { value: r?.value, min: r?.min, max: r?.max, label: document.querySelector('#hdr .vyra-switcher-op-val')?.textContent, row: document.querySelector('#hdr .vyra-switcher-opacity')?.textContent.replace(/\s+/g, ' ').trim() }
+  })
+  check('switcher: panel carries a 壁纸透明度 slider (0–100) showing the current 80%, so text in dialogs/chats can be made clearer from the top bar', swOp.value === '80' && swOp.min === '0' && swOp.max === '100' && swOp.label === '80%' && swOp.row.includes('壁纸透明度'), JSON.stringify(swOp))
+  await page.evaluate(() => {
+    const r = document.querySelector('#hdr input[data-vyra-opacity]')
+    r.value = '60'
+    r.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  const swPreview = await page.evaluate(() => ({
+    v: document.getElementById('vyra-theme-wallpaper')?.style.getPropertyValue('--vyra-wp-opacity'),
+    label: document.querySelector('#hdr .vyra-switcher-op-val')?.textContent,
+    dialog: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
+  }))
+  check('switcher: dragging the opacity slider live-previews 0.6, updates the % label and fades the dialog wallpaper tint (80% tint at 60%)', swPreview.v === '0.6' && swPreview.label === '60%' && swPreview.dialog.includes(' 80%, transparent') && swPreview.dialog.includes('id=wp.'), JSON.stringify({ v: swPreview.v, label: swPreview.label, dialog: swPreview.dialog.slice(0, 120) }))
+  await page.evaluate(() => {
+    const r = document.querySelector('#hdr input[data-vyra-opacity]')
+    r.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await until(() => diskState().wallpaperOpacity === 60, { label: 'switcher opacity persisted 60' })
+  await page.evaluate(() => {
+    const r = document.querySelector('#hdr input[data-vyra-opacity]')
+    r.value = '80'
+    r.dispatchEvent(new Event('input', { bubbles: true }))
+    r.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await until(() => diskState().wallpaperOpacity === 80, { label: 'switcher opacity restored 80' })
+  check('switcher: releasing the slider persists wallpaperOpacity to disk (60 → 80)', true)
   await page.click('#hdr .vyra-switcher-cell[data-id="official.sage"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.sage' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage'), { label: 'switcher pick sage → wp.sage' })
   check('switcher: clicking a cell applies the pack + closes the panel + wallpaper follows', diskState().active === 'official.sage' && await page.evaluate(() => !document.querySelector('#hdr .vyra-switcher-panel')))
@@ -483,6 +526,8 @@ try {
 } catch (err) {
   failed = true
   console.error(`\nsmoke aborted: ${err instanceof Error ? err.message : String(err)}`)
+  if (pageErrors.length > 0) console.error(`page errors: ${pageErrors.slice(0, 3).join(' | ')}`)
+  if (consoleErrors.length > 0) console.error(`console errors: ${consoleErrors.slice(0, 3).join(' | ')}`)
   try {
     if (process.argv.includes('--keep')) {
       const shotDir = resolve(root, '.tmp')
