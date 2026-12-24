@@ -4382,6 +4382,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // 2026-12-24 00:00 UTC —— 0.8.0：决策 / 方案 / 跟踪阶段页、课题级盯梢与告警铃、旧规则迁移、方案直交发布插件。
+        '0.8.0': {
+          publishTimestamp: 1798070400,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '0e2358db832036a5cd447496ae8bbd9f06d26e06',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         // 2026-12-17 00:00 UTC —— 插件说明同步：AI 助手浮窗与多账号轮换采集。
         '0.5.2': {
           publishTimestamp: 1797465600,
