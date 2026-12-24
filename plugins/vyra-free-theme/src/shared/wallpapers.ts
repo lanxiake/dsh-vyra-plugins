@@ -2,20 +2,28 @@
  * Built-in wallpapers — original artwork produced for Vyra Theme Studio
  * (CC0-1.0, no third-party images). Files live in `assets/wallpapers/`:
  *   <key>.jpg        1600×1000 JPEG, served by the asset route
+ *   <key>.mp4        5s seamless loop video wallpaper (H.264, 1280×800)
  *   thumbs/<key>.jpg 320×200 JPEG for cards
- * Each built-in theme has one recommended pairing (`theme`).
+ * The 4 curated themes each keep one recommended pairing (`theme`); the other
+ * images and the default video `wp.flow` are standalone.
  */
 import type { PackTags, WallpaperMeta } from './types.js'
 
 const CREDIT = 'Vyra 画室 · 原创 AI 绘作'
 const LICENSE = 'CC0-1.0'
 
+/** Fresh installs pin this built-in 5s video wallpaper by default. */
+export const DEFAULT_WALLPAPER_ID = 'wp.flow'
+
 interface Seed {
   id: string
   key: string
   name: string
   poem: string
-  /** Recommended pairing with a built-in theme; healing collection wallpapers are unpinned (`undefined`). */
+  kind?: 'image' | 'video'
+  duration?: number
+  size?: number
+  /** Recommended pairing with a curated theme; standalone wallpapers leave this empty. */
   theme?: string
   tags: PackTags
   preview: { top: string; bottom: string }
@@ -23,7 +31,13 @@ interface Seed {
 
 const SEEDS: Seed[] = [
   {
-    id: 'wp.mist', key: 'mist', name: '远山黛', poem: '山色有无中', theme: 'official.mist',
+    id: 'wp.flow', key: 'flow', name: '茶山少女', poem: '茶烟轻扬，岁月生香',
+    kind: 'video', duration: 5, size: 415208,
+    tags: { mood: ['calm', 'warm'], time: ['morning', 'day'], season: ['spring', 'summer'] },
+    preview: { top: '#f5e6d8', bottom: '#e8efe4' },
+  },
+  {
+    id: 'wp.mist', key: 'mist', name: '远山黛', poem: '山色有无中',
     tags: { mood: ['calm', 'focus'], time: ['morning', 'night'], season: ['winter'] },
     preview: { top: '#dfe8f0', bottom: '#f4f6f8' },
   },
@@ -38,7 +52,7 @@ const SEEDS: Seed[] = [
     preview: { top: '#cfe4ec', bottom: '#e9f2f4' },
   },
   {
-    id: 'wp.sage', key: 'sage', name: '竹影清风', poem: '绿竹猗猗', theme: 'official.sage',
+    id: 'wp.sage', key: 'sage', name: '竹影清风', poem: '绿竹猗猗',
     tags: { mood: ['focus', 'calm'], time: ['day'], season: ['spring', 'summer'] },
     preview: { top: '#dbe6d2', bottom: '#f0f4ea' },
   },
@@ -48,7 +62,7 @@ const SEEDS: Seed[] = [
     preview: { top: '#e7bf8f', bottom: '#f6e6cf' },
   },
   {
-    id: 'wp.afterglow', key: 'afterglow', name: '落霞孤鹜', poem: '落霞与孤鹜齐飞', theme: 'official.aurora',
+    id: 'wp.afterglow', key: 'afterglow', name: '落霞孤鹜', poem: '落霞与孤鹜齐飞',
     tags: { mood: ['warm', 'energetic'], time: ['dusk'], season: ['summer', 'autumn'] },
     preview: { top: '#e6a892', bottom: '#f5e0d5' },
   },
@@ -58,7 +72,7 @@ const SEEDS: Seed[] = [
     preview: { top: '#d9d0e6', bottom: '#efe9f3' },
   },
   {
-    id: 'wp.mint', key: 'mint', name: '草色烟光', poem: '草色遥看近却无', theme: 'official.mint',
+    id: 'wp.mint', key: 'mint', name: '草色烟光', poem: '草色遥看近却无',
     tags: { mood: ['focus', 'energetic'], time: ['morning'], season: ['spring', 'summer'] },
     preview: { top: '#dbe7d7', bottom: '#f0f5ed' },
   },
@@ -95,21 +109,26 @@ const SEEDS: Seed[] = [
   },
 ]
 
-export const BUILTIN_WALLPAPERS: WallpaperMeta[] = SEEDS.map(s => ({
-  id: s.id,
-  name: s.name,
-  poem: s.poem,
-  kind: 'image',
-  source: 'builtin',
-  version: '1.0.0',
-  file: `${s.key}.jpg`,
-  thumb: `thumbs/${s.key}.jpg`,
-  tags: s.tags,
-  ...(s.theme ? { theme: s.theme } : {}),
-  credit: CREDIT,
-  license: LICENSE,
-  preview: s.preview,
-}))
+export const BUILTIN_WALLPAPERS: WallpaperMeta[] = SEEDS.map(s => {
+  const kind = s.kind ?? 'image'
+  return {
+    id: s.id,
+    name: s.name,
+    poem: s.poem,
+    kind,
+    source: 'builtin',
+    version: '1.0.0',
+    file: `${s.key}.${kind === 'video' ? 'mp4' : 'jpg'}`,
+    thumb: `thumbs/${s.key}.jpg`,
+    tags: s.tags,
+    ...(s.theme ? { theme: s.theme } : {}),
+    ...(s.duration ? { duration: s.duration } : {}),
+    ...(s.size ? { size: s.size } : {}),
+    credit: CREDIT,
+    license: LICENSE,
+    preview: s.preview,
+  }
+})
 
 export const BUILTIN_WALLPAPER_IDS: string[] = BUILTIN_WALLPAPERS.map(w => w.id)
 

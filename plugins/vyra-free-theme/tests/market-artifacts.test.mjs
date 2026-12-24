@@ -33,8 +33,8 @@ test('published market artifacts (docs/vyra-theme-market) exist and validate', {
     assert.ok(entry.tags && entry.tags.mood.length > 0)
     assert.equal(entry.builtin, BUILTIN_BY_ID.has(entry.id))
   }
-  assert.equal(index.packs.filter(p => p.builtin).length, 8)
-  assert.equal(index.packs.filter(p => !p.builtin).length, 7)
+  assert.equal(index.packs.filter(p => p.builtin).length, 4)
+  assert.equal(index.packs.filter(p => !p.builtin).length, 11)
 
   // v2: the wallpaper market ships real, checksummed media + thumbnails
   const wallpapers = index.wallpapers ?? []
@@ -69,6 +69,6 @@ test('every non-built-in archive installs through the real host store; built-ins
     assert.equal(manifest.id, entry.id)
     assert.equal(manifest.version, entry.version)
   }
-  assert.equal(knownPacks(dir).length, 15, '8 built in + 7 installed = all 15 catalog packs known')
-  assert.equal(Object.keys(readState(dir).installed).length, 7)
+  assert.equal(knownPacks(dir).length, 17, '4 built in + 2 special modes + 11 installed = full catalog known')
+  assert.equal(Object.keys(readState(dir).installed).length, 11)
 })

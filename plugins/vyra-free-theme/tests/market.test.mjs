@@ -220,12 +220,12 @@ test('installFromMarket: tampered archive → checksum; unknown id → not-found
 test('installFromMarket: a built-in pack id is refused (built-ins ship with the plugin)', async () => {
   const dir = mkTmpDir()
   patchState(dir, { marketUrl: INDEX_URL })
-  const mist = OFFICIAL_PACKS.find(p => p.id === 'official.mist')
-  const zip = packZip(mist)
-  const entry = entryFor(mist, zip)
+  const ripple = OFFICIAL_PACKS.find(p => p.id === 'official.ripple')
+  const zip = packZip(ripple)
+  const entry = entryFor(ripple, zip)
   const url = `https://example.test/market/${entry.url}`
   const { fetchImpl } = fakeFetch({ [INDEX_URL]: indexOf([entry]), [url]: zip })
-  await assert.rejects(() => installFromMarket(dir, 'official.mist', { fetchImpl, force: true }), e => e instanceof MarketError && e.code === 'builtin')
+  await assert.rejects(() => installFromMarket(dir, 'official.ripple', { fetchImpl, force: true }), e => e instanceof MarketError && e.code === 'builtin')
   assert.deepEqual(readState(dir).installed, {})
 })
 

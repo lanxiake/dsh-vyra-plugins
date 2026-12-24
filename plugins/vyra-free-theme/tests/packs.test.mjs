@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, OFFICIAL_BY_ID, OFFICIAL_PACKS } from '../src/shared/packs.ts'
+import { BUILTIN_BY_ID, BUILTIN_PACKS, CURATED_PACK_IDS, DEFAULT_PACK_ID, OFFICIAL_BY_ID, OFFICIAL_PACKS } from '../src/shared/packs.ts'
 import { validatePackManifest } from '../src/shared/schema.ts'
 import { buildThemeCss, buildThemeTokenOverrides, packBlock } from '../src/shared/tokens.ts'
-import { BUILTIN_WALLPAPERS, BUILTIN_WALLPAPER_IDS } from '../src/shared/wallpapers.ts'
-import { MARKET_WALLPAPERS } from '../src/shared/market-wallpapers.ts'
+import { BUILTIN_WALLPAPERS, BUILTIN_WALLPAPER_IDS, DEFAULT_WALLPAPER_ID } from '../src/shared/wallpapers.ts'
+import { buildInteractionCss, buildNativeCss } from '../src/shared/interactions.ts'
+import { makeWallpaperPack, contrastRatio, samplePreview } from '../src/shared/palette.ts'
 import { MOODS, SEASONS, TIMES } from '../src/shared/types.ts'
 import { contrast } from './helpers.mjs'
 
@@ -26,9 +27,11 @@ test('15 official packs, valid manifests, unique ids', () => {
   }
 })
 
-test('built-in set is a subset of the official catalog and contains the default', () => {
-  assert.equal(BUILTIN_PACKS.length, 8)
+test('built-in set is the 4 curated themes and contains the default', () => {
+  assert.equal(BUILTIN_PACKS.length, 4)
+  assert.deepEqual(BUILTIN_PACKS.map(p => p.id), [...CURATED_PACK_IDS])
   for (const id of BUILTIN_BY_ID.keys()) assert.ok(OFFICIAL_BY_ID.has(id), id)
+  assert.equal(DEFAULT_PACK_ID, 'official.ripple')
   assert.ok(BUILTIN_BY_ID.has(DEFAULT_PACK_ID))
 })
 
@@ -64,44 +67,86 @@ test('every mood / time / season has at least two packs (rules never starve)', (
   for (const s of SEASONS) assert.ok(OFFICIAL_PACKS.filter(p => p.tags.season.includes(s)).length >= 2, `season ${s}`)
 })
 
-test('every official pack names a recommended wallpaper; built-in packs pair with built-in wallpapers', () => {
-  for (const pack of OFFICIAL_PACKS) {
-    if (BUILTIN_BY_ID.has(pack.id)) {
-      const wpId = pack.defaultWallpaper
-      assert.ok(wpId, `${pack.id} has no defaultWallpaper`)
-      assert.ok(BUILTIN_WALLPAPER_IDS.includes(wpId), `${pack.id} → ${wpId} is not a built-in wallpaper`)
-      const wp = BUILTIN_WALLPAPERS.find(w => w.id === wpId)
-      assert.equal(wp.theme, pack.id)
+test('every curated theme pairs with a built-in wallpaper; bundled wallpapers include the default 5s video', () => {
+  const legacyBuiltin = new Set(['official.mist', 'official.sage', 'official.aurora', 'official.mint'])
+  for (const pack of BUILTIN_PACKS) {
+    const wpId = pack.defaultWallpaper
+    assert.ok(wpId, `${pack.id} has no defaultWallpaper`)
+    assert.ok(BUILTIN_WALLPAPER_IDS.includes(wpId), `${pack.id} → ${wpId} is not a built-in wallpaper`)
+    const wp = BUILTIN_WALLPAPERS.find(w => w.id === wpId)
+    assert.equal(wp.theme, pack.id)
+  }
+  for (const pack of OFFICIAL_PACKS.filter(p => !BUILTIN_BY_ID.has(p.id))) {
+    if (legacyBuiltin.has(pack.id)) {
+      // Retired built-in themes remain in the legacy catalog and keep recommending their original image.
+      assert.ok(pack.defaultWallpaper && BUILTIN_WALLPAPER_IDS.includes(pack.defaultWallpaper), `${pack.id} legacy wallpaper`)
     } else {
-      // market-only packs pair with a market wallpaper through the wallpaper's `theme` back-reference
       assert.equal(pack.defaultWallpaper, undefined, `${pack.id} keeps its wallpaper in the market catalog`)
-      const paired = MARKET_WALLPAPERS.filter(w => w.theme === pack.id)
-      assert.ok(paired.length >= 1, `${pack.id} has no market wallpaper`)
     }
   }
-  // every market-only pack is covered by at least one market wallpaper
-  for (const pack of OFFICIAL_PACKS.filter(p => !BUILTIN_BY_ID.has(p.id))) {
-    assert.ok(MARKET_WALLPAPERS.some(w => w.theme === pack.id), pack.id)
-  }
-  // built-in wallpapers are real files on disk (full asset + thumbnail)
-  assert.equal(BUILTIN_WALLPAPERS.length, 14)
-  assert.equal(new Set(BUILTIN_WALLPAPER_IDS).size, 14)
-  for (const healingId of ['wp.tea', 'wp.lighthouse', 'wp.sakura', 'wp.firefly', 'wp.harvest', 'wp.snowlamp']) {
+  // every wallpaper paired to a theme is paired to one of the 4 curated themes
+  assert.equal(BUILTIN_WALLPAPER_IDS.includes(DEFAULT_WALLPAPER_ID), true)
+  assert.equal(BUILTIN_WALLPAPERS.length, 15)
+  assert.equal(new Set(BUILTIN_WALLPAPER_IDS).size, 15)
+  const healingIds = ['wp.flow', 'wp.tea', 'wp.lighthouse', 'wp.sakura', 'wp.firefly', 'wp.harvest', 'wp.snowlamp']
+  for (const healingId of healingIds) {
     const wp = BUILTIN_WALLPAPERS.find(w => w.id === healingId)
-    assert.ok(wp, `healing wallpaper missing: ${healingId}`)
-    assert.equal(wp.theme, undefined, `${healingId} is a standalone healing wallpaper`)
+    assert.ok(wp, `standalone wallpaper missing: ${healingId}`)
+    assert.equal(wp.theme, undefined, `${healingId} is a standalone wallpaper`)
     assert.ok(wp.tags.mood.length >= 1 && wp.tags.time.length >= 1 && wp.tags.season.length >= 1, `${healingId} needs tags`)
   }
+  const flow = BUILTIN_WALLPAPERS.find(w => w.id === DEFAULT_WALLPAPER_ID)
+  assert.equal(flow.kind, 'video')
+  assert.equal(flow.duration, 5)
+  assert.equal(flow.file, 'flow.mp4')
   for (const wp of BUILTIN_WALLPAPERS) {
     assert.equal(wp.source, 'builtin')
-    assert.equal(wp.kind, 'image')
-    assert.match(wp.file, /^[a-z0-9-]+\.jpg$/)
     const full = join(ROOT, 'assets', 'wallpapers', wp.file)
     const thumb = join(ROOT, 'assets', 'wallpapers', wp.thumb)
-    assert.ok(existsSync(full) && statSync(full).size > 10_000, `${wp.id} asset missing: ${full}`)
+    assert.ok(existsSync(full), `${wp.id} asset missing: ${full}`)
     assert.ok(existsSync(thumb) && statSync(thumb).size > 1_000, `${wp.id} thumb missing: ${thumb}`)
+    if (wp.id === 'wp.flow') {
+      assert.match(wp.file, /\.mp4$/)
+      assert.ok(statSync(full).size > 200_000, 'video asset too small')
+      assert.equal(wp.size, statSync(full).size)
+    } else {
+      assert.equal(wp.kind, 'image')
+      assert.match(wp.file, /^[a-z0-9-]+\.jpg$/)
+      assert.ok(statSync(full).size > 10_000, `${wp.id} image tiny`)
+    }
     if (wp.theme !== undefined) assert.equal(BUILTIN_BY_ID.has(wp.theme), true)
   }
+})
+
+test('interaction skins exist for all 4 curated themes + auto, and native never overrides host controls', () => {
+  const css = buildInteractionCss()
+  for (const id of CURATED_PACK_IDS) {
+    assert.ok(css.includes(`body[data-vyra-pack="${id}"] button:not([disabled])`), id)
+    assert.ok(css.includes(`body[data-vyra-pack="${id}"][role="dialog"]`) || css.includes(`body[data-vyra-pack="${id}"] [role="dialog"]`), id)
+  }
+  assert.ok(css.includes('body[data-vyra-pack="auto.wallpaper"]'))
+  assert.ok(css.includes('--vyra-tile-hover-transform'))
+  const native = buildNativeCss()
+  assert.ok(native.includes('body[data-vyra-pack="official.native"]'))
+  assert.ok(!native.includes('--dsw-alias-bg-base'))
+  assert.ok(!native.includes('[role="dialog"]'))
+})
+
+test('follow-wallpaper palette stays valid and WCAG AA across the full hue wheel', () => {
+  for (let hue = 0; hue < 360; hue += 15) {
+    const pack = makeWallpaperPack({ hue, chroma: 0.12, lightness: 0.5 })
+    const v = validatePackManifest(pack)
+    assert.equal(v.ok, true, `hue ${hue}: ${v.errors.join('; ')}`)
+    const parse = (s) => {
+      const m = /^oklch\((\d+(?:\.\d+)?)%\s+([\d.]+)\s+([\d.]+)\)$/.exec(s)
+      assert.ok(m, s)
+      return { l: Number(m[1]) / 100, c: Number(m[2]), h: Number(m[3]) }
+    }
+    assert.ok(contrastRatio(parse(pack.tokens.accentL), parse(pack.tokens.bgL)) >= 4.5, `light contrast hue ${hue}`)
+    assert.ok(contrastRatio(parse(pack.tokens.accentD), parse(pack.tokens.bgD)) >= 4.5, `dark contrast hue ${hue}`)
+  }
+  const seed = samplePreview({ top: '#3d4a78', bottom: '#9aa8ce' })
+  assert.ok(seed.hue > 200 && seed.hue < 320, `night sky hue ${seed.hue}`)
 })
 
 test('tokens are CSS-injection safe', () => {

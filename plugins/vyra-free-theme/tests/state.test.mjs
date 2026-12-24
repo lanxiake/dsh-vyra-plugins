@@ -10,13 +10,13 @@ import {
   resolveActiveId,
 } from '../src/shared/state.ts'
 
-test('defaultState: sane defaults (8 built-ins includes the default pack)', () => {
+test('defaultState: sane defaults (4 curated themes, default video wallpaper)', () => {
   const s = defaultState()
   assert.equal(s.schemaVersion, 3)
-  assert.equal(s.active, 'official.mist')
+  assert.equal(s.active, 'official.ripple')
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
-  assert.equal(s.wallpaperId, null)
+  assert.equal(s.wallpaperId, 'wp.flow')
   assert.equal(s.wallpaperOpacity, 80)
   assert.deepEqual(s.auto.triggers, ['time', 'season', 'interval'])
   assert.equal(s.auto.mood, null)
@@ -27,9 +27,14 @@ test('defaultState: sane defaults (8 built-ins includes the default pack)', () =
 })
 
 test('normalizeState: garbage in → defaults out (never throws)', () => {
-  for (const raw of [undefined, null, 42, 'x', [], { foo: 1 }]) {
+  for (const raw of [undefined, null, 42, 'x', []]) {
     assert.deepEqual(normalizeState(raw), defaultState())
   }
+  // a record with no schemaVersion is treated as legacy v0 and migrated (v1→v2 pins wallpaperId to null)
+  const legacy = normalizeState({ foo: 1 })
+  assert.equal(legacy.schemaVersion, 3)
+  assert.equal(legacy.active, 'official.ripple')
+  assert.equal(legacy.wallpaperId, null)
 })
 
 test('normalizeState: repairs every field instead of trusting it', () => {
@@ -49,10 +54,10 @@ test('normalizeState: repairs every field instead of trusting it', () => {
     marketUrl: 'ftp://nope',
   }
   const s = normalizeState(raw)
-  assert.equal(s.active, 'official.mist')
+  assert.equal(s.active, 'official.ripple')
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
-  assert.equal(s.wallpaperId, null)
+  assert.equal(s.wallpaperId, 'wp.flow')
   assert.equal(s.wallpaperOpacity, 100) // clamped to MAX_WALLPAPER_OPACITY
   assert.equal(s.lockUntil, 0)
   assert.equal(s.lastSlotKey, '')
@@ -134,13 +139,14 @@ test('recordInstalled / recordUninstalled: uninstalling the active pack falls ba
   s = { ...s, active: 'official.petal' }
   const after = recordUninstalled(s, 'official.petal')
   assert.equal(after.installed['official.petal'], undefined)
-  assert.equal(after.active, 'official.mist')
+  assert.equal(after.active, 'official.ripple')
   // uninstalling an inactive pack leaves the active one alone
   const other = recordUninstalled({ ...s, active: 'official.ripple' }, 'official.petal')
   assert.equal(other.active, 'official.ripple')
 })
 
 test('resolveActiveId falls back when the active id is not known', () => {
-  assert.equal(resolveActiveId('official.petal', ['official.mist', 'official.ripple']), 'official.mist')
-  assert.equal(resolveActiveId('official.ripple', ['official.mist', 'official.ripple']), 'official.ripple')
+  assert.equal(resolveActiveId('official.petal', ['official.lavender', 'official.ripple']), 'official.ripple')
+  assert.equal(resolveActiveId('official.ripple', ['official.lavender', 'official.ripple']), 'official.ripple')
+  assert.equal(resolveActiveId('official.native', ['official.ripple', 'official.native', 'auto.wallpaper']), 'official.native')
 })

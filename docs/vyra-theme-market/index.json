@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-24T08:52:32.397Z",
+  "generatedAt": "2026-12-24T12:54:10.898Z",
   "packs": [
     {
       "id": "official.mist",
@@ -17,7 +17,7 @@
         "url": "https://github.com/lanxiake/dsh-vyra-plugins"
       },
       "minApp": "0.3.0",
-      "builtin": true,
+      "builtin": false,
       "tags": {
         "mood": [
           "calm",
@@ -71,11 +71,12 @@
           "dusk"
         ],
         "season": [
-          "winter"
+          "winter",
+          "spring"
         ]
       },
-      "size": 1919,
-      "sha256": "d7f2f87df2ad47909a2e46ab43b47381982f030f6714ccd150e3184888ac8eab",
+      "size": 1925,
+      "sha256": "6c66a44609b3a4c4d381641bdef321f33d543a5882eb267594ef1253a82a282e",
       "url": "packs/official.cinnabar-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -156,11 +157,12 @@
           "day"
         ],
         "season": [
+          "spring",
           "summer"
         ]
       },
-      "size": 1918,
-      "sha256": "6497007a0c016f249868e82ba0b0cd7edb6f7ee0405ea2533723389bd5efee15",
+      "size": 1922,
+      "sha256": "3386f689116ec8cbb60dd8763a4c3f37af545da894946af3b30abf9f74ade3c0",
       "url": "packs/official.ripple-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -188,7 +190,7 @@
         "url": "https://github.com/lanxiake/dsh-vyra-plugins"
       },
       "minApp": "0.3.0",
-      "builtin": true,
+      "builtin": false,
       "tags": {
         "mood": [
           "focus",
@@ -319,18 +321,20 @@
       "builtin": true,
       "tags": {
         "mood": [
-          "warm"
+          "warm",
+          "calm"
         ],
         "time": [
           "dusk",
           "night"
         ],
         "season": [
-          "autumn"
+          "autumn",
+          "winter"
         ]
       },
-      "size": 1894,
-      "sha256": "af05903a2e33d04801ebb06d866e537479f865c7c8765bd5334c4df9ece4e35c",
+      "size": 1905,
+      "sha256": "668d47f12e4788d7c46fde91b28e0d47698418479aa8f06f1e9527ae263e83b0",
       "url": "packs/official.amber-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -358,7 +362,7 @@
         "url": "https://github.com/lanxiake/dsh-vyra-plugins"
       },
       "minApp": "0.3.0",
-      "builtin": true,
+      "builtin": false,
       "tags": {
         "mood": [
           "warm",
@@ -411,11 +415,12 @@
           "night"
         ],
         "season": [
-          "summer"
+          "summer",
+          "autumn"
         ]
       },
-      "size": 1892,
-      "sha256": "356866167e5d1f975448fa929a50146d6df7a9004730d8831ed57869257a2144",
+      "size": 1898,
+      "sha256": "14b7bad84ceb780d2396a8990f247b5f385e75697e86eb19dd89b309e29a04c1",
       "url": "packs/official.lavender-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -443,7 +448,7 @@
         "url": "https://github.com/lanxiake/dsh-vyra-plugins"
       },
       "minApp": "0.3.0",
-      "builtin": true,
+      "builtin": false,
       "tags": {
         "mood": [
           "focus",

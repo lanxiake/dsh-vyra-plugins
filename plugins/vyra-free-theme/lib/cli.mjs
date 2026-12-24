@@ -181,7 +181,16 @@ var CRC_TABLE = (() => {
 })();
 
 // src/shared/packs.ts
-var DEFAULT_PACK_ID = "official.mist";
+var CURATED_PACK_IDS = [
+  "official.ripple",
+  "official.lavender",
+  "official.amber",
+  "official.cinnabar"
+];
+var DEFAULT_PACK_ID = "official.ripple";
+var NATIVE_PACK_ID = "official.native";
+var AUTO_THEME_ID = "auto.wallpaper";
+var SPECIAL_PACK_IDS = [NATIVE_PACK_ID, AUTO_THEME_ID];
 var OFFICIAL_PACKS = [
   {
     "schemaVersion": 1,
@@ -265,7 +274,8 @@ var OFFICIAL_PACKS = [
         "dusk"
       ],
       "season": [
-        "winter"
+        "winter",
+        "spring"
       ]
     },
     "tokens": {
@@ -373,6 +383,7 @@ var OFFICIAL_PACKS = [
         "day"
       ],
       "season": [
+        "spring",
         "summer"
       ]
     },
@@ -582,14 +593,16 @@ var OFFICIAL_PACKS = [
     "defaultWallpaper": "wp.amber",
     "tags": {
       "mood": [
-        "warm"
+        "warm",
+        "calm"
       ],
       "time": [
         "dusk",
         "night"
       ],
       "season": [
-        "autumn"
+        "autumn",
+        "winter"
       ]
     },
     "tokens": {
@@ -698,7 +711,8 @@ var OFFICIAL_PACKS = [
         "night"
       ],
       "season": [
-        "summer"
+        "summer",
+        "autumn"
       ]
     },
     "tokens": {
@@ -996,29 +1010,65 @@ var OFFICIAL_PACKS = [
   }
 ];
 var OFFICIAL_BY_ID = new Map(OFFICIAL_PACKS.map((p) => [p.id, p]));
-var BUILTIN_PACK_IDS = [
-  "official.mist",
-  "official.ripple",
-  "official.sage",
-  "official.amber",
-  "official.aurora",
-  "official.lavender",
-  "official.mint",
-  "official.cinnabar"
-];
+var BASE_TOKENS = JSON.parse(JSON.stringify(OFFICIAL_BY_ID.get("official.ripple").tokens));
+var NATIVE_PACK = {
+  schemaVersion: 1,
+  id: NATIVE_PACK_ID,
+  name: "\u5B98\u65B9\u539F\u7248",
+  nameEn: "DSH Native",
+  glyph: "\u539F",
+  poem: "\u56DE\u5230 DSH \u6700\u521D\u7684\u6837\u5B50",
+  version: "1.0.0",
+  kind: "theme",
+  license: "MIT",
+  author: { name: "DSH" },
+  description: "DSH \u539F\u751F\u914D\u8272\u4E0E\u754C\u9762\uFF0C\u4E0D\u53E0\u52A0\u4E3B\u9898\u67D3\u8272\u548C\u58C1\u7EB8\uFF0C\u968F\u65F6\u4E00\u952E\u5207\u56DE\u3002",
+  tags: { mood: [], time: [], season: [] },
+  tokens: BASE_TOKENS,
+  changelog: "v0.4.4\uFF1A\u65B0\u589E\u5B98\u65B9\u539F\u7248\u4E3B\u9898\uFF0C\u900F\u4F20 DSH \u5BBF\u4E3B\u81EA\u8EAB\u5916\u89C2\u3002"
+};
+var AUTO_PACK_PLACEHOLDER = {
+  schemaVersion: 1,
+  id: AUTO_THEME_ID,
+  name: "\u8DDF\u968F\u58C1\u7EB8",
+  nameEn: "Wallpaper Synced",
+  glyph: "\u968F",
+  poem: "\u53D6\u58C1\u7EB8\u4E00\u9685\uFF0C\u67D3\u6EE1\u7A97\u989C\u8272",
+  version: "1.0.0",
+  kind: "theme",
+  license: "MIT",
+  author: { name: "Vyra", url: "https://github.com/lanxiake/dsh-vyra-plugins" },
+  description: "\u5B9E\u65F6\u8BFB\u53D6\u5F53\u524D\u58C1\u7EB8\u7684\u4E3B\u8272\uFF0C\u81EA\u52A8\u751F\u6210\u534F\u8C03\u7684\u6D45\u8272 / \u6DF1\u8272\u4E3B\u9898\u914D\u8272\uFF0C\u6362\u58C1\u7EB8\u5373\u6362\u4E3B\u9898\u3002",
+  tags: { mood: ["calm"], time: ["day"], season: ["spring"] },
+  tokens: BASE_TOKENS,
+  changelog: "v0.4.4\uFF1A\u65B0\u589E\u8DDF\u968F\u58C1\u7EB8\uFF0C\u6309\u5F53\u524D\u58C1\u7EB8\u4E3B\u8272\u52A8\u6001\u751F\u6210\u4E3B\u9898\u914D\u8272\u3002"
+};
+var SPECIAL_PACKS = [NATIVE_PACK, AUTO_PACK_PLACEHOLDER];
+var BUILTIN_PACK_IDS = [...CURATED_PACK_IDS];
 var BUILTIN_PACKS = BUILTIN_PACK_IDS.map((id) => OFFICIAL_BY_ID.get(id)).filter((p) => p !== void 0);
 var BUILTIN_BY_ID = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
 
 // src/shared/wallpapers.ts
 var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
 var LICENSE = "CC0-1.0";
+var DEFAULT_WALLPAPER_ID = "wp.flow";
 var SEEDS = [
+  {
+    id: "wp.flow",
+    key: "flow",
+    name: "\u8336\u5C71\u5C11\u5973",
+    poem: "\u8336\u70DF\u8F7B\u626C\uFF0C\u5C81\u6708\u751F\u9999",
+    kind: "video",
+    duration: 5,
+    size: 415208,
+    tags: { mood: ["calm", "warm"], time: ["morning", "day"], season: ["spring", "summer"] },
+    preview: { top: "#f5e6d8", bottom: "#e8efe4" }
+  },
   {
     id: "wp.mist",
     key: "mist",
     name: "\u8FDC\u5C71\u9EDB",
     poem: "\u5C71\u8272\u6709\u65E0\u4E2D",
-    theme: "official.mist",
     tags: { mood: ["calm", "focus"], time: ["morning", "night"], season: ["winter"] },
     preview: { top: "#dfe8f0", bottom: "#f4f6f8" }
   },
@@ -1045,7 +1095,6 @@ var SEEDS = [
     key: "sage",
     name: "\u7AF9\u5F71\u6E05\u98CE",
     poem: "\u7EFF\u7AF9\u7317\u7317",
-    theme: "official.sage",
     tags: { mood: ["focus", "calm"], time: ["day"], season: ["spring", "summer"] },
     preview: { top: "#dbe6d2", bottom: "#f0f4ea" }
   },
@@ -1063,7 +1112,6 @@ var SEEDS = [
     key: "afterglow",
     name: "\u843D\u971E\u5B64\u9E5C",
     poem: "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
-    theme: "official.aurora",
     tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer", "autumn"] },
     preview: { top: "#e6a892", bottom: "#f5e0d5" }
   },
@@ -1081,7 +1129,6 @@ var SEEDS = [
     key: "mint",
     name: "\u8349\u8272\u70DF\u5149",
     poem: "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
-    theme: "official.mint",
     tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
     preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
   },
@@ -1135,21 +1182,26 @@ var SEEDS = [
     preview: { top: "#c9d9ec", bottom: "#eef2f8" }
   }
 ];
-var BUILTIN_WALLPAPERS = SEEDS.map((s) => ({
-  id: s.id,
-  name: s.name,
-  poem: s.poem,
-  kind: "image",
-  source: "builtin",
-  version: "1.0.0",
-  file: `${s.key}.jpg`,
-  thumb: `thumbs/${s.key}.jpg`,
-  tags: s.tags,
-  ...s.theme ? { theme: s.theme } : {},
-  credit: CREDIT,
-  license: LICENSE,
-  preview: s.preview
-}));
+var BUILTIN_WALLPAPERS = SEEDS.map((s) => {
+  const kind = s.kind ?? "image";
+  return {
+    id: s.id,
+    name: s.name,
+    poem: s.poem,
+    kind,
+    source: "builtin",
+    version: "1.0.0",
+    file: `${s.key}.${kind === "video" ? "mp4" : "jpg"}`,
+    thumb: `thumbs/${s.key}.jpg`,
+    tags: s.tags,
+    ...s.theme ? { theme: s.theme } : {},
+    ...s.duration ? { duration: s.duration } : {},
+    ...s.size ? { size: s.size } : {},
+    credit: CREDIT,
+    license: LICENSE,
+    preview: s.preview
+  };
+});
 var BUILTIN_WALLPAPER_IDS = BUILTIN_WALLPAPERS.map((w) => w.id);
 
 // src/shared/types.ts
@@ -1483,7 +1535,8 @@ function defaultState() {
     active: DEFAULT_PACK_ID,
     themeMode: "system",
     wallpaperEnabled: true,
-    wallpaperId: null,
+    // v0.4.4: fresh installs start with the bundled 5s video wallpaper pinned.
+    wallpaperId: DEFAULT_WALLPAPER_ID,
     wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
     auto: {
       enabled: true,
@@ -1642,7 +1695,7 @@ function readState(dir) {
     }
   }
   const state = normalizeState(raw);
-  const known = /* @__PURE__ */ new Set([...BUILTIN_BY_ID.keys(), ...Object.keys(state.installed)]);
+  const known = /* @__PURE__ */ new Set([...BUILTIN_BY_ID.keys(), ...SPECIAL_PACK_IDS, ...Object.keys(state.installed)]);
   if (!known.has(state.active)) state.active = DEFAULT_PACK_ID;
   const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map((w) => w.id));
   if (pinned !== state.wallpaperId) state.wallpaperId = pinned;
@@ -1692,6 +1745,7 @@ function installedPacks(dir) {
 }
 function knownPacks(dir) {
   const map = new Map(BUILTIN_PACKS.map((p) => [p.id, p]));
+  for (const pack of SPECIAL_PACKS) map.set(pack.id, pack);
   for (const pack of installedPacks(dir)) map.set(pack.id, pack);
   return [...map.values()];
 }
@@ -1782,11 +1836,12 @@ function applyPackById(dir, spec, opts = {}) {
     const m = spec.slice(5);
     if (!MOODS.includes(m)) throw new StoreError("invalid-argument", `unknown mood "${m}" (expected one of ${MOODS.join(", ")})`);
     mood = m;
-    const picked = pickByMood(known, mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from]);
+    const picked = pickByMood(known.filter((p) => !SPECIAL_PACK_IDS.includes(p.id)), mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from]);
     if (!picked) throw new StoreError("not-installed", "no packs available");
     id = picked.id;
   } else {
-    if (!known.some((p) => p.id === spec)) throw new StoreError("not-installed", `pack is not installed: ${spec}`);
+    const special = SPECIAL_PACK_IDS.includes(spec);
+    if (!special && !known.some((p) => p.id === spec)) throw new StoreError("not-installed", `pack is not installed: ${spec}`);
     id = spec;
   }
   const lockMinutes = Math.max(0, Math.min(24 * 60, opts.lockMinutes ?? 60));
@@ -2186,9 +2241,9 @@ var CARE_MAP = [
     emotion: "sad",
     label: "\u96BE\u8FC7\u4F4E\u843D",
     keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "sad"],
-    theme: "official.sage",
-    wallpaper: "wp.sage",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7AF9\u9752 \xB7 \u7AF9\u5F71\u6E05\u98CE\u300D\u2014\u2014\u7EFF\u7AF9\u7317\u7317\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
+    theme: "official.ripple",
+    wallpaper: "wp.tea",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u4E91\u6816\u8336\u5C71\u300D\u2014\u2014\u5C71\u96FE\u6162\u6162\u6563\u5F00\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
   },
   {
     emotion: "anxious",
@@ -2210,25 +2265,25 @@ var CARE_MAP = [
     emotion: "angry",
     label: "\u751F\u6C14\u70E6\u8E81",
     keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u5D29\u6E83", "angry", "annoyed"],
-    theme: "official.mist",
-    wallpaper: "wp.mist",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9EDB\u84DD \xB7 \u8FDC\u5C71\u9EDB\u300D\u2014\u2014\u5C71\u8272\u6709\u65E0\u4E2D\uFF0C\u5148\u628A\u8FD9\u53E3\u6C14\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
+    theme: "official.lavender",
+    wallpaper: "wp.firefly",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u8BA9\u591C\u98CE\u548C\u6D41\u8424\u628A\u8FD9\u53E3\u6C14\u5E26\u8D70\uFF0C\u5148\u628A\u60C5\u7EEA\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
   },
   {
     emotion: "happy",
     label: "\u5F00\u5FC3\u5174\u594B",
     keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "happy", "excited", "great"],
-    theme: "official.aurora",
+    theme: "official.cinnabar",
     wallpaper: "wp.lighthouse",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u843D\u971E \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
   },
   {
     emotion: "calm",
     label: "\u5E73\u9759\u653E\u677E",
     keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "calm", "relaxed"],
     theme: "official.lavender",
-    wallpaper: "wp.firefly",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u6708\u8272\u4E0E\u6D41\u8424\u90FD\u5728\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
+    wallpaper: "wp.lavender",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6708\u5149\u843D\u5728\u8584\u96FE\u4E0A\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
   },
   {
     emotion: "lonely",
@@ -2250,17 +2305,17 @@ var CARE_MAP = [
     emotion: "focused",
     label: "\u9700\u8981\u4E13\u6CE8",
     keywords: ["\u4E13\u6CE8", "\u4E13\u5FC3", "\u5B66\u4E60", "\u5DE5\u4F5C", "\u5199\u4EE3\u7801", "\u8D76\u7A3F", "\u5907\u8003", "\u4E13\u6CE8\u529B", "focused", "focus"],
-    theme: "official.mist",
-    wallpaper: "wp.mist",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9EDB\u84DD \xB7 \u8FDC\u5C71\u9EDB\u300D\u2014\u2014\u8FDC\u5C71\u9759\u9ED8\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
+    theme: "official.ripple",
+    wallpaper: "wp.sage",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u7AF9\u5F71\u6E05\u98CE\u300D\u2014\u2014\u98CE\u8FC7\u7AF9\u6797\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
   },
   {
     emotion: "morning",
     label: "\u6E05\u6668\u5143\u6C14",
     keywords: ["\u65E9\u4E0A", "\u6E05\u6668", "\u8D77\u5E8A", "\u5143\u6C14", "\u65B0\u7684\u4E00\u5929", "\u65E9\u5B89", "morning"],
-    theme: "official.mint",
-    wallpaper: "wp.mint",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u8349\u8272 \xB7 \u8349\u8272\u70DF\u5149\u300D\u2014\u2014\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
+    theme: "official.ripple",
+    wallpaper: "wp.flow",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u8336\u5C71\u5C11\u5973\u300D\u2014\u2014\u4E00\u7A97\u6674\u65E5\uFF0C\u534A\u76CF\u6E05\u8336\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
   }
 ];
 function pickCare(input) {
@@ -2282,7 +2337,7 @@ function careEmotionList() {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.3";
+var PLUGIN_VERSION = "0.4.4";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -2333,14 +2388,19 @@ function stateLine(dir) {
   return `\u5F53\u524D\u4E3B\u9898\uFF1A${active ? packLabel(active) : state.active}\uFF1B\u58C1\u7EB8\uFF1A${wallpaperSummary(dir, state)}\uFF1B${autoSummary(state)}`;
 }
 function effectiveWallpaper(dir, state) {
-  if (!state.wallpaperEnabled) return { id: null, mode: "off" };
+  if (!state.wallpaperEnabled || state.active === NATIVE_PACK_ID) return { id: null, mode: "off" };
   const pool = localWallpapers(dir);
   if (state.wallpaperId) return { id: state.wallpaperId, mode: "pinned", wallpaper: pool.find((w) => w.id === state.wallpaperId) };
+  if (state.active === AUTO_THEME_ID) {
+    const fallback = pool.find((w) => w.id === DEFAULT_WALLPAPER_ID) ?? pool[0];
+    return { id: fallback?.id ?? null, mode: "theme", wallpaper: fallback };
+  }
   const pack = knownPacks(dir).find((p) => p.id === state.active);
   const follow = (pack?.defaultWallpaper ? pool.find((w) => w.id === pack.defaultWallpaper) : void 0) ?? pool.find((w) => w.theme === state.active);
   return { id: follow?.id ?? null, mode: "theme", wallpaper: follow };
 }
 function wallpaperSummary(dir, state) {
+  if (state.active === NATIVE_PACK_ID) return "\u5B98\u65B9\u539F\u7248\u4E0D\u53E0\u52A0\u58C1\u7EB8";
   const eff = effectiveWallpaper(dir, state);
   if (eff.mode === "off") return "\u5173\u95ED";
   if (!eff.wallpaper) return "\u8DDF\u968F\u4E3B\u9898\uFF08\u65E0\u53EF\u7528\u63A8\u8350\u58C1\u7EB8\uFF09";
@@ -2350,9 +2410,10 @@ function help() {
   out(`vft ${PLUGIN_VERSION} \u2014 Vyra \u4E3B\u9898\u58C1\u7EB8\u5546\u5E97 CLI`);
   out("");
   out("\u7528\u6CD5\uFF1A");
-  out("  vft list [--json]                     \u5217\u51FA\u53EF\u7528\u4E0E\u5DF2\u5B89\u88C5\u7684\u4E3B\u9898");
+  out("  vft list [--json]                     \u5217\u51FA 4 \u5957\u7CBE\u9009\u4E3B\u9898\u4E0E 2 \u79CD\u7279\u6B8A\u6A21\u5F0F");
   out("  vft current [--json]                  \u5F53\u524D\u4E3B\u9898\u4E0E\u81EA\u52A8\u5207\u6362\u72B6\u6001");
   out("  vft apply <id|mood:calm> [--lock \u5206\u949F]  \u5207\u6362\u4E3B\u9898\uFF08mood: \u7531\u5FC3\u60C5\u89C4\u5219\u9009\u4E00\u5957\uFF0C\u9ED8\u8BA4\u9501\u5B9A 60 \u5206\u949F\uFF09");
+  out(`                                        \u7279\u6B8A\u6A21\u5F0F\uFF1A${NATIVE_PACK_ID}\uFF08\u5B98\u65B9\u539F\u7248\uFF09\u3001${AUTO_THEME_ID}\uFF08\u8DDF\u968F\u58C1\u7EB8\uFF09`);
   out("  vft install <id>                      \u4ECE\u5B98\u65B9\u5E02\u573A\u5B89\u88C5/\u66F4\u65B0\u4E3B\u9898\u5305");
   out("  vft uninstall <id>                    \u5378\u8F7D\u5DF2\u5B89\u88C5\u7684\u4E3B\u9898\u5305\uFF08\u5185\u7F6E\u5305\u4E0D\u53EF\u5378\u8F7D\uFF09");
   out("  vft wallpaper list                    \u5217\u51FA\u58C1\u7EB8\uFF08\u5185\u7F6E / \u5E02\u573A\u5DF2\u4E0B\u8F7D / \u6211\u7684\u4E0A\u4F20\uFF09");
@@ -2384,13 +2445,13 @@ async function main() {
     const state = readState(dir);
     const packs = knownPacks(dir);
     if (asJson) {
-      out(JSON.stringify({ dir, active: state.active, packs: packs.map((p) => ({ ...p, active: p.id === state.active, builtin: BUILTIN_BY_ID.has(p.id), installed: state.installed[p.id] ?? (BUILTIN_BY_ID.has(p.id) ? p.version : void 0) })) }, null, 2));
+      out(JSON.stringify({ dir, active: state.active, packs: packs.map((p) => ({ ...p, active: p.id === state.active, builtin: BUILTIN_BY_ID.has(p.id), special: SPECIAL_PACK_IDS.includes(p.id), installed: state.installed[p.id] ?? (BUILTIN_BY_ID.has(p.id) ? p.version : void 0) })) }, null, 2));
       return;
     }
     for (const p of packs) {
       const mark = p.id === state.active ? "*" : " ";
-      const kind = BUILTIN_BY_ID.has(p.id) ? "\u5185\u7F6E" : `\u5DF2\u5B89\u88C5 ${state.installed[p.id] ?? ""}`.trim();
-      out(`${mark} ${packLabel(p)}  [${kind}]  \u60C5\u7EEA:${p.tags.mood.join("/")}`);
+      const kind = SPECIAL_PACK_IDS.includes(p.id) ? "\u6A21\u5F0F" : BUILTIN_BY_ID.has(p.id) ? "\u5185\u7F6E" : `\u5DF2\u5B89\u88C5 ${state.installed[p.id] ?? ""}`.trim();
+      out(`${mark} ${packLabel(p)}  [${kind}]  \u60C5\u7EEA:${p.tags.mood.join("/") || "-"}`);
     }
     return;
   }

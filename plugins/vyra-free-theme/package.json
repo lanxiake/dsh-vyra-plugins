@@ -1,9 +1,9 @@
 {
   "name": "dsh-vyra-free-theme",
   "private": true,
-  "description": "Vyra 主题壁纸商店：15 套官方主题包 + 壁纸层 + 自动换肤（心情 / 时段 / 季节 / 周期 / Agent），零运行时依赖。",
+  "description": "Vyra 主题壁纸商店：4 套精选主题（带专属交互）+ 官方原版 + 跟随壁纸取色 + 15 张内置壁纸（含默认 5 秒视频壁纸）+ 壁纸市场与上传 + 自动换肤（心情 / 时段 / 季节 / 周期 / Agent），零运行时依赖。",
   "icon": "./icon.svg",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "type": "module",
   "main": "lib/index.js",
   "exports": {

@@ -120,13 +120,13 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   assert.equal(got.statusCode, 200)
   const payload = got.json()
   assert.equal(payload.ok, true)
-  assert.equal(payload.official.length, 8)
-  assert.equal(payload.defaultPack, 'official.mist')
-  assert.equal(payload.state.active, 'official.mist')
-  assert.equal(payload.wallpapers.length, 14)
+  assert.equal(payload.official.length, 4)
+  assert.equal(payload.defaultPack, 'official.ripple')
+  assert.equal(payload.state.active, 'official.ripple')
+  assert.equal(payload.wallpapers.length, 15)
   assert.equal(payload.wallpapers[0].source, 'builtin')
   assert.equal(payload.state.schemaVersion, 3)
-  assert.equal(payload.state.wallpaperId, null)
+  assert.equal(payload.state.wallpaperId, 'wp.flow')
   assert.equal(payload.state.wallpaperOpacity, 80)
 
   const posted = await call(routes, ROUTES.state, {
@@ -177,12 +177,13 @@ test('apply + tick: switching through the HTTP surface persists and validates in
   assert.equal(mp.state.auto.mood, 'calm')
   assert.equal(mp.state.themeMode, 'light')
   assert.ok(OFFICIAL_PACKS.find(p => p.id === mp.to).tags.mood.includes('calm'))
+  assert.ok(['official.ripple', 'official.lavender', 'official.amber', 'official.cinnabar'].includes(mp.to), 'curated theme picked')
 
   assert.equal((await call(routes, ROUTES.apply, { method: 'POST', headers: LOCAL, body: { spec: 'official.zzz' } })).statusCode, 400)
   assert.equal((await call(routes, ROUTES.apply, { method: 'POST', headers: LOCAL, body: {} })).statusCode, 400)
   assert.equal((await call(routes, ROUTES.apply, { headers: LOCAL })).statusCode, 405)
 
-  const nextId = mp.to === 'official.sage' ? 'official.amber' : 'official.sage'
+  const nextId = mp.to === 'official.amber' ? 'official.lavender' : 'official.amber'
   const tick = await call(routes, ROUTES.tick, { method: 'POST', headers: LOCAL, body: { to: nextId, slotKey: 'tday', trigger: 'time', reason: 'time=day' } })
   assert.equal(tick.statusCode, 200)
   assert.equal(tick.json().state.active, nextId)
@@ -203,7 +204,7 @@ test('install / uninstall / market / asset: errors are structured, not crashes',
   assert.equal(install.json().ok, false)
   assert.equal(install.json().code, 'unreachable')
 
-  const delBuiltin = await call(routes, ROUTES.uninstall, { method: 'POST', headers: LOCAL, body: { id: 'official.mist' } })
+  const delBuiltin = await call(routes, ROUTES.uninstall, { method: 'POST', headers: LOCAL, body: { id: 'official.ripple' } })
   assert.equal(delBuiltin.statusCode, 400)
   assert.equal(delBuiltin.json().code, 'builtin')
 

@@ -36,34 +36,36 @@ test('--help and --version', () => {
   assert.equal(version.stdout.trim(), pkg.version)
 })
 
-test('list --json shows the 8 built-in packs with the default active before any state exists', () => {
+test('list --json shows the 4 curated packs + 2 modes with the default active before any state exists', () => {
   const home = mkTmpDir()
   const r = run(['list', '--json'], { home })
   assert.equal(r.status, 0, r.stderr)
   const data = JSON.parse(r.stdout)
-  assert.equal(data.packs.length, 8)
-  assert.equal(data.active, 'official.mist')
-  assert.equal(data.packs.filter(p => p.builtin).length, 8)
+  assert.equal(data.packs.length, 6)
+  assert.equal(data.active, 'official.ripple')
+  assert.equal(data.packs.filter(p => p.builtin).length, 4)
+  assert.deepEqual(data.packs.filter(p => p.special).map(p => p.id).sort(), ['auto.wallpaper', 'official.native'])
 
   const human = run(['current'], { home })
   assert.equal(human.status, 0)
-  assert.match(human.stdout, /当前主题：official\.mist/)
+  assert.match(human.stdout, /当前主题：official\.ripple/)
+  assert.match(human.stdout, /茶山少女/, 'fresh install defaults to the 5s video wallpaper')
 })
 
 test('apply <id> switches, locks for 60 minutes and writes state under DSH_HOME', () => {
   const home = mkTmpDir()
-  const r = run(['apply', 'official.ripple', '--json'], { home })
+  const r = run(['apply', 'official.cinnabar', '--json'], { home })
   assert.equal(r.status, 0, r.stderr)
   const data = JSON.parse(r.stdout)
-  assert.equal(data.from, 'official.mist')
-  assert.equal(data.to, 'official.ripple')
-  assert.equal(data.state.active, 'official.ripple')
+  assert.equal(data.from, 'official.ripple')
+  assert.equal(data.to, 'official.cinnabar')
+  assert.equal(data.state.active, 'official.cinnabar')
   assert.ok(data.state.lockUntil > Date.now() + 55 * 60_000)
   assert.equal(data.state.history.at(-1).trigger, 'agent')
 
   assert.ok(existsSync(stateFile(home)))
   const saved = JSON.parse(readFileSync(stateFile(home), 'utf8'))
-  assert.equal(saved.active, 'official.ripple')
+  assert.equal(saved.active, 'official.cinnabar')
 })
 
 test('apply mood:<m> picks a matching pack and persists the mood; invalid input fails cleanly', () => {
@@ -85,9 +87,14 @@ test('apply mood:<m> picks a matching pack and persists the mood; invalid input 
   assert.equal(unknownPack.status, 1)
   assert.match(unknownPack.stderr, /not-installed|未安装|not installed/)
 
-  const builtinUninstall = run(['uninstall', 'official.mist'], { home })
+  const builtinUninstall = run(['uninstall', 'official.ripple'], { home })
   assert.equal(builtinUninstall.status, 1)
   assert.match(builtinUninstall.stderr, /builtin/)
+
+  // 官方原版 / 跟随壁纸 are valid pseudo targets
+  const native = run(['apply', 'official.native', '--json'], { home })
+  assert.equal(native.status, 0, native.stderr)
+  assert.equal(JSON.parse(native.stdout).state.active, 'official.native')
 })
 
 test('auto: status / off / on / mood / interval / triggers', () => {
@@ -149,24 +156,28 @@ test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and
   assert.equal(list.status, 0, list.stderr)
   assert.equal(JSON.parse(list.stdout).emotions.length, 10)
 
+  // start from a different theme so care:sad is a real switch that lands in history
+  const seed = run(['apply', 'official.cinnabar', '--json'], { home })
+  assert.equal(seed.status, 0, seed.stderr)
+
   const sad = run(['care', '今天真的好难过', '--json'], { home })
   assert.equal(sad.status, 0, sad.stderr)
   const s = JSON.parse(sad.stdout)
   assert.equal(s.emotion, 'sad')
-  assert.equal(s.theme.id, 'official.sage')
-  assert.equal(s.wallpaper.id, 'wp.sage')
-  assert.equal(s.state.active, 'official.sage')
-  assert.equal(s.state.wallpaperId, 'wp.sage')
+  assert.equal(s.theme.id, 'official.ripple')
+  assert.equal(s.wallpaper.id, 'wp.tea')
+  assert.equal(s.state.active, 'official.ripple')
+  assert.equal(s.state.wallpaperId, 'wp.tea')
   assert.equal(s.state.wallpaperEnabled, true)
   assert.equal(s.state.history.at(-1).trigger, 'care:sad')
   assert.ok(s.state.lockUntil > Date.now() + 80 * 60_000, 'care locks auto switching for ~90 minutes by default')
-  assert.match(s.message, /竹青/)
+  assert.match(s.message, /天青|茶山/)
 
   const happy = run(['care', '面试过了好开心', '--json'], { home })
   assert.equal(happy.status, 0, happy.stderr)
   const h = JSON.parse(happy.stdout)
   assert.equal(h.emotion, 'happy')
-  assert.equal(h.theme.id, 'official.aurora')
+  assert.equal(h.theme.id, 'official.cinnabar')
   assert.equal(h.wallpaper.id, 'wp.lighthouse')
 
   const human = run(['care', '焦虑', '--lock', '0'], { home })
@@ -191,9 +202,11 @@ test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
   assert.equal(initial.status, 0, initial.stderr)
   const init = JSON.parse(initial.stdout)
   assert.equal(init.enabled, true)
-  assert.equal(init.mode, 'theme')
-  assert.equal(init.active, 'wp.mist', 'default theme official.mist recommends wp.mist')
-  assert.equal(init.wallpapers.length, 14)
+  assert.equal(init.mode, 'pinned')
+  assert.equal(init.active, 'wp.flow', 'fresh install defaults to the bundled 5s video wallpaper')
+  assert.equal(init.wallpapers.length, 15)
+  const flow = init.wallpapers.find(w => w.id === 'wp.flow')
+  assert.equal(flow.kind, 'video')
 
   const pinned = run(['wallpaper', 'apply', 'wp.sage', '--json'], { home })
   assert.equal(pinned.status, 0, pinned.stderr)

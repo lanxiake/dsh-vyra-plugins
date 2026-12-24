@@ -3,11 +3,30 @@
  * (MIT, Copyright (c) webkubor), then re-tuned for v0.4 ("有颜色、有层次"):
  * tinted grounds (chroma ≈ 0.026–0.038), saturated accents (≤ 0.20) and
  * recommended wallpapers from the independent wallpaper catalog.
+ *
+ * v0.4.4 product decision: the UI only ships 4 curated themes (天青 / 青莲 /
+ * 琥珀 / 朱砂) plus two special modes (官方原版 DSH native, 跟随壁纸 auto
+ * palette). The remaining catalog entries stay here only so legacy market
+ * indexes / old pack ids still validate; they are NOT bundled or listed.
  * Do not hand-tune tokens without re-running tests/packs.test.mjs (30 cases ≥ 4.5:1).
  */
-import type { PackManifest } from './types.js'
+import type { PackManifest, PackPalette } from './types.js'
 
-export const DEFAULT_PACK_ID = 'official.mist'
+/** Curated themes shown in the UI (each has its own button/menu interaction skin). */
+export const CURATED_PACK_IDS: readonly string[] = [
+  'official.ripple',
+  'official.lavender',
+  'official.amber',
+  'official.cinnabar',
+]
+
+/** Default Vyra theme for fresh installs (天青 — calm, neutral, pairs with the video wallpaper). */
+export const DEFAULT_PACK_ID = 'official.ripple'
+
+/** Special pseudo-themes handled by the client, accepted by the host state store. */
+export const NATIVE_PACK_ID = 'official.native'
+export const AUTO_THEME_ID = 'auto.wallpaper'
+export const SPECIAL_PACK_IDS: readonly string[] = [NATIVE_PACK_ID, AUTO_THEME_ID]
 
 export const OFFICIAL_PACKS: PackManifest[] = [
   {
@@ -92,7 +111,8 @@ export const OFFICIAL_PACKS: PackManifest[] = [
         "dusk"
       ],
       "season": [
-        "winter"
+        "winter",
+        "spring"
       ]
     },
     "tokens": {
@@ -200,6 +220,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
         "day"
       ],
       "season": [
+        "spring",
         "summer"
       ]
     },
@@ -409,14 +430,16 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     "defaultWallpaper": "wp.amber",
     "tags": {
       "mood": [
-        "warm"
+        "warm",
+        "calm"
       ],
       "time": [
         "dusk",
         "night"
       ],
       "season": [
-        "autumn"
+        "autumn",
+        "winter"
       ]
     },
     "tokens": {
@@ -525,7 +548,8 @@ export const OFFICIAL_PACKS: PackManifest[] = [
         "night"
       ],
       "season": [
-        "summer"
+        "summer",
+        "autumn"
       ]
     },
     "tokens": {
@@ -825,23 +849,57 @@ export const OFFICIAL_PACKS: PackManifest[] = [
 
 export const OFFICIAL_BY_ID: ReadonlyMap<string, PackManifest> = new Map(OFFICIAL_PACKS.map(p => [p.id, p]))
 
+const BASE_TOKENS: PackPalette = JSON.parse(JSON.stringify(OFFICIAL_BY_ID.get('official.ripple')!.tokens)) as PackPalette
+
+/** Virtual manifest for "官方原版" (DSH native look): client skips token overrides & wallpaper. */
+export const NATIVE_PACK: PackManifest = {
+  schemaVersion: 1,
+  id: NATIVE_PACK_ID,
+  name: '官方原版',
+  nameEn: 'DSH Native',
+  glyph: '原',
+  poem: '回到 DSH 最初的样子',
+  version: '1.0.0',
+  kind: 'theme',
+  license: 'MIT',
+  author: { name: 'DSH' },
+  description: 'DSH 原生配色与界面，不叠加主题染色和壁纸，随时一键切回。',
+  tags: { mood: [], time: [], season: [] },
+  tokens: BASE_TOKENS,
+  changelog: 'v0.4.4：新增官方原版主题，透传 DSH 宿主自身外观。',
+}
+
+/** Placeholder manifest for "跟随壁纸" until the client derives the palette from the current wallpaper. */
+export const AUTO_PACK_PLACEHOLDER: PackManifest = {
+  schemaVersion: 1,
+  id: AUTO_THEME_ID,
+  name: '跟随壁纸',
+  nameEn: 'Wallpaper Synced',
+  glyph: '随',
+  poem: '取壁纸一隅，染满窗颜色',
+  version: '1.0.0',
+  kind: 'theme',
+  license: 'MIT',
+  author: { name: 'Vyra', url: 'https://github.com/lanxiake/dsh-vyra-plugins' },
+  description: '实时读取当前壁纸的主色，自动生成协调的浅色 / 深色主题配色，换壁纸即换主题。',
+  tags: { mood: ['calm'], time: ['day'], season: ['spring'] },
+  tokens: BASE_TOKENS,
+  changelog: 'v0.4.4：新增跟随壁纸，按当前壁纸主色动态生成主题配色。',
+}
+
+export const SPECIAL_PACKS: PackManifest[] = [NATIVE_PACK, AUTO_PACK_PLACEHOLDER]
+
 /**
- * The 8 packs bundled inside the client bundle: first paint never waits on the
- * network or the host. The remaining 7 are installed from the market.
+ * The 4 curated packs bundled inside the client bundle: first paint never waits
+ * on the network or the host. Each ships a distinct interaction skin.
  */
-export const BUILTIN_PACK_IDS: readonly string[] = [
-  'official.mist',
-  'official.ripple',
-  'official.sage',
-  'official.amber',
-  'official.aurora',
-  'official.lavender',
-  'official.mint',
-  'official.cinnabar'
-]
+export const BUILTIN_PACK_IDS: readonly string[] = [...CURATED_PACK_IDS]
 
 export const BUILTIN_PACKS: PackManifest[] = BUILTIN_PACK_IDS
   .map(id => OFFICIAL_BY_ID.get(id))
   .filter((p): p is PackManifest => p !== undefined)
 
 export const BUILTIN_BY_ID: ReadonlyMap<string, PackManifest> = new Map(BUILTIN_PACKS.map(p => [p.id, p]))
+
+/** Packs the auto rules / mood picker may choose from (never special modes). */
+export const SELECTABLE_PACKS: PackManifest[] = BUILTIN_PACKS

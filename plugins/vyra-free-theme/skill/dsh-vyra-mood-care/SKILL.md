@@ -1,6 +1,6 @@
 ---
 name: dsh-vyra-mood-care
-description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委屈、焦虑、压力大、疲惫、生气、孤独、失眠，或特别开心、有好消息、过节庆祝），或说“心情不好/换个心情/安慰我一下/按我现在的心情换壁纸/哄哄我”时使用。先用一两句话接住用户的情绪，再调用 `vft care <情绪词> --json` 把 DSH 主题与壁纸换成对应的那一套（低落→竹青云开，焦虑→天青烟雨，疲惫→秋日稻浪，开心→海风灯塔，平静→星野萤火，孤独→雪屋暖灯），并告诉用户换成了什么。
+description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委屈、焦虑、压力大、疲惫、生气、孤独、失眠，或特别开心、有好消息、过节庆祝），或说“心情不好/换个心情/安慰我一下/按我现在的心情换壁纸/哄哄我”时使用。先用一两句话接住用户的情绪，再调用 `vft care <情绪词> --json` 把 DSH 主题与壁纸换成对应的那一套（低落→天青云栖茶山，焦虑→天青烟雨，疲惫→琥珀秋日稻浪，生气→青莲星野萤火，开心→朱砂海风灯塔，平静→青莲月雾，孤独→琥珀雪屋暖灯，庆祝→朱砂江花日出），并告诉用户换成了什么。
 ---
 
 # 情绪关怀壁纸（dsh-vyra-mood-care）
@@ -27,7 +27,7 @@ description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委�
    `<情绪词>` 可以是中文（「难过」「焦虑」「好累」「好开心」「生气了」）或英文（sad / anxious / tired / angry / happy / calm / lonely / festive / focused / morning），
    命令会返回 `emotion`、`label`、`theme`、`wallpaper`、`message` 和新的 `state`。
 3. **告诉用户换成了什么（一句）**：把返回的 `message` 化用自己的话讲出来，例如
-   「给你换上了「竹青 · 竹影清风」——绿竹猗猗，风雨里也自有韧性。愿意的话可以慢慢跟我说说。」
+   「给你换上了「天青 · 云栖茶山」——山雾慢慢散开，风雨里也自有韧性。愿意的话可以慢慢跟我说说。」
    不要在回复里贴命令、JSON、id 或报错堆栈。
 4. **收尾**：如果用户没有接着聊的意思，就轻轻收住，不追问隐私、不说教。用户如果表示“别换 / 我更喜欢刚才那套”，立刻尊重，帮 TA 换回去（`vft current --json` 看历史或让用户指定一套 `vft apply <id> --json`）。
 
@@ -37,24 +37,25 @@ description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委�
 
 | 用户状态 | 情绪词 | 主题 | 壁纸 |
 | --- | --- | --- | --- |
-| 难过、委屈、失落、想哭 | `sad` | 竹青 `official.sage` | 竹影清风 `wp.sage` |
+| 难过、委屈、失落、想哭 | `sad` | 天青 `official.ripple` | 云栖茶山 `wp.tea` |
 | 焦虑、紧张、压力大、慌 | `anxious` | 天青 `official.ripple` | 天青烟雨 `wp.ripple` |
 | 累、困、加班、撑不住 | `tired` | 琥珀 `official.amber` | 秋日稻浪 `wp.harvest` |
-| 生气、烦躁、火大 | `angry` | 黛蓝 `official.mist` | 远山黛 `wp.mist` |
-| 开心、兴奋、有好消息 | `happy` | 落霞 `official.aurora` | 海风灯塔 `wp.lighthouse` |
-| 平静、放松、惬意 | `calm` | 青莲 `official.lavender` | 星野萤火 `wp.firefly` |
+| 生气、烦躁、火大 | `angry` | 青莲 `official.lavender` | 星野萤火 `wp.firefly` |
+| 开心、兴奋、有好消息 | `happy` | 朱砂 `official.cinnabar` | 海风灯塔 `wp.lighthouse` |
+| 平静、放松、惬意 | `calm` | 青莲 `official.lavender` | 青莲月雾 `wp.lavender` |
 | 孤独、想家、一个人 | `lonely` | 琥珀 `official.amber` | 雪屋暖灯 `wp.snowlamp` |
 | 过节、庆祝、上岸、生日 | `festive` | 朱砂 `official.cinnabar` | 江花日出 `wp.cinnabar` |
-| 要专注、备考、赶稿 | `focused` | 黛蓝 `official.mist` | 远山黛 `wp.mist` |
-| 早安、清晨、新的一天 | `morning` | 草色 `official.mint` | 草色烟光 `wp.mint` |
+| 要专注、备考、赶稿 | `focused` | 天青 `official.ripple` | 竹影清风 `wp.sage` |
+| 早安、清晨、新的一天 | `morning` | 天青 `official.ripple` | 茶山少女 `wp.flow`（5 秒循环视频） |
 
-全部落在 8 套内置主题 + 14 张内置壁纸（含 6 张治愈系新作：云栖茶山、海风灯塔、春溪樱雪、星野萤火、秋日稻浪、雪屋暖灯）上，离线可用。想先看看有哪些可选：`vft care --list --json`。
+全部落在 4 套精选内置主题（天青 / 青莲 / 琥珀 / 朱砂）与 15 张内置壁纸（含默认 5 秒视频壁纸「茶山少女」与 6 张治愈系画作：云栖茶山、海风灯塔、春溪樱雪、星野萤火、秋日稻浪、雪屋暖灯）上，离线可用。想先看看有哪些可选：`vft care --list --json`。
 
 ## 进阶
 
 - 用户想把这套心情固定久一点：`vft care <情绪词> --lock 480 --json`（分钟，默认 90，`--lock 0` 不锁自动换肤）。
 - 用户想只换壁纸、保留当前主题：`vft wallpaper apply <壁纸 id> --json`（`auto` 跟随主题，`off` 关壁纸）。
 - 用户喜欢自己上传的图/视频：`vft wallpaper upload <文件路径> --json`。
+- 用户想让主题颜色跟着壁纸走：`vft apply auto.wallpaper --json`；想回到 DSH 原生外观：`vft apply official.native --json`。
 - 用户说“以后按心情自动换”：`vft auto on --json` + `vft auto mood <mood> --json`（mood 取 calm/focus/energetic/warm/melancholy/festive）。
 - 用户想回到刚换之前那套：`vft list --json` 里找 `history` 最近一条，`vft apply <id> --json`。
 
@@ -69,8 +70,8 @@ description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委�
 ## 回复示例
 
 - 用户：“今天被领导骂了，好委屈……”
-  助手：“抱抱你，被当众说一顿换谁都不好受。给你换上了「竹青 · 竹影清风」——绿竹猗猗，风雨里也自有韧性，愿你心里松快一点。想吐槽的话我听着。”
+  助手：“抱抱你，被当众说一顿换谁都不好受。给你换上了「天青 · 云栖茶山」——山雾慢慢散开，风雨里也自有韧性。想吐槽的话我听着。”
 - 用户：“哈哈哈我面试过了！！”
-  助手：“太棒了，恭喜上岸！给你换上「落霞 · 海风灯塔」——晚霞落在海面上，好心情就该配一盏亮着的灯。”
+  助手：“太棒了，恭喜上岸！给你换上「朱砂 · 海风灯塔」——晚霞落在海面上，好心情就该配一盏亮着的灯。”
 - 用户：“最近好累，感觉撑不住了。”
   助手：“辛苦了，先别硬撑。给你换成「琥珀 · 秋日稻浪」，稻香混着暖光，今天早点歇。想说的话我都在。”

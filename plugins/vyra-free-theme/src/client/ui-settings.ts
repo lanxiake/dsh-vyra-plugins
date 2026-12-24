@@ -5,19 +5,19 @@
  * every store change re-renders the innerHTML and events are handled by
  * delegation on the root node.
  */
-import { AUTO_TRIGGERS, INTERVAL_MINUTES, MOODS, type AutoTrigger, type MarketEntry, type PackManifest, type VyraState, type WallpaperMeta } from '../shared/types.js'
+import { AUTO_TRIGGERS, INTERVAL_MINUTES, MOODS, type AutoTrigger, type PackManifest, type VyraState, type WallpaperMeta } from '../shared/types.js'
+import { AUTO_THEME_ID, NATIVE_PACK, NATIVE_PACK_ID } from '../shared/packs.js'
+import { hueName, packHue } from '../shared/palette.js'
 import { periodOf, seasonOf } from '../shared/rules.js'
 import type { WallpaperMarketRow } from '../shared/market.js'
 import { L } from './lang.js'
 import { modeLabel, moodLabel, seasonLabel, timeLabel, triggerLabel } from './labels.js'
 import {
-  applyWallpaper,
   currentPack,
   currentWallpaper,
   followThemeWallpaper,
   installMarketWallpaper,
-  installPack,
-  isBuiltinPack,
+  isWallpaperSelected,
   loadMarket,
   localMarketWallpaper,
   marketAssetUrl,
@@ -28,7 +28,7 @@ import {
   snap,
   subscribe,
   switchTo,
-  uninstallPack,
+  toggleWallpaperSelection,
   uploadWallpaper,
   wallpaperById,
   wallpaperForPack,
@@ -69,12 +69,6 @@ function packSwatch(pack: PackManifest): string {
   return swatch(pack.tokens.bgL, pack.tokens.bgD).replace('<span class="vyra-swatch"', `<span class="vyra-swatch" style="border-color:${esc(pack.tokens.accentL)}55"`)
 }
 
-function marketSwatch(row: MarketEntry): string {
-  const p = row.preview
-  if (p) return swatch(p.light.bg, p.dark.bg)
-  return swatch('var(--dsw-alias-bg-layer-2)', 'var(--dsw-alias-bg-base)')
-}
-
 function previewBg(wp: WallpaperMeta | undefined): string {
   if (wp?.preview) return `background:linear-gradient(160deg, ${esc(wp.preview.top)}, ${esc(wp.preview.bottom)})`
   return ''
@@ -113,84 +107,82 @@ function packTile(pack: PackManifest, active: boolean): string {
   </button>`
 }
 
-function themeMarketBody(): string {
-  if (snap.marketLoading && !snap.market) return `<div class="vyra-note">正在获取官方市场索引…</div>`
-  if (snap.marketError && !snap.market) return `<div class="vyra-note vyra-err">${esc(marketErrorText())}</div>`
-  if (!snap.market || snap.market.length === 0) return `<div class="vyra-note">暂无市场数据。点「刷新」获取。</div>`
+function nativeTile(active: boolean): string {
+  return `<button type="button" class="vyra-pack-tile vyra-mode-tile${active ? ' is-active' : ''}" data-action="apply" data-id="${NATIVE_PACK_ID}" title="官方原版 · 回到 DSH 原生界面" style="background:linear-gradient(135deg, #f3f4f6 0%, #dfe3ea 50%, #4d6bfe 100%)">
+    <span class="vyra-pack-tile-shade"></span>
+    <span class="vyra-pack-tile-body">
+      <span class="vyra-pack-tile-head"><span class="vyra-pack-tile-glyph" style="color:#fff">原</span><span class="vyra-pack-name">官方原版${active ? ' ✓' : ''}</span></span>
+      <span class="vyra-pack-tile-poem">${esc(NATIVE_PACK.poem ?? '')}</span>
+      <span class="vyra-pack-tile-meta">DSH Native · 不染色 · 不叠加壁纸</span>
+    </span>
+  </button>`
+}
 
-  const busy = snap.busy
-  const rows = snap.market.map(row => {
-    let control: string
-    if (row.status === 'revoked') {
-      control = `<span class="vyra-note vyra-err">已撤回</span>`
-    } else if (row.status === 'installed') {
-      control = isBuiltinPack(row.id)
-        ? `<span class="vyra-note">内置</span>`
-        : `<button type="button" class="vyra-btn" data-action="uninstall" data-id="${esc(row.id)}" ${busy ? 'disabled' : ''}>卸载</button>`
-    } else {
-      const label = row.status === 'update-available' && row.installedVersion
-        ? `更新 ${row.installedVersion} → ${row.version}`
-        : '安装'
-      control = `<button type="button" class="vyra-btn is-on" data-action="install" data-id="${esc(row.id)}" ${busy === row.id ? 'disabled' : ''}>${busy === row.id ? '安装中…' : esc(label)}</button>`
-    }
-    const installedNote = row.status === 'installed' && row.installedVersion ? ` v${esc(row.installedVersion)}` : ` v${esc(row.version)}`
-    return `<div class="vyra-market-row">
-      ${marketSwatch(row)}
-      <span class="vyra-grow">
-        <span class="vyra-pack-name" style="display:block">${esc(row.name)} <span class="vyra-sub">${esc(row.nameEn ?? '')}${installedNote}</span></span>
-        <span class="vyra-pack-meta" style="display:block">${esc(row.poem ?? '')} · ${(row.size / 1024).toFixed(1)} KB · ${esc(row.license ?? 'MIT')}</span>
-      </span>
-      ${control}
-    </div>`
-  })
-  return `<div>${rows.join('')}</div>${snap.marketError ? `<div class="vyra-note vyra-err" style="margin-top:6px">${esc(marketErrorText())}</div>` : ''}`
+function autoTile(active: boolean): string {
+  const dyn = snap.dynamicPack
+  const hue = packHue(dyn)
+  return `<button type="button" class="vyra-pack-tile vyra-mode-tile${active ? ' is-active' : ''}" data-action="apply" data-id="${AUTO_THEME_ID}" title="跟随壁纸 · 按当前壁纸配色自动换主题" style="background:linear-gradient(135deg, ${esc(dyn.tokens.bgL)} 0%, ${esc(dyn.tokens.bgD)} 55%, ${esc(dyn.tokens.accentL)} 100%)">
+    <span class="vyra-pack-tile-shade"></span>
+    <span class="vyra-pack-tile-body">
+      <span class="vyra-pack-tile-head"><span class="vyra-pack-tile-glyph" style="color:${esc(dyn.tokens.accentL)}">随</span><span class="vyra-pack-name">跟随壁纸${active ? ' ✓' : ''}</span></span>
+      <span class="vyra-pack-tile-poem">${esc(dyn.poem ?? '取壁纸一隅，染满窗颜色')}</span>
+      <span class="vyra-pack-tile-meta">${hue !== null ? `当前取色 · ${esc(hueName(hue))} H${Math.round(hue)}°` : '按当前壁纸配色自动生成'}</span>
+    </span>
+  </button>`
 }
 
 function themeTab(): string {
   const st = snap.state
+  const isNative = st.active === NATIVE_PACK_ID
+  const isAuto = st.active === AUTO_THEME_ID
   const pack = currentPack()
   const packs = orderedPacks()
-  const rec = wallpaperForPack(pack)
-  const recThumb = wallpaperThumbUrl(rec)
+  const wpForCard = isAuto ? currentWallpaper() : isNative ? undefined : wallpaperForPack(pack)
+  const recThumb = wallpaperThumbUrl(wpForCard)
+  const hue = isAuto ? packHue(pack) : null
+  const glyphStyle = isNative
+    ? 'background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)'
+    : `background:${esc(pack?.tokens.bgL ?? 'var(--dsw-alias-bg-layer-2)')};color:${esc(pack?.tokens.txL ?? 'inherit')}`
+  const chips = isNative
+    ? '<span class="vyra-chip">DSH 原生外观</span><span class="vyra-chip">不染色 · 不叠加壁纸</span>'
+    : isAuto
+      ? `<span class="vyra-chip">跟随壁纸取色</span>${hue !== null ? `<span class="vyra-chip">${esc(hueName(hue))} · 主色相 ${Math.round(hue)}°</span>` : ''}${wpForCard ? `<span class="vyra-chip">当前壁纸 · ${esc(wpForCard.name)}</span>` : ''}`
+      : `${(pack?.tags.mood ?? []).map(m => `<span class="vyra-chip">${esc(moodLabel(m))}</span>`).join('')}${wpForCard ? `<span class="vyra-chip">推荐壁纸 · ${esc(wpForCard.name)}</span>` : ''}`
+  const modeNote = isNative
+    ? '官方原版 = 不覆盖 DSH 配色、不叠加壁纸；切回任意主题会恢复你的壁纸设置'
+    : '换主题会自动带上它推荐的壁纸（若壁纸设为「跟随主题」）'
   return `<div class="vyra-card">
       <div class="vyra-current">
-        <div class="vyra-glyph" style="background:${esc(pack?.tokens.bgL ?? 'var(--dsw-alias-bg-layer-2)')};color:${esc(pack?.tokens.txL ?? 'inherit')}">${esc(pack?.glyph ?? '主')}</div>
+        <div class="vyra-glyph" style="${glyphStyle}">${esc(isNative ? '原' : isAuto ? '随' : pack?.glyph ?? '主')}</div>
         <div class="vyra-grow">
-          <div><b>${esc(pack?.name ?? st.active)}</b> <span class="vyra-sub">${esc(pack?.nameEn ?? '')} · ${esc(pack?.id ?? '')}</span></div>
+          <div><b>${esc(isAuto ? '跟随壁纸' : isNative ? NATIVE_PACK.name : pack?.name ?? st.active)}</b> <span class="vyra-sub">${esc(isNative ? NATIVE_PACK.nameEn ?? '' : isAuto ? 'Wallpaper Synced' : pack?.nameEn ?? '')} · ${esc(pack?.id ?? st.active)}</span></div>
           <div class="vyra-poem">${esc(pack?.poem ?? '')}</div>
-          <div class="vyra-chips">${(pack?.tags.mood ?? []).map(m => `<span class="vyra-chip">${esc(moodLabel(m))}</span>`).join('')}${rec ? `<span class="vyra-chip">推荐壁纸 · ${esc(rec.name)}</span>` : ''}</div>
+          <div class="vyra-chips">${chips}</div>
         </div>
-        ${rec ? `<span class="vyra-mini-thumb" style="${recThumb ? `background-image:${cssUrl(recThumb)}` : previewBg(rec)}" aria-hidden="true"></span>` : ''}
+        ${wpForCard ? `<span class="vyra-mini-thumb" style="${recThumb ? `background-image:${cssUrl(recThumb)}` : previewBg(wpForCard)}" aria-hidden="true"></span>` : ''}
       </div>
       <div class="vyra-row">
         <span class="vyra-lab">外观</span>
         <div class="vyra-seg">${(['system', 'light', 'dark'] as const).map(m => `<button type="button" data-action="mode" data-mode="${m}" class="${st.themeMode === m ? 'is-on' : ''}">${esc(modeLabel(m))}</button>`).join('')}</div>
-        <span class="vyra-note">换主题会自动带上它推荐的壁纸（若壁纸设为「跟随主题」）</span>
+        <span class="vyra-note">${esc(modeNote)}</span>
       </div>
     </div>
 
     <div>
-      <div class="vyra-h">主题包 <span class="vyra-sub">点一下立即换肤，壁纸跟随主题联动</span></div>
-      <div class="vyra-grid-tiles">${packs.map(p => packTile(p, p.id === st.active)).join('')}</div>
+      <div class="vyra-h">主题模式 <span class="vyra-sub">想回到 DSH 原样，或让主题自动跟着壁纸颜色走</span></div>
+      <div class="vyra-mode-grid">${nativeTile(isNative)}${autoTile(isAuto)}</div>
     </div>
 
-    <div class="vyra-card">
-      <div class="vyra-head">
-        <div class="vyra-h" style="margin:0">官方主题市场</div>
-        <div style="display:flex;gap:8px;align-items:center">
-          ${snap.marketFromCache ? `<span class="vyra-note">缓存</span>` : ''}
-          <button type="button" class="vyra-btn" data-action="market-refresh"${snap.marketLoading ? ' disabled' : ''}>${snap.marketLoading ? '加载中…' : '刷新'}</button>
-        </div>
-      </div>
-      <div style="margin-top:10px">${themeMarketBody()}</div>
+    <div>
+      <div class="vyra-h">精选主题 <span class="vyra-sub">4 套 · 每套都有专属的按钮、菜单、标签页与弹窗交互</span></div>
+      <div class="vyra-grid-tiles">${packs.map(p => packTile(p, p.id === st.active)).join('')}</div>
     </div>`
 }
 
 // ── 壁纸 tab ──────────────────────────────────────────────────────────────
 
 function wallCard(wp: WallpaperMeta): string {
-  const st = snap.state
-  const active = st.wallpaperEnabled && Boolean(st.wallpaperId === wp.id || (!st.wallpaperId && currentWallpaper()?.id === wp.id))
+  const active = isWallpaperSelected(wp.id)
   const thumb = wallpaperThumbUrl(wp)
   return `<button type="button" class="vyra-wall-card${active ? ' is-active' : ''}" data-action="wp-apply" data-id="${esc(wp.id)}" title="${esc(wp.name)}${wp.poem ? ` · ${esc(wp.poem)}` : ''}">
     <span class="vyra-wall-face" style="${thumb ? `background-image:${cssUrl(thumb)}` : previewBg(wp)}">
@@ -202,8 +194,7 @@ function wallCard(wp: WallpaperMeta): string {
 }
 
 function userCard(wp: WallpaperMeta): string {
-  const st = snap.state
-  const active = st.wallpaperEnabled && st.wallpaperId === wp.id
+  const active = isWallpaperSelected(wp.id)
   const url = wallpaperThumbUrl(wp)
   const face = wp.kind === 'video'
     ? `${previewBg(wp)};display:flex;align-items:center;justify-content:center`
@@ -223,11 +214,10 @@ function userCard(wp: WallpaperMeta): string {
 }
 
 function marketWallCard(row: WallpaperMarketRow): string {
-  const st = snap.state
   const busy = snap.busy === row.id
   const installed = row.status === 'installed'
   const local = installed ? localMarketWallpaper(row.id) : undefined
-  const active = installed && st.wallpaperEnabled && st.wallpaperId === row.id
+  const active = installed && isWallpaperSelected(row.id)
   const thumbUrl = installed
     ? wallpaperThumbUrl(local)
     : marketAssetUrl({ url: row.url, thumb: row.thumb })
@@ -239,7 +229,7 @@ function marketWallCard(row: WallpaperMarketRow): string {
     control = `<span class="vyra-note vyra-err">已撤回</span>`
   } else if (installed) {
     control = `<div class="vyra-wall-actions">
-      <button type="button" class="vyra-btn${active ? ' is-on' : ''}" data-action="wp-apply" data-id="${esc(row.id)}"${active ? ' disabled' : ''}>${active ? '使用中' : '应用'}</button>
+      <button type="button" class="vyra-btn${active ? ' is-on' : ''}" data-action="wp-apply" data-id="${esc(row.id)}"${busy ? ' disabled' : ''}>${active ? '✓ 使用中' : '应用'}</button>
       <button type="button" class="vyra-btn" data-action="wp-remove" data-id="${esc(row.id)}"${busy ? ' disabled' : ''}>删除</button>
     </div>`
   } else {
@@ -282,11 +272,14 @@ function wallTab(): string {
   const marketCount = snap.marketWallpapers?.length ?? snap.marketIndex?.wallpapers?.length ?? 0
   const uploadBusy = Boolean(snap.busy && snap.busy.startsWith('upload:'))
 
+  const nativeMode = st.active === NATIVE_PACK_ID
   const statusText = !enabled
     ? '壁纸已关闭'
-    : follow
-      ? (cur ? `跟随主题推荐：${cur.name}` : '跟随主题（当前主题暂无推荐壁纸）')
-      : `固定壁纸：${cur?.name ?? st.wallpaperId ?? ''}`
+    : nativeMode
+      ? '官方原版 · 不叠加壁纸（点任意壁纸即可切回并应用）'
+      : follow
+        ? (cur ? `跟随主题推荐：${cur.name}` : '跟随主题（当前主题暂无推荐壁纸）')
+        : `固定壁纸：${cur?.name ?? st.wallpaperId ?? ''}`
 
   const showBuiltin = wallFilter === 'all' || wallFilter === 'builtin'
   const showUser = wallFilter === 'all' || wallFilter === 'user'
@@ -392,7 +385,7 @@ function autoTab(): string {
 
     <div class="vyra-card vyra-care-card">
       <div class="vyra-h">情绪关怀 · 内置技能 dsh-vyra-mood-care</div>
-      <div class="vyra-note" style="line-height:1.7">在对话里跟 Agent 说说今天的心情（比如「今天好累」「刚被骂了，好委屈」或者「我面试过了！」），Agent 会先接住你的情绪，再自动把主题和壁纸换成对应的那一套：<br/>难过低落 → 竹青 · 竹影清风　｜　焦虑压力 → 天青 · 天青烟雨　｜　疲惫 → 琥珀 · 琥珀光阴　｜　生气 → 黛蓝 · 远山黛　｜　开心 → 落霞 · 落霞孤鹜　｜　平静 → 青莲 · 青莲月雾　｜　庆祝 → 朱砂 · 江花日出　｜　清晨 → 草色 · 草色烟光</div>
+      <div class="vyra-note" style="line-height:1.7">在对话里跟 Agent 说说今天的心情（比如「今天好累」「刚被骂了，好委屈」或者「我面试过了！」），Agent 会先接住你的情绪，再自动把主题和壁纸换成对应的那一套：<br/>难过低落 → 天青 · 云栖茶山　｜　焦虑压力 → 天青 · 天青烟雨　｜　疲惫 → 琥珀 · 秋日稻浪　｜　生气 → 青莲 · 星野萤火　｜　开心 → 朱砂 · 海风灯塔　｜　平静 → 青莲 · 青莲月雾　｜　孤独 → 琥珀 · 雪屋暖灯　｜　庆祝 → 朱砂 · 江花日出　｜　专注 → 天青 · 竹影清风　｜　清晨 → 天青 · 茶山少女（5s 视频）</div>
     </div>`
 }
 
@@ -417,12 +410,12 @@ export function renderSettings(el: HTMLElement): void {
         <h3 class="vyra-title">主题与壁纸</h3>
         <div class="vyra-sub">Vyra 主题壁纸商店 · v${esc(snap.appVersion)} · ${snap.online ? '已连接宿主' : '离线（仅内置主题与壁纸）'}</div>
       </div>
-      <span class="vyra-pill">${packs.length} 套主题 · ${wpCount} 张壁纸</span>
+      <span class="vyra-pill">4 套精选主题 · ${wpCount} 张壁纸</span>
     </div>
     ${notice}
     <div class="vyra-tabs" role="tablist">${tabButton('theme', '主题', String(packs.length))}${tabButton('wall', '壁纸', String(wpCount))}${tabButton('auto', '自动切换')}</div>
     ${body}
-    <div class="vyra-note">主题包是纯数据（pack.json），15 套官方配色迁移自 dsh-bloom-theme（MIT）；壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0），不含第三方图片。</div>
+    <div class="vyra-note">4 套精选主题各有专属配色与按钮 / 菜单 / 弹窗交互，另有「官方原版」和「跟随壁纸」两种模式；壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0），含 5 秒循环视频壁纸，不含第三方图片。</div>
   </div>`
 }
 
@@ -457,7 +450,7 @@ function bind(el: HTMLElement): void {
         void followThemeWallpaper()
         break
       case 'wp-apply':
-        if (id) void applyWallpaper(id)
+        if (id) void toggleWallpaperSelection(id)
         break
       case 'wp-remove':
         if (id) void removeWallpaperById(id)
@@ -470,12 +463,6 @@ function bind(el: HTMLElement): void {
         break
       case 'market-refresh':
         void loadMarket(true)
-        break
-      case 'install':
-        if (id) void installPack(id)
-        break
-      case 'uninstall':
-        if (id) void uninstallPack(id)
         break
       default:
         break

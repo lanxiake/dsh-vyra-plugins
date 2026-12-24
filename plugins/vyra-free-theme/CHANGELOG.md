@@ -2,6 +2,36 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.4 — 2026-12-24 · 4 套精选交互主题、官方原版、跟随壁纸取色、默认 5 秒视频壁纸
+
+**「主题只换颜色没变化、不需要那么多主题、加官方原版、主题跟随壁纸、视频壁纸取消勾选无效、内置默认 5 秒视频壁纸」反馈后的迭代**。
+
+### 新增
+
+- **官方原版模式（`official.native`）**：设置页「主题模式」与顶部切换器「模式」行一键回到 DSH 原样——释放 `ctx.theme.overrideTokens()` 宿主令牌层、隐藏壁纸层与弹窗壁纸、只保留本地 `--vyra-*` 兜底变量，不改宿主原生控件样式。
+- **跟随壁纸模式（`auto.wallpaper`）**：新 `src/shared/palette.ts`（OKLCH ⇄ sRGB、采样、对比度求解、`makeWallpaperPack`）按当前壁纸实时生成主题；先用壁纸预览色即时出配色，再由图片像素 / 视频首帧（32×20 采样）细化。浅/深强调色对各自底色对比度硬保证 ≥ 4.5:1（全色相 0–345° 步进 15° 自测通过）。切换壁纸时 `--vyra-accent` 等动态块实时变化。
+- **4 套精选主题 + 专属交互皮肤**：内置主题精简为 `official.ripple` 天青（默认）、`official.lavender` 青莲、`official.amber` 琥珀、`official.cinnabar` 朱砂；新 `src/shared/interactions.ts` 为每套主题定义不同的按钮圆角 / 悬停位移 / 按压反馈 / 焦点环 / 菜单指示条 / 标签下划线 / 弹窗圆角与阴影 / 插件 UI 变量（`--vyra-r-btn` 10 / 14 / 8 / 6px 等），并作用于宿主通用控件（`button`、`[role=menuitem]`、`[role=dialog]`、`[role=tab]`、输入框、`::selection`）。设置页移除主题市场 UI，只保留 4 套精选主题 + 2 种模式。
+- **内置默认 5 秒视频壁纸「茶山少女」**：`assets/wallpapers/flow.mp4`（1280×800，24fps，H.264 yuv420p，5.000s / 120 帧，415 KB）+ 缩略图 `thumbs/flow.jpg`，壁纸 id `wp.flow`。画面为治愈系少女窗边捧茶插画，**固定镜头、不推拉不晃动**，只保留极轻的暖光呼吸、微尘漂浮与茶烟上升（5 秒周期无缝循环）；`DEFAULT_WALLPAPER_ID = 'wp.flow'`，全新安装默认使用它（内置壁纸 14 → 15，含 1 段视频）。
+- **`vft list`** 现列出 4 套精选主题 + 2 种特殊模式（`official.native`、`auto.wallpaper`），`vft apply` 也接受这两个模式 id。
+
+### 修复
+
+- **CSS 主题块被浏览器整体丢弃**：`src/shared/tokens.ts` 的 `tokenBody()` 末尾多输出一个 `}`，`packBlock()` 又补一个 `}`，每个主题规则以 `}}` 结尾，导致全部配色规则（`--vyra-accent` / `--dsw-alias-*` 等）在 Chromium 中失效，只剩宿主 4 个表面变量在生效——这就是「主题只是换了点底色、颜色不明显」的根因。修复后 4 套主题 + 跟随壁纸的完整 OKLCH 双轨配色才真正作用到界面。
+- **插件 UI 交互变量被固定默认值覆盖**：`buildInteractionCss()` 原来在 `.vyra-settings` 上重复声明默认 `--vyra-r-btn: 8px` 等，覆盖了 `body[data-vyra-pack]` 继承下来的主题值；现改为只靠 CSS `var(..., fallback)` 兜底，4 套主题的按钮 / 卡片 / 弹窗 / 切换器交互差异在插件界面与宿主控件中同时生效。
+- **视频壁纸取消勾选无效**（v0.4.3 回归）：壁纸卡片 / 我的上传 / 市场已安装按钮统一走 `toggleWallpaperSelection(id)`——点击当前生效的卡片会 `wallpaperEnabled: false` 并提示「已取消勾选壁纸：xxx」，再次点击则重新应用；市场卡片「✓ 使用中」按钮不再禁用。
+
+### 变更
+
+- 默认主题 `official.mist` → `official.ripple`；`OFFICIAL_PACKS` 仍保留 15 条官方目录（4 套自带 + 11 套旧目录/市场兼容），`BUILTIN_PACKS` 与下发给客户端的 `official` 只暴露 4 套精选主题；市场静态产物按 4 built-in + 11 non-builtin 重建。
+- 情绪关怀映射（`vft care`）：难过 → 天青 + `wp.tea` 云栖茶山；焦虑 → 天青 + `wp.ripple`；疲惫 → 琥珀 + `wp.harvest`；生气 → 青莲 + `wp.firefly`；开心 → 朱砂 + `wp.lighthouse`；平静 → 青莲 + `wp.lavender`；孤独 → 琥珀 + `wp.snowlamp`；庆祝 → 朱砂 + `wp.cinnabar`；专注 → 天青 + `wp.sage`；清晨 → 天青 + `wp.flow`（5s 视频）。
+- 测试：`tests/packs.test.mjs` 更新内置数量、配对规则并新增交互 CSS / 跟随壁纸全色相 WCAG 断言；`tests/{cli,host-routes,market,market-artifacts,state,store}.test.mjs` 同步新默认值与 4 套内置语义；`scripts/smoke-client.mjs` 重写为 v0.4.4 流程（默认视频壁纸、4 套交互皮肤、官方原版释放 token、跟随壁纸切壁纸变色、上传/市场视频卡片取消勾选、4+2 切换器）。
+
+### 测试
+
+- `npm test`：91 例全绿。
+- `npm run smoke`：71 项全绿（Chromium 无头真实点击；覆盖默认 `wp.flow` 视频、5 个动态/主题 CSS 块、4 套主题圆角 10/14/8/6px 与弹窗圆角 20/24/16/12px、官方原版释放宿主 token、图片与视频壁纸卡片 / 上传视频 / 市场视频取消勾选、跟随壁纸从 `wp.flow`（暖调少女插画取色琥珀 H76°）切到 `wp.cinnabar` 实时变色、顶部切换器 4 主题 + 2 模式 + 透明度 + 外观、CLI `care` 2 秒同步）。
+- 桌面客户端真机验证（2026-12-24）：重启后默认 `official.ripple` + 5 秒视频壁纸「茶山少女」自动播放（`videoWidth 1280×800`、`duration 5`、`muted/loop`、`opacity 0.8`、播放进度推进）；设置页显示 4 套主题 + 2 模式、v0.4.4、无主题市场；壁纸页 15 张内置且 `wp.flow` 选中，点击取消勾选后视频隐藏并提示「已取消勾选壁纸：茶山少女」，再点恢复；跟随壁纸从少女插画取色琥珀 H76°；深色模式、官方原版（token 释放为 `#0f1115 / #fff`、弹窗圆角 28px、壁纸隐藏）、顶部切换器（4 宫格 + 官方原版 / 跟随壁纸 + 透明度 80% + 外观）均真机通过；截图见 `docs/screenshots/v0.4.4/`。
+
 ## 0.4.3 — 2026-12-24 · 6 张治愈系内置壁纸、外观模式真正生效并可快捷切换
 
 ### 新增

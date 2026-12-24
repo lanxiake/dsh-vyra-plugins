@@ -14,8 +14,20 @@
 import { bridge, type StatePatchBody } from './bridge.js'
 import { L } from './lang.js'
 import { clearDialogWallpaper, renderWallpaper } from './wallpaper.js'
-import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, OFFICIAL_PACKS } from '../shared/packs.js'
-import { BUILTIN_WALLPAPERS, builtinWallpaper, wallpaperForTheme } from '../shared/wallpapers.js'
+import {
+  AUTO_PACK_PLACEHOLDER,
+  AUTO_THEME_ID,
+  BUILTIN_BY_ID,
+  BUILTIN_PACKS,
+  CURATED_PACK_IDS,
+  DEFAULT_PACK_ID,
+  NATIVE_PACK,
+  NATIVE_PACK_ID,
+  SPECIAL_PACK_IDS,
+} from '../shared/packs.js'
+import { BUILTIN_WALLPAPERS, DEFAULT_WALLPAPER_ID, builtinWallpaper, wallpaperForTheme } from '../shared/wallpapers.js'
+import { makeWallpaperPack, samplePixels, samplePreview, type PaletteSample } from '../shared/palette.js'
+import { buildNativeCss, buildInteractionCss } from '../shared/interactions.js'
 import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type MarketRow, type WallpaperMarketRow } from '../shared/market.js'
 import { currentSlotKey, decide, pickByMood, type RuleCandidate } from '../shared/rules.js'
 import { defaultState, normalizeState, pushHistory, resolveActiveId } from '../shared/state.js'
@@ -34,6 +46,8 @@ export interface AppSnapshot {
   online: boolean
   state: VyraState
   packs: Map<string, PackManifest>
+  /** Dynamically derived pack for 跟随壁纸 (`auto.wallpaper`), refreshed from the active wallpaper. */
+  dynamicPack: PackManifest
   /** Every wallpaper the host can serve right now: built-in + market downloads + uploads. */
   wallpapers: WallpaperMeta[]
   marketIndex: MarketIndex | null
@@ -59,6 +73,7 @@ export const snap: AppSnapshot = {
   online: false,
   state: defaultState(),
   packs: new Map(BUILTIN_PACKS.map(p => [p.id, p])),
+  dynamicPack: makeWallpaperPack(samplePreview(builtinWallpaper(DEFAULT_WALLPAPER_ID)?.preview)),
   wallpapers: [...BUILTIN_WALLPAPERS],
   marketIndex: null,
   marketUrl: null,
@@ -89,9 +104,9 @@ function notify(kind: Notice['kind'], text: string): void {
 
 // ── packs ordering / helpers ───────────────────────────────────────────────
 
-const OFFICIAL_ORDER = new Map(OFFICIAL_PACKS.map((p, i) => [p.id, i]))
+const OFFICIAL_ORDER = new Map(CURATED_PACK_IDS.map((id, i) => [id, i]))
 
-/** Built-in packs in catalog order, then installed packs (official first, then by id). */
+/** Curated built-in packs in display order (天青 → 青莲 → 琥珀 → 朱砂). */
 export function orderedPacks(): PackManifest[] {
   return [...snap.packs.values()].sort((a, b) => {
     const da = OFFICIAL_ORDER.get(a.id)
@@ -101,11 +116,20 @@ export function orderedPacks(): PackManifest[] {
   })
 }
 
+export function isSpecialPack(id: string | undefined): boolean {
+  return Boolean(id && SPECIAL_PACK_IDS.includes(id))
+}
+
 export function currentPack(): PackManifest | undefined {
-  return snap.packs.get(snap.state.active) ?? snap.packs.get(DEFAULT_PACK_ID) ?? BUILTIN_BY_ID.get(DEFAULT_PACK_ID)
+  const active = snap.state.active
+  if (active === NATIVE_PACK_ID) return NATIVE_PACK
+  if (active === AUTO_THEME_ID) return snap.dynamicPack
+  return snap.packs.get(active) ?? snap.packs.get(DEFAULT_PACK_ID) ?? BUILTIN_BY_ID.get(DEFAULT_PACK_ID)
 }
 
 export function packName(id: string): string {
+  if (id === NATIVE_PACK_ID) return NATIVE_PACK.name
+  if (id === AUTO_THEME_ID) return snap.dynamicPack.name
   return snap.packs.get(id)?.name ?? id
 }
 
@@ -127,11 +151,13 @@ export function wallpaperById(id: string | null | undefined): WallpaperMeta | un
   return snap.wallpapers.find(w => w.id === id) ?? builtinWallpaper(id)
 }
 
-/** The wallpaper currently on screen: pinned id, or the active theme's recommended one. */
+/** The wallpaper chosen by the user / theme: pinned id, or the active theme's recommendation. */
 export function currentWallpaper(): WallpaperMeta | undefined {
   if (!snap.state.wallpaperEnabled) return undefined
+  if (snap.state.active === NATIVE_PACK_ID) return undefined
   const st = snap.state
   if (st.wallpaperId) return wallpaperById(st.wallpaperId)
+  if (st.active === AUTO_THEME_ID) return wallpaperById(DEFAULT_WALLPAPER_ID) ?? snap.wallpapers[0]
   const pack = currentPack()
   if (pack?.defaultWallpaper) {
     const hit = wallpaperById(pack.defaultWallpaper)
@@ -140,9 +166,15 @@ export function currentWallpaper(): WallpaperMeta | undefined {
   return wallpaperForTheme(st.active, snap.wallpapers)
 }
 
+/** What is actually painted right now: 官方原版 never paints the wallpaper layer. */
+export function effectiveWallpaper(): WallpaperMeta | undefined {
+  if (snap.state.active === NATIVE_PACK_ID) return undefined
+  return currentWallpaper()
+}
+
 /** Recommended wallpaper of a given theme pack (built-in pairing first). */
 export function wallpaperForPack(pack: PackManifest | undefined): WallpaperMeta | undefined {
-  if (!pack) return undefined
+  if (!pack || isSpecialPack(pack.id)) return undefined
   if (pack.defaultWallpaper) {
     const hit = wallpaperById(pack.defaultWallpaper)
     if (hit) return hit
@@ -242,10 +274,11 @@ function ensureStyle(): HTMLStyleElement {
 
 function rebuildCss(force = false): void {
   const packs = orderedPacks()
-  const sig = packs.map(p => `${p.id}@${p.version}`).join('|')
+  const dyn = snap.dynamicPack
+  const sig = `${packs.map(p => `${p.id}@${p.version}`).join('|')}||dyn:${dyn.tokens.accentL}:${dyn.tokens.bgL}:${dyn.tokens.bgD}:${dyn.poem}`
   if (!force && sig === packsSignature) return
   packsSignature = sig
-  ensureStyle().textContent = buildThemeCss(packs)
+  ensureStyle().textContent = `${buildThemeCss([...packs, dyn])}\n${buildNativeCss()}\n${buildInteractionCss()}`
 }
 
 /**
@@ -259,16 +292,25 @@ function rebuildCss(force = false): void {
  */
 function pushHostTokens(): void {
   if (!hostThemeService || typeof hostThemeService.overrideTokens !== 'function') return
-  const pack = currentPack()
   try {
+    // 官方原版: hand appearance back to DSH by releasing our token layer entirely.
+    if (snap.state.active === NATIVE_PACK_ID) {
+      if (hostTokenSig !== 'native') {
+        hostTokenSig = 'native'
+        try { hostTokenDispose?.() } catch { /* noop */ }
+        hostTokenDispose = null
+      }
+      return
+    }
+    const pack = currentPack()
     if (!pack) {
       if (hostTokenDispose) hostTokenDispose()
       hostTokenDispose = null
       hostTokenSig = ''
       return
     }
-    const translucent = snap.state.wallpaperEnabled && Boolean(currentWallpaper())
-    const sig = `${pack.id}@${pack.version}:${translucent ? 'wp' : 'opaque'}`
+    const translucent = snap.state.wallpaperEnabled && Boolean(effectiveWallpaper())
+    const sig = `${pack.id}@${pack.version}:${pack.tokens.accentL}:${pack.tokens.bgL}:${translucent ? 'wp' : 'opaque'}`
     if (sig === hostTokenSig) return
     hostTokenSig = sig
     const dispose = hostThemeService.overrideTokens(PLUGIN_ID, buildThemeTokenOverrides(pack.tokens, translucent) as never)
@@ -293,16 +335,154 @@ export function setHostThemeService(service: HostThemeService | null): () => voi
 /** Re-render only the wallpaper (after DSH theme/change or OS dark-mode flip). Never touches host tokens. */
 export function refreshWallpaper(): void {
   if (typeof document === 'undefined') return
-  renderWallpaper(currentWallpaper(), snap.state, false, currentPack())
+  renderWallpaper(effectiveWallpaper(), snap.state, false, currentPack())
+}
+
+// ── 跟随壁纸 (auto.wallpaper): live palette derivation ──────────────────────
+
+let dynamicWallpaperKey = ''
+let dynamicSampleKey = ''
+let dynamicSampleSeq = 0
+
+function dynamicKeyOf(wp: WallpaperMeta): string {
+  return `${wp.id}@${wp.version}:${wp.kind}:${wp.file}`
+}
+
+/** Instant seed from the wallpaper's two preview colours (also the offline fallback). */
+function syncDynamicSeed(wp: WallpaperMeta | undefined): boolean {
+  if (!wp) return false
+  const key = dynamicKeyOf(wp)
+  if (key === dynamicWallpaperKey) return false
+  dynamicWallpaperKey = key
+  dynamicSampleKey = ''
+  dynamicSampleSeq += 1
+  const prev = snap.dynamicPack
+  const next = makeWallpaperPack(samplePreview(wp.preview))
+  snap.dynamicPack = next
+  return next.tokens.accentL !== prev.tokens.accentL || next.tokens.bgL !== prev.tokens.bgL
+}
+
+function loadVideoFrame(url: string): Promise<{ el: HTMLVideoElement; cleanup: () => void }> {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video')
+    v.muted = true
+    v.playsInline = true
+    v.preload = 'auto'
+    if (!url.startsWith(location.origin)) v.crossOrigin = 'anonymous'
+    let settled = false
+    const cleanup = () => {
+      try { v.pause() } catch { /* noop */ }
+      v.removeAttribute('src')
+      try { v.load() } catch { /* noop */ }
+    }
+    const finish = (err?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (err) { cleanup(); reject(err) } else resolve({ el: v, cleanup })
+    }
+    const timer = window.setTimeout(() => finish(new Error('video frame timeout')), 3500)
+    v.addEventListener('loadeddata', () => {
+      try {
+        if (Number.isFinite(v.duration) && v.duration > 0.2) v.currentTime = Math.min(0.6, v.duration * 0.1)
+        else finish()
+      } catch { finish() }
+    }, { once: true })
+    v.addEventListener('seeked', () => finish(), { once: true })
+    v.addEventListener('error', () => finish(new Error('video load failed')), { once: true })
+    v.src = url
+  })
+}
+
+function loadImageElement(url: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    if (!url.startsWith(location.origin)) img.crossOrigin = 'anonymous'
+    const timer = window.setTimeout(() => reject(new Error('image timeout')), 3000)
+    img.onload = () => { clearTimeout(timer); resolve(img) }
+    img.onerror = () => { clearTimeout(timer); reject(new Error('image load failed')) }
+    img.src = url
+  })
+}
+
+/** Sample a 32×20 thumbnail of the wallpaper (image bitmap or video first frame) into a palette seed. */
+async function sampleDynamicFromPixels(wp: WallpaperMeta): Promise<PaletteSample | null> {
+  if (typeof document === 'undefined') return null
+  const url = bridge.assetUrl(wp.id, wp.version, wp.kind === 'image' ? (wp.thumb ?? wp.file) : wp.file)
+  if (!url) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = 32
+  canvas.height = 20
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) return null
+  let cleanup: () => void = () => {}
+  let bitmap: ImageBitmap | null = null
+  try {
+    if (wp.kind === 'video') {
+      const frame = await loadVideoFrame(url)
+      cleanup = frame.cleanup
+      ctx.drawImage(frame.el, 0, 0, 32, 20)
+    } else {
+      let source: CanvasImageSource | null = null
+      try {
+        const res = await fetch(url, { credentials: 'same-origin' })
+        if (res.ok) {
+          const blob = await res.blob()
+          if (typeof createImageBitmap === 'function') {
+            bitmap = await createImageBitmap(blob)
+            source = bitmap
+          }
+        }
+      } catch { /* fall back to <img> */ }
+      if (!source) source = await loadImageElement(url)
+      ctx.drawImage(source, 0, 0, 32, 20)
+    }
+    const pixels = ctx.getImageData(0, 0, 32, 20).data
+    return samplePixels(pixels, 32, 20)
+  } catch {
+    return null
+  } finally {
+    try { bitmap?.close() } catch { /* noop */ }
+    cleanup()
+  }
+}
+
+/** Refine the preview seed with real pixels once per wallpaper (no-op after the first try). */
+function refineDynamicPalette(wp: WallpaperMeta): void {
+  const key = dynamicKeyOf(wp)
+  if (key === dynamicSampleKey) return
+  dynamicSampleKey = key
+  const seq = dynamicSampleSeq
+  void sampleDynamicFromPixels(wp).then(sample => {
+    if (!sample || seq !== dynamicSampleSeq || key !== dynamicWallpaperKey) return
+    if (snap.state.active !== AUTO_THEME_ID) return
+    const next = makeWallpaperPack(sample)
+    const prev = snap.dynamicPack
+    if (next.tokens.accentL === prev.tokens.accentL && next.tokens.bgL === prev.tokens.bgL) return
+    snap.dynamicPack = next
+    rebuildCss(true)
+    if (snap.ready) {
+      applyActive()
+      emit()
+    }
+  }).catch(() => { /* preview palette stays */ })
 }
 
 /** Apply the active pack: body attribute (selects the CSS block) + wallpaper + host tokens. */
 export function applyActive(): void {
   if (typeof document === 'undefined') return
+  const st = snap.state
+  if (st.active === AUTO_THEME_ID) {
+    const wp = currentWallpaper()
+    if (wp) {
+      if (syncDynamicSeed(wp)) rebuildCss(true)
+      refineDynamicPalette(wp)
+    }
+  }
   const pack = currentPack()
-  const id = pack?.id ?? DEFAULT_PACK_ID
+  const id = st.active === NATIVE_PACK_ID || st.active === AUTO_THEME_ID ? st.active : (pack?.id ?? DEFAULT_PACK_ID)
   if (document.body.dataset.vyraPack !== id) document.body.dataset.vyraPack = id
-  renderWallpaper(currentWallpaper(), snap.state, false, pack)
+  renderWallpaper(effectiveWallpaper(), st, false, pack)
   // Apply appearance before overriding tokens: overrideTokens emits `theme/change`
   // with the host's current preference, which must already match `state.themeMode`.
   syncHostThemeMode()
@@ -352,16 +532,17 @@ interface StateLike {
 
 function applyPayload(payload: StateLike): void {
   if (!payload.state) return
+  // v0.4.4: only the 4 curated official themes plus the two special modes are surfaced.
   const map = new Map<string, PackManifest>()
   for (const pack of payload.official ?? BUILTIN_PACKS) map.set(pack.id, pack)
-  for (const pack of payload.packs ?? []) map.set(pack.id, pack)
   const nextState = normalizeState(payload.state)
-  nextState.active = resolveActiveId(nextState.active, map.keys(), DEFAULT_PACK_ID)
+  nextState.active = resolveActiveId(nextState.active, [...map.keys(), ...SPECIAL_PACK_IDS], DEFAULT_PACK_ID)
   // While an externally-adopted appearance is still being persisted, ignore stale host polls.
   if (adoptingThemeMode && nextState.themeMode !== adoptingThemeMode) nextState.themeMode = adoptingThemeMode
   snap.packs = map
   snap.state = nextState
   snap.wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]
+  if (nextState.active === AUTO_THEME_ID) syncDynamicSeed(currentWallpaper())
   lastSig = signature(snap.state, snap.packs, snap.wallpapers)
   rebuildCss()
   applyActive()
@@ -407,7 +588,7 @@ export async function switchTo(spec: string, opts: { trigger?: string; lockMinut
     if (!picked) return notify('err', L('没有可用的主题', 'No packs available'))
     id = picked.id
   }
-  if (!snap.packs.has(id)) return notify('err', L(`主题未安装：${id}`, `Pack is not installed: ${id}`))
+  if (!snap.packs.has(id) && !SPECIAL_PACK_IDS.includes(id)) return notify('err', L(`主题未安装：${id}`, `Pack is not installed: ${id}`))
   const now = Date.now()
   const from = snap.state.active
   let next: VyraState = {
@@ -460,6 +641,33 @@ export async function applyWallpaper(id: string): Promise<void> {
   notify('ok', L(`已切换壁纸：${wp.name}`, `Wallpaper applied: ${wp.name}`))
 }
 
+/** True when this card is the wallpaper currently in effect (pinned or follow-theme recommendation). */
+export function isWallpaperSelected(id: string): boolean {
+  const st = snap.state
+  if (!st.wallpaperEnabled) return false
+  if (st.wallpaperId !== null) return st.wallpaperId === id
+  return effectiveWallpaper()?.id === id
+}
+
+/**
+ * Click on a wallpaper card: inactive → apply & pin it; active → uncheck it
+ * (turn the wallpaper layer off). Fixes the v0.4.3 bug where clicking the
+ * active video wallpaper card re-applied the same id and never unchecked.
+ */
+export async function toggleWallpaperSelection(id: string): Promise<void> {
+  const wp = wallpaperById(id)
+  if (!wp) {
+    notify('err', L(`壁纸不存在：${id}`, `Unknown wallpaper: ${id}`))
+    return
+  }
+  if (isWallpaperSelected(id)) {
+    await patch({ wallpaperEnabled: false })
+    notify('ok', L(`已取消勾选壁纸：${wp.name}`, `Wallpaper unchecked: ${wp.name}`))
+    return
+  }
+  await applyWallpaper(id)
+}
+
 export async function followThemeWallpaper(): Promise<void> {
   await patch({ wallpaperId: null, wallpaperEnabled: true })
   const wp = currentWallpaper()
@@ -472,7 +680,7 @@ export function previewWallpaperOpacity(value: number): number {
   if (snap.state.wallpaperOpacity !== opacity) {
     snap.state = { ...snap.state, wallpaperOpacity: opacity }
   }
-  renderWallpaper(currentWallpaper(), snap.state, true, currentPack())
+  renderWallpaper(effectiveWallpaper(), snap.state, true, currentPack())
   return opacity
 }
 
@@ -619,7 +827,7 @@ async function enforceRevocations(): Promise<void> {
   const revoked = snap.marketIndex?.revoked
   if (!revoked || revoked.length === 0) return
   const active = snap.state.active
-  if (isBuiltinPack(active)) return
+  if (isSpecialPack(active)) return
   const version = snap.state.installed[active]
   if (!isRevoked(revoked, active, version)) return
   try {
@@ -648,7 +856,6 @@ async function pollHost(): Promise<void> {
     }
     const map = new Map<string, PackManifest>()
     for (const pack of payload.official ?? BUILTIN_PACKS) map.set(pack.id, pack)
-    for (const pack of payload.packs ?? []) map.set(pack.id, pack)
     const wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]
     if (signature(payload.state, map, wallpapers) !== lastSig) applyPayload(payload)
   } finally {
@@ -762,4 +969,8 @@ export function teardown(): void {
   hostTokenSig = ''
   packsSignature = ''
   lastSig = ''
+  dynamicWallpaperKey = ''
+  dynamicSampleKey = ''
+  dynamicSampleSeq += 1
+  snap.dynamicPack = makeWallpaperPack(samplePreview(builtinWallpaper(DEFAULT_WALLPAPER_ID)?.preview))
 }

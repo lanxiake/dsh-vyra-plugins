@@ -16,7 +16,8 @@ import { fetchMarketIndex, installFromMarket, installWallpaperFromMarket, Market
 import { resolveDataDir } from './host/paths.js'
 import { addUserWallpaper, applyPackById, knownPacks, localWallpapers, readState, removeWallpaper, uninstallPack, StoreError, patchState } from './host/store.js'
 import { mergeMarket, mergeWallpaperMarket } from './shared/market.js'
-import { BUILTIN_BY_ID, DEFAULT_PACK_ID } from './shared/packs.js'
+import { AUTO_THEME_ID, BUILTIN_BY_ID, DEFAULT_PACK_ID, NATIVE_PACK_ID, SPECIAL_PACK_IDS } from './shared/packs.js'
+import { DEFAULT_WALLPAPER_ID } from './shared/wallpapers.js'
 import { CARE_MAP, careEmotionList, pickCare } from './shared/care.js'
 import { MOODS, INTERVAL_MINUTES, type Mood, type PackManifest, type VyraState, type WallpaperMeta } from './shared/types.js'
 import { AUTO_TRIGGERS } from './shared/types.js'
@@ -62,15 +63,20 @@ function stateLine(dir: string): string {
 
 /** What is on screen right now: off · pinned id · follow-the-theme recommendation. */
 function effectiveWallpaper(dir: string, state: VyraState): { id: string | null; mode: 'off' | 'pinned' | 'theme'; wallpaper?: WallpaperMeta } {
-  if (!state.wallpaperEnabled) return { id: null, mode: 'off' }
+  if (!state.wallpaperEnabled || state.active === NATIVE_PACK_ID) return { id: null, mode: 'off' }
   const pool = localWallpapers(dir)
   if (state.wallpaperId) return { id: state.wallpaperId, mode: 'pinned', wallpaper: pool.find(w => w.id === state.wallpaperId) }
+  if (state.active === AUTO_THEME_ID) {
+    const fallback = pool.find(w => w.id === DEFAULT_WALLPAPER_ID) ?? pool[0]
+    return { id: fallback?.id ?? null, mode: 'theme', wallpaper: fallback }
+  }
   const pack = knownPacks(dir).find(p => p.id === state.active)
   const follow = (pack?.defaultWallpaper ? pool.find(w => w.id === pack.defaultWallpaper) : undefined) ?? pool.find(w => w.theme === state.active)
   return { id: follow?.id ?? null, mode: 'theme', wallpaper: follow }
 }
 
 function wallpaperSummary(dir: string, state: VyraState): string {
+  if (state.active === NATIVE_PACK_ID) return '官方原版不叠加壁纸'
   const eff = effectiveWallpaper(dir, state)
   if (eff.mode === 'off') return '关闭'
   if (!eff.wallpaper) return '跟随主题（无可用推荐壁纸）'
@@ -81,9 +87,10 @@ function help(): void {
   out(`vft ${PLUGIN_VERSION} — Vyra 主题壁纸商店 CLI`)
   out('')
   out('用法：')
-  out('  vft list [--json]                     列出可用与已安装的主题')
+  out('  vft list [--json]                     列出 4 套精选主题与 2 种特殊模式')
   out('  vft current [--json]                  当前主题与自动切换状态')
   out('  vft apply <id|mood:calm> [--lock 分钟]  切换主题（mood: 由心情规则选一套，默认锁定 60 分钟）')
+  out(`                                        特殊模式：${NATIVE_PACK_ID}（官方原版）、${AUTO_THEME_ID}（跟随壁纸）`)
   out('  vft install <id>                      从官方市场安装/更新主题包')
   out('  vft uninstall <id>                    卸载已安装的主题包（内置包不可卸载）')
   out('  vft wallpaper list                    列出壁纸（内置 / 市场已下载 / 我的上传）')
@@ -117,13 +124,13 @@ async function main(): Promise<void> {
     const state = readState(dir)
     const packs = knownPacks(dir)
     if (asJson) {
-      out(JSON.stringify({ dir, active: state.active, packs: packs.map(p => ({ ...p, active: p.id === state.active, builtin: BUILTIN_BY_ID.has(p.id), installed: state.installed[p.id] ?? (BUILTIN_BY_ID.has(p.id) ? p.version : undefined) })) }, null, 2))
+      out(JSON.stringify({ dir, active: state.active, packs: packs.map(p => ({ ...p, active: p.id === state.active, builtin: BUILTIN_BY_ID.has(p.id), special: SPECIAL_PACK_IDS.includes(p.id), installed: state.installed[p.id] ?? (BUILTIN_BY_ID.has(p.id) ? p.version : undefined) })) }, null, 2))
       return
     }
     for (const p of packs) {
       const mark = p.id === state.active ? '*' : ' '
-      const kind = BUILTIN_BY_ID.has(p.id) ? '内置' : `已安装 ${state.installed[p.id] ?? ''}`.trim()
-      out(`${mark} ${packLabel(p)}  [${kind}]  情绪:${p.tags.mood.join('/')}`)
+      const kind = SPECIAL_PACK_IDS.includes(p.id) ? '模式' : BUILTIN_BY_ID.has(p.id) ? '内置' : `已安装 ${state.installed[p.id] ?? ''}`.trim()
+      out(`${mark} ${packLabel(p)}  [${kind}]  情绪:${p.tags.mood.join('/') || '-'}`)
     }
     return
   }

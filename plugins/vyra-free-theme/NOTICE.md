@@ -16,7 +16,8 @@
 ## 官方主题包素材
 
 - **配色**：如上，来自 dsh-bloom-theme（MIT）。
-- **内置壁纸（14 张，`assets/wallpapers/` + `thumbs/`）**：主题配对 8 张 —— `wp.mist` 远山黛、`wp.cinnabar` 江花日出、`wp.ripple` 天青烟雨、`wp.sage` 竹影清风、`wp.amber` 琥珀光阴、`wp.afterglow` 落霞孤鹜、`wp.lavender` 青莲月雾、`wp.mint` 草色烟光；治愈系画作 6 张（v0.4.3 新增，不绑定固定主题）—— `wp.tea` 云栖茶山、`wp.lighthouse` 海风灯塔、`wp.sakura` 春溪樱雪、`wp.firefly` 星野萤火、`wp.harvest` 秋日稻浪、`wp.snowlamp` 雪屋暖灯 —— 均为 Vyra 画室原创 AI 绘作，以 **CC0-1.0** 发布，随插件离线分发，不含任何第三方图片。
+- **内置主题（v0.4.4 起 4 套精选）**：`official.ripple` 天青、`official.lavender` 青莲、`official.amber` 琥珀、`official.cinnabar` 朱砂，各自带专属交互皮肤（按钮 / 菜单 / 标签页 / 弹窗圆角与动效，`src/shared/interactions.ts`）；另提供 `official.native` 官方原版模式（释放宿主 token，不覆盖任何原生样式）与 `auto.wallpaper` 跟随壁纸模式（按当前壁纸像素实时生成 OKLCH 配色，`src/shared/palette.ts`）。旧版 11 套目录包保留在市场产物中仅作兼容。
+- **内置壁纸（15 张，`assets/wallpapers/` + `thumbs/`）**：主题配对 4 张 —— `wp.ripple` 天青烟雨、`wp.lavender` 青莲月雾、`wp.amber` 琥珀光阴、`wp.cinnabar` 江花日出；默认 5 秒固定镜头视频 `wp.flow` 茶山少女（`flow.mp4`，1280×800 H.264 24fps，治愈系少女窗边捧茶插画，暖光 / 微尘 / 茶烟轻动，全新安装默认壁纸）；其余 6 张主题配对（`wp.mist`、`wp.sage`、`wp.afterglow`、`wp.mint`）与治愈系画作 6 张 —— `wp.tea` 云栖茶山、`wp.lighthouse` 海风灯塔、`wp.sakura` 春溪樱雪、`wp.firefly` 星野萤火、`wp.harvest` 秋日稻浪、`wp.snowlamp` 雪屋暖灯 —— 均为 Vyra 画室原创绘制 / AI 绘作，以 **CC0-1.0** 发布，随插件离线分发，不含任何第三方图片。
 - **市场壁纸（9 条，`docs/vyra-theme-market/wallpapers/`）**：`market.petal` 桃夭春色、`market.stone` 赭石秋山、`market.lapis` 碧海星夜、`market.tangerine` 橙黄橘绿、`market.silverrose` 银红画屏、`market.dawn` 粉霞晓色、`market.osmanthus` 轻黄桂影 7 张图片，以及 `market.afterglow-loop`、`market.lapis-loop` 2 段 12 s 循环视频（由对应静帧经 ffmpeg 生成），同为 Vyra 画室原创，CC0-1.0。缩略图位于 `wallpapers/thumbs/`（320×200）。
 - **用户上传**：只保存在用户本机 `<dataDir>/uploads/`，不上传、不再分发；版权归用户本人所有。
 - **字体 / 图标**：不含自定义字体；图标 `icon.svg` 为本仓库原创；界面使用宿主字体与系统 emoji / 单字字形。

@@ -195,8 +195,7 @@ ${borderStack(p, dark)}
   --dsw-specific-sidebar-nav-item-active-accent: ${mix(a, dark ? 80 : 86)};
   --dsw-specific-sidebar-nav-item-active: ${mix(a, dark ? 88 : 93)};
   --dsw-specific-sidebar-nav-item-hover: ${mix(tx, 95)};
-  --dsw-specific-tip: ${mix(a, dark ? 84 : 90)};
-}`
+  --dsw-specific-tip: ${mix(a, dark ? 84 : 90)};`
 }
 
 /** CSS attribute selector fragment for a pack id (ids are validated lowercase dotted). */

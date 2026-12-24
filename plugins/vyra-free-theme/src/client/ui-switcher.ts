@@ -8,8 +8,9 @@
  */
 import { L } from './lang.js'
 import { modeLabel } from './labels.js'
-import { currentPack, currentWallpaper, orderedPacks, patch, previewWallpaperOpacity, snap, subscribe, switchTo, wallpaperForPack, wallpaperThumbUrl } from './store.js'
+import { currentPack, currentWallpaper, effectiveWallpaper, orderedPacks, patch, previewWallpaperOpacity, snap, subscribe, switchTo, wallpaperForPack, wallpaperThumbUrl } from './store.js'
 import { esc } from './ui-settings.js'
+import { AUTO_THEME_ID, NATIVE_PACK_ID } from '../shared/packs.js'
 import type { ThemeMode } from '../shared/types.js'
 
 type ReactLike = {
@@ -33,20 +34,29 @@ function cellBg(packId: string): string {
 function renderSwitcher(el: HTMLElement, open: boolean): void {
   const pack = currentPack()
   const wp = currentWallpaper()
+  const wpShown = effectiveWallpaper()
   const packs = orderedPacks()
-  const dotStyle = wp ? cellBg(pack?.id ?? '') : (pack ? swatchGradient(pack) : '')
+  const dotStyle = wpShown ? cellBg(pack?.id ?? '') : (pack ? swatchGradient(pack) : '')
   const opacity = snap.state.wallpaperOpacity
+  const modes: Array<{ id: string; label: string; hint: string }> = [
+    { id: NATIVE_PACK_ID, label: '官方原版', hint: '回到 DSH 原生外观，不染色、不叠加壁纸' },
+    { id: AUTO_THEME_ID, label: '跟随壁纸', hint: '按当前壁纸的主色自动生成主题配色' },
+  ]
   el.innerHTML = `<button type="button" class="vyra-switcher-btn" data-vyra-action="toggle" title="${esc(L('切换主题与壁纸（Vyra 主题壁纸商店）'))}">
-      <span class="vyra-switcher-dot" style="${dotStyle}">${wp ? '' : esc(pack?.glyph ?? '')}</span>
+      <span class="vyra-switcher-dot" style="${dotStyle}">${wpShown ? '' : esc(pack?.glyph ?? '')}</span>
       <span>${esc(pack?.name ?? '')}</span>
     </button>${open ? `<div class="vyra-switcher-panel" role="menu">
       <div class="vyra-switcher-grid">${packs.map(p => `<button type="button" class="vyra-switcher-cell${p.id === snap.state.active ? ' is-active' : ''}" data-vyra-action="pick" data-id="${esc(p.id)}" title="${esc(p.name)}${p.poem ? ` · ${esc(p.poem)}` : ''}">
           <span class="vyra-switcher-swatch" style="${cellBg(p.id)};border-color:${esc(p.tokens.accentL)}"></span>
           <span>${esc(p.name)}</span>
         </button>`).join('')}</div>
+      <div class="vyra-switcher-modes">
+        <span class="vyra-switcher-mode-lab">${esc(L('模式'))}</span>
+        <div class="vyra-switcher-seg" role="group" aria-label="${esc(L('主题模式'))}">${modes.map(m => `<button type="button" class="vyra-switcher-mode-btn${snap.state.active === m.id ? ' is-active' : ''}" data-vyra-action="pick" data-id="${m.id}" title="${esc(m.hint)}" aria-pressed="${snap.state.active === m.id}">${esc(m.label)}</button>`).join('')}</div>
+      </div>
       <label class="vyra-switcher-opacity" title="${esc(L('调低壁纸透明度可让对话和弹窗里的文字更清晰'))}">
         <span>${esc(L('壁纸透明度'))}</span>
-        <input type="range" min="0" max="100" step="2" value="${opacity}" data-vyra-opacity aria-label="${esc(L('壁纸透明度'))}"${wp ? '' : ' disabled'}/>
+        <input type="range" min="0" max="100" step="2" value="${opacity}" data-vyra-opacity aria-label="${esc(L('壁纸透明度'))}"${wpShown ? '' : ' disabled'}/>
         <b class="vyra-switcher-op-val">${opacity}%</b>
       </label>
       <div class="vyra-switcher-mode">

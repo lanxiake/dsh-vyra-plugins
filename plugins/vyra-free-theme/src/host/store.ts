@@ -32,7 +32,7 @@ import {
   WALLPAPER_REGISTRY_FILE,
 } from './paths.js'
 import { readZip, writeZip, ZipError, type ZipEntry } from './zip.js'
-import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID } from '../shared/packs.js'
+import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, SPECIAL_PACK_IDS, SPECIAL_PACKS } from '../shared/packs.js'
 import { BUILTIN_WALLPAPERS, builtinWallpaper, wallpaperSourceOf } from '../shared/wallpapers.js'
 import { LIMITS, validateMarketWallpaperEntry, validatePackManifest, validateWallpaperMeta } from '../shared/schema.js'
 import { currentSlotKey, pickByMood } from '../shared/rules.js'
@@ -102,8 +102,9 @@ export function readState(dir: string): VyraState {
     }
   }
   const state = normalizeState(raw)
-  // Never leave `active` pointing at a pack that is neither built in nor installed.
-  const known = new Set<string>([...BUILTIN_BY_ID.keys(), ...Object.keys(state.installed)])
+  // Never leave `active` pointing at a pack that is neither built in nor installed
+  // (special pseudo-modes 官方原版 / 跟随壁纸 are valid targets too).
+  const known = new Set<string>([...BUILTIN_BY_ID.keys(), ...SPECIAL_PACK_IDS, ...Object.keys(state.installed)])
   if (!known.has(state.active)) state.active = DEFAULT_PACK_ID
   // A pinned wallpaper must exist locally; otherwise fall back to follow-the-theme.
   const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map(w => w.id))
@@ -158,11 +159,17 @@ export function installedPacks(dir: string): PackManifest[] {
   return out
 }
 
-/** Every pack the rules engine and the UI may use: built-ins + installed. */
+/** Every pack the rules engine and the UI may use: built-ins + special modes + installed. */
 export function knownPacks(dir: string): PackManifest[] {
   const map = new Map<string, PackManifest>(BUILTIN_PACKS.map(p => [p.id, p]))
+  for (const pack of SPECIAL_PACKS) map.set(pack.id, pack)
   for (const pack of installedPacks(dir)) map.set(pack.id, pack)
   return [...map.values()]
+}
+
+/** Packs the auto/mood picker may choose (curated themes only, never special modes). */
+export function selectablePacks(dir: string): PackManifest[] {
+  return knownPacks(dir).filter(p => !SPECIAL_PACK_IDS.includes(p.id))
 }
 
 export function packDirectoryEntries(packDir: string): ZipEntry[] {
@@ -326,11 +333,12 @@ export function applyPackById(dir: string, spec: string, opts: ApplyOptions = {}
     const m = spec.slice(5)
     if (!(MOODS as readonly string[]).includes(m)) throw new StoreError('invalid-argument', `unknown mood "${m}" (expected one of ${MOODS.join(', ')})`)
     mood = m as Mood
-    const picked = pickByMood(known, mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from])
+    const picked = pickByMood(known.filter(p => !SPECIAL_PACK_IDS.includes(p.id)), mood, opts.seed ?? new Date(now).toISOString().slice(0, 13), [from])
     if (!picked) throw new StoreError('not-installed', 'no packs available')
     id = picked.id
   } else {
-    if (!known.some(p => p.id === spec)) throw new StoreError('not-installed', `pack is not installed: ${spec}`)
+    const special = SPECIAL_PACK_IDS.includes(spec)
+    if (!special && !known.some(p => p.id === spec)) throw new StoreError('not-installed', `pack is not installed: ${spec}`)
     id = spec
   }
 

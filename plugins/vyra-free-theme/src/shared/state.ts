@@ -8,6 +8,7 @@
  * built-in default).
  */
 import { DEFAULT_PACK_ID } from './packs.js'
+import { DEFAULT_WALLPAPER_ID } from './wallpapers.js'
 import { isAutoTrigger } from './schema.js'
 import {
   AUTO_TRIGGERS,
@@ -37,7 +38,8 @@ export function defaultState(): VyraState {
     active: DEFAULT_PACK_ID,
     themeMode: 'system',
     wallpaperEnabled: true,
-    wallpaperId: null,
+    // v0.4.4: fresh installs start with the bundled 5s video wallpaper pinned.
+    wallpaperId: DEFAULT_WALLPAPER_ID,
     wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
     auto: {
       enabled: true,

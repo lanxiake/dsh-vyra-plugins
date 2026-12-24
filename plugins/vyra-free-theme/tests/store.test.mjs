@@ -17,27 +17,28 @@ import {
   writeState,
   StoreError,
 } from './store-bridge.mjs'
-import { OFFICIAL_PACKS, mkTmpDir, makePack, packZip } from './helpers.mjs'
+import { BUILTIN_PACKS, OFFICIAL_PACKS, mkTmpDir, makePack, packZip } from './helpers.mjs'
 import { currentSlotKey } from '../src/shared/rules.ts'
 
 const petal = () => OFFICIAL_PACKS.find(p => p.id === 'official.petal')
 
 test('state: missing file → default; write → state.json; second write keeps .bak; corrupt file recovers from .bak', () => {
   const dir = mkTmpDir()
-  assert.equal(readState(dir).active, 'official.mist')
+  assert.equal(readState(dir).active, 'official.ripple')
+  assert.equal(readState(dir).wallpaperId, 'wp.flow')
 
   writeState(dir, readState(dir))
   assert.ok(existsSync(join(dir, 'state.json')))
 
-  writeState(dir, { ...readState(dir), active: 'official.ripple' })
+  writeState(dir, { ...readState(dir), active: 'official.amber' })
   assert.ok(existsSync(join(dir, 'state.json.bak')))
-  assert.equal(readState(dir).active, 'official.ripple')
+  assert.equal(readState(dir).active, 'official.amber')
 
   writeFileSync(join(dir, 'state.json'), '{ truncated')
-  assert.equal(readState(dir).active, 'official.mist', 'falls back to .bak, which holds the previous version')
+  assert.equal(readState(dir).active, 'official.ripple', 'falls back to .bak, which holds the previous version')
 
   writeFileSync(join(dir, 'state.json.bak'), 'garbage too')
-  assert.equal(readState(dir).active, 'official.mist', 'both broken → defaults')
+  assert.equal(readState(dir).active, 'official.ripple', 'both broken → defaults')
 
   const leftovers = readdirSync(dir).filter(f => f.includes('.tmp-'))
   assert.deepEqual(leftovers, [], 'atomic write leaves no tmp files behind')
@@ -53,7 +54,7 @@ test('installPackBuffer: validates, unpacks into packs/<id>@<ver>/ and records s
   assert.deepEqual(installedPacks(dir).map(p => p.id), ['official.petal'])
   assert.ok(knownPacks(dir).some(p => p.id === 'official.petal'))
   // the default pack was not replaced by installing
-  assert.equal(state.active, 'official.mist')
+  assert.equal(state.active, 'official.ripple')
 })
 
 test('installPackBuffer rejects: checksum, non-zip, disallowed entry, missing/invalid manifest, broken wallpaper refs', () => {
@@ -79,7 +80,7 @@ test('installPackBuffer rejects: checksum, non-zip, disallowed entry, missing/in
   const wpBadExt = makePack({ wallpaper: { light: { type: 'video', file: 'wallpapers/loop.webp' } } })
   assert.throws(() => installPackBuffer(dir, packZip(wpBadExt, { 'wallpapers/loop.webp': 'data' })), e => e.code === 'invalid-manifest')
   // built-in ids ship with the plugin and must not be re-installed / shadowed
-  assert.throws(() => installPackBuffer(dir, packZip(OFFICIAL_PACKS[0])), e => e.code === 'builtin')
+  assert.throws(() => installPackBuffer(dir, packZip(BUILTIN_PACKS[0])), e => e.code === 'builtin')
 
   // nothing was installed by any failing call
   assert.deepEqual(installedPacks(dir), [])
@@ -117,33 +118,36 @@ test('uninstall: removes dirs, falls back to default when active, refuses built-
   assert.equal(readState(dir).active, 'official.petal')
 
   const after = uninstallPack(dir, 'official.petal')
-  assert.equal(after.active, 'official.mist')
+  assert.equal(after.active, 'official.ripple')
   assert.equal(after.installed['official.petal'], undefined)
   assert.deepEqual(installedPacks(dir), [])
   assert.equal(after.history.at(-1).trigger, 'uninstall')
 
-  assert.throws(() => uninstallPack(dir, 'official.mist'), e => e.code === 'builtin')
+  assert.throws(() => uninstallPack(dir, 'official.ripple'), e => e.code === 'builtin')
 })
 
-test('applyPackById: applies built-ins and installed packs, locks and records history', () => {
+test('applyPackById: applies built-ins, installed packs and special modes, locks and records history', () => {
   const dir = mkTmpDir()
   const now = 1_800_000_000_000
-  const r = applyPackById(dir, 'official.ripple', { now })
-  assert.equal(r.from, 'official.mist')
-  assert.equal(r.to, 'official.ripple')
-  assert.equal(r.state.active, 'official.ripple')
+  const r = applyPackById(dir, 'official.cinnabar', { now })
+  assert.equal(r.from, 'official.ripple')
+  assert.equal(r.to, 'official.cinnabar')
+  assert.equal(r.state.active, 'official.cinnabar')
   assert.equal(r.state.lockUntil, now + 60 * 60_000)
   assert.equal(r.state.lastSlotKey, currentSlotKey(r.state, now))
   const h = r.state.history.at(-1)
-  assert.equal(h.from, 'official.mist')
-  assert.equal(h.to, 'official.ripple')
+  assert.equal(h.from, 'official.ripple')
+  assert.equal(h.to, 'official.cinnabar')
   assert.equal(h.trigger, 'manual')
   assert.equal(h.ok, true)
 
   // unknown pack
   assert.throws(() => applyPackById(dir, 'official.unknown'), e => e.code === 'not-installed')
   // lockMinutes 0 → no lock
-  assert.equal(applyPackById(dir, 'official.sage', { now, lockMinutes: 0 }).state.lockUntil, 0)
+  assert.equal(applyPackById(dir, 'official.lavender', { now, lockMinutes: 0 }).state.lockUntil, 0)
+  // special pseudo modes are accepted by the host store
+  assert.equal(applyPackById(dir, 'official.native', { now, lockMinutes: 0 }).state.active, 'official.native')
+  assert.equal(applyPackById(dir, 'auto.wallpaper', { now, lockMinutes: 0 }).state.active, 'auto.wallpaper')
 })
 
 test('applyPackById("mood:<m>"): picks a matching pack, persists the mood, validates the vocabulary', () => {
