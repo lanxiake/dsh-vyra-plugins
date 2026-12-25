@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // src/counters.ts
 function dayKey(at) {
   const date = new Date(at);
@@ -304,6 +307,9 @@ function sameSnapshot(left, right) {
 }
 var FLUSH_MS = 15e3;
 function apply(ctx, config = {}) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const retainDays = config.retainDays ?? 90;
   const retainFailures = config.retainFailures ?? 20;
   const stats = new ToolUsageStats(retainDays, retainFailures);

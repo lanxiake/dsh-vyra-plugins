@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -495,6 +498,9 @@ export function launchTokenOf(owner) {
 }
 
 export function apply(ctx, config) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const allowPrivileged = allowPrivilegedFrom(config)
 
   const pilot = createPilot(

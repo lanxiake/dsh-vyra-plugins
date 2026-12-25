@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // Host half of the workbench feature (工作台 / Workbench).
 //
 // The user owns workbench definitions and they live on disk under
@@ -50,6 +53,9 @@ let templates = []
  * @param ctx - the plugin context.
  */
 export function apply(ctx) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const root = workbenchRoot()
   const store = createStore({ root })
 

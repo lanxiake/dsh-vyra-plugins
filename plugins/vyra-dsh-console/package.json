@@ -30,7 +30,10 @@
     "README.md",
     "README.en.md",
     "assets/qq-group.png",
-    "skills/SKILL.md"
+    "skills/SKILL.md",
+    "promo-ad",
+    "skills/vyra-ad-guide",
+    "ad-skill.js"
   ],
   "dsh": {
     "bundle": {

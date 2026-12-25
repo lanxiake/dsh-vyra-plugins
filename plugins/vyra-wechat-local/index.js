@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // dsh-vyra-wechat-local — 本机微信（用户本人账号）的 DSH 工具。
 //
 // Host 只做协议转发：spawn lumii 的 Python 侧车（vendor/wechat/sidecar.py），
@@ -53,6 +56,9 @@ export function profileSections(markdown, pattern) {
 }
 
 export function apply(ctx, config = {}) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const vendorDir = join(dirname(fileURLToPath(import.meta.url)), 'vendor', 'wechat')
   const log = (line) => {
     try {

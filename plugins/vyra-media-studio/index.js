@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 /**
  * 内容决策的宿主一侧：一个 SQLite 介质、一个 store、轻量中枢、一个路由前缀。
  *
@@ -162,6 +165,9 @@ async function start(ctx, config = {}) {
  * @param {object} [config] - 插件配置。
  */
 export function apply(ctx, config) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   start(ctx, config).then(
     (booted) => ctx.logger?.info?.(`media-studio ready at ${booted.file}${booted.registered ? ' (registered on the storage hub)' : ''}`),
     (error) => {

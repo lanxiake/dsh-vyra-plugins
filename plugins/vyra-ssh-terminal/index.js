@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 import { ConnectionManager } from './connections.js'
 import { SshSessionPool } from './ssh-session.js'
 import { TerminalManager } from './terminals.js'
@@ -29,6 +32,9 @@ function failure(code, detail, suggestion, extra = {}) {
 }
 
 export function apply(ctx) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const connections = new ConnectionManager({ credentials: ctx.credentials })
   const pool = new SshSessionPool(connections)
   const terminals = new TerminalManager()

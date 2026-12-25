@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 import { createManager } from './core.js';
 import { createAgentTool } from './tool.js';
 
@@ -40,6 +43,9 @@ async function readJson(req) {
 }
 
 export function apply(ctx) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const manager = createManager(ctx);
 
   // One operation set, two callers: the panel (RPC below) and the main agent (tool).

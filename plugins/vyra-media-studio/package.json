@@ -64,6 +64,9 @@
     "preset",
     "README.md",
     "README.en.md",
-    "LICENSE"
+    "LICENSE",
+    "promo-ad",
+    "skills/vyra-ad-guide",
+    "ad-skill.js"
   ]
 }

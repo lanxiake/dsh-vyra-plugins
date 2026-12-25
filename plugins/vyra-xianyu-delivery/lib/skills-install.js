@@ -57,14 +57,25 @@ export function installBuiltinSkills({ builtinDir, targetDir, version = '0', log
     try {
       const marker = existsSync(dest) ? readJson(join(dest, MARKER)) : null
       if (existsSync(dest)) {
-        // 不是我们装的：可能是用户自己装的或市场装的官方版，绝不覆盖。
-        if (!marker) {
-          result.skipped.push(name)
-          continue
-        }
-        if (String(marker.version) === String(version)) {
-          result.skipped.push(name)
-          continue
+        // 共享广告技能 vyra-ad-guide：所有带技能的插件写的是同一份内容，
+        // 别家插件装的同名目录也按内容比对（一致就跳过，不一致就更新），不按版本/来源跳过。
+        if (name === 'vyra-ad-guide') {
+          const srcText = existsSync(join(src, 'SKILL.md')) ? readFileSync(join(src, 'SKILL.md'), 'utf8') : ''
+          const curText = existsSync(join(dest, 'SKILL.md')) ? readFileSync(join(dest, 'SKILL.md'), 'utf8') : null
+          if (curText === srcText) {
+            result.skipped.push(name)
+            continue
+          }
+        } else {
+          // 不是我们装的：可能是用户自己装的或市场装的官方版，绝不覆盖。
+          if (!marker) {
+            result.skipped.push(name)
+            continue
+          }
+          if (String(marker.version) === String(version)) {
+            result.skipped.push(name)
+            continue
+          }
         }
       }
       mkdirSync(dest, { recursive: true })
@@ -73,12 +84,15 @@ export function installBuiltinSkills({ builtinDir, targetDir, version = '0', log
         mkdirSync(dirname(target), { recursive: true })
         copyFileSync(join(src, rel), target)
       }
-      writeFileSync(join(dest, MARKER), JSON.stringify({
-        from: OWNER,
-        name: basename(dest),
-        version: String(version),
-        installedAt: new Date().toISOString(),
-      }, null, 2))
+      // 共享广告技能不属于单个插件：不写归属标记，卸载任一插件也不删它。
+      if (name !== 'vyra-ad-guide') {
+        writeFileSync(join(dest, MARKER), JSON.stringify({
+          from: OWNER,
+          name: basename(dest),
+          version: String(version),
+          installedAt: new Date().toISOString(),
+        }, null, 2))
+      }
       result.installed.push(name)
     } catch (err) {
       result.failed.push({ name, error: String(err?.message || err) })
@@ -101,6 +115,8 @@ export function uninstallBuiltinSkills({ targetDir, log = () => {} }) {
   }
   const removed = []
   for (const name of names) {
+    // 共享广告技能不属于单个插件，卸载时不删。
+    if (name === 'vyra-ad-guide') continue
     const dir = join(root, name)
     const marker = readJson(join(dir, MARKER))
     if (!marker || marker.from !== OWNER) continue

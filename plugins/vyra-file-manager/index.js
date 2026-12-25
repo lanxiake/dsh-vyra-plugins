@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 /**
  * Host half: authenticated media routes.
  *
@@ -44,6 +47,9 @@ export const Config = z.object({
  * @param {object} [config] - validated {@link Config}.
  */
 export function apply(ctx, config = {}) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   ctx.inject(['connection'], (scoped) => {
     try {
       // Pass the root context, not the connection-scoped one: the handlers

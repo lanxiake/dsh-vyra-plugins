@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 import { readFileSync } from 'node:fs'
 
 import { createConsole, present } from './core.js'
@@ -547,6 +550,9 @@ function skillBody() {
 }
 
 export function apply(ctx, config) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   // The Host side of the Host↔Client channel, mounted before the console is
   // built so the appearance domain has something to read on its very first call.
   //

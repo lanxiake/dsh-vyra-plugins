@@ -21,7 +21,10 @@
     "icon.svg",
     "assets/qq-group.png",
     "README.md",
-    "README.en.md"
+    "README.en.md",
+    "promo-ad",
+    "skills/vyra-ad-guide",
+    "ad-skill.js"
   ],
   "dsh": {
     "bundle": {

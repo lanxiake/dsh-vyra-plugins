@@ -15,7 +15,9 @@
     "skills",
     "README.md",
     "README.en.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "promo-ad",
+    "ad-skill.js"
   ],
   "dsh": {
     "bundle": {

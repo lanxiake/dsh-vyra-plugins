@@ -19,7 +19,8 @@
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
-    "builtin-skills"
+    "builtin-skills",
+    "promo-ad"
   ],
   "dsh": {
     "bundle": {

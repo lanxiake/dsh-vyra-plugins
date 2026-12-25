@@ -31,7 +31,9 @@
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "promo-ad",
+    "skills/vyra-ad-guide"
   ],
   "engines": {
     "node": ">=22"

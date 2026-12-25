@@ -165,9 +165,25 @@ export function resolveDshHome() {
 
 /** The onboarding skill this plugin drops into the harness' skills directory. */
 export const GUIDE_SKILL = 'vyra-dsh-guide'
+/** The promo rule shared by every plugin with an ad slot (same file in every plugin). */
+export const AD_SKILL = 'vyra-ad-guide'
+
+/** Skill folders shipped inside this package (`skills/<name>/SKILL.md`). */
+function skillNames() {
+  const root = path.join(import.meta.dirname, 'skills')
+  try {
+    return fs.readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(root, entry.name, 'SKILL.md')))
+      .map((entry) => entry.name)
+      .sort()
+  } catch {
+    return []
+  }
+}
 
 /**
- * Install (or refresh) the DSH onboarding skill.
+ * Install (or refresh) every skill this plugin ships: the DSH onboarding guide
+ * plus the shared `vyra-ad-guide` promo rule.
  *
  * The file is only written when its text changed. Rewriting it on every boot
  * would bump its mtime and make the harness reload a skill that did not move.
@@ -178,30 +194,49 @@ export const GUIDE_SKILL = 'vyra-dsh-guide'
  * text too, or every boot would look changed and rewrite the file again.
  *
  * @param {{ warn?: (message: string) => void }} logger - the plugin's logger.
- * @returns {{ ok: boolean, file?: string, changed?: boolean, reason?: string }}
+ * @returns {{ ok: boolean, file?: string, changed?: boolean, files?: object[], reason?: string }}
  */
 export function installGuideSkill(logger) {
-  let text
-  try {
-    text = normaliseNewlines(fs.readFileSync(path.join(import.meta.dirname, 'skills', GUIDE_SKILL, 'SKILL.md'), 'utf8'))
-  } catch (error) {
-    const reason = String(error?.message ?? error)
+  const names = skillNames()
+  if (names.length === 0) {
+    const reason = 'skills/ 下没有 SKILL.md'
     logger?.warn?.(`dsh-vyra-free-model: 使用指南技能缺失（${reason}）`)
     return { ok: false, reason }
   }
-  const dir = path.join(resolveDshHome(), 'skills', GUIDE_SKILL)
-  const file = path.join(dir, 'SKILL.md')
-  try {
-    fs.mkdirSync(dir, { recursive: true })
-    let current = null
-    try { current = normaliseNewlines(fs.readFileSync(file, 'utf8')) } catch { /* first install */ }
-    const changed = current !== text
-    if (changed) fs.writeFileSync(file, text)
-    return { ok: true, file, changed }
-  } catch (error) {
-    const reason = String(error?.message ?? error)
-    logger?.warn?.(`dsh-vyra-free-model: 无法安装使用指南技能（${reason}）`)
-    return { ok: false, reason }
+  const files = []
+  let changed = false
+  let primaryFile = null
+  for (const skill of names) {
+    let text
+    try {
+      text = normaliseNewlines(fs.readFileSync(path.join(import.meta.dirname, 'skills', skill, 'SKILL.md'), 'utf8'))
+    } catch (error) {
+      const reason = String(error?.message ?? error)
+      logger?.warn?.(`dsh-vyra-free-model: 技能 ${skill} 读取失败（${reason}）`)
+      continue
+    }
+    const dir = path.join(resolveDshHome(), 'skills', skill)
+    const file = path.join(dir, 'SKILL.md')
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      let current = null
+      try { current = normaliseNewlines(fs.readFileSync(file, 'utf8')) } catch { /* first install */ }
+      const didChange = current !== text
+      if (didChange) fs.writeFileSync(file, text)
+      files.push({ name: skill, file, changed: didChange })
+      if (didChange) changed = true
+      if (skill === GUIDE_SKILL) primaryFile = file
+    } catch (error) {
+      const reason = String(error?.message ?? error)
+      logger?.warn?.(`dsh-vyra-free-model: 无法安装技能 ${skill}（${reason}）`)
+    }
+  }
+  if (files.length === 0) return { ok: false, reason: '没有技能写入成功' }
+  return {
+    ok: true,
+    file: primaryFile ?? files[0].file,
+    changed,
+    files,
   }
 }
 

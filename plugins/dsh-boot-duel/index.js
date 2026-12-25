@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 /**
  * dsh-boot-duel — Host half.
  *
@@ -178,6 +181,9 @@ async function handleSfx(req, res, url, connection = null) {
 }
 
 export function apply(ctx, config) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   resolved = normalizeConfig(config)
   // Nothing to start on the Host: the duel runs entirely in the browser.
   // Keeping the resolved snapshot here means the Client reads the same values

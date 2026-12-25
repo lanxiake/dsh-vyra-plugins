@@ -25,7 +25,10 @@
     "README.md",
     "README.en.md",
     "vendor",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "promo-ad",
+    "skills/vyra-ad-guide",
+    "ad-skill.js"
   ],
   "dsh": {
     "bundle": {

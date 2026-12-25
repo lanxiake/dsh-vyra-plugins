@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // 闲鱼猎手 · Host 侧
 //
 // 职责边界（重要）：
@@ -244,6 +247,9 @@ function resolvePaths(cfg) {
 }
 
 export function apply(ctx, config = {}) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   const cfg = resolvePaths({ ...DEFAULTS, ...config })
   if (!cfg.dataDir) throw new Error('dsh-vyra-xianyu-hunter: 无法确定数据目录')
 

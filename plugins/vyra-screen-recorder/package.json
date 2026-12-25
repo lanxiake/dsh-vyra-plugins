@@ -31,7 +31,8 @@
     "README.en.md",
     "native/wgcrec/Program.cs",
     "native/wgcrec/wgcrec.csproj",
-    "native/wgcrec/bin/Release/net8.0-windows10.0.19041.0"
+    "native/wgcrec/bin/Release/net8.0-windows10.0.19041.0",
+    "promo-ad"
   ],
   "dsh": {
     "bundle": {

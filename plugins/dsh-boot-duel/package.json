@@ -49,7 +49,10 @@
     "LICENSE",
     "README.md",
     "README.en.md",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "promo-ad",
+    "skills/vyra-ad-guide",
+    "ad-skill.js"
   ],
   "dsh": {
     "bundle": {

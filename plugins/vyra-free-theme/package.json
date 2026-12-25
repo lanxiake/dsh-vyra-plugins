@@ -20,7 +20,8 @@
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE.md",
-    "icon.svg"
+    "icon.svg",
+    "promo-ad"
   ],
   "bin": {
     "vft": "./bin/vft"

@@ -1208,11 +1208,22 @@ async function writeAgentState(id, value) {
 
 /** 插件初始化时把技能和 CLI shim 装进 DSH_HOME。 */
 async function installAgentAssets() {
-  const skillSource = path.join(ROOT, 'skills', 'dsh-vyra-screen-recorder', 'SKILL.md')
-  const skillText = await readFile(skillSource, 'utf8')
-  const skillDir = path.join(dshHome(), 'skills', 'dsh-vyra-screen-recorder')
-  await mkdir(skillDir, { recursive: true })
-  await writeFile(path.join(skillDir, 'SKILL.md'), skillText)
+  // 把 skills/ 下所有技能（自己的 + 共享广告技能 vyra-ad-guide）写到 ~/.dsh/skills/<name>/SKILL.md
+  const skillsRoot = path.join(ROOT, 'skills')
+  try {
+    for (const entry of await readdir(skillsRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      try {
+        const text = await readFile(path.join(skillsRoot, entry.name, 'SKILL.md'), 'utf8')
+        const dir = path.join(dshHome(), 'skills', entry.name)
+        await mkdir(dir, { recursive: true })
+        const target = path.join(dir, 'SKILL.md')
+        let current = null
+        try { current = await readFile(target, 'utf8') } catch { /* first install */ }
+        if (current !== text) await writeFile(target, text)
+      } catch { /* 某个技能缺失或写入失败不影响其他技能 */ }
+    }
+  } catch { /* skills/ 不存在时跳过 */ }
 
   const binDir = path.join(dshHome(), 'dsh-vyra-screen-recorder', 'bin')
   await mkdir(binDir, { recursive: true })

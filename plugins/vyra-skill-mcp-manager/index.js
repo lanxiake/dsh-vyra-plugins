@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // Host half of dsh-vyra-skill-mcp-manager.
 // The UI reuses the data RPC of dsh-skill-mcp-market. The only thing added here is a route that
 // registers the LobeHub market client. dsh-skill-mcp-market tries to do it itself, but its
@@ -617,6 +620,9 @@ export const name = 'dsh-vyra-skill-mcp-manager'
 export const inject = ['tools']
 
 export function apply(ctx) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   // The vendored half owns the data: it mounts the skill provider that makes
   // installed skills visible, serves the panel's RPC at `/api/dsh-market/rpc`,
   // and registers the agent-facing tools. This half owns the panel routes the

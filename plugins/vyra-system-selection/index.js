@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 // System-wide selection assistant for the DSH desktop client.
 //
 // Right-click a selection in any application and a native menu appears next to it: translate,
@@ -35,6 +38,9 @@ export const name = '@local/system-selection'
  *   be registered after this plugin applies.
  */
 export function apply(ctx) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   setWarnSink((message) => ctx.logger?.warn?.(`system-selection: ${message}`))
 
   let lastResult = ''
