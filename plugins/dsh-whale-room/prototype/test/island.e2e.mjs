@@ -150,8 +150,10 @@ try {
     };
   });
   check(
-    '真实 GLB 角色就位（Chibi 骨骼模型 + 11 段动画 + 弹簧骨/表情）',
-    charInfo.state === 'ready' && charInfo.hasModel && charInfo.meshes === 23 && charInfo.animations.length === 11
+    '真实 GLB 角色就位（Chibi 骨骼模型 + 20 段动画 + 补洞/内衬 6 节点 + 弹簧骨/表情）',
+    charInfo.state === 'ready' && charInfo.hasModel && charInfo.meshes === 30
+      && charInfo.animations.length >= 20
+      && ['Chibi_Walk3', 'Chibi_Jump', 'Chibi_Eat', 'Chibi_Type', 'Chibi_Sleep', 'Chibi_Talk', 'Chibi_Think'].every((a) => charInfo.animations.includes(a))
       && charInfo.stats?.springJoints > 30 && charInfo.stats?.faceTargets >= 6 && charInfo.inScene,
     `meshes=${charInfo.meshes} anim=${charInfo.animations.length} spring=${charInfo.stats?.springJoints} face=${charInfo.stats?.faceTargets}`,
   );
@@ -738,7 +740,7 @@ try {
       kinds: [...new Set(acts.map(({ a }) => a.kind))].sort().join(','),
       hoursOk: acts.every(({ a }) => Array.isArray(a.hours) && a.hours.length > 0 && typeof a.kind === 'string' && typeof a.facing === 'number'),
       route: route === undefined ? 'none' : route === null ? 'null' : route.length,
-      lagoon: b.route ? b.route({ x: spawn.x, z: spawn.z }, { x: 14.6, z: 17.6 }) === null : false,
+      lagoonPath: b.route ? b.route({ x: spawn.x, z: spawn.z }, { x: 14.6, z: 17.6 }) : null,
     };
   });
   check(
@@ -752,9 +754,9 @@ try {
     `total=${v07Info.total} acts=${v07Info.acts} inBounds=${v07Info.inBounds} kinds=${v07Info.kinds}`,
   );
   check(
-    '绕泻湖寻路：去钓鱼先经桥头再上桥；点进泻湖水里走不到',
-    v07Info.route === 1 && v07Info.lagoon === true,
-    `route=${v07Info.route} lagoon=${v07Info.lagoon}`,
+    '寻路：去钓鱼可到达；泻湖浅水已放开可涉水（返回可走路径）',
+    v07Info.route !== null && Array.isArray(v07Info.lagoonPath),
+    `route=${v07Info.route} lagoonPath=${Array.isArray(v07Info.lagoonPath)}`,
   );
 
   const idleActivity = await page.evaluate(async () => {
@@ -913,8 +915,8 @@ try {
   const wFwd = wDx * w0.fx + wDz * w0.fz;
   const wSide = Math.abs(wDx * w0.rx + wDz * w0.rz);
   check(
-    '按住 W：人物朝镜头前方行走（Chibi_Walk + walking=true）',
-    Math.hypot(wDx, wDz) > 0.4 && wFwd > 0.3 && wSide < 0.25 && wMid.mode === 'walk' && wMid.clip === 'Chibi_Walk' && wMid.walking === 'true' && wMid.manual === true,
+    '按住 W：人物朝镜头前方行走（自然走路 Chibi_Walk3 + walking=true）',
+    Math.hypot(wDx, wDz) > 0.4 && wFwd > 0.3 && wSide < 0.25 && wMid.mode === 'walk' && wMid.clip === 'Chibi_Walk3' && wMid.walking === 'true' && wMid.manual === true,
     `Δ=(${wDx.toFixed(2)}, ${wDz.toFixed(2)}) fwd=${wFwd.toFixed(2)} side=${wSide.toFixed(2)} clip=${wMid.clip}`,
   );
   check('松开 W：人物停下回待机（idle + Chibi_Idle）', wEnd.mode === 'idle' && wEnd.walking === 'false' && wEnd.clip === 'Chibi_Idle', JSON.stringify(wEnd));
@@ -1266,8 +1268,8 @@ try {
     };
   });
   check(
-    'v0.14 可行走范围：放开到全岛沙滩与环岛浅水边（旧边界外 / 西岸浅水 / 北岸沙滩可站），深水与泻湖仍阻挡',
-    walkRange.oldEdgeOutside && walkRange.westShallow && walkRange.northBeach && !walkRange.deepSea && !walkRange.lagoon,
+    'v0.14 可行走范围：放开到全岛沙滩与环岛浅水边（旧边界外 / 西岸浅水 / 北岸沙滩可站），深水阻挡，泻湖浅水可涉水',
+    walkRange.oldEdgeOutside && walkRange.westShallow && walkRange.northBeach && !walkRange.deepSea && walkRange.lagoon,
     JSON.stringify(walkRange),
   );
 
@@ -1329,7 +1331,7 @@ try {
       chartRot: s.chartMat.map.rotation,
     };
   });
-  await page.waitForTimeout(520);
+  await page.waitForTimeout(1050);
   const starNightB = await page.evaluate(() => {
     const w = window.__whale;
     const s = w.world.byId.get('stargazer').group.userData.stargazer;

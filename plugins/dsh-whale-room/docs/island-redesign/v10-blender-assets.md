@@ -1,6 +1,6 @@
 # 晴海小岛 v0.10 · Blender 重制主角物件（GLB 管线）
 
-基准：`docs/island-redesign/prototype-island-life-v6.png`（2047×1152，最终确认稿）。
+基准：`docs/island-redesign/prototype-island-life-v6.webp`（2047×1152，最终确认稿）。
 目标：把仍是程序化拼装的 13 件主角物件用 **Blender 5.2 + blender-skills 契约（headless Python）** 重做成独立 GLB，经现有 `manifest.js → assets.js → prefabs` 管线接入，保留旧程序化分支做兜底；视觉延续 v6 的「卡通圆润粉彩」风格；动效不烘焙，仍由 JS 运行时叠加层驱动。
 
 ## 一、建模范围（13 件）

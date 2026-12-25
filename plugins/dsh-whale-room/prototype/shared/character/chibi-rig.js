@@ -105,6 +105,43 @@ export function createChibiRigKit(THREE, deps) {
     const spring = createSpringSystem(model, WHALE_SPRING_CONFIG);
     const face = createFaceController(model);
 
+    // 待机自然化：在 Chibi_Idle 原始循环上叠加极轻的呼吸/头部微动（每帧在 mixer 写回骨骼后再乘一个
+    // 小四元数偏移，不会累积，也不影响其他动作与一次性动作结束回调）。
+    const idleBones = {
+      head: model.getObjectByName('Head'),
+      neck: model.getObjectByName('NeckTwist01'),
+      spine: model.getObjectByName('Spine02'),
+      waist: model.getObjectByName('Waist'),
+      armL: model.getObjectByName('L_Upperarm'),
+      armR: model.getObjectByName('R_Upperarm'),
+    };
+    const idleEuler = new THREE.Euler();
+    const idleQuat = new THREE.Quaternion();
+    let idleTime = 0;
+    function applyIdleLife(dt) {
+      if (currentName !== CLIP.IDLE) return;
+      idleTime += dt;
+      const t = idleTime;
+      const sway = (bone, rx, ry, rz) => {
+        if (!bone) return;
+        idleEuler.set(rx, ry, rz, 'XYZ');
+        idleQuat.setFromEuler(idleEuler);
+        bone.quaternion.multiply(idleQuat);
+      };
+      // 呼吸：腰部/脊柱极轻前后起伏 + 双肩随吸气微微上抬
+      const breath = Math.sin(t * 1.55);
+      sway(idleBones.waist, breath * 0.008, 0, Math.sin(t * 0.8) * 0.005);
+      sway(idleBones.spine, breath * 0.011, Math.sin(t * 0.42) * 0.008, 0);
+      sway(idleBones.armL, 0, 0, breath * 0.012);
+      sway(idleBones.armR, 0, 0, -breath * 0.012);
+      // 头部：慢速左右张望 + 轻微点头/歪头，两个不同周期叠加避免机械周期感
+      const yaw = Math.sin(t * 0.58) * 0.032 + Math.sin(t * 0.23 + 0.6) * 0.016;
+      const pitch = Math.sin(t * 0.86 + 0.3) * 0.014 + Math.sin(t * 0.37 + 1.1) * 0.008;
+      const roll = Math.sin(t * 0.47 + 0.8) * 0.016;
+      sway(idleBones.neck, pitch * 0.4, yaw * 0.35, roll * 0.4);
+      sway(idleBones.head, pitch * 0.6, yaw * 0.65, roll * 0.6);
+    }
+
     mixer.addEventListener('finished', (e) => {
       if (e.action === current && currentName !== CLIP.IDLE && onFinished) onFinished(currentName);
     });
@@ -158,6 +195,7 @@ export function createChibiRigKit(THREE, deps) {
     /** 每帧驱动：动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
     function update(dt) {
       mixer.update(dt);
+      applyIdleLife(dt);
       model.updateMatrixWorld(true);
       spring.update(dt);
       syncFace(dt);
@@ -169,6 +207,7 @@ export function createChibiRigKit(THREE, deps) {
       for (const a of actions.values()) a.stop();
       current = null;
       currentName = '';
+      idleTime = 0;
       play(CLIP.IDLE, { fade: 0, force: true });
       mixer.update(0);
       model.updateMatrixWorld(true);

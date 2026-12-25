@@ -31,6 +31,7 @@ import { buildChatView, buildFilePreviewView, FILE_SAMPLES } from './ui/native-v
 import { createHud } from './ui/hud.js';
 import { createEmbedBridge } from './embed.js';
 import { preloadIslandAssets } from './prefabs/island/assets.js';
+import { POOL, poolDist, islandDist } from './prefabs/island/terrain.js';
 import { TIME_PRESETS, TIME_PHASE_LABELS, resolveTimePhase, timeSummary } from './time-of-day.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
@@ -133,6 +134,428 @@ character.root.traverse((o) => {
   }
 });
 scene.add(character.root);
+
+/* ============================================================ 生活动作 / 涉水 / 情绪气泡 */
+
+/** 生活动作定义（键位、按钮、点击物件、DSH 消息桥共用） */
+const CHARACTER_HEIGHT = 1.56;
+const LIFE_ACTIONS = [
+  { kind: 'jump', label: '跳跃', icon: '⤴', key: 'Space', line: ['happy', '嘿咻！跳一下～'] },
+  { kind: 'eat', label: '吃饭', icon: '🍚', key: 'Digit1', line: ['happy', '开饭啦～啊呜一口🍚'] },
+  { kind: 'type', label: '打字', icon: '⌨️', key: 'Digit2', line: ['thought', '认真工作中…⌨️'] },
+  { kind: 'sleep', label: '睡觉', icon: '💤', key: 'Digit3', line: ['sleepy', '好困呀…眯一会儿💤'] },
+  { kind: 'talk', label: '说话', icon: '💬', key: 'Digit4', line: ['talk', '跟你说哦…今天海风好舒服～'] },
+  { kind: 'think', label: '思考', icon: '🤔', key: 'Digit5', line: ['thought', '嗯…让我想想…🤔'] },
+  { kind: 'wave', label: '挥手', icon: '👋', key: 'Digit6', line: ['happy', '嗨～看这边👋'] },
+];
+const ACTION_BY_KIND = Object.fromEntries(LIFE_ACTIONS.map((a) => [a.kind, a]));
+/** 点击物件 → 就近锚点动作（打字=花架工位/全息屏，吃饭=厨房/篝火，睡觉=吊床/躺椅，思考=观星阁/漂流瓶） */
+const ACTION_BY_PROP = {
+  desk: 'type', hologram: 'type', memo: 'type', tide: 'type',
+  'beach-kitchen': 'eat', campfire: 'eat',
+  hammock: 'sleep', lounge: 'sleep',
+  stargazer: 'think', bottle: 'think', toolbox: 'think', 'fishing-pier': 'think',
+  fishtank: 'talk', cart: 'talk', lamp: 'wave',
+};
+
+/** 本地情绪文案库：想法 / 牢骚 / 抱怨 / 开心 / 伤心 / 犯困 / 涉水 */
+const BUBBLE_LIBRARY = {
+  happy: ['今天也超棒！✨', '嘿嘿～心情好好', '晒太阳真舒服☀️', '好喜欢这里呀💙', '尾巴都开心得摇起来了～'],
+  thought: ['等会儿做什么呢？🤔', '好像忘了什么…', '今晚吃什么呢🍣', '要不要去池塘踩水？💧', '海的那边有什么呢…'],
+  complain: ['好累呀…😮‍💨', '不想动啦…', '怎么又忙起来了…', '让我歇一会儿嘛～'],
+  grumble: ['哼，又要加班…', '这海浪声吵得我睡不着…', '明明是女仆也要休息的！', '谁把我的零食藏起来了…'],
+  sad: ['有点想家了…🥺', '呜…好委屈', '没人陪我玩…', '今天有点小失落…'],
+  sleepy: ['哈欠…好困💤', '眼皮在打架…', '再睡五分钟…😴'],
+  water: ['水凉凉的～好舒服💧', '踩水花啦！', '裙子湿了一点点…', '池塘里有小鱼吗？🐟'],
+  talk: ['跟你说哦…', '你听我讲嘛～', '今天的云像鲸鱼一样🐋'],
+  greet: ['你来啦～👋', '今天也一起玩吧！', '欢迎回来～'],
+};
+const BUBBLE_MOOD = {
+  happy: '#ffe9a8', thought: '#cfe8ff', complain: '#ffe0c2', grumble: '#f3d0ff', sad: '#c9d7ff',
+  sleepy: '#d9d0ff', water: '#c2f2ff', talk: '#ffe6f2', greet: '#ffe9a8',
+};
+
+let bubbleSprite = null;
+let bubbleState = { until: 0, fade: 0, mood: 'thought', text: '', lastShownAt: 0 };
+let nextBubbleAt = 0;
+
+function drawBubbleTexture(text, mood) {
+  const W = 640; const H = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const pad = 26; const tail = 26;
+  const bw = W - pad * 2; const bh = H - pad * 2 - tail;
+  // 气泡主体
+  ctx.save();
+  ctx.shadowColor = 'rgba(20,40,70,0.28)';
+  ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  const r = 46;
+  ctx.beginPath();
+  ctx.moveTo(pad + r, pad);
+  ctx.arcTo(pad + bw, pad, pad + bw, pad + bh, r);
+  ctx.arcTo(pad + bw, pad + bh, pad, pad + bh, r);
+  ctx.arcTo(pad, pad + bh, pad, pad, r);
+  ctx.arcTo(pad, pad, pad + bw, pad, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // 小尾巴（朝下）
+  ctx.fillStyle = 'rgba(255,255,255,0.94)';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 26, pad + bh - 2);
+  ctx.lineTo(W / 2, pad + bh + tail);
+  ctx.lineTo(W / 2 + 26, pad + bh - 2);
+  ctx.closePath(); ctx.fill();
+  // 描边 + 顶部情绪色条
+  ctx.strokeStyle = 'rgba(90,130,170,0.35)'; ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(pad + r, pad);
+  ctx.arcTo(pad + bw, pad, pad + bw, pad + bh, r);
+  ctx.arcTo(pad + bw, pad + bh, pad, pad + bh, r);
+  ctx.arcTo(pad, pad + bh, pad, pad, r);
+  ctx.arcTo(pad, pad, pad + bw, pad, r);
+  ctx.closePath(); ctx.stroke();
+  ctx.fillStyle = BUBBLE_MOOD[mood] || '#cfe8ff';
+  ctx.globalAlpha = 0.55;
+  ctx.beginPath(); ctx.roundRect(pad + 10, pad + 8, bw - 20, 26, 13); ctx.fill();
+  ctx.globalAlpha = 1;
+  // 文本：先自动缩小字号尽量保证一行完整显示；仍然放不下时按宽度均分两行，避免标点孤零零掉到第二行
+  const fontOf = (px) => `600 ${px}px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif`;
+  const maxW = bw - 64;
+  let fontSize = 52;
+  ctx.font = fontOf(fontSize);
+  while (fontSize > 34 && ctx.measureText(text).width > maxW) {
+    fontSize -= 3;
+    ctx.font = fontOf(fontSize);
+  }
+  ctx.fillStyle = '#26384f';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  let shown;
+  if (ctx.measureText(text).width <= maxW) {
+    shown = [text];
+  } else {
+    const chars = [...text];
+    const noLineStart = '…，。！？、～~）》」』”’';
+    let bestSplit = Math.ceil(chars.length / 2);
+    let bestScore = Infinity;
+    for (let i = Math.floor(chars.length / 2) - 2; i <= Math.ceil(chars.length / 2) + 2; i++) {
+      if (i <= 0 || i >= chars.length) continue;
+      if (noLineStart.includes(chars[i])) continue;
+      const a = chars.slice(0, i).join(''); const b = chars.slice(i).join('');
+      const score = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+      if (score < bestScore) { bestScore = score; bestSplit = i; }
+    }
+    shown = [chars.slice(0, bestSplit).join(''), chars.slice(bestSplit).join('')];
+  }
+  const cy = pad + bh / 2 + 14;
+  shown.forEach((ln, i) => ctx.fillText(ln, W / 2, cy + (i - (shown.length - 1) / 2) * (fontSize + 10)));
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** 头顶情绪气泡：同一时间只保留 1 条，自动替换旧气泡并做淡入/淡出 */
+function sayBubble(category = 'thought', textOverride = null) {
+  const cat = BUBBLE_LIBRARY[category] ? category : 'thought';
+  const pool = BUBBLE_LIBRARY[cat];
+  let text = textOverride || pool[Math.floor(Math.random() * pool.length)];
+  if (text === bubbleState.text && pool.length > 1) text = pool[(pool.indexOf(text) + 1) % pool.length];
+  if (bubbleSprite) {
+    scene.remove(bubbleSprite);
+    bubbleSprite.material.map?.dispose();
+    bubbleSprite.material.dispose();
+    bubbleSprite = null;
+  }
+  const tex = drawBubbleTexture(text, cat);
+  // 压低整体亮度到 Bloom 阈值(0.9)以下，避免白色气泡在夜景里过曝成一团光
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0, color: new THREE.Color(0.72, 0.74, 0.78) });
+  const spr = new THREE.Sprite(mat);
+  spr.name = 'emotion-bubble';
+  spr.scale.set(1.95, 0.975, 1);
+  spr.renderOrder = 30;
+  scene.add(spr);
+  bubbleSprite = spr;
+  bubbleState = { until: 0, fade: 0, mood: cat, text, lastShownAt: performance.now() };
+  const duration = 3.6 + Math.min(1.4, text.length * 0.035);
+  bubbleState.duration = duration;
+  bubbleState.age = 0;
+  embed.send('bubble', { category: cat, text });
+  return text;
+}
+function hideBubble() {
+  if (bubbleSprite) {
+    scene.remove(bubbleSprite);
+    bubbleSprite.material.map?.dispose();
+    bubbleSprite.material.dispose();
+    bubbleSprite = null;
+  }
+  bubbleState = { ...bubbleState, age: -1, text: '' };
+}
+
+function updateEmotionBubble(dt, time) {
+  const active = !!bubbleSprite && state.sceneId === 'island' && !activeAdapter();
+  if (bubbleSprite) bubbleSprite.visible = active;
+  if (active) {
+    bubbleState.age += dt;
+    const a = bubbleState.age; const dur = bubbleState.duration || 4.2;
+    let alpha = 0; let pop = 1;
+    if (a < 0.22) { const k = a / 0.22; alpha = k; pop = 0.72 + 0.28 * (1 - Math.pow(1 - k, 3)); }
+    else if (a < dur) { alpha = 1; pop = 1 + 0.02 * Math.sin((a - 0.22) * 2.2); }
+    else if (a < dur + 0.35) { alpha = 1 - (a - dur) / 0.35; pop = 1 - 0.06 * ((a - dur) / 0.35); }
+    else { hideBubble(); alpha = 0; }
+    if (bubbleSprite) {
+      bubbleSprite.material.opacity = Math.max(0, alpha);
+      bubbleSprite.scale.set(1.95 * pop, 0.975 * pop, 1);
+      const cp = character.root.position;
+      if (napState.active || napState.blend > 0.5) {
+        // 吊床卧姿时气泡悬在吊床正上方，不跟着脚端跑偏，也不挡住脸
+        bubbleSprite.position.set(napState.hammockCenter.x, napState.hammockCenter.y + 1.18 + Math.sin(time * 1.7 + 0.6) * 0.02, napState.hammockCenter.z);
+      } else {
+        bubbleSprite.position.set(cp.x, cp.y + CHARACTER_HEIGHT + 0.42 + Math.sin(time * 1.7 + 0.6) * 0.025, cp.z);
+      }
+    }
+    return;
+  }
+  if (state.sceneId !== 'island' || activeAdapter()) return;
+  if (time >= nextBubbleAt && time - lastUserActionAt > 5) {
+    nextBubbleAt = time + 9 + Math.random() * 8; // 频控：每 9~17 秒最多一条
+    const wadeInfo = wadingState.inWater;
+    const pool = wadeInfo ? ['water', 'water', 'happy', 'thought'] : ['happy', 'thought', 'thought', 'complain', 'grumble', 'sad', 'sleepy', 'happy'];
+    const cat = pool[Math.floor(Math.random() * pool.length)];
+    sayBubble(cat);
+  }
+}
+
+/* ---------- 浅水涉水：池塘中/环岛浅水，水位到小腿，降低移速并在水面生成涟漪 ---------- */
+
+const SEA_WATER_Y = -0.62;
+const wadingState = { inWater: false, kind: '', depth: 0 };
+let rippleGroup = null;
+let rippleGeo = null;
+const activeRipples = [];
+let nextRippleAt = 0;
+let lastMoveInfo = { walking: false };
+
+function ensureRippleKit() {
+  if (rippleGroup) return;
+  rippleGroup = new THREE.Group();
+  rippleGroup.name = 'wade-ripples';
+  scene.add(rippleGroup);
+  rippleGeo = new THREE.RingGeometry(0.66, 1.0, 40);
+  rippleGeo.rotateX(-Math.PI / 2);
+}
+function spawnRipple(x, y, z, big = 1) {
+  ensureRippleKit();
+  if (activeRipples.length >= 18) {
+    const old = activeRipples.shift();
+    rippleGroup.remove(old.mesh);
+    old.mesh.material.dispose();
+  }
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xdff8ff, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(rippleGeo, mat);
+  mesh.position.set(x, y + 0.012, z);
+  mesh.scale.setScalar(0.08 * big);
+  mesh.renderOrder = 4;
+  rippleGroup.add(mesh);
+  activeRipples.push({ mesh, age: 0, life: 1.05 * big, r0: 0.08 * big, r1: 0.44 * big });
+}
+
+function updateWading(dt, time) {
+  const inIsland = state.sceneId === 'island' && !activeAdapter();
+  if (rippleGroup) rippleGroup.visible = inIsland;
+  if (!inIsland) {
+    wadingState.inWater = false; wadingState.kind = ''; wadingState.depth = 0;
+    character.setSpeedScale(1);
+    return;
+  }
+  const cp = character.root.position;
+  const pd = poolDist(cp.x, cp.z);
+  const idist = islandDist(cp.x, cp.z);
+  let kind = '';
+  let waterY = 0;
+  if (pd < 1.20) { kind = 'pool'; waterY = POOL.waterY; }
+  else if (idist > 1.012 && idist <= 1.062) { kind = 'shore'; waterY = SEA_WATER_Y; }
+  let depth = kind ? Math.max(0, waterY - (cp.y - 0.02)) : 0;
+  const inWater = !!kind && depth > 0.02;
+  wadingState.inWater = inWater;
+  wadingState.kind = inWater ? kind : '';
+  wadingState.depth = inWater ? Math.min(depth, 0.26) : 0;
+  character.setSpeedScale(inWater ? 0.78 : 1);
+  document.body.dataset.wading = inWater ? 'true' : 'false';
+  document.body.dataset.waterKind = wadingState.kind || '';
+
+  // 涟漪：涉水行走时每 0.26s 一圈，站着时每 1.3s 轻轻荡开一圈
+  if (inWater) {
+    const moving = lastMoveInfo.walking;
+    if (time >= nextRippleAt) {
+      nextRippleAt = time + (moving ? 0.26 : 1.3);
+      const jitter = moving ? 0.05 : 0;
+      spawnRipple(cp.x + (Math.random() - 0.5) * jitter, waterY, cp.z + (Math.random() - 0.5) * jitter, moving ? 1 : 0.8);
+    }
+  }
+  for (let i = activeRipples.length - 1; i >= 0; i--) {
+    const r = activeRipples[i];
+    r.age += dt;
+    const k = r.age / r.life;
+    if (k >= 1) {
+      rippleGroup.remove(r.mesh); r.mesh.material.dispose(); activeRipples.splice(i, 1);
+    } else {
+      const s = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - k, 2));
+      r.mesh.scale.setScalar(s);
+      r.mesh.material.opacity = 0.52 * (1 - k) * (1 - k);
+    }
+  }
+}
+
+/* ---------- 吊床卧姿小睡：靠近吊床时“睡觉”会躺到吊床布面上，闭眼摇睡；可被移动/其他动作立即打断 ---------- */
+
+const napState = {
+  active: false, // 是否正躺在吊床里
+  blend: 0, // 0=站姿位置（home），1=完全躺到吊床目标位
+  homePos: null, homeQuat: null, targetPos: null, targetQuat: null, hammockCenter: null,
+};
+const _napSmooth = (t) => t * t * (3 - 2 * t);
+
+function hammockNapAvailable() {
+  return !!(world && world.byId?.get('hammock'));
+}
+function characterNearHammock(maxDist = 2.8) {
+  const def = world?.byId?.get('hammock')?.def;
+  if (!def) return false;
+  const p = def.position;
+  const cp = character.root.position;
+  return Math.hypot(cp.x - p[0], cp.z - p[2]) <= maxDist;
+}
+function clearNapInstant() {
+  if (napState.homePos) {
+    character.root.position.copy(napState.homePos);
+    character.root.quaternion.copy(napState.homeQuat);
+  }
+  napState.active = false; napState.blend = 0;
+  napState.homePos = null; napState.homeQuat = null; napState.targetPos = null; napState.targetQuat = null; napState.hammockCenter = null;
+  delete document.body.dataset.sleeping;
+}
+function endHammockNap(instant = false) {
+  if (!napState.active) return;
+  napState.active = false;
+  delete document.body.dataset.sleeping;
+  if (instant) clearNapInstant();
+}
+/**
+ * 躺到吊床里小睡：把角色 root 从当前站姿位置平滑旋转/平移到吊床布面中心。
+ * 角色的局部 +Z（脸）转到世界上方，身体沿吊床长轴躺平；退出时平滑回站姿。
+ */
+function startHammockNap(opts = {}) {
+  if (!hammockNapAvailable()) return false;
+  const entry = world.byId.get('hammock');
+  const def = entry.def;
+  const theta = def.rotation ?? -0.96;
+  const px = def.position[0]; const pz = def.position[2];
+  // 吊床布面最低点约在组原点上方 0.76m；再抬 0.13m 容角色背部厚度
+  const center = new THREE.Vector3(px, (def.position[1] ?? 0.03) + 0.76 + 0.13, pz);
+  // 吊床长轴（局部 +X）的世界方向 A；角色头朝 -A 端（靠近站立点/左柱）
+  const headDir = new THREE.Vector3(-Math.cos(theta), 0, Math.sin(theta)).normalize();
+  const halfLen = 0.68; // 头到脚轴心偏移（角色身高 1.56 的一半略缩短，避免脚穿出布面）
+  const targetPos = center.clone().addScaledVector(headDir, -halfLen);
+  const targetQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, theta + Math.PI / 2, 0, 'XYZ'));
+  if (!napState.homePos) {
+    napState.homePos = character.root.position.clone();
+    napState.homeQuat = character.root.quaternion.clone();
+  }
+  napState.active = true;
+  napState.targetPos = targetPos;
+  napState.targetQuat = targetQuat;
+  napState.hammockCenter = center;
+  napState.blend = Math.max(napState.blend, 0);
+  document.body.dataset.sleeping = 'hammock';
+  character.playAction('sleep', { duration: opts.duration ?? 10.5, say: false, onDone: () => endHammockNap(false) });
+  lastUserActionAt = clock.elapsedTime;
+  sayBubble('sleepy', opts.line || '吊床软软的…睡一会儿💤');
+  embed.send('action', { action: 'sleep', hammock: true });
+  return true;
+}
+/** 每帧在主循环地面吸附之后调用：把角色 root 在 站姿↔吊床卧姿 之间插值 */
+function applyNapPose(dt, time) {
+  if (!napState.homePos) return;
+  if (napState.active) napState.blend = Math.min(1, napState.blend + dt / 0.7);
+  else napState.blend = Math.max(0, napState.blend - dt / 0.5);
+  const e = _napSmooth(napState.blend);
+  const root = character.root;
+  root.position.lerpVectors(napState.homePos, napState.targetPos, e);
+  // 睡熟后极轻的呼吸起伏
+  if (napState.active && napState.blend >= 1) root.position.y += Math.sin(time * 0.85) * 0.012;
+  root.quaternion.copy(napState.homeQuat).slerp(napState.targetQuat, e);
+  if (!napState.active && napState.blend <= 0) clearNapInstant();
+}
+
+/** 触发生活动作：返回是否成功；同时按动作配一条头顶情绪气泡 */
+function triggerAction(kind, opts = {}) {
+  if (!world || activeAdapter() || !character.rig) return false;
+  const def = ACTION_BY_KIND[kind];
+  if (napState.active && kind !== 'sleep') clearNapInstant();
+  // 睡觉：点击吊床 / 站在吊床附近 / 宿主传入 hammock 时躺进吊床，否则原地打瞌睡
+  if (kind === 'sleep' && hammockNapAvailable() && (opts.hammock || characterNearHammock())) {
+    return startHammockNap(opts);
+  }
+  const ok = character.playAction(kind, opts);
+  if (!ok) return false;
+  lastUserActionAt = clock.elapsedTime;
+  if (opts.say !== false) {
+    const line = opts.line ? [opts.category || def?.line?.[0] || 'happy', opts.line] : def?.line;
+    if (line) sayBubble(line[0], line[1]);
+  }
+  embed.send('action', { action: kind });
+  return true;
+}
+
+/** E 键上下文交互：靠近哪个生活锚点就做对应动作，否则说话 */
+function nearestAnchorAction(maxDist = 4.2) {
+  const cp = character.root.position;
+  let best = null; let bestD = maxDist;
+  for (const [, entry] of world?.byId ?? []) {
+    const kind = ACTION_BY_PROP[entry.def.id];
+    if (!kind) continue;
+    const st = entry.def.stand ?? { x: entry.def.position[0], z: entry.def.position[2] };
+    const d = Math.hypot(cp.x - st.x, cp.z - st.z);
+    if (d < bestD) { bestD = d; best = kind; }
+  }
+  return best || 'talk';
+}
+
+// 生活动作面板（独立打开时显示；嵌入 iframe 由宿主按钮 / DSH 消息桥驱动）
+if (!embed.active) {
+  const bar = document.createElement('div');
+  bar.id = 'action-bar';
+  bar.style.cssText = 'position:fixed;left:16px;bottom:86px;display:flex;flex-wrap:wrap;gap:6px;max-width:310px;z-index:40;';
+  for (const a of LIFE_ACTIONS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.action = a.kind;
+    btn.textContent = `${a.icon} ${a.label}`;
+    btn.title = `${a.label}（${a.key === 'Space' ? '空格' : a.key.replace('Digit', '数字 ')}）`;
+    btn.style.cssText = 'padding:6px 11px;border-radius:999px;border:1px solid rgba(255,255,255,0.32);background:rgba(14,36,58,0.62);color:#eef8ff;font-size:12px;cursor:pointer;backdrop-filter:blur(6px);';
+    btn.addEventListener('click', (e) => { e.stopPropagation(); triggerAction(a.kind); });
+    bar.appendChild(btn);
+  }
+  document.body.appendChild(bar);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (embed.active || !world || activeAdapter()) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || state.panelOpen || layoutEdit.on) return;
+  if (e.code === 'Space') { e.preventDefault(); triggerAction('jump'); return; }
+  if (e.code === 'KeyE') { e.preventDefault(); triggerAction(nearestAnchorAction()); return; }
+  const a = LIFE_ACTIONS.find((it) => it.key === e.code);
+  if (a) { e.preventDefault(); triggerAction(a.kind); }
+});
 
 /* ============================================================ 状态 */
 
@@ -941,8 +1364,9 @@ function handleObjectClick(id, options = {}) {
     return;
   }
   openPanel(def);
-  // 面板已经开了，人物同时走过去挥个手（纯氛围，不阻塞交互）
-  navWalk(stand, () => character.wave(0.9));
+  // 面板已经开了，人物同时走到物件锚点做对应生活动作（打字/吃饭/睡觉/思考…），纯氛围、不阻塞交互
+  const anchorAction = ACTION_BY_PROP[def.id] || 'wave';
+  navWalk(stand, () => triggerAction(anchorAction, { say: false }));
 }
 
 function handleClickAt() {
@@ -1325,6 +1749,15 @@ function setupEmbedBridge() {
   embed.on('key', (msg) => embedKey(msg.code, msg.down));
   embed.on('keys-clear', () => embedMoveKeys.clear());
   embed.on('prop', (msg) => embedFocusProp(msg.id));
+  embed.on('action', (msg) => triggerAction(msg.action || msg.kind || 'wave'));
+  embed.on('bubble', (msg) => sayBubble(msg.category || 'thought', msg.text || null));
+  embed.on('wade', (msg) => {
+    // 宿主可选：让角色直接去池塘/浅水区涉水（传 x,z 则去指定点，否则去池塘中心附近浅水）
+    const target = msg && Number.isFinite(msg.x) && Number.isFinite(msg.z)
+      ? { x: msg.x, z: msg.z }
+      : { x: POOL.cx ?? POOL.x ?? 2.9, z: POOL.cz ?? POOL.z ?? -3.5 };
+    navWalk(target);
+  });
   embed.on('rest', () => embedRest());
   embed.on('reset-camera', () => resetCamera());
   embed.on('camera', (msg) => setEmbedCamera(msg.mode));
@@ -2047,6 +2480,7 @@ const _prevTarget = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 const _delta = new THREE.Vector3();
 let nextLifeAt = 12;
+let lifeGraceDone = false; // 模型加载可能超过 12s：就绪后先给一段安静待机时间，再开始自主生活
 let lastUserActionAt = 0;
 
 // 当前时段、当前场景可到达的活动锚点（工位/厨房/潮汐塔/篝火/吊床…，都在活动边界内）
@@ -2067,9 +2501,23 @@ function eligibleActivities() {
   return list;
 }
 
+const ACTIVITY_ACTIONS = {
+  work: 'type', cook: 'eat', fire: 'eat', rest: 'sleep', stargaze: 'think',
+  read: 'think', fishing: 'think', browse: 'think', watch: 'think', touch: 'wave',
+};
 function setActivity(a) {
   state.activity = a ? { objectId: a.objectId, kind: a.kind } : null;
-  if (a) window.dispatchEvent(new CustomEvent('whale:activity', { detail: { ...state.activity } }));
+  if (a) {
+    window.dispatchEvent(new CustomEvent('whale:activity', { detail: { ...state.activity } }));
+    const kind = ACTIVITY_ACTIONS[a.kind];
+    if (kind && !embed.active && state.sceneId === 'island') {
+      triggerAction(kind, {
+        duration: a.objectId === 'hammock' ? 10.5 : 4.2,
+        say: Math.random() < 0.7,
+        hammock: a.objectId === 'hammock' && kind === 'sleep',
+      });
+    }
+  }
 }
 
 // 空闲时像岛民一样自己找事做：一半去活动锚点（到达后记录当前活动），一半随机散步
@@ -2215,8 +2663,15 @@ function animate() {
     updateFolds(dt);
     for (const fn of world.animatables) fn(time, dt);
     updateKeyboardMove();
+    // 吊床小睡打断：开始走动 / 被挥手或其它动作替换 / 人物不在睡觉动作里，立即回站姿
+    if (napState.active) {
+      const a = character.state.action;
+      const mi = character.state.moveInput;
+      const hasMove = (mi && (mi.x !== 0 || mi.z !== 0)) || character.state.mode === 'walk';
+      if (hasMove || !a || a.kind !== 'sleep') clearNapInstant();
+    }
     const liveBounds = world.bounds ?? world.def.bounds;
-    character.update(dt, time, liveBounds);
+    lastMoveInfo = character.update(dt, time, liveBounds);
     // 人物卡在物件碰撞体里（工位展开 / 摆放编辑把物件拖到脚边）→ 自动挪到最近的空位
     if (world.collision) {
       const cp = character.root.position;
@@ -2238,8 +2693,20 @@ function animate() {
       }
     }
 
+    if (state.sceneId !== 'island' && napState.homePos) clearNapInstant();
+    applyNapPose(dt, time);
+
+    // 浅水涉水（速度倍率 + 涟漪）与头顶情绪气泡
+    updateWading(dt, time);
+    updateEmotionBubble(dt, time);
+
     // 空闲时自己散步到生活点（不控制时自由活动）
-    if (time > nextLifeAt) {
+    if (!lifeGraceDone && document.body.dataset.character === 'ready') {
+      lifeGraceDone = true;
+      lastUserActionAt = time;
+      nextLifeAt = time + 12;
+    }
+    if (lifeGraceDone && time > nextLifeAt) {
       nextLifeAt = time + 14 + Math.random() * 10;
       if (time - lastUserActionAt > 6) tryIdleLife();
     }
@@ -2282,6 +2749,7 @@ animate();
 // 给测试/调试用
 window.__whale = {
   THREE,
+  scene,
   renderer,
   state,
   camera,
@@ -2323,6 +2791,23 @@ window.__whale = {
   switchScene,
   tryIdleLife,
   navWalk,
+  // 生活动作 / 情绪气泡 / 浅水涉水（独立 UI、键盘、宿主消息桥与自动化测试共用）
+  playAction: triggerAction,
+  say: sayBubble,
+  hideBubble,
+  getBubbleState: () => ({
+    visible: !!bubbleSprite, text: bubbleState.text, mood: bubbleState.mood, age: bubbleState.age ?? -1,
+  }),
+  getWadingState: () => ({ ...wadingState, ripples: activeRipples.length }),
+  getNapState: () => ({
+    active: napState.active, blend: +napState.blend.toFixed(3),
+    root: character.root.position.toArray().map((v) => +v.toFixed(3)),
+    quat: character.root.quaternion.toArray().map((v) => +v.toFixed(3)),
+    hammock: napState.hammockCenter ? napState.hammockCenter.toArray().map((v) => +v.toFixed(3)) : null,
+  }),
+  startHammockNap,
+  endHammockNap,
+  nearestAnchorAction,
   // 摆放编辑碰撞：把物件挪到 (x,z) 是否与其它物件重叠（返回冲突物件 id 或 null）
   placeConflict: (id, x, z) => {
     const entry = world?.byId.get(id);

@@ -35,7 +35,7 @@
 
 ## 概念图文件
 
-- `v14-concept-greenhouse.png`
-- `v14-concept-stargazer.png`
-- `v14-concept-boathouse.png`
-- `v14-concept-teahouse.png`
+- `v14-concept-greenhouse.webp`
+- `v14-concept-stargazer.webp`
+- `v14-concept-boathouse.webp`
+- `v14-concept-teahouse.webp`

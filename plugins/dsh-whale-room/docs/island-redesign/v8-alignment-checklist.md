@@ -1,6 +1,6 @@
 # 晴海小岛 v0.8 · 对齐 v6 原型差异清单
 
-基准：`docs/island-redesign/prototype-island-life-v6.png`（2047×1152，最终确认稿）。
+基准：`docs/island-redesign/prototype-island-life-v6.webp`（2047×1152，最终确认稿）。
 方法：把 v6 分区裁剪后与场景截图逐项比对；按 v6 的透视反解世界坐标，再截图叠图核对。
 
 ## 0. 相机模型（已验证自洽）

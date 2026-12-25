@@ -1,6 +1,6 @@
 # 晴海小岛 v0.9 · 精修还原 + 手动摆放编辑
 
-基准：`docs/island-redesign/prototype-island-life-v6.png`（2047×1152，最终确认稿）。
+基准：`docs/island-redesign/prototype-island-life-v6.webp`（2047×1152，最终确认稿）。
 方法：把 v6 右下 / 厨房 / 花架区块裁出放大读像素坐标，用 `invert(px,py)` 反解世界坐标回写 `scenes.js`，再渲染 1600×900 与 v6 做 50% 叠加图核对；新增摆放编辑让残留偏差可以手动微调并导出。
 
 ## 一、位置重排（v6 像素 → 世界坐标）

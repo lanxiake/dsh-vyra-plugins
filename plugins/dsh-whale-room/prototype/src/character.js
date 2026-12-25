@@ -30,6 +30,18 @@ export { CHARACTER_HEIGHT };
 const DEFAULT_CLIP = CLIP.IDLE;
 const WALK_CLIP = CLIP.WALK;
 const WAVE_CLIP = CLIP.WAVE;
+/** 生活动作 → 模型层 clip 名（chibi_anim.py 由 poses_v2/clips_v2 烘焙并合并进 GLB） */
+const ACTION_CLIPS = {
+  jump: CLIP.JUMP,
+  eat: CLIP.EAT,
+  type: CLIP.TYPE,
+  sleep: CLIP.SLEEP,
+  talk: CLIP.TALK,
+  think: CLIP.THINK,
+  wave: WAVE_CLIP,
+};
+/** 循环生活动作的默认持续时长（秒）；jump 由 clip 播完事件 / 兜底计时结束 */
+const ACTION_DURATIONS = { jump: 1.6, eat: 3.2, type: 4.6, sleep: 5.2, talk: 3.2, think: 3.8, wave: 1.05 };
 
 /** idle 时随机穿插的小动作（配置来自 manifest.idleFidgets） */
 const IDLE_FIDGETS = manifest.idleFidgets;
@@ -117,6 +129,8 @@ export function createCharacter() {
     // 手动移动（WASD）：世界 XZ 方向的单位向量，由 main.js 按相机方向换算后写入
     moveInput: { x: 0, z: 0 },
     manual: false, // 当前是否由 WASD 驱动行走（区别于点击地面的 walkTo）
+    speedScale: 1, // 环境速度倍率（浅水涉水时由 main.js 降到 ~0.78）
+    action: null, // { kind, clip, t, dur, loop, done } 当前生活动作（jump/eat/type/sleep/talk/think/wave）
   };
 
   /* ---------- 模型层（装配 + 驱动） ---------- */
@@ -125,7 +139,7 @@ export function createCharacter() {
   let pending = null; // 模型加载完成前记录的期望动作 { name, fade, speed, force }
 
   function walkClipSpeed() {
-    return WALK_CLIP_TIME_SCALE * (state.walkSpeed / WALK_BASE_SPEED);
+    return WALK_CLIP_TIME_SCALE * (state.walkSpeed / WALK_BASE_SPEED) * state.speedScale;
   }
 
   /**
@@ -215,6 +229,7 @@ export function createCharacter() {
     // 一次性小动作（转圈/鞠躬）播完自动收尾
     rig.setFinishedHandler((name) => {
       if (state.mode === 'idle' && state.fidget === name) endFidget();
+      else if (state.mode === 'action' && state.action?.clip === name) endAction();
     });
 
     // 加载完成前已经发生的状态（切场景 reset、已点走路/挥手等）在这里对齐
@@ -237,6 +252,8 @@ export function createCharacter() {
   function walkTo(target, onArrive) {
     state.mode = 'walk';
     state.manual = false;
+    state.action = null;
+    delete document.body.dataset.action;
     state.walkTarget = new THREE.Vector3(target.x, 0, target.z);
     state.walkDone = onArrive ?? null;
     state.waveT = 0;
@@ -258,23 +275,61 @@ export function createCharacter() {
   }
 
   function wave(duration, onDone) {
-    state.mode = 'wave';
+    playAction('wave', { duration, onDone });
+  }
+
+  /** 结束当前生活动作并回到待机 */
+  function endAction() {
+    if (!state.action) return;
+    const done = state.action.done;
+    state.action = null;
+    if (state.mode === 'action') {
+      state.mode = 'idle';
+      state.idleT = 0;
+      state.nextIdleAt = 8 + Math.random() * 8;
+      play(DEFAULT_CLIP, { fade: 0.22 });
+    }
+    if (typeof done === 'function') done();
+  }
+
+  /**
+   * 播放生活动作：jump / eat / type / sleep / talk / think / wave。
+   * jump 由动画播完回调收尾；其余循环动作播放 duration 秒后自动回待机。
+   * @param {string} kind
+   * @param {{ duration?: number, onDone?: Function }} [opts]
+   */
+  function playAction(kind, opts = {}) {
+    const clip = ACTION_CLIPS[kind];
+    if (!clip) return false;
+    if (rig && !rig.animations.includes(clip)) return false;
+    state.mode = 'action';
     state.manual = false;
     state.walkTarget = null;
     state.walkDone = null;
     state.waveT = 0;
-    state.waveDur = duration ?? 1.05;
-    state.waveDone = onDone ?? null;
+    state.waveDone = null;
     state.fidget = null;
     state.fidgetDur = 0;
     state.idleT = 0;
+    state.action = {
+      kind,
+      clip,
+      t: 0,
+      dur: opts.duration ?? ACTION_DURATIONS[kind] ?? 3,
+      loop: kind !== 'jump',
+      done: opts.onDone ?? null,
+    };
     document.body.dataset.walking = 'false';
-    play(WAVE_CLIP, { fade: 0.16, force: true });
+    document.body.dataset.action = kind;
+    play(clip, { fade: 0.18, force: true });
+    return true;
   }
 
   function stop() {
     const needIdle = state.mode !== 'idle' || !!state.fidget;
     state.mode = 'idle';
+    state.action = null;
+    delete document.body.dataset.action;
     state.manual = false;
     state.walkTarget = null;
     state.walkDone = null;
@@ -290,6 +345,9 @@ export function createCharacter() {
     stop();
     state.moveInput.x = 0;
     state.moveInput.z = 0;
+    state.action = null;
+    delete document.body.dataset.action;
+    state.speedScale = 1;
     state.waveT = 0;
     state.fidgetT = 0;
     state.idleT = 0;
@@ -321,6 +379,8 @@ export function createCharacter() {
       if (state.mode !== 'walk' || state.manual !== true || state.walkTarget) {
         state.mode = 'walk';
         state.manual = true;
+        state.action = null;
+        delete document.body.dataset.action;
         state.walkTarget = null;
         state.walkDone = null;
         state.waveT = 0;
@@ -334,8 +394,9 @@ export function createCharacter() {
       faceTowards(Math.atan2(nx, nz), dt);
       const pos = root.position;
       // 被挡住时沿障碍切向滑动（不再只试 x/z 两轴，任意朝向的物件碰撞面都能贴边滑）
-      slideMove(pos, nx * state.walkSpeed * dt, nz * state.walkSpeed * dt, bounds);
-      state.phase += dt * state.walkSpeed;
+      const speed = state.walkSpeed * state.speedScale;
+      slideMove(pos, nx * speed * dt, nz * speed * dt, bounds);
+      state.phase += dt * speed;
     } else if (state.mode === 'walk' && state.manual) {
       // 松开 WASD：停在原地回待机
       state.manual = false;
@@ -363,7 +424,7 @@ export function createCharacter() {
         if (cb) cb();
       } else {
         faceTowards(Math.atan2(dx, dz), dt);
-        const step = Math.min(dist, state.walkSpeed * dt);
+        const step = Math.min(dist, state.walkSpeed * state.speedScale * dt);
         const moved = slideMove(pos, (dx / dist) * step, (dz / dist) * step, bounds);
         if (!moved) {
           // 完全被障碍挡住（无滑动空间）：停下回待机
@@ -380,6 +441,13 @@ export function createCharacter() {
       }
     }
 
+    /* ---- 生活动作计时 / 收尾 ---- */
+    if (state.mode === 'action' && state.action) {
+      const a = state.action;
+      a.t += dt;
+      if ((!a.loop && a.t >= a.dur) || (a.loop && a.t >= a.dur)) endAction();
+    }
+
     /* ---- idle 小动作穿插（含 walk 动作倍率同步） ---- */
     syncMoveAnimation(dt);
 
@@ -389,22 +457,7 @@ export function createCharacter() {
       rig.update(dt);
     }
 
-    /* ---- 挥手 ---- */
-    if (state.mode === 'wave') {
-      state.waveT += dt;
-      if (state.waveT >= state.waveDur) {
-        state.mode = 'idle';
-        state.waveT = 0;
-        state.idleT = 0;
-        state.nextIdleAt = 8 + Math.random() * 8;
-        play(DEFAULT_CLIP, { fade: 0.22 });
-        const cb = state.waveDone;
-        state.waveDone = null;
-        if (cb) cb();
-      }
-    }
-
-    return { walking: state.mode === 'walk', waving: state.mode === 'wave' };
+    return { walking: state.mode === 'walk', waving: state.action?.kind === 'wave' || state.mode === 'wave', acting: state.mode === 'action', action: state.action?.kind ?? null };
   }
 
   return {
@@ -414,6 +467,8 @@ export function createCharacter() {
     walkTo,
     setMoveInput,
     wave,
+    playAction,
+    setSpeedScale(scale) { state.speedScale = Number.isFinite(scale) ? Math.max(0.3, Math.min(1.5, scale)) : 1; },
     stop,
     reset,
     setLookPoint(point) {

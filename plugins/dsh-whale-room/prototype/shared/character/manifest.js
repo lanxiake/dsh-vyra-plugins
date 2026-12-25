@@ -16,8 +16,14 @@ export const CHARACTER_MANIFEST = {
   height: 1.56,
   clips: {
     IDLE: 'Chibi_Idle',
-    WALK: 'Chibi_Walk',
+    WALK: 'Chibi_Walk3',
     WAVE: 'Chibi_Wave',
+    JUMP: 'Chibi_Jump',
+    EAT: 'Chibi_Eat',
+    TYPE: 'Chibi_Type',
+    SLEEP: 'Chibi_Sleep',
+    TALK: 'Chibi_Talk',
+    THINK: 'Chibi_Think2',
   },
   clipSpecs: {
     Chibi_Idle: { loop: true },
@@ -27,7 +33,16 @@ export const CHARACTER_MANIFEST = {
     Chibi_Shy: { loop: true },
     Chibi_Twirl: { loop: false },
     Chibi_Walk: { loop: true },
+    Chibi_Walk2: { loop: true },
+    Chibi_Walk3: { loop: true },
     Chibi_Clap: { loop: true },
+    Chibi_Jump: { loop: false },
+    Chibi_Eat: { loop: true },
+    Chibi_Type: { loop: true },
+    Chibi_Sleep: { loop: true },
+    Chibi_Talk: { loop: true },
+    Chibi_Think: { loop: true },
+    Chibi_Think2: { loop: true },
     Video_Wave: { loop: true },
     Video_Happy_Bounce: { loop: true },
     Video_Bow: { loop: false },
@@ -43,7 +58,7 @@ export const CHARACTER_MANIFEST = {
   /** 两次待机小动作之间的间隔（秒） */
   fidgetGap: [10, 20],
   /** 行走：位移速度（场景单位/秒）与对应的小碎步动作倍率 */
-  walk: { baseSpeed: 2.2, clipTimeScale: 2.6 },
+  walk: { baseSpeed: 0.88, clipTimeScale: 1.35 },
 };
 
 /**

@@ -1,9 +1,27 @@
-# dsh-whale-room · 鲸屋 v0.16.1（真背景 3D 皮肤 · 海岛慢生活）
+# dsh-whale-room · 鲸屋 v0.18（真背景 3D 皮肤 · 海岛慢生活）
 
 把 DSH 客户端变成一间「住在海边的办公室」：3D 鲸屋作为**真正的页面背景**跑在 `z-index:-1`，
 DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**全部保持原样**，只把画布与侧栏做透明化
 （默认 15%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
 不碰 `layer-1/2/3`，对话框依旧不透明；侧栏 / 宿主浮窗玻璃底用 `+0.10 / +0.20 / +0.30` 联动）。交互始终使用 DSH 原生界面与原生服务。
+
+## v0.18「服装补洞 + 扭腰内衬 + 动作重做 + 自由活动录屏」更新
+
+- **补洞与扭腰**：`skirt` 左右肘下/裙侧边界环与 `arm_L/R` 边洞、`chest` 肩洞/底环补上同材质补片（独立节点 `cloth_patch_arm_L/R / skirt / belt / chest`，随 `WhaleRig` 蒙皮）；`skirt` 腰部顶点权重重做（y≥0.365 跟 Spine01 0.93 / Spine02 0.07，y0.325~0.365 过渡），并新增椭圆筒内衬 `waist_core`，扭腰不再露空腔。GLB 现 30 meshes / 20 animations。
+- **动作重做**：`Chibi_Walk3` 重做（手臂自然下垂前后摆、手腕旋转朝下、脚有抬落过渡），`manifest.js` 走路速度与步幅匹配改为 `baseSpeed 0.88 / clipTimeScale 1.35`；`Chibi_Jump / Type / Eat` 重新设计手脚目标与时间轴。
+- **自由活动录屏**：`docs/media/dafeiyu_free_life.mp4`（1280×720 / 30fps / H.264 / 约 36s）——打招呼、跳跃、挥手、思考、走去吊床、吊床卧姿小睡、走到泻湖浅水涉水与情绪气泡。
+- 验证：`island.e2e` 95/95、`life.e2e` 12/12、`glass-water.e2e` 18/18、`plugin.test.mjs` 15/15。
+
+## v0.17「旧眉修复 + 生活动作 / 浅水涉水 / 情绪气泡」更新
+
+- **P0 画面缺陷**：旧眉补片 `hole_fill_R/L` 改深度测试 + 正面剔除 + `polygonOffset`，背后不再穿透；补片贴图重建为干净肤色并补实 alpha 后重嵌 GLB，额头无旧眉弧；裙子两侧“破洞”根因是局部面反向绕序，`skirt` 改双面渲染后补好。
+- **待机与表情**：`Chibi_Idle` 保持原模张嘴，新增呼吸、头身微动、待机眼神扫视；自动眨眼/闭眼/说话口型沿用原模几何形态键。
+- **新动作**：`Chibi_Walk3`（自然摆臂步态）与 `Chibi_Jump / Eat / Type / Sleep / Talk / Think2` 共 7 段新动画烘焙并合并进 `whale_chibi_anim.glb`（共 20 段，保留旧 92 骨/弹簧骨/形态键）；`character.playAction()` 统一驱动，循环动作到时自动收尾回待机。
+- **场景交互**：独立页面左下角 7 键动作面板；键盘 `空格` 跳跃、`E` 就近锚点交互、`1~6` 生活动作；点击工位/全息屏→打字、厨房/篝火→吃饭、吊床/躺椅→睡觉、观星阁/漂流瓶→思考；空闲自动生活动作按锚点工种触发；DSH 嵌入消息桥新增 `action` / `bubble` / `wade` 消息。
+- **吊床卧姿小睡**：靠近吊床（相距 ≤2.8m）或点击吊床/休息活动触发“睡觉”时，角色在 0.7s 内平滑旋转平移躺到吊床布面上闭眼呼吸摇摆，气泡悬在吊床正上方；按移动键、点地面、挥手或切换其它动作立即打断并回到站姿（`startHammockNap / endHammockNap / getNapState` 可从 `window.__whale` 调用）。
+- **浅水涉水**：放开泻湖池塘与环岛近岸浅水（池底钳制在水面下 0.22m，水位到小腿），移速 ×0.78，移动/站立在水面生成扩散涟漪并随人物移动落点；`life.e2e.mjs` 覆盖。
+- **情绪气泡**：本地文案库（开心 / 想法 / 牢骚 / 抱怨 / 伤心 / 犯困 / 涉水 / 说话 / 招呼）+ 表情符号；头顶单条 Sprite 气泡、面向相机、自动缩小字号防孤字换行、淡入淡出与 9~17 秒频控，压低亮度避免 Bloom 过曝。
+- 验证：`island.e2e` 95/95、`glass-water.e2e` 18/18、`life.e2e` 12/12、`plugin.test.mjs` 15/15。
 
 ## v0.16「绘本风小月亮 + 插画式银河」夜景重绘 更新
 
@@ -81,7 +99,7 @@ DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**�
 
 ## v0.8「对齐 v6 原型」更新
 
-基准图：`docs/island-redesign/prototype-island-life-v6.png`（最终确认稿）。逐项差异与修复记录见 `docs/island-redesign/v8-alignment-checklist.md`。
+基准图：`docs/island-redesign/prototype-island-life-v6.webp`（最终确认稿）。逐项差异与修复记录见 `docs/island-redesign/v8-alignment-checklist.md`。
 
 - **构图**：固定机位改为正对北的全景（`[9,3.4,33] → [9,−0.66,13.4]`，俯角 11.7°），海平线落在画面 23%；天空球放大到半径 760 并给海面加天际线外延层，远海不再被天空挡住。
 - **岛体与泻湖**：超椭圆岛体 + 右中大泻湖，水线位置与 v6 一致；栈桥从栈道分出斜向右下。
@@ -97,7 +115,7 @@ DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**�
 
 > v0.8 已按 v6 原型调整：全息屏改为 1.7×1.37、物件改为 14 个且全部带活动锚点、3D 传送门与告示牌已移除（见上）。
 
-- **晴海小岛按 v6 原型重构**（视觉基准 `docs/island-redesign/prototype-island-life-v6.png`）：镂空花架工位 + 椅子、全息投影屏、潮汐风车信息塔、海边厨房、钓鱼栈桥、吊床/躺椅/篝火区与木栈道；移除天空之城，只保留晴海小岛与玻璃海两个场景。
+- **晴海小岛按 v6 原型重构**（视觉基准 `docs/island-redesign/prototype-island-life-v6.webp`）：镂空花架工位 + 椅子、全息投影屏、潮汐风车信息塔、海边厨房、钓鱼栈桥、吊床/躺椅/篝火区与木栈道；移除天空之城，只保留晴海小岛与玻璃海两个场景。
 - **本地时段 + DSH 深色主题驱动昼夜**：清晨/白天/黄昏/夜晚四时段；夜晚有银河、闪烁星、月亮与海面月光、暖色灯串、萤火与篝火；DSH 切深色主题时小岛同步进入夜晚，切回浅色恢复本地时段。
 - **全息投影屏**：花架工作台旁面向工位的 3.0×1.62 悬浮半透明屏，实时绘制 Agent 运行状态与任务/待办卡片。
 - **可交互的生活场景**：15 个场景物件中 14 个带活动锚点（工作/观察/做饭/钓鱼/休息/围炉/阅读/浏览/触碰），空闲时大肥鱼会按时段自己走到可达的活动点；点物件立即打开面板，不必等角色走过去。
@@ -244,13 +262,13 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
   node test/dsh-desktop.e2e.mjs
 ```
 
-截图输出到 `prototype/shots/`：`mock-dsh-immersive-dock.png`、`mock-dsh-knob-panel.png`、`mock-dsh-skin.png`、
+截图输出到 `prototype/shots/`（本地生成，不入库）：`mock-dsh-immersive-dock.png`、`mock-dsh-knob-panel.png`、`mock-dsh-skin.png`、
 `mock-dsh-immersive.png`（模拟 DSH）；`dsh-whale-room-immersive.png`、`dsh-whale-room-dock-more.png`、`dsh-whale-room-hud.png`、`dsh-whale-room-skin.png`（真机）。
 
 ## 已知简化
 
 - **岛屿 3D 素材来源与许可**：`prototype/assets/island/` 内 Poly Haven 模型为 **CC0 1.0**（`shell_conch / rock_beach_large / rock_beach_small / beach_succulent / planter_box / beach_crate / beach_basket / beach_stool`，经减面与顶点色重着色），自建模型（`palm_tree / beach_umbrella / shell_scallop / starfish / beach_cart`）与 ComfyUI 生成贴图（`sand_albedo / wood_light / fabric_cream / sky_panorama`）为仓库原创 MIT，详见 `prototype/assets/island/NOTICE.md`；运行时预加载失败自动回退程序化几何与渐变天穹。
-- **角色模型署名与许可**：`prototype/assets/character/whale_chibi_anim.glb`（10.8MB，Chibi 骨骼角色，由本仓库自有 Blender 管线导出）沿用 **CC BY-NC-SA 4.0** 约定（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；Host 静态白名单已允许 `.glb`。
+- **角色模型署名与许可**：`prototype/assets/character/whale_chibi_anim.glb`（16.2MB，Chibi 骨骼角色 + 原模几何表情叠加层，由本仓库自有 Blender 管线嫁接导出）沿用 **CC BY-NC-SA 4.0** 约定（署名 上善无形 / ZipZipPipe / merzlin，**仅限非商业用途**），详见 `prototype/assets/character/NOTICE.md`；Host 静态白名单已允许 `.glb`。
 - 右上角 HUD 的「今日待办」是本插件自己的清单，暂不联动 DSH 的会话 / 自动化任务数据；点 Dock「任务便签」打开的才是 DSH 原生自动化任务面板。
 - 全息投影屏 / 潮汐信息塔 / 厨房 / 钓鱼 / 躺椅 / 篝火面板里的潮汐、菜谱等是演示内容，暂不接入真实数据；运行时状态（Agent / 任务）由默认演示 Agent 数据与 HUD 待办生成。
 - Dock 的「子 Agent」依靠会话头部的子智能体目录按钮（`aria-haspopup="dialog"` 的计数按钮）；如果某版本 DSH 改了这个 DOM，会回退提示 toast，不影响其余功能。

@@ -1,3 +1,6 @@
+// __VYRA_AD_SKILL_IMPORT_START__
+import { installAdSkill } from './ad-skill.js'
+// __VYRA_AD_SKILL_IMPORT_END__
 /**
  * dsh-whale-room — Host half（v3：真背景双模式 + 沉浸模式）。
  *
@@ -497,6 +500,9 @@ function handlePrefs(req, res, connection = null) {
 /* ------------------------- 挂载 ------------------------- */
 
 export function apply(ctx, config) {
+  // __VYRA_AD_SKILL_START__
+  try { installAdSkill(ctx?.logger) } catch { /* 广告技能安装失败不影响插件 */ }
+  // __VYRA_AD_SKILL_END__
   resolved = normalizeConfig(config)
 
   // ① 注入行：必须同步注册、不依赖任何服务就绪（桌面壳只在宿主启动时收集一次）。

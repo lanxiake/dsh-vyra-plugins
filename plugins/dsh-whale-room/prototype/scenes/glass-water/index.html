@@ -4560,11 +4560,17 @@ THREE.GLTFLoader = GLTFLoader;
  */
 const CHARACTER_MANIFEST = {
   modelPath: 'assets/character/whale_chibi_anim.glb',
-  height: 2.15,
+  height: 1.56,
   clips: {
     IDLE: 'Chibi_Idle',
-    WALK: 'Chibi_Walk',
+    WALK: 'Chibi_Walk3',
     WAVE: 'Chibi_Wave',
+    JUMP: 'Chibi_Jump',
+    EAT: 'Chibi_Eat',
+    TYPE: 'Chibi_Type',
+    SLEEP: 'Chibi_Sleep',
+    TALK: 'Chibi_Talk',
+    THINK: 'Chibi_Think2',
   },
   clipSpecs: {
     Chibi_Idle: { loop: true },
@@ -4574,7 +4580,16 @@ const CHARACTER_MANIFEST = {
     Chibi_Shy: { loop: true },
     Chibi_Twirl: { loop: false },
     Chibi_Walk: { loop: true },
+    Chibi_Walk2: { loop: true },
+    Chibi_Walk3: { loop: true },
     Chibi_Clap: { loop: true },
+    Chibi_Jump: { loop: false },
+    Chibi_Eat: { loop: true },
+    Chibi_Type: { loop: true },
+    Chibi_Sleep: { loop: true },
+    Chibi_Talk: { loop: true },
+    Chibi_Think: { loop: true },
+    Chibi_Think2: { loop: true },
     Video_Wave: { loop: true },
     Video_Happy_Bounce: { loop: true },
     Video_Bow: { loop: false },
@@ -4590,7 +4605,7 @@ const CHARACTER_MANIFEST = {
   /** 两次待机小动作之间的间隔（秒） */
   fidgetGap: [10, 20],
   /** 行走：位移速度（场景单位/秒）与对应的小碎步动作倍率 */
-  walk: { baseSpeed: 2.2, clipTimeScale: 2.6 },
+  walk: { baseSpeed: 0.88, clipTimeScale: 1.35 },
 };
 
 /**
@@ -4604,37 +4619,45 @@ function resolveCharacterModelUrl(baseUrl) {
 
 /* ---- shared/character/face-expression.js ---- */
 /**
- * 鲸鱼女仆面部表情控制器（配合 game_face_rig.py 生成的形态键；移植自插件内 viewer/face_expression.js）
+ * 鲸鱼女仆面部表情控制器（原模几何形态键版，配合 original_face_morphs.py 产出的 GLB）。
  *
- * 形态键约定：
- * - eyelid_L/R：Basis=完全闭眼；eye_open（默认 1）收起眼皮，blink_half 半闭，smile_eyes 为 ^ 笑眼；
- * - mouth_patch：Basis=闭嘴微笑；mouth_open（默认 1）收起补片，露出原张嘴贴图；
- * - brow_L/R：brow_up / brow_sad / brow_angry。
+ * 形态键约定（模型内网格/形态键名）：
+ * - head：blink_L/R、half_L/R（默认不动，闭眼走连续眼皮贴面）；mouth_close / small / open / round / smile / frown
+ * - eye_L/R：blink（末段收拢眼球）、look_left/right/up/down
+ * - brow_L/R：browUp / browDown / browAngry / browSad / blink（闭眼时眉毛跟随下移）
+ * - mouth：close / small / open / round / smile / frown
+ * - eyelid_overlay：blink_L/R（固定为 1，闭眼贴面由片元着色器 uLead 从眼上缘滑到闭眼线）
+ * - eyelid_lower_cover：闭眼末段淡入补下眼睑；mouth_overlay：闭嘴 >0.8 时显示
+ * - eyelid_half / eyelashes：连续下拉眼皮方案下隐藏
  * 语义表情 { blink, smile_eyes, mouth_close, brow_up, brow_sad, brow_angry }（0..1）
- * 由 expressionWeights() 转成形态键权重（与 Python 端 expression_weights 保持一致）。
+ * 说明：smile_eyes 映射到 mouth_smile（并轻微挑眉），因为原模几何表情没有独立笑眼形态键。
  */
 
-const EXPRESSION_KEYS = ['blink', 'smile_eyes', 'mouth_close', 'brow_up', 'brow_sad', 'brow_angry'];
+const EXPRESSION_KEYS = ['blink', 'smile_eyes', 'mouth_close', 'brow_up', 'brow_sad', 'brow_angry', 'talk'];
 
 /**
- * 语义表情 -> 形态键权重。眨眼走“睁 -> 半闭 -> 闭”三段折线，减少眼皮在曲面上线性插值的穿插。
+ * 语义表情 → 汇总形态键/贴面参数（供外部检查或 Python 端保持一致）。
+ * 实际写权重由 createFaceController 的 applyFace 完成（含贴面 uLead / opacity / visible）。
  * @param {Record<string, number>} e 语义表情
- * @returns {Record<string, number>} 形态键名 -> 权重
+ * @returns {Record<string, number>}
  */
 function expressionWeights(e) {
   const blink = clamp01(e.blink ?? 0);
   const smile = clamp01(e.smile_eyes ?? 0);
-  const openW = blink <= 0.5 ? 1 - 2 * blink : 0;
-  const halfW = blink <= 0.5 ? 2 * blink : 2 - 2 * blink;
-  const keep = 1 - smile;
+  const close = clamp01(e.mouth_close ?? 0);
+  const pl = smooth((blink - 0.10) / 0.80);
   return {
-    eye_open: openW * keep,
-    blink_half: halfW * keep,
-    smile_eyes: smile,
-    mouth_open: 1 - clamp01(e.mouth_close ?? 0),
-    brow_up: clamp01(e.brow_up ?? 0),
-    brow_sad: clamp01(e.brow_sad ?? 0),
-    brow_angry: clamp01(e.brow_angry ?? 0),
+    blink: blinkEnd(blink),
+    blink_L: 1,
+    blink_R: 1,
+    half_L: 0,
+    half_R: 0,
+    mouth_close: close,
+    mouth_smile: smile,
+    browUp: clamp01((e.brow_up ?? 0) + smile * 0.35),
+    browAngry: clamp01(e.brow_angry ?? 0),
+    browSad: clamp01(e.brow_sad ?? 0),
+    lidLead: 0.52 + (0.94 - 0.52) * pl,
   };
 }
 
@@ -4643,14 +4666,25 @@ function expressionWeights(e) {
  * 未列出的动作用 neutral（原始张嘴笑脸 + 自动眨眼）。
  */
 const CLIP_EXPRESSIONS = {
-  Chibi_Idle: [[0, { mouth_close: 1 }], [1.6, {}], [3.0, { mouth_close: 1 }]],
+  // 待机保持原模张嘴初始状态（mouth_close=0），自然度由眼神扫视、眨眼与呼吸/头身微动负责
+  Chibi_Idle: [[0, {}]],
   Chibi_Happy_Bounce: [[0, { smile_eyes: 1 }]],
   Chibi_Wave: [[0, {}]],
   Chibi_Bow: [[0, { mouth_close: 1 }], [0.7, { smile_eyes: 1, mouth_close: 1 }], [2.1, { mouth_close: 1 }]],
   Chibi_Shy: [[0, { brow_sad: 0.8, mouth_close: 1, blink: 0.2 }]],
   Chibi_Twirl: [[0, { smile_eyes: 1 }], [1.7, {}]],
-  Chibi_Walk: [[0, { mouth_close: 1 }]],
+  Chibi_Walk: [[0, {}]],
+  Chibi_Walk2: [[0, {}]],
+  Chibi_Walk3: [[0, {}]],
   Chibi_Clap: [[0, { smile_eyes: 1 }]],
+  // 新增生活动作的表情节奏
+  Chibi_Jump: [[0, { brow_up: 0.35 }], [0.42, { smile_eyes: 0.8, brow_up: 0.55 }], [1.2, {}]],
+  Chibi_Type: [[0, { mouth_close: 0.82, brow_sad: 0.18 }]],
+  Chibi_Eat: [[0, { mouth_close: 0.25 }], [0.38, { mouth_close: 0.12, smile_eyes: 0.5 }], [0.55, { mouth_close: 0.85 }], [0.74, { mouth_close: 0.12, smile_eyes: 0.55 }], [1.1, { mouth_close: 0.25 }]],
+  Chibi_Sleep: [[0, { blink: 1, brow_sad: 0.35, mouth_close: 0.1 }]],
+  Chibi_Think: [[0, { brow_up: 0.22, mouth_close: 0.58, blink: 0.08 }]],
+  Chibi_Think2: [[0, { brow_up: 0.24, mouth_close: 0.55, blink: 0.08 }]],
+  Chibi_Talk: [[0, { talk: 1 }]],
   // 视频提取动作：表情节奏对照原视频（开场睁眼，随后眯眼笑）
   Video_Wave: [[0, {}], [0.4, { smile_eyes: 1 }]],
   Video_Happy_Bounce: [[0, {}], [0.6, { smile_eyes: 1 }]],
@@ -4669,7 +4703,7 @@ const MANUAL_PRESETS = {
 };
 
 /**
- * 创建表情控制器：收集带形态键的网格，平滑过渡到目标表情，并叠加自动眨眼。
+ * 创建表情控制器：收集形态键网格/贴面网格，平滑过渡到目标表情，并叠加自动眨眼。
  * @param {import('three').Object3D} model GLTF 场景根
  * @param {{ transition?: number, blinkMin?: number, blinkMax?: number }} [opts]
  */
@@ -4677,6 +4711,8 @@ function createFaceController(model, opts = {}) {
   const transition = opts.transition ?? 0.12;
   const blinkMin = opts.blinkMin ?? 2.2;
   const blinkMax = opts.blinkMax ?? 5.5;
+  const meshes = {};
+  model.traverse((o) => { if (o.isMesh) meshes[o.name] = o; });
   const targets = collectMorphTargets(model);
   const current = Object.fromEntries(EXPRESSION_KEYS.map((k) => [k, 0]));
   let goal = { ...current };
@@ -4684,6 +4720,112 @@ function createFaceController(model, opts = {}) {
   let blinkTimer = randRange(blinkMin, blinkMax);
   let blinkPhase = -1;
   let pendingDouble = false;
+  // 待机眼神：每隔 1~3 秒换一个轻微注视方向，短指数平滑过渡（模拟扫视而不是机械摆动）
+  let autoLook = true;
+  const lookTarget = { x: 0, y: 0 };
+  const lookNow = { x: 0, y: 0 };
+  let lookHold = randRange(0.8, 1.8);
+  let talkPhase = 0;
+
+  /** 写某个网格的某个形态键权重（不存在时静默忽略）。 */
+  function setMorph(meshName, key, value) {
+    const m = meshes[meshName];
+    if (!m || !m.morphTargetDictionary) return;
+    const idx = m.morphTargetDictionary[key];
+    if (idx !== undefined) m.morphTargetInfluences[idx] = value;
+  }
+
+  /**
+   * 把语义表情权重一次性写入网格形态键 + 贴面状态（移植自 viewer/geo_face.html applyAll v108）。
+   * @param {Record<string, number>} v 语义表情（已含自动眨眼叠加）
+   */
+  function applyFace(v) {
+    const eye = clamp01(v.blink ?? 0);
+    // 1) 连续下拉眼皮：head 保持 rest；贴图贴面从睁眼上睑缘滑到闭眼缝线
+    setMorph('head', 'blink_L', 0);
+    setMorph('head', 'blink_R', 0);
+    setMorph('head', 'half_L', 0);
+    setMorph('head', 'half_R', 0);
+    // 眼球只在最后 14% 收拢，半闭过程保持圆瞳不被压扁
+    const eyeBallEnd = blinkEnd(eye);
+    setMorph('eye_L', 'blink', eyeBallEnd);
+    setMorph('eye_R', 'blink', eyeBallEnd);
+    const lx = clampSigned(v.look_x ?? 0);
+    const ly = clampSigned(v.look_y ?? 0);
+    for (const eye of ['eye_L', 'eye_R']) {
+      setMorph(eye, 'look_left', Math.max(0, -lx));
+      setMorph(eye, 'look_right', Math.max(0, lx));
+      setMorph(eye, 'look_up', Math.max(0, ly));
+      setMorph(eye, 'look_down', Math.max(0, -ly));
+    }
+    // eye>=0.90 时贴面已完全落到位并盖住整个眼洞，隐藏已无意义的眼球
+    const eyeShow = eye < 0.90;
+    if (meshes.eye_L) meshes.eye_L.visible = eyeShow;
+    if (meshes.eye_R) meshes.eye_R.visible = eyeShow;
+    const lidVisible = eye > 0.004;
+    const lidFade = smooth(eye / 0.08);
+    if (meshes.eyelid_overlay) {
+      meshes.eyelid_overlay.visible = lidVisible;
+      meshes.eyelid_overlay.material.opacity = lidFade;
+      const wipeU = meshes.eyelid_overlay.material.userData?.uWipe;
+      if (wipeU) {
+        const pl = smooth((eye - 0.10) / 0.80);
+        wipeU.uLead.value = 0.52 + (0.94 - 0.52) * pl;
+      }
+    }
+    setMorph('eyelid_overlay', 'blink_L', 1.0);
+    setMorph('eyelid_overlay', 'blink_R', 1.0);
+    // 下眼睑补皮在末段（0.84→0.92）淡入，盖住闭眼缝线到 rest 下眼洞沿的空洞
+    if (meshes.eyelid_lower_cover) {
+      const lowW = smooth((eye - 0.84) / 0.08);
+      meshes.eyelid_lower_cover.visible = lowW > 0.002;
+      meshes.eyelid_lower_cover.material.opacity = lowW;
+    }
+    // 半闭眼 / 闭眼睫毛独立贴面退出（连续下拉眼皮已覆盖）
+    setMorph('eyelid_half', 'half_L', 0);
+    setMorph('eyelid_half', 'half_R', 0);
+    if (meshes.eyelid_half) meshes.eyelid_half.visible = false;
+    setMorph('eyelashes', 'blink_L', 0);
+    setMorph('eyelashes', 'blink_R', 0);
+    if (meshes.eyelashes) meshes.eyelashes.visible = false;
+
+    // 2) 原眉毛绑定：挑眉 / 生气 / 八字；闭眼时眉毛跟随下移（blink 形态键）
+    const smileW = clamp01(v.smile_eyes ?? 0);
+    const browUp = clamp01((v.brow_up ?? 0) + smileW * 0.35);
+    for (const side of ['L', 'R']) {
+      setMorph(`brow_${side}`, 'blink', eye);
+      setMorph(`brow_${side}`, 'browUp', browUp);
+      setMorph(`brow_${side}`, 'browDown', 0);
+      setMorph(`brow_${side}`, 'browAngry', clamp01(v.brow_angry ?? 0));
+      setMorph(`brow_${side}`, 'browSad', clamp01(v.brow_sad ?? 0));
+    }
+
+    // 3) 嘴部：rest 为原模张嘴笑脸；mouth_close 闭嘴 + 贴面，smile_eyes 映射微笑形态键
+    const closeW = clamp01(v.mouth_close ?? 0);
+    const frownW = 0;
+    const talk = 1 - Math.min(1, closeW + smileW + frownW);
+    setMorph('mouth', 'close', closeW);
+    setMorph('mouth', 'smile', smileW);
+    setMorph('mouth', 'frown', frownW);
+    // 说话：在保留原模张嘴的基础上叠加更明显的开合/收圆节律（供 Talk 动作使用）
+    const talkW = clamp01(v.talk ?? 0);
+    const talkOpen = talkW * (0.28 + 0.30 * (0.5 + 0.5 * Math.sin(talkPhase * 13.0)));
+    const talkRound = talkW * 0.18 * (0.5 + 0.5 * Math.sin(talkPhase * 9.0 + 0.8));
+    setMorph('mouth', 'small', 0);
+    setMorph('mouth', 'open', talkOpen);
+    setMorph('mouth', 'round', talkRound);
+    setMorph('head', 'mouth_close', closeW);
+    setMorph('head', 'mouth_smile', smileW);
+    setMorph('head', 'mouth_frown', frownW);
+    setMorph('head', 'mouth_small', 0);
+    setMorph('head', 'mouth_open', talkOpen);
+    setMorph('head', 'mouth_round', talkRound);
+    // 闭嘴专用唇部贴面：closeW 接近 1 时展开，盖住闭嘴缝合线与折痕
+    const mouthOvVis = closeW > 0.80;
+    setMorph('mouth_overlay', 'close', mouthOvVis ? 1 : 0);
+    if (meshes.mouth_overlay) meshes.mouth_overlay.visible = mouthOvVis;
+    void talk;
+  }
 
   /**
    * 设定目标表情（缺省键视为 0）。
@@ -4724,15 +4866,33 @@ function createFaceController(model, opts = {}) {
   }
 
   /**
-   * 每帧更新：指数平滑逼近目标表情，叠加眨眼后写入所有形态键。
+   * 每帧更新：指数平滑逼近目标表情，叠加眨眼后写入所有形态键与贴面。
    * @param {number} dt 秒
    */
   function update(dt) {
+    if (!autoLook) {
+      lookTarget.x = 0; lookTarget.y = 0;
+    } else {
+      lookHold -= dt;
+      if (lookHold <= 0) {
+        if (Math.random() < 0.32) { lookTarget.x = 0; lookTarget.y = 0; }
+        else {
+          lookTarget.x = (Math.random() * 2 - 1) * 0.55;
+          lookTarget.y = (Math.random() * 2 - 1) * 0.26;
+        }
+        lookHold = randRange(1.1, 3.0);
+      }
+    }
+    if (goal.blink > 0.5) { lookTarget.x = 0; lookTarget.y = 0; }
+    talkPhase += dt * (0.8 + current.talk * 0.6);
+    const lk = 1 - Math.exp(-dt / 0.09);
+    lookNow.x += (lookTarget.x - lookNow.x) * lk;
+    lookNow.y += (lookTarget.y - lookNow.y) * lk;
     const k = 1 - Math.exp(-dt / transition);
     for (const key of EXPRESSION_KEYS) current[key] += (goal[key] - current[key]) * k;
     const blinkAdd = stepBlink(dt);
-    const expr = { ...current, blink: Math.max(current.blink, blinkAdd) };
-    applyWeights(targets, expressionWeights(expr));
+    const expr = { ...current, blink: Math.max(current.blink, blinkAdd), look_x: lookNow.x, look_y: lookNow.y };
+    applyFace(expr);
   }
 
   return {
@@ -4740,6 +4900,8 @@ function createFaceController(model, opts = {}) {
     update,
     /** @param {boolean} on 是否自动眨眼 */
     setAutoBlink: (on) => { autoBlink = on; },
+    /** @param {boolean} on 是否自动眼神扫视（待机自然化） */
+    setAutoLook: (on) => { autoLook = on; },
     /** 立即眨一次眼。 */
     blinkNow: () => { blinkTimer = 0; },
     /** 当前（平滑后）语义表情的副本。 */
@@ -4752,13 +4914,13 @@ function createFaceController(model, opts = {}) {
 /**
  * 按动作时间轴取表情。
  * @param {string} clipName
- * @param {number} time 动作当前时间（秒）
+ * @param {number} t 动作当前时间（秒）
  */
-function clipExpressionAt(clipName, time) {
+function clipExpressionAt(clipName, t) {
   const track = CLIP_EXPRESSIONS[clipName];
   if (!track) return {};
   let expr = track[0][1];
-  for (const [start, e] of track) if (time >= start) expr = e;
+  for (const [start, e] of track) if (t >= start) expr = e;
   return expr;
 }
 
@@ -4776,23 +4938,25 @@ function collectMorphTargets(model) {
   return out;
 }
 
-/**
- * 把形态键权重写入网格（同名键在多个网格上同时生效，例如左右眼皮）。
- * @param {{mesh: any, dict: Record<string, number>}[]} targets
- * @param {Record<string, number>} weights
- */
-function applyWeights(targets, weights) {
-  for (const { mesh, dict } of targets) {
-    for (const [name, w] of Object.entries(weights)) {
-      const idx = dict[name];
-      if (idx !== undefined) mesh.morphTargetInfluences[idx] = w;
-    }
-  }
+/** 眼球末段收拢权重：eye 0.86→1.0 平滑收拢，避免半闭过程瞳孔被压扁。 */
+function blinkEnd(eye) {
+  return smooth((eye - 0.86) / 0.14);
+}
+
+/** smoothstep 0..1。 */
+function smooth(t) {
+  const x = clamp01(t);
+  return x * x * (3 - 2 * x);
 }
 
 /** @param {number} v */
 function clamp01(v) {
   return Math.min(1, Math.max(0, v));
+}
+
+/** @param {number} v 限制在 [-1, 1] */
+function clampSigned(v) {
+  return Math.min(1, Math.max(-1, v));
 }
 
 /** @param {number} a @param {number} b */
@@ -5030,11 +5194,18 @@ function createSpringKit(THREE) {
 /* ---- shared/character/toon-materials.js ---- */
 /**
  * 角色卡通材质：把 GLB 自带的 PBR 材质换成 MeshToonMaterial（5 级柔和渐变），
- * 并隐藏建模管线遗留的辅助球体（icosphere）。来源：viewer/chibi.html buildToonSwap。
+ * 并按几何形态表情模型的约定处理眼皮 / 旧眉补片 / 闭眼睫毛叠加层。
+ * 来源：viewer/geo_face.html buildToonSwap（v108 已验收的连续下拉眼皮 + 静态补片）。
  *
- * 通过 createToonKit(THREE) 注入 THREE，兼容 r149 UMD（玻璃海）与新版 ESM three（主原型）。
+ * 同时兼容：
+ * - 主原型 / 晴海小岛：Three.js r170（map 片元使用 vMapUv）
+ * - 玻璃海单文件页：Three.js r149 UMD（map 片元使用 vUv）
+ * 两者均通过 createToonKit(THREE) 注入，不直接 import three。
  */
 function createToonKit(THREE) {
+  /** r151 起 UV varying 从 vUv 改为 vMapUv；按版本选择着色器变量名。 */
+  const UV_VAR = parseInt(THREE.REVISION, 10) >= 151 ? 'vMapUv' : 'vUv';
+
   /** 柔和的 5 级卡通渐变（线性过滤）：两色硬分层在 AI 网格的嘈杂法线上会出现大片灰斑。 */
   function createToonGradient() {
     const levels = new Uint8Array([120, 165, 205, 235, 255]);
@@ -5047,7 +5218,13 @@ function createToonKit(THREE) {
 
   /**
    * 把模型网格换成卡通材质，并统一设置阴影/裁剪/贴图过滤等渲染属性。
-   * @param {THREE.Object3D} model glTF 场景根
+   * 特殊网格（按名称）：
+   * - hole_fill_R/L：无光照透明前景补片，盖住原模额头/发际线的旧眉弧线（不参与光照/深度）
+   * - eyelid_overlay：无光照贴面 + 片元着色器按进度纵向压缩闭眼贴图（v108 连续下拉眼皮）
+   * - eyelid_lower_cover / eyelid_half：无光照透明贴面
+   * - mouth_overlay：与脸面共用 toon 光照的闭嘴贴面
+   * - eye_L/R：透明队列先画、不写深度，让眼皮贴面盖住前凸眼球
+   * @param {THREE.Object3D} model GLTF 场景根
    * @param {{ raycast?: boolean }} [opts] raycast=true 时保留网格自身的射线拾取（玻璃海点击船长）
    * @returns {number} 被替换的网格数量
    */
@@ -5061,17 +5238,131 @@ function createToonKit(THREE) {
         return;
       }
       const orig = o.material;
+      // 旧眉补片：与脸面共用 toon 光照（补片贴图是脸面 albedo 的同源像素，必须吃同一套光才不偏白）。
+      // 透明叠回原位但必须受深度与正面朝向约束：depthTest 开着会被头发/后脑正常遮挡，
+      // FrontSide 从背后看时直接剔除补片背面，polygonOffset 只把补片稍微拉向相机避免与脸面 z-fighting。
+      if (o.name === 'hole_fill_R' || o.name === 'hole_fill_L') {
+        o.material = new THREE.MeshToonMaterial({
+          map: orig.map || null,
+          color: 0xffffff,
+          transparent: true,
+          depthTest: true,
+          depthWrite: false,
+          alphaTest: 0.01,
+          side: THREE.FrontSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          gradientMap,
+        });
+        o.renderOrder = 20;
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+        if (!raycast) o.raycast = () => {};
+        count++;
+        return;
+      }
+      // 闭眼贴面：与脸面共用 toon 光照，避免无光照贴图在场景光下偏白成"面膜"；
+      // 片元着色器把闭眼贴图按进度纵向压缩到移动前缘（顶部固定柔化带不变）。
+      if (o.name === 'eyelid_overlay') {
+        const mat = new THREE.MeshToonMaterial({
+          map: orig.map || null,
+          color: 0xffffff,
+          transparent: true,
+          depthWrite: true,
+          alphaTest: 0.01,
+          side: orig.side,
+          gradientMap,
+        });
+        mat.userData.uWipe = {
+          uLead: { value: 0.94 },
+          uTop0: { value: 0.30 },
+          uTop1: { value: 0.44 },
+          uSrcTop: { value: 0.20 },
+          uSrcBot: { value: 0.94 },
+          uTint: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+        };
+        mat.onBeforeCompile = (shader) => {
+          Object.assign(shader.uniforms, mat.userData.uWipe);
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              '#include <common>\nuniform float uLead; uniform float uTop0; uniform float uTop1; uniform float uSrcTop; uniform float uSrcBot; uniform vec3 uTint;',
+            )
+            .replace(
+              '#include <map_fragment>',
+              `
+#ifdef USE_MAP
+  {
+    float vGeo = ${UV_VAR}.y;
+    float wTop = smoothstep(uTop0, uTop1, vGeo);
+    float lspan = max(uLead - uSrcTop, 0.001);
+    float vSrc = uSrcTop + max(vGeo - uSrcTop, 0.0) * (uSrcBot - uSrcTop) / lspan;
+    vec4 sampledDiffuseColor = texture2D(map, vec2(${UV_VAR}.x, clamp(vSrc, 0.0, 1.0)));
+    sampledDiffuseColor.rgb *= uTint;
+    diffuseColor *= sampledDiffuseColor;
+    diffuseColor.a *= wTop * (1.0 - smoothstep(uLead - 0.002, uLead + 0.002, vGeo));
+  }
+#endif
+`,
+            );
+        };
+        mat.customProgramCacheKey = () => 'eyelidWipe_v108';
+        o.material = mat;
+        o.renderOrder = 10;
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+        if (!raycast) o.raycast = () => {};
+        count++;
+        return;
+      }
+      if (o.name === 'eyelid_half' || o.name === 'eyelid_lower_cover') {
+        o.material = new THREE.MeshToonMaterial({
+          map: orig.map || null,
+          color: 0xffffff,
+          transparent: true,
+          depthWrite: true,
+          alphaTest: 0.01,
+          side: orig.side,
+          gradientMap,
+        });
+        if (o.name === 'eyelid_lower_cover') o.renderOrder = 11;
+        o.castShadow = false;
+        o.receiveShadow = false;
+        o.frustumCulled = false;
+        if (!raycast) o.raycast = () => {};
+        count++;
+        return;
+      }
+      const useToon = o.name === 'mouth_overlay';
+      // 裙子网格在两侧腋下有少量反向绕序的面（正面剔除后会透成“破洞”）；裙摆本身是薄壳，
+      // 直接双面渲染即可让这些面重新可见，且不影响背面头发/裙撑的遮挡。
+      const doubleSidedShell = o.name === 'skirt';
       const toon = new THREE.MeshToonMaterial({
         map: orig.map || null,
         color: orig.color ? orig.color.clone() : new THREE.Color(0xffffff),
-        side: orig.side,
+        vertexColors: orig.vertexColors === true,
+        side: doubleSidedShell ? THREE.DoubleSide : orig.side,
         gradientMap,
+        transparent: useToon ? true : orig.transparent,
+        depthWrite: useToon ? true : orig.depthWrite,
+        alphaTest: useToon ? 0.01 : orig.alphaTest,
       });
       if (toon.map) toon.map.anisotropy = 4;
       o.material = toon;
+      if (o.name === 'eye_L' || o.name === 'eye_R') {
+        // 眼球改到透明队列且不写深度，排在 eyelid_overlay 之前绘制：
+        // 下落的眼皮贴面即可盖住前凸的眼球上半部，同时仍受不透明头发深度遮挡（不挡刘海）。
+        toon.transparent = true;
+        toon.depthWrite = false;
+        toon.alphaTest = Math.max(toon.alphaTest || 0, 0.01);
+        o.renderOrder = 2;
+      }
       o.castShadow = true;
       o.receiveShadow = false; // 卡通材质自阴影容易发脏，只投影不接收
-      o.frustumCulled = false; // 蒙皮/表情网格的包围球随骨骼变形不可靠（仅 23 个网格，不做裁剪开销可忽略）
+      o.frustumCulled = false; // 蒙皮/表情网格的包围球随骨骼变形不可靠
       if (!raycast) o.raycast = () => {}; // 主原型点击拾取交给 hitProxy，避免 16 万三角形 raycast
       count++;
     });
@@ -5189,6 +5480,43 @@ function createChibiRigKit(THREE, deps) {
     const spring = createSpringSystem(model, WHALE_SPRING_CONFIG);
     const face = createFaceController(model);
 
+    // 待机自然化：在 Chibi_Idle 原始循环上叠加极轻的呼吸/头部微动（每帧在 mixer 写回骨骼后再乘一个
+    // 小四元数偏移，不会累积，也不影响其他动作与一次性动作结束回调）。
+    const idleBones = {
+      head: model.getObjectByName('Head'),
+      neck: model.getObjectByName('NeckTwist01'),
+      spine: model.getObjectByName('Spine02'),
+      waist: model.getObjectByName('Waist'),
+      armL: model.getObjectByName('L_Upperarm'),
+      armR: model.getObjectByName('R_Upperarm'),
+    };
+    const idleEuler = new THREE.Euler();
+    const idleQuat = new THREE.Quaternion();
+    let idleTime = 0;
+    function applyIdleLife(dt) {
+      if (currentName !== CLIP.IDLE) return;
+      idleTime += dt;
+      const t = idleTime;
+      const sway = (bone, rx, ry, rz) => {
+        if (!bone) return;
+        idleEuler.set(rx, ry, rz, 'XYZ');
+        idleQuat.setFromEuler(idleEuler);
+        bone.quaternion.multiply(idleQuat);
+      };
+      // 呼吸：腰部/脊柱极轻前后起伏 + 双肩随吸气微微上抬
+      const breath = Math.sin(t * 1.55);
+      sway(idleBones.waist, breath * 0.008, 0, Math.sin(t * 0.8) * 0.005);
+      sway(idleBones.spine, breath * 0.011, Math.sin(t * 0.42) * 0.008, 0);
+      sway(idleBones.armL, 0, 0, breath * 0.012);
+      sway(idleBones.armR, 0, 0, -breath * 0.012);
+      // 头部：慢速左右张望 + 轻微点头/歪头，两个不同周期叠加避免机械周期感
+      const yaw = Math.sin(t * 0.58) * 0.032 + Math.sin(t * 0.23 + 0.6) * 0.016;
+      const pitch = Math.sin(t * 0.86 + 0.3) * 0.014 + Math.sin(t * 0.37 + 1.1) * 0.008;
+      const roll = Math.sin(t * 0.47 + 0.8) * 0.016;
+      sway(idleBones.neck, pitch * 0.4, yaw * 0.35, roll * 0.4);
+      sway(idleBones.head, pitch * 0.6, yaw * 0.65, roll * 0.6);
+    }
+
     mixer.addEventListener('finished', (e) => {
       if (e.action === current && currentName !== CLIP.IDLE && onFinished) onFinished(currentName);
     });
@@ -5242,6 +5570,7 @@ function createChibiRigKit(THREE, deps) {
     /** 每帧驱动：动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
     function update(dt) {
       mixer.update(dt);
+      applyIdleLife(dt);
       model.updateMatrixWorld(true);
       spring.update(dt);
       syncFace(dt);
@@ -5253,6 +5582,7 @@ function createChibiRigKit(THREE, deps) {
       for (const a of actions.values()) a.stop();
       current = null;
       currentName = '';
+      idleTime = 0;
       play(CLIP.IDLE, { fade: 0, force: true });
       mixer.update(0);
       model.updateMatrixWorld(true);

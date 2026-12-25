@@ -14,7 +14,7 @@
  *   stand                                         {x,z} 人物走到这个点再与物件交互
  *   activity                                      {kind, x, z, facing, hours, capacity} 事件锚点（后续人物自主生活）
  *
- * v0.8：机位与物件坐标按 v6 原型图（docs/island-redesign/prototype-island-life-v6.png）反解对齐。
+ * v0.8：机位与物件坐标按 v6 原型图（docs/island-redesign/prototype-island-life-v6.webp）反解对齐。
  */
 
 import { heightAt, islandDist, POOL, poolDist, poolPoint } from './prefabs/island/terrain.js';
@@ -99,14 +99,15 @@ function inDeck(x, z, d) {
 export function groundY(x, z) {
   let y = heightAt(x, z);
   for (const d of DECKS) if (inDeck(x, z, d)) y = Math.max(y, d.y);
+  // 泻湖浅水可涉水：池底最深只下探到水面以下 0.22m（小腿深），不让人物整个人沉进池底
+  if (poolDist(x, z) < 1.26 && !inDeck(x, z, DECKS[1])) y = Math.max(y, POOL.waterY - 0.22);
   return y;
 }
 
-/** 可行走判定：全岛沙滩都可走，可踩进环岛浅水区（islandDist ≤ 1.062，约没过脚踝）；泻湖水线以内不能走（栈桥桥面除外）；返回 null 表示不可走 */
+/** 可行走判定：全岛沙滩、环岛脚踝浅水，以及泻湖池塘浅水都可走（栈桥桥面照常可上）；仅保留岛外深海边界。 */
 const ISLAND_WADE_MAX = 1.062;
 function walkable(x, z) {
   if (islandDist(x, z) > ISLAND_WADE_MAX) return null;
-  if (poolDist(x, z) < 1.26 && !inDeck(x, z, DECKS[1])) return null;
   return { x, z };
 }
 
