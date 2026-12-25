@@ -22,6 +22,7 @@ const sharedDir = path.resolve(dir, '../../shared/character');
 const SHARED_CHARACTER_FILES = [
   'manifest.js',
   'face-expression.js',
+  'face-v2.js',
   'spring-bones.js',
   'toon-materials.js',
   'chibi-rig.js',

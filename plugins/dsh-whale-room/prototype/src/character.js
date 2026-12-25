@@ -42,6 +42,8 @@ const ACTION_CLIPS = {
 };
 /** 循环生活动作的默认持续时长（秒）；jump 由 clip 播完事件 / 兜底计时结束 */
 const ACTION_DURATIONS = { jump: 1.6, eat: 3.2, type: 4.6, sleep: 5.2, talk: 3.2, think: 3.8, wave: 1.05 };
+/** 按角色清单的生活动作调参：{ speed 播放倍率, minDuration 最短时长 }（旧模型无配置时为空） */
+const ACTION_TUNING = manifest.actions ?? {};
 
 /** idle 时随机穿插的小动作（配置来自 manifest.idleFidgets） */
 const IDLE_FIDGETS = manifest.idleFidgets;
@@ -50,6 +52,7 @@ const [FIDGET_GAP_MIN, FIDGET_GAP_MAX] = manifest.fidgetGap;
 /** 行走调参（配置来自 manifest.walk） */
 const WALK_BASE_SPEED = manifest.walk.baseSpeed;
 const WALK_CLIP_TIME_SCALE = manifest.walk.clipTimeScale;
+const WALK_STRIDE_SPEED = manifest.walk.strideSpeed ?? 0;
 
 /** 点击拾取代理：不可见的胶囊体，避免对 16 万三角形逐帧做 raycast */
 const HIT_PROXY_RADIUS = 0.7;
@@ -138,7 +141,13 @@ export function createCharacter() {
   let rig = null;
   let pending = null; // 模型加载完成前记录的期望动作 { name, fade, speed, force }
 
+  /**
+   * 行走动作播放倍率。manifest.walk.strideSpeed 存在时（V2）按真实步幅换算：
+   * 倍率 = 世界移动速度 / (动作步幅速度 × 模型缩放)，支撑脚与地面相对静止；否则沿用旧的经验倍率。
+   */
   function walkClipSpeed() {
+    const speed = state.walkSpeed * state.speedScale;
+    if (WALK_STRIDE_SPEED && rig) return speed / (WALK_STRIDE_SPEED * rig.unitScale);
     return WALK_CLIP_TIME_SCALE * (state.walkSpeed / WALK_BASE_SPEED) * state.speedScale;
   }
 
@@ -311,17 +320,18 @@ export function createCharacter() {
     state.fidget = null;
     state.fidgetDur = 0;
     state.idleT = 0;
+    const tuning = ACTION_TUNING[kind] ?? {};
     state.action = {
       kind,
       clip,
       t: 0,
-      dur: opts.duration ?? ACTION_DURATIONS[kind] ?? 3,
+      dur: Math.max(opts.duration ?? ACTION_DURATIONS[kind] ?? 3, tuning.minDuration ?? 0),
       loop: kind !== 'jump',
       done: opts.onDone ?? null,
     };
     document.body.dataset.walking = 'false';
     document.body.dataset.action = kind;
-    play(clip, { fade: 0.18, force: true });
+    play(clip, { fade: 0.18, force: true, speed: tuning.speed ?? 1 });
     return true;
   }
 

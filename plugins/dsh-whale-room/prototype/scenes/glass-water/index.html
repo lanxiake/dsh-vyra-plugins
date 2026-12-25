@@ -4609,12 +4609,86 @@ const CHARACTER_MANIFEST = {
 };
 
 /**
+ * V2 离线重构角色清单（56 骨 + 9 形态键 + V2 动作组，Blender 工程 v2-p1-10d → v2-export-05 导出）。
+ * 在页面 URL 附加 ?character=v2 即可在主海岛场景中无损切换验证，默认仍保留旧模型以便回退。
+ *
+ *   rig.materials  'v2'：按 V2 网格名做材质特判（无旧眼皮贴面）
+ *   rig.face       'v2'：V2 形态键表情控制器（叠加在动作烘焙的眨眼/视线之上）
+ *   rig.spring     false：V2 头发/裙摆/尾巴跟随已烘焙进动作（HairLag/HemLag/Tail），不再叠加旧弹簧骨
+ *   rig.idleLife   false：V2_Observe 已含呼吸、注视与头部注意力层，不再叠加旧待机微动
+ *   walk.strideSpeed  V2_Walk 原地步幅在模型单位下的等效速度（Blender STRIDE .208 / 24 帧 × 24 fps），
+ *                     播放倍率 = 实际移动速度 / (strideSpeed × 模型缩放)，脚底不打滑
+ */
+const CHARACTER_MANIFEST_V2 = {
+  modelPath: 'assets/character/whale_v2.glb',
+  height: 1.56,
+  clips: {
+    IDLE: 'V2_Observe',
+    WALK: 'V2_Walk',
+    WAVE: 'V2_Greet',
+    JUMP: 'V2_Jump',
+    EAT: 'Eat',
+    TYPE: 'Type',
+    SLEEP: 'Sleep',
+    TALK: 'Talk',
+    THINK: 'Think',
+  },
+  clipSpecs: {
+    V2_Breathe: { loop: true },
+    V2_Walk: { loop: true },
+    V2_Observe: { loop: true },
+    V2_Greet: { loop: true },
+    V2_Start: { loop: false },
+    V2_StopL: { loop: false },
+    V2_StopR: { loop: false },
+    V2_Jump: { loop: false },
+    Bow: { loop: false },
+    Nod: { loop: false },
+    Laugh: { loop: false },
+    Eat: { loop: true },
+    Type: { loop: true },
+    Sleep: { loop: true },
+    Talk: { loop: true },
+    Think: { loop: true },
+  },
+  idleFidgets: [
+    { clip: 'V2_Breathe', dur: [4, 6] },
+    { clip: 'Nod', once: true },
+    { clip: 'Laugh', once: true },
+    { clip: 'Bow', once: true },
+  ],
+  fidgetGap: [10, 18],
+  walk: { baseSpeed: 0.6, clipTimeScale: 1, strideSpeed: 0.208 },
+  /** 生活动作播放倍率与最短时长（秒）：V2_Greet 前 3 秒是抬手+挥动，调用方只给 ~1 秒时仍要挥完 */
+  actions: {
+    wave: { speed: 1.6, minDuration: 1.9 },
+    eat: { minDuration: 3.6 },
+    talk: { minDuration: 3.2 },
+  },
+  rig: { materials: 'v2', face: 'v2', spring: false, idleLife: false },
+};
+
+/** 判断当前页面是否启用 V2 角色预览（?character=v2）。 */
+function isV2CharacterEnabled() {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('character') === 'v2';
+  } catch {
+    return false;
+  }
+}
+
+/** 返回当前生效的角色清单。 */
+function getActiveCharacterManifest() {
+  return isV2CharacterEnabled() ? CHARACTER_MANIFEST_V2 : CHARACTER_MANIFEST;
+}
+
+/**
  * 解析模型 URL：baseUrl 应指向 prototype 根目录。
  *   ？主原型：new URL('../', import.meta.url)
  *   ？玻璃海（页面在 scenes/glass-water/）：new URL('../../', location.href)
  */
 function resolveCharacterModelUrl(baseUrl) {
-  return new URL(CHARACTER_MANIFEST.modelPath, baseUrl).href;
+  return new URL(getActiveCharacterManifest().modelPath, baseUrl).href;
 }
 
 /* ---- shared/character/face-expression.js ---- */
@@ -4961,6 +5035,259 @@ function clampSigned(v) {
 
 /** @param {number} a @param {number} b */
 function randRange(a, b) {
+  return a + Math.random() * (b - a);
+}
+
+/* ---- shared/character/face-v2.js ---- */
+/**
+ * V2 角色面部表情控制器（56 骨 V2 模型，Blender 端 P0-05 表情控制导出的形态键）。
+ *
+ * 形态键（与 Blender 骨架自定义属性同名，均为单键线性，可取负值）：
+ * - head：Blink / LookX / LookY / SoftSmile / LipCurve / BrowLift / BrowTilt
+ * - eye_L/R：Blink / LookX / LookY；brow_L/R、hair_main：Blink / BrowLift / BrowTilt；mouth：SoftSmile / LipCurve
+ * - hair_main：HairLag、skirt：HemLag（只由动作驱动，本控制器不写）
+ *
+ * 与旧控制器的区别：V2 动作里已烘焙眨眼/视线/跟随曲线，所以每帧先在 mixer 之前把受控形态键复位到
+ * 模型默认值（beforeMix），mixer 写入动作值后，再把语义表情「叠加」到动作值上，而不是覆盖：
+ *   Blink = 1-(1-动作)(1-表情)，LookX/Y = 动作+表情，其余 = 动作 + (表情-中性)。
+ * 语义表情键与旧控制器一致（EXPRESSION_KEYS），另支持 look_x / look_y，手动预设 MANUAL_PRESETS 可直接复用。
+ */
+
+/** 本控制器负责的形态键（HairLag/HemLag 只由动作驱动） */
+const V2_FACE_KEYS = ['Blink', 'LookX', 'LookY', 'SoftSmile', 'LipCurve', 'BrowLift', 'BrowTilt'];
+
+/** 中性脸（对应 Blender moods.PRESETS.neutral）：SoftSmile=1 为收口微笑，其余为 0 */
+const NEUTRAL = { Blink: 0, LookX: 0, LookY: 0, SoftSmile: 1, LipCurve: 0, BrowLift: 0, BrowTilt: 0 };
+
+/**
+ * 语义表情 → V2 控制量增量（相对中性）。数值取自 Blender moods.PRESETS（开心/委屈/困倦）并按单项拆分。
+ * smile_eyes 对应 V2「开心」的闭眼笑。
+ */
+const SEMANTIC_DELTAS = {
+  smile_eyes: { Blink: 1, BrowLift: 0.4, SoftSmile: -0.72, BrowTilt: -0.15, LipCurve: 0.31 },
+  brow_up: { BrowLift: 1, SoftSmile: -0.35 },
+  brow_sad: { BrowTilt: 1, BrowLift: -0.4, LipCurve: -0.7 },
+  brow_angry: { BrowTilt: -1, BrowLift: -0.5, LipCurve: -0.45 },
+  mouth_close: {},
+};
+
+/**
+ * V2 动作的表情时间轴：[[起始秒, 语义表情], ...]（未列出的动作为中性，仍保留动作烘焙的眨眼与视线）。
+ */
+const V2_CLIP_EXPRESSIONS = {
+  V2_Jump: [[0, { brow_up: 0.35 }], [0.45, { smile_eyes: 0.85 }], [1.25, {}]],
+  Eat: [[0, {}], [0.8, { talk: 0.45, smile_eyes: 0.35 }], [2.4, { smile_eyes: 0.6 }]],
+  Type: [[0, { look_y: -0.55, brow_sad: 0.12 }]],
+  Sleep: [[0, { blink: 1, brow_sad: 0.3 }]],
+  Talk: [[0, { talk: 1 }]],
+  Think: [[0, { look_x: 0.35, look_y: 0.55, brow_up: 0.2, brow_sad: 0.25 }]],
+  Laugh: [[0, { smile_eyes: 1, talk: 0.5 }]],
+  Nod: [[0, { smile_eyes: 0.45 }]],
+  Bow: [[0, {}], [0.7, { smile_eyes: 1 }], [2.2, {}]],
+  V2_Greet: [[0, {}], [0.6, { smile_eyes: 0.35 }]],
+};
+
+/**
+ * 按动作时间轴取 V2 语义表情。
+ * @param {string} clipName
+ * @param {number} t 动作当前时间（秒）
+ */
+function v2ClipExpressionAt(clipName, t) {
+  const track = V2_CLIP_EXPRESSIONS[clipName];
+  if (!track) return {};
+  let expr = track[0][1];
+  for (const [start, e] of track) if (t >= start) expr = e;
+  return expr;
+}
+
+/**
+ * 语义表情（含 look_x/look_y、talk 节律）→ V2 控制量绝对值。
+ * @param {Record<string, number>} e
+ * @param {number} talkWave 0..1 的说话开合节律
+ * @returns {Record<string, number>}
+ */
+function v2ControlsFromExpression(e, talkWave = 0) {
+  const out = { ...NEUTRAL };
+  for (const [key, deltas] of Object.entries(SEMANTIC_DELTAS)) {
+    const w = v2Clamp01(e[key] ?? 0);
+    if (!w) continue;
+    for (const [ctrl, d] of Object.entries(deltas)) out[ctrl] += d * w;
+  }
+  out.Blink = Math.max(v2Clamp01(e.blink ?? 0), v2Clamp01(out.Blink));
+  out.LookX = v2ClampSigned(e.look_x ?? 0);
+  out.LookY = v2ClampSigned(e.look_y ?? 0);
+  // SoftSmile=1 为收口；说话时向 0（原模张嘴笑）开合
+  const talk = v2Clamp01(e.talk ?? 0);
+  out.SoftSmile -= talk * (0.25 + 0.6 * talkWave);
+  for (const k of ['SoftSmile', 'LipCurve', 'BrowLift', 'BrowTilt']) out[k] = v2ClampSigned(out[k]);
+  return out;
+}
+
+/**
+ * 分析一条动作是否已烘焙眨眼/视线（有则关闭对应的自动眨眼/自动扫视，避免双重眨眼）。
+ * @param {import('three').AnimationClip} clip
+ * @param {import('three').Object3D} model
+ * @returns {{ blink: boolean, look: boolean }}
+ */
+function analyzeBakedFace(clip, model) {
+  const head = model.getObjectByName('head');
+  const dict = head?.morphTargetDictionary;
+  const result = { blink: false, look: false };
+  if (!clip || !dict) return result;
+  const count = Object.keys(dict).length;
+  const track = clip.tracks.find((t) => t.name === 'head.morphTargetInfluences');
+  if (!track || !count) return result;
+  const column = (key) => {
+    const idx = dict[key];
+    if (idx === undefined) return [0];
+    const out = [];
+    for (let i = idx; i < track.values.length; i += count) out.push(track.values[i]);
+    return out;
+  };
+  result.blink = Math.max(...column('Blink')) > 0.5;
+  result.look = Math.max(...column('LookX').map(Math.abs), ...column('LookY').map(Math.abs)) > 0.1;
+  return result;
+}
+
+/**
+ * 创建 V2 表情控制器（接口与旧 createFaceController 一致，另有 beforeMix / setClipBaked）。
+ * @param {import('three').Object3D} model GLTF 场景根
+ * @param {{ transition?: number, blinkMin?: number, blinkMax?: number }} [opts]
+ */
+function createV2FaceController(model, opts = {}) {
+  const transition = opts.transition ?? 0.14;
+  const blinkMin = opts.blinkMin ?? 2.4;
+  const blinkMax = opts.blinkMax ?? 5.5;
+  /** 每个带受控形态键的网格：{ mesh, slots: [{ key, index, rest }] } */
+  const targets = [];
+  model.traverse((o) => {
+    if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
+    const slots = V2_FACE_KEYS
+      .filter((key) => o.morphTargetDictionary[key] !== undefined)
+      .map((key) => {
+        const index = o.morphTargetDictionary[key];
+        return { key, index, rest: o.morphTargetInfluences[index] ?? 0 };
+      });
+    if (slots.length) targets.push({ mesh: o, slots });
+  });
+
+  const SEMANTIC = ['blink', 'smile_eyes', 'mouth_close', 'brow_up', 'brow_sad', 'brow_angry', 'talk', 'look_x', 'look_y'];
+  const current = Object.fromEntries(SEMANTIC.map((k) => [k, 0]));
+  let goal = { ...current };
+  let autoBlink = true;
+  let autoLook = true;
+  let baked = { blink: false, look: false };
+  let blinkTimer = v2RandRange(blinkMin, blinkMax);
+  let blinkPhase = -1;
+  let pendingDouble = false;
+  const lookTarget = { x: 0, y: 0 };
+  const lookNow = { x: 0, y: 0 };
+  let lookHold = v2RandRange(0.8, 1.8);
+  let talkPhase = 0;
+
+  /** mixer.update 之前调用：受控形态键复位到模型默认值，未被动作覆盖的键不会残留上一帧的叠加结果。 */
+  function beforeMix() {
+    for (const { mesh, slots } of targets) {
+      for (const s of slots) mesh.morphTargetInfluences[s.index] = s.rest;
+    }
+  }
+
+  /** @param {Record<string, number>} expr 语义表情（缺省键为 0） */
+  function setExpression(expr) {
+    goal = Object.fromEntries(SEMANTIC.map((k) => [k, k.startsWith('look_') ? v2ClampSigned(expr?.[k] ?? 0) : v2Clamp01(expr?.[k] ?? 0)]));
+  }
+
+  /** 眨眼曲线：0.06s 闭合、0.04s 保持、0.1s 睁开；返回叠加的眨眼量。 */
+  function stepBlink(dt) {
+    if (blinkPhase < 0) {
+      blinkTimer -= dt;
+      if (blinkTimer > 0 || !autoBlink || baked.blink || current.smile_eyes > 0.5 || current.blink > 0.6) return 0;
+      blinkPhase = 0;
+    }
+    blinkPhase += dt;
+    const [close, hold, open] = [0.06, 0.04, 0.1];
+    let v;
+    if (blinkPhase < close) v = blinkPhase / close;
+    else if (blinkPhase < close + hold) v = 1;
+    else if (blinkPhase < close + hold + open) v = 1 - (blinkPhase - close - hold) / open;
+    else {
+      v = 0;
+      blinkPhase = -1;
+      pendingDouble = !pendingDouble && Math.random() < 0.2;
+      blinkTimer = pendingDouble ? 0.12 : v2RandRange(blinkMin, blinkMax);
+    }
+    return v;
+  }
+
+  /** 待机眼神扫视：每 1.1~3 秒换一个轻微注视方向（动作已烘焙视线时不叠加）。 */
+  function stepLook(dt) {
+    if (!autoLook || baked.look) {
+      lookTarget.x = 0;
+      lookTarget.y = 0;
+    } else {
+      lookHold -= dt;
+      if (lookHold <= 0) {
+        const rest = Math.random() < 0.35;
+        lookTarget.x = rest ? 0 : (Math.random() * 2 - 1) * 0.45;
+        lookTarget.y = rest ? 0 : (Math.random() * 2 - 1) * 0.2;
+        lookHold = v2RandRange(1.1, 3.0);
+      }
+    }
+    const lk = 1 - Math.exp(-dt / 0.09);
+    lookNow.x += (lookTarget.x - lookNow.x) * lk;
+    lookNow.y += (lookTarget.y - lookNow.y) * lk;
+  }
+
+  /**
+   * mixer 写入动作值之后调用：平滑逼近目标表情，叠加自动眨眼/扫视，再与动作值合成写回。
+   * @param {number} dt 秒
+   */
+  function update(dt) {
+    const k = 1 - Math.exp(-dt / transition);
+    for (const key of SEMANTIC) current[key] += (goal[key] - current[key]) * k;
+    stepLook(dt);
+    talkPhase += dt;
+    const blink = Math.max(current.blink, stepBlink(dt));
+    const expr = { ...current, blink, look_x: current.look_x + lookNow.x, look_y: current.look_y + lookNow.y };
+    const talkWave = 0.5 + 0.5 * Math.sin(talkPhase * 11.5) * Math.sin(talkPhase * 3.1 + 0.6);
+    const ctrl = v2ControlsFromExpression(expr, talkWave);
+    for (const { mesh, slots } of targets) {
+      const inf = mesh.morphTargetInfluences;
+      for (const s of slots) {
+        const clipValue = inf[s.index];
+        if (s.key === 'Blink') inf[s.index] = 1 - (1 - v2Clamp01(clipValue)) * (1 - ctrl.Blink);
+        else if (s.key === 'LookX' || s.key === 'LookY') inf[s.index] = v2ClampSigned(clipValue + ctrl[s.key]);
+        else inf[s.index] = v2ClampSigned(clipValue + ctrl[s.key] - NEUTRAL[s.key]);
+      }
+    }
+  }
+
+  return {
+    beforeMix,
+    setExpression,
+    update,
+    /** 当前动作是否已烘焙眨眼/视线（由装配层在切动作时按 analyzeBakedFace 结果设置） */
+    setClipBaked(info) { baked = { blink: !!info?.blink, look: !!info?.look }; },
+    setAutoBlink: (on) => { autoBlink = on; },
+    setAutoLook: (on) => { autoLook = on; },
+    blinkNow: () => { blinkTimer = 0; },
+    get state() { return { ...current }; },
+    count: targets.length,
+  };
+}
+
+/** @param {number} v */
+function v2Clamp01(v) {
+  return Math.min(1, Math.max(0, v));
+}
+
+/** @param {number} v 限制在 [-1, 1] */
+function v2ClampSigned(v) {
+  return Math.min(1, Math.max(-1, v));
+}
+
+/** @param {number} a @param {number} b */
+function v2RandRange(a, b) {
   return a + Math.random() * (b - a);
 }
 
@@ -5369,7 +5696,119 @@ function createToonKit(THREE) {
     return count;
   }
 
-  return { createToonGradient, applyToonMaterials };
+  /** V2 用更亮的暗部与更宽的亮部过渡：V2 贴图自带手绘明暗，旧渐变的 120 暗部会让蓝发发闷。 */
+  function createV2Gradient() {
+    const levels = new Uint8Array([150, 190, 222, 244, 255]);
+    const tex = new THREE.DataTexture(levels, levels.length, 1, THREE.RedFormat);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /**
+   * V2 眼睑着色（复现 Blender eyes.lid_shader）：按顶点眼睑场把上下睑边界随 Blink 向眼裂线收拢，
+   * 覆盖区混入眼睑肤色，边界线附近画睫毛墨线。闭眼时眼睛贴图被「画」成闭合的眼睑。
+   * 顶点属性（export_glb.expose_lid_fields 导出）：_lidz 到眼裂线的高度差、_lidtop/_lidbottom 睁眼时
+   * 上下睑到眼裂线的距离、_lidmask 作用范围、_lash 睫毛线粗细（均为 Blender 模型单位）。
+   * uBlink 每帧从本网格 Blink 形态键权重读取，与动作烘焙/表情叠加结果严格一致。
+   * @param {THREE.Mesh} mesh head / eye_L / eye_R
+   * @param {THREE.MeshToonMaterial} material
+   */
+  function installV2Eyelid(mesh, material) {
+    const blinkIndex = mesh.morphTargetDictionary?.Blink;
+    const uniforms = {
+      uBlink: { value: 0 },
+      // Blender 端为 (.72,.486,.46) 底色 + 0.49 自发光；卡通光照下改用接近脸部贴图的线性肤色
+      uLidSkin: { value: new THREE.Color(0.93, 0.64, 0.55) },
+      uLidInk: { value: new THREE.Color(0.048, 0.018, 0.028) },
+    };
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute float _lidz; attribute float _lidtop; attribute float _lidbottom; attribute float _lidmask; attribute float _lash;
+varying float vLidZ; varying float vLidTop; varying float vLidBottom; varying float vLidMask; varying float vLash;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vLidZ = _lidz; vLidTop = _lidtop; vLidBottom = _lidbottom; vLidMask = _lidmask; vLash = _lash;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uBlink; uniform vec3 uLidSkin; uniform vec3 uLidInk;
+varying float vLidZ; varying float vLidTop; varying float vLidBottom; varying float vLidMask; varying float vLash;`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+{
+  float remaining = 1.0 - uBlink;
+  float distanceUp = vLidZ - vLidTop * remaining;
+  float distanceDown = -vLidZ - vLidBottom * remaining;
+  float edge = clamp(max(distanceUp, distanceDown) * 750.0 + 1.0, 0.0, 1.0);
+  float lidFactor = edge * vLidMask * clamp(uBlink * 10.0, 0.0, 1.0);
+  float ink = clamp((vLash - abs(distanceUp) + 0.0003) * 850.0, 0.0, 1.0);
+  vec3 lidColor = mix(uLidSkin, uLidInk, ink);
+  diffuseColor.rgb = mix(diffuseColor.rgb, lidColor, lidFactor);
+}`,
+        );
+    };
+    material.customProgramCacheKey = () => 'v2Eyelid_p004';
+    mesh.onBeforeRender = () => {
+      uniforms.uBlink.value = blinkIndex === undefined ? 0 : mesh.morphTargetInfluences[blinkIndex];
+    };
+  }
+
+  /**
+   * V2 模型材质：全部换卡通材质；保留原贴图、透明与 alphaTest。
+   * - 裙子（skirt / skirt_1 多材质子网格）与围裙等薄壳双面渲染
+   * - V2 眨眼是几何形态键（head 眼睑 + eye 收拢），不需要旧版透明眼球/眼皮贴面排序
+   * @param {THREE.Object3D} model GLTF 场景根
+   * @param {{ raycast?: boolean }} [opts]
+   * @returns {number} 被替换的网格数量
+   */
+  function applyV2Materials(model, { raycast = false } = {}) {
+    const gradientMap = createV2Gradient();
+    let count = 0;
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/icosphere/i.test(o.name)) {
+        o.visible = false;
+        return;
+      }
+      const orig = o.material;
+      const thinShell = /^(skirt|belt|chest)/.test(o.name) || orig.side === THREE.DoubleSide;
+      const toon = new THREE.MeshToonMaterial({
+        name: orig.name,
+        map: orig.map || null,
+        color: orig.color ? orig.color.clone() : new THREE.Color(0xffffff),
+        vertexColors: orig.vertexColors === true,
+        side: thinShell ? THREE.DoubleSide : orig.side,
+        gradientMap,
+        transparent: orig.transparent,
+        depthWrite: orig.depthWrite,
+        alphaTest: orig.alphaTest,
+      });
+      if (toon.map) toon.map.anisotropy = 4;
+      if (o.geometry.attributes._lidz) installV2Eyelid(o, toon);
+      o.userData.sourceMaterial = orig; // 预览页可切回 GLB 原 PBR 材质对比
+      o.material = toon;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      o.frustumCulled = false;
+      if (!raycast) o.raycast = () => {};
+      count++;
+    });
+    return count;
+  }
+
+  return { createToonGradient, applyToonMaterials, applyV2Materials };
 }
 
 /* ---- shared/character/chibi-rig.js ---- */
@@ -5397,7 +5836,19 @@ function createChibiRigKit(THREE, deps) {
     createFaceController,
     clipExpressionAt,
     applyToonMaterials,
+    applyV2Materials,
+    createV2FaceController,
+    v2ClipExpressionAt,
+    analyzeBakedFace,
   } = deps;
+
+  /** 角色装配档位（V2 见 manifest.CHARACTER_MANIFEST_V2.rig；旧模型缺省走原流程） */
+  const RIG_OPTIONS = manifest.rig ?? {};
+  const useV2Face = RIG_OPTIONS.face === 'v2';
+  const expressionAt = useV2Face ? v2ClipExpressionAt : clipExpressionAt;
+
+  /** 关闭弹簧骨时的空实现，保持 spring.update/reset/count 接口不变 */
+  const NO_SPRING = { update() {}, reset() {}, count: 0 };
 
   /** 场景用到的语义动作名（其余动作仍可通过 play(name) 调用） */
   const CLIP = manifest.clips;
@@ -5464,21 +5915,34 @@ function createChibiRigKit(THREE, deps) {
   function createChibiRig(gltf, { parent, height = CHARACTER_HEIGHT, raycast = false }) {
     const model = gltf.scene;
     model.name = 'whale-chibi-model';
-    const meshCount = applyToonMaterials(model, { raycast });
+    const applyMaterials = RIG_OPTIONS.materials === 'v2' ? applyV2Materials : applyToonMaterials;
+    const meshCount = applyMaterials(model, { raycast });
     fitToHeight(model, height);
     parent.add(model);
     model.updateMatrixWorld(true);
 
     const mixer = new THREE.AnimationMixer(model);
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+    // 兼容 Blender glTF 导出的分组动作名（如 V2_Walk_WhaleRig -> V2_Walk）
+    for (const c of gltf.animations) {
+      const m = c.name.match(/^(.+)_WhaleRig$/);
+      if (m && !clips.has(m[1])) clips.set(m[1], c);
+    }
     const actions = new Map();
     let current = null;
     let currentName = '';
     let onFinished = null;
     let exprOverride = null; // 手动表情覆盖（null = 跟随动作时间轴）
 
-    const spring = createSpringSystem(model, WHALE_SPRING_CONFIG);
-    const face = createFaceController(model);
+    const spring = RIG_OPTIONS.spring === false ? NO_SPRING : createSpringSystem(model, WHALE_SPRING_CONFIG);
+    const face = useV2Face ? createV2FaceController(model) : createFaceController(model);
+    /** V2：每条动作是否已烘焙眨眼/视线（切动作时告诉表情控制器，避免双重眨眼） */
+    const bakedFace = new Map();
+    function syncBakedFace(name) {
+      if (!useV2Face) return;
+      if (!bakedFace.has(name)) bakedFace.set(name, analyzeBakedFace(clips.get(name), model));
+      face.setClipBaked(bakedFace.get(name));
+    }
 
     // 待机自然化：在 Chibi_Idle 原始循环上叠加极轻的呼吸/头部微动（每帧在 mixer 写回骨骼后再乘一个
     // 小四元数偏移，不会累积，也不影响其他动作与一次性动作结束回调）。
@@ -5494,7 +5958,7 @@ function createChibiRigKit(THREE, deps) {
     const idleQuat = new THREE.Quaternion();
     let idleTime = 0;
     function applyIdleLife(dt) {
-      if (currentName !== CLIP.IDLE) return;
+      if (RIG_OPTIONS.idleLife === false || currentName !== CLIP.IDLE) return;
       idleTime += dt;
       const t = idleTime;
       const sway = (bone, rx, ry, rz) => {
@@ -5558,17 +6022,19 @@ function createChibiRigKit(THREE, deps) {
       }
       current = next;
       currentName = name;
+      syncBakedFace(name);
       return true;
     }
 
     /** 按当前动作时间同步表情（形态键）；有手动覆盖时以覆盖为准。 */
     function syncFace(dt) {
-      face.setExpression(exprOverride ?? clipExpressionAt(currentName, current ? current.time : 0));
+      face.setExpression(exprOverride ?? expressionAt(currentName, current ? current.time : 0));
       face.update(dt);
     }
 
-    /** 每帧驱动：动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
+    /** 每帧驱动：（V2 复位受控形态键）→ 动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
     function update(dt) {
+      face.beforeMix?.();
       mixer.update(dt);
       applyIdleLife(dt);
       model.updateMatrixWorld(true);
@@ -5584,6 +6050,7 @@ function createChibiRigKit(THREE, deps) {
       currentName = '';
       idleTime = 0;
       play(CLIP.IDLE, { fade: 0, force: true });
+      face.beforeMix?.();
       mixer.update(0);
       model.updateMatrixWorld(true);
       spring.reset();
@@ -5602,6 +6069,8 @@ function createChibiRigKit(THREE, deps) {
       get clip() { return currentName; },
       get clipTime() { return current ? current.time : 0; },
       get animations() { return [...clips.keys()]; },
+      /** 模型缩放（模型单位 → 世界单位），用于把动作里的步幅换算成世界速度 */
+      get unitScale() { return model.scale.x; },
       spring,
       face,
       stats: {
@@ -5643,27 +6112,35 @@ function createChibiRigKit(THREE, deps) {
 
 
 
+
 /**
  * 用指定的 THREE 命名空间创建一整套角色能力。
  * @param {object} THREE three 命名空间（ESM 版或 UMD 全局）
+ * @param {{ manifest?: object }} [opts] manifest 指定角色清单（预览页固定 V2）；缺省按页面 URL 选择
  */
-function createWhaleCharacterKit(THREE) {
+function createWhaleCharacterKit(THREE, opts = {}) {
   const spring = createSpringKit(THREE);
   const toon = createToonKit(THREE);
+  const activeManifest = opts.manifest ?? getActiveCharacterManifest();
   const rig = createChibiRigKit(THREE, {
-    manifest: CHARACTER_MANIFEST,
+    manifest: activeManifest,
     createSpringSystem: spring.createSpringSystem,
     WHALE_SPRING_CONFIG: spring.WHALE_SPRING_CONFIG,
     createFaceController,
     clipExpressionAt,
     applyToonMaterials: toon.applyToonMaterials,
+    applyV2Materials: toon.applyV2Materials,
+    createV2FaceController,
+    v2ClipExpressionAt,
+    analyzeBakedFace,
   });
   return {
-    manifest: CHARACTER_MANIFEST,
+    manifest: activeManifest,
+    CHARACTER_MANIFEST_V2,
     resolveModelUrl: resolveCharacterModelUrl,
     spring,
     toon,
-    face: { createFaceController, clipExpressionAt, EXPRESSION_KEYS, MANUAL_PRESETS },
+    face: { createFaceController, clipExpressionAt, EXPRESSION_KEYS, MANUAL_PRESETS, V2_CLIP_EXPRESSIONS },
     ...rig,
   };
 }

@@ -62,10 +62,84 @@ export const CHARACTER_MANIFEST = {
 };
 
 /**
+ * V2 离线重构角色清单（56 骨 + 9 形态键 + V2 动作组，Blender 工程 v2-p1-10d → v2-export-05 导出）。
+ * 在页面 URL 附加 ?character=v2 即可在主海岛场景中无损切换验证，默认仍保留旧模型以便回退。
+ *
+ *   rig.materials  'v2'：按 V2 网格名做材质特判（无旧眼皮贴面）
+ *   rig.face       'v2'：V2 形态键表情控制器（叠加在动作烘焙的眨眼/视线之上）
+ *   rig.spring     false：V2 头发/裙摆/尾巴跟随已烘焙进动作（HairLag/HemLag/Tail），不再叠加旧弹簧骨
+ *   rig.idleLife   false：V2_Observe 已含呼吸、注视与头部注意力层，不再叠加旧待机微动
+ *   walk.strideSpeed  V2_Walk 原地步幅在模型单位下的等效速度（Blender STRIDE .208 / 24 帧 × 24 fps），
+ *                     播放倍率 = 实际移动速度 / (strideSpeed × 模型缩放)，脚底不打滑
+ */
+export const CHARACTER_MANIFEST_V2 = {
+  modelPath: 'assets/character/whale_v2.glb',
+  height: 1.56,
+  clips: {
+    IDLE: 'V2_Observe',
+    WALK: 'V2_Walk',
+    WAVE: 'V2_Greet',
+    JUMP: 'V2_Jump',
+    EAT: 'Eat',
+    TYPE: 'Type',
+    SLEEP: 'Sleep',
+    TALK: 'Talk',
+    THINK: 'Think',
+  },
+  clipSpecs: {
+    V2_Breathe: { loop: true },
+    V2_Walk: { loop: true },
+    V2_Observe: { loop: true },
+    V2_Greet: { loop: true },
+    V2_Start: { loop: false },
+    V2_StopL: { loop: false },
+    V2_StopR: { loop: false },
+    V2_Jump: { loop: false },
+    Bow: { loop: false },
+    Nod: { loop: false },
+    Laugh: { loop: false },
+    Eat: { loop: true },
+    Type: { loop: true },
+    Sleep: { loop: true },
+    Talk: { loop: true },
+    Think: { loop: true },
+  },
+  idleFidgets: [
+    { clip: 'V2_Breathe', dur: [4, 6] },
+    { clip: 'Nod', once: true },
+    { clip: 'Laugh', once: true },
+    { clip: 'Bow', once: true },
+  ],
+  fidgetGap: [10, 18],
+  walk: { baseSpeed: 0.6, clipTimeScale: 1, strideSpeed: 0.208 },
+  /** 生活动作播放倍率与最短时长（秒）：V2_Greet 前 3 秒是抬手+挥动，调用方只给 ~1 秒时仍要挥完 */
+  actions: {
+    wave: { speed: 1.6, minDuration: 1.9 },
+    eat: { minDuration: 3.6 },
+    talk: { minDuration: 3.2 },
+  },
+  rig: { materials: 'v2', face: 'v2', spring: false, idleLife: false },
+};
+
+/** 判断当前页面是否启用 V2 角色预览（?character=v2）。 */
+export function isV2CharacterEnabled() {
+  try {
+    return typeof location !== 'undefined' && new URLSearchParams(location.search).get('character') === 'v2';
+  } catch {
+    return false;
+  }
+}
+
+/** 返回当前生效的角色清单。 */
+export function getActiveCharacterManifest() {
+  return isV2CharacterEnabled() ? CHARACTER_MANIFEST_V2 : CHARACTER_MANIFEST;
+}
+
+/**
  * 解析模型 URL：baseUrl 应指向 prototype 根目录。
  *   ？主原型：new URL('../', import.meta.url)
  *   ？玻璃海（页面在 scenes/glass-water/）：new URL('../../', location.href)
  */
 export function resolveCharacterModelUrl(baseUrl) {
-  return new URL(CHARACTER_MANIFEST.modelPath, baseUrl).href;
+  return new URL(getActiveCharacterManifest().modelPath, baseUrl).href;
 }

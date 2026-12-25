@@ -175,5 +175,117 @@ export function createToonKit(THREE) {
     return count;
   }
 
-  return { createToonGradient, applyToonMaterials };
+  /** V2 用更亮的暗部与更宽的亮部过渡：V2 贴图自带手绘明暗，旧渐变的 120 暗部会让蓝发发闷。 */
+  function createV2Gradient() {
+    const levels = new Uint8Array([150, 190, 222, 244, 255]);
+    const tex = new THREE.DataTexture(levels, levels.length, 1, THREE.RedFormat);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /**
+   * V2 眼睑着色（复现 Blender eyes.lid_shader）：按顶点眼睑场把上下睑边界随 Blink 向眼裂线收拢，
+   * 覆盖区混入眼睑肤色，边界线附近画睫毛墨线。闭眼时眼睛贴图被「画」成闭合的眼睑。
+   * 顶点属性（export_glb.expose_lid_fields 导出）：_lidz 到眼裂线的高度差、_lidtop/_lidbottom 睁眼时
+   * 上下睑到眼裂线的距离、_lidmask 作用范围、_lash 睫毛线粗细（均为 Blender 模型单位）。
+   * uBlink 每帧从本网格 Blink 形态键权重读取，与动作烘焙/表情叠加结果严格一致。
+   * @param {THREE.Mesh} mesh head / eye_L / eye_R
+   * @param {THREE.MeshToonMaterial} material
+   */
+  function installV2Eyelid(mesh, material) {
+    const blinkIndex = mesh.morphTargetDictionary?.Blink;
+    const uniforms = {
+      uBlink: { value: 0 },
+      // Blender 端为 (.72,.486,.46) 底色 + 0.49 自发光；卡通光照下改用接近脸部贴图的线性肤色
+      uLidSkin: { value: new THREE.Color(0.93, 0.64, 0.55) },
+      uLidInk: { value: new THREE.Color(0.048, 0.018, 0.028) },
+    };
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+attribute float _lidz; attribute float _lidtop; attribute float _lidbottom; attribute float _lidmask; attribute float _lash;
+varying float vLidZ; varying float vLidTop; varying float vLidBottom; varying float vLidMask; varying float vLash;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+vLidZ = _lidz; vLidTop = _lidtop; vLidBottom = _lidbottom; vLidMask = _lidmask; vLash = _lash;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+uniform float uBlink; uniform vec3 uLidSkin; uniform vec3 uLidInk;
+varying float vLidZ; varying float vLidTop; varying float vLidBottom; varying float vLidMask; varying float vLash;`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+{
+  float remaining = 1.0 - uBlink;
+  float distanceUp = vLidZ - vLidTop * remaining;
+  float distanceDown = -vLidZ - vLidBottom * remaining;
+  float edge = clamp(max(distanceUp, distanceDown) * 750.0 + 1.0, 0.0, 1.0);
+  float lidFactor = edge * vLidMask * clamp(uBlink * 10.0, 0.0, 1.0);
+  float ink = clamp((vLash - abs(distanceUp) + 0.0003) * 850.0, 0.0, 1.0);
+  vec3 lidColor = mix(uLidSkin, uLidInk, ink);
+  diffuseColor.rgb = mix(diffuseColor.rgb, lidColor, lidFactor);
+}`,
+        );
+    };
+    material.customProgramCacheKey = () => 'v2Eyelid_p004';
+    mesh.onBeforeRender = () => {
+      uniforms.uBlink.value = blinkIndex === undefined ? 0 : mesh.morphTargetInfluences[blinkIndex];
+    };
+  }
+
+  /**
+   * V2 模型材质：全部换卡通材质；保留原贴图、透明与 alphaTest。
+   * - 裙子（skirt / skirt_1 多材质子网格）与围裙等薄壳双面渲染
+   * - V2 眨眼是几何形态键（head 眼睑 + eye 收拢），不需要旧版透明眼球/眼皮贴面排序
+   * @param {THREE.Object3D} model GLTF 场景根
+   * @param {{ raycast?: boolean }} [opts]
+   * @returns {number} 被替换的网格数量
+   */
+  function applyV2Materials(model, { raycast = false } = {}) {
+    const gradientMap = createV2Gradient();
+    let count = 0;
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/icosphere/i.test(o.name)) {
+        o.visible = false;
+        return;
+      }
+      const orig = o.material;
+      const thinShell = /^(skirt|belt|chest)/.test(o.name) || orig.side === THREE.DoubleSide;
+      const toon = new THREE.MeshToonMaterial({
+        name: orig.name,
+        map: orig.map || null,
+        color: orig.color ? orig.color.clone() : new THREE.Color(0xffffff),
+        vertexColors: orig.vertexColors === true,
+        side: thinShell ? THREE.DoubleSide : orig.side,
+        gradientMap,
+        transparent: orig.transparent,
+        depthWrite: orig.depthWrite,
+        alphaTest: orig.alphaTest,
+      });
+      if (toon.map) toon.map.anisotropy = 4;
+      if (o.geometry.attributes._lidz) installV2Eyelid(o, toon);
+      o.userData.sourceMaterial = orig; // 预览页可切回 GLB 原 PBR 材质对比
+      o.material = toon;
+      o.castShadow = true;
+      o.receiveShadow = false;
+      o.frustumCulled = false;
+      if (!raycast) o.raycast = () => {};
+      count++;
+    });
+    return count;
+  }
+
+  return { createToonGradient, applyToonMaterials, applyV2Materials };
 }

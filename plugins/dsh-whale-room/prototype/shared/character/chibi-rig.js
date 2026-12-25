@@ -22,7 +22,19 @@ export function createChibiRigKit(THREE, deps) {
     createFaceController,
     clipExpressionAt,
     applyToonMaterials,
+    applyV2Materials,
+    createV2FaceController,
+    v2ClipExpressionAt,
+    analyzeBakedFace,
   } = deps;
+
+  /** 角色装配档位（V2 见 manifest.CHARACTER_MANIFEST_V2.rig；旧模型缺省走原流程） */
+  const RIG_OPTIONS = manifest.rig ?? {};
+  const useV2Face = RIG_OPTIONS.face === 'v2';
+  const expressionAt = useV2Face ? v2ClipExpressionAt : clipExpressionAt;
+
+  /** 关闭弹簧骨时的空实现，保持 spring.update/reset/count 接口不变 */
+  const NO_SPRING = { update() {}, reset() {}, count: 0 };
 
   /** 场景用到的语义动作名（其余动作仍可通过 play(name) 调用） */
   const CLIP = manifest.clips;
@@ -89,21 +101,34 @@ export function createChibiRigKit(THREE, deps) {
   function createChibiRig(gltf, { parent, height = CHARACTER_HEIGHT, raycast = false }) {
     const model = gltf.scene;
     model.name = 'whale-chibi-model';
-    const meshCount = applyToonMaterials(model, { raycast });
+    const applyMaterials = RIG_OPTIONS.materials === 'v2' ? applyV2Materials : applyToonMaterials;
+    const meshCount = applyMaterials(model, { raycast });
     fitToHeight(model, height);
     parent.add(model);
     model.updateMatrixWorld(true);
 
     const mixer = new THREE.AnimationMixer(model);
     const clips = new Map(gltf.animations.map((c) => [c.name, c]));
+    // 兼容 Blender glTF 导出的分组动作名（如 V2_Walk_WhaleRig -> V2_Walk）
+    for (const c of gltf.animations) {
+      const m = c.name.match(/^(.+)_WhaleRig$/);
+      if (m && !clips.has(m[1])) clips.set(m[1], c);
+    }
     const actions = new Map();
     let current = null;
     let currentName = '';
     let onFinished = null;
     let exprOverride = null; // 手动表情覆盖（null = 跟随动作时间轴）
 
-    const spring = createSpringSystem(model, WHALE_SPRING_CONFIG);
-    const face = createFaceController(model);
+    const spring = RIG_OPTIONS.spring === false ? NO_SPRING : createSpringSystem(model, WHALE_SPRING_CONFIG);
+    const face = useV2Face ? createV2FaceController(model) : createFaceController(model);
+    /** V2：每条动作是否已烘焙眨眼/视线（切动作时告诉表情控制器，避免双重眨眼） */
+    const bakedFace = new Map();
+    function syncBakedFace(name) {
+      if (!useV2Face) return;
+      if (!bakedFace.has(name)) bakedFace.set(name, analyzeBakedFace(clips.get(name), model));
+      face.setClipBaked(bakedFace.get(name));
+    }
 
     // 待机自然化：在 Chibi_Idle 原始循环上叠加极轻的呼吸/头部微动（每帧在 mixer 写回骨骼后再乘一个
     // 小四元数偏移，不会累积，也不影响其他动作与一次性动作结束回调）。
@@ -119,7 +144,7 @@ export function createChibiRigKit(THREE, deps) {
     const idleQuat = new THREE.Quaternion();
     let idleTime = 0;
     function applyIdleLife(dt) {
-      if (currentName !== CLIP.IDLE) return;
+      if (RIG_OPTIONS.idleLife === false || currentName !== CLIP.IDLE) return;
       idleTime += dt;
       const t = idleTime;
       const sway = (bone, rx, ry, rz) => {
@@ -183,17 +208,19 @@ export function createChibiRigKit(THREE, deps) {
       }
       current = next;
       currentName = name;
+      syncBakedFace(name);
       return true;
     }
 
     /** 按当前动作时间同步表情（形态键）；有手动覆盖时以覆盖为准。 */
     function syncFace(dt) {
-      face.setExpression(exprOverride ?? clipExpressionAt(currentName, current ? current.time : 0));
+      face.setExpression(exprOverride ?? expressionAt(currentName, current ? current.time : 0));
       face.update(dt);
     }
 
-    /** 每帧驱动：动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
+    /** 每帧驱动：（V2 复位受控形态键）→ 动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
     function update(dt) {
+      face.beforeMix?.();
       mixer.update(dt);
       applyIdleLife(dt);
       model.updateMatrixWorld(true);
@@ -209,6 +236,7 @@ export function createChibiRigKit(THREE, deps) {
       currentName = '';
       idleTime = 0;
       play(CLIP.IDLE, { fade: 0, force: true });
+      face.beforeMix?.();
       mixer.update(0);
       model.updateMatrixWorld(true);
       spring.reset();
@@ -227,6 +255,8 @@ export function createChibiRigKit(THREE, deps) {
       get clip() { return currentName; },
       get clipTime() { return current ? current.time : 0; },
       get animations() { return [...clips.keys()]; },
+      /** 模型缩放（模型单位 → 世界单位），用于把动作里的步幅换算成世界速度 */
+      get unitScale() { return model.scale.x; },
       spring,
       face,
       stats: {

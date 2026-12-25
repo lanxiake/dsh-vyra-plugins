@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Whale V2 · 游戏同款渲染预览</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background: linear-gradient(180deg, #8fcaf2 0%, #cdeaf7 58%, #eadfca 100%); }
+    #hud {
+      position: fixed; top: 14px; left: 14px; width: 300px; padding: 14px;
+      background: rgba(255, 255, 255, 0.84); backdrop-filter: blur(18px);
+      border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 40, 80, 0.12);
+      font-size: 13px; color: #1b2838; max-height: calc(100vh - 28px); overflow-y: auto;
+    }
+    h1 { font-size: 15px; margin-bottom: 8px; }
+    #stats { font-size: 12px; color: #476078; margin-bottom: 6px; line-height: 1.5; }
+    .sec { margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(0, 0, 0, 0.08); }
+    .sec-title { font-weight: 600; margin-bottom: 6px; font-size: 12px; color: #2b4560; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; }
+    button {
+      border: 0; border-radius: 8px; padding: 5px 9px; font-size: 12px; cursor: pointer;
+      background: rgba(20, 110, 210, 0.12); color: #135299; transition: background 0.15s;
+    }
+    button:hover { background: rgba(20, 110, 210, 0.22); }
+    button.active { background: #1a73e8; color: #fff; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <h1>Whale V2 · 游戏同款渲染</h1>
+    <div id="stats">正在加载 whale_v2.glb ...</div>
+    <div class="sec"><div class="sec-title">渲染</div><div id="render" class="row"></div></div>
+    <div class="sec"><div class="sec-title">镜头（拖动旋转，滚轮缩放）</div><div id="views" class="row"></div></div>
+    <div class="sec"><div class="sec-title">游戏交互动作</div><div id="actions" class="row"></div></div>
+    <div class="sec"><div class="sec-title">其它动作</div><div id="extras" class="row"></div></div>
+    <div class="sec"><div class="sec-title">表情覆盖</div><div id="moods" class="row"></div></div>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { createWhaleCharacterKit } from '../shared/character/index.js';
+    import { CHARACTER_MANIFEST_V2 } from '../shared/character/manifest.js';
+
+    /** 与主原型同一套角色套件，固定使用 V2 清单（材质/表情/动作映射与游戏内完全一致） */
+    const kit = createWhaleCharacterKit(THREE, { manifest: CHARACTER_MANIFEST_V2 });
+    const { CLIP, createChibiRig, face } = kit;
+
+    /** 游戏按钮 → 语义动作（与 src/character.js ACTION_CLIPS 一致） */
+    const GAME_ACTIONS = [
+      ['待机', CLIP.IDLE], ['行走', CLIP.WALK], ['挥手', CLIP.WAVE], ['跳跃', CLIP.JUMP], ['吃饭', CLIP.EAT],
+      ['打字', CLIP.TYPE], ['睡觉', CLIP.SLEEP], ['说话', CLIP.TALK], ['思考', CLIP.THINK],
+    ];
+    const EXTRA_ACTIONS = [['呼吸', 'V2_Breathe'], ['点头', 'Nod'], ['轻笑', 'Laugh'], ['鞠躬', 'Bow'], ['起步', 'V2_Start'], ['收步', 'V2_StopR']];
+    const MOODS = [['跟随动作', 'auto'], ['微笑', 'smile'], ['害羞', 'shy'], ['惊讶', 'surprised'], ['生气', 'angry'], ['困倦', 'sleepy']];
+    /** 镜头预设：[名称, 观察点高度, 距离, 俯仰] */
+    const VIEWS = [['全身', 0.78, 3.1, 0.12], ['半身', 0.86, 1.75, 0.06], ['面部', 1.0, 1.0, 0.0]];
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.05, 100);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // 晴海小岛白天同款光照（scenes.js island theme：半球光 1.2 + 日光 1.75 + 冷色补光 0.45）
+    scene.add(new THREE.HemisphereLight(0xeaf7ff, 0xf3e2c6, 1.2));
+    const sun = new THREE.DirectionalLight(0xfff3da, 1.75);
+    sun.position.set(-4.5, 13.5, 5.0);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2, near: 1, far: 30 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    scene.add(sun);
+    const fill = new THREE.DirectionalLight(0xbfe2ff, 0.45);
+    fill.position.set(4.5, 6.75, -5.0);
+    scene.add(fill);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(3.2, 48), new THREE.MeshStandardMaterial({ color: 0xead9b7, roughness: 0.95 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    /** 轨道相机：yaw 拖动、距离滚轮，镜头预设切换观察点 */
+    const cam = { yaw: 0.35, pitch: 0.12, dist: 3.1, target: 0.78 };
+    function placeCamera() {
+      const y = cam.target + Math.sin(cam.pitch) * cam.dist;
+      const r = Math.cos(cam.pitch) * cam.dist;
+      camera.position.set(Math.sin(cam.yaw) * r, y, Math.cos(cam.yaw) * r);
+      camera.lookAt(0, cam.target, 0);
+    }
+    placeCamera();
+    let dragX = null;
+    renderer.domElement.addEventListener('pointerdown', (e) => { dragX = e.clientX; });
+    addEventListener('pointerup', () => { dragX = null; });
+    addEventListener('pointermove', (e) => {
+      if (dragX === null) return;
+      cam.yaw -= (e.clientX - dragX) * 0.01;
+      dragX = e.clientX;
+      placeCamera();
+    });
+    renderer.domElement.addEventListener('wheel', (e) => {
+      cam.dist = THREE.MathUtils.clamp(cam.dist * (1 + Math.sign(e.deltaY) * 0.08), 0.5, 6);
+      placeCamera();
+    }, { passive: true });
+
+    /**
+     * 生成一排互斥按钮。
+     * @param {string} id 容器 id
+     * @param {Array<[string, any]>} items [文字, 值]
+     * @param {(value: any) => void} onPick
+     */
+    function buttonRow(id, items, onPick) {
+      const el = document.getElementById(id);
+      const buttons = items.map(([label, value]) => {
+        const b = document.createElement('button');
+        b.textContent = label;
+        b.onclick = () => {
+          buttons.forEach((x) => x.classList.toggle('active', x === b));
+          onPick(value);
+        };
+        el.appendChild(b);
+        return b;
+      });
+      return buttons;
+    }
+
+    let rig = null;
+    const clock = new THREE.Clock();
+
+    /**
+     * 切换渲染：卡通 = 游戏内实际材质；原材质 = GLB 自带 PBR（对比用）。
+     * @param {'toon' | 'source'} mode
+     */
+    function setRenderMode(mode) {
+      rig?.model.traverse((o) => {
+        if (!o.isMesh || !o.userData.sourceMaterial) return;
+        o.userData.toonMaterial ??= o.material;
+        o.material = mode === 'source' ? o.userData.sourceMaterial : o.userData.toonMaterial;
+      });
+    }
+
+    /** 播放动作：行走按游戏基准速度的步幅倍率播放，其余 1 倍。 */
+    function playClip(name) {
+      const walk = CHARACTER_MANIFEST_V2.walk;
+      const speed = name === CLIP.WALK ? walk.baseSpeed / (walk.strideSpeed * rig.unitScale) : 1;
+      rig.play(name, { fade: 0.2, speed, force: true });
+      document.body.dataset.clip = name;
+    }
+
+    new GLTFLoader().load('../assets/character/whale_v2.glb', (gltf) => {
+      const holder = new THREE.Group();
+      scene.add(holder);
+      rig = createChibiRig(gltf, { parent: holder, height: CHARACTER_MANIFEST_V2.height });
+      rig.setFinishedHandler(() => playClip(CLIP.IDLE));
+      buttonRow('render', [['卡通（游戏内）', 'toon'], ['原材质', 'source']], setRenderMode)[0].classList.add('active');
+      buttonRow('views', VIEWS.map(([label, ...v]) => [label, v]), ([target, dist, pitch]) => {
+        Object.assign(cam, { target, dist, pitch });
+        placeCamera();
+      })[0].classList.add('active');
+      buttonRow('actions', GAME_ACTIONS, playClip)[0].classList.add('active');
+      buttonRow('extras', EXTRA_ACTIONS, playClip);
+      buttonRow('moods', MOODS, (key) => rig.setExpressionOverride(face.MANUAL_PRESETS[key]))[0].classList.add('active');
+      playClip(CLIP.IDLE);
+      const s = rig.stats;
+      document.getElementById('stats').textContent =
+        `骨骼 ${s.bones} · 网格 ${s.meshes} · 动作 ${s.animations} · 表情网格 ${s.faceTargets} · 弹簧骨 ${s.springJoints}（V2 已烘焙跟随）`;
+      window.__v2 = { rig, playClip, setRenderMode, cam, placeCamera };
+      document.body.dataset.v2Ready = 'true';
+    }, undefined, (err) => {
+      document.getElementById('stats').textContent = '加载失败: ' + err;
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+
+    (function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      rig?.update(dt);
+      renderer.render(scene, camera);
+    })();
+  </script>
+</body>
+</html>
