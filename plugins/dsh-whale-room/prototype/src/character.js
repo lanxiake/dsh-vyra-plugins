@@ -21,10 +21,13 @@ import { GLTFLoader } from '../vendor/addons/loaders/GLTFLoader.js';
 import { createWhaleCharacterKit } from '../shared/character/index.js';
 
 /** 注入 three 的共享角色套件（模型/动作/装配配置均来自 shared/character/manifest.js） */
-const kit = createWhaleCharacterKit(THREE);
+import { CHARACTER_MANIFEST_V2, CHARACTER_MANIFEST } from '../shared/character/manifest.js';
+
+const legacy = new URLSearchParams(location.search).get('character') === 'v1';
+const kit = createWhaleCharacterKit(THREE, { manifest: legacy ? CHARACTER_MANIFEST : CHARACTER_MANIFEST_V2 });
 const { CLIP, CHARACTER_HEIGHT, createChibiRig, manifest } = kit;
 
-export const CHARACTER_MODEL_URL = kit.resolveModelUrl(new URL('../', import.meta.url));
+export const CHARACTER_MODEL_URL = new URL('../' + manifest.modelPath, import.meta.url).href;
 export { CHARACTER_HEIGHT };
 
 const DEFAULT_CLIP = CLIP.IDLE;
@@ -138,6 +141,7 @@ export function createCharacter() {
 
   /* ---------- 模型层（装配 + 驱动） ---------- */
 
+  const lookLocal = new THREE.Vector3();
   let rig = null;
   let pending = null; // 模型加载完成前记录的期望动作 { name, fade, speed, force }
 
@@ -157,7 +161,7 @@ export function createCharacter() {
    * @param {{ fade?: number, speed?: number, force?: boolean }} [opts]
    */
   function play(name, opts = {}) {
-    const target = rig?.animations.includes(name) ? name : DEFAULT_CLIP;
+    const target = !rig || rig.animations.includes(name) ? name : DEFAULT_CLIP;
     if (!rig) {
       pending = { name: target, fade: opts.fade ?? 0, speed: opts.speed ?? 1, force: true };
       state.clip = target;
@@ -236,6 +240,8 @@ export function createCharacter() {
   function setupModel(gltf) {
     rig = createChibiRig(gltf, { parent: inner, height: CHARACTER_HEIGHT });
     // 一次性小动作（转圈/鞠躬）播完自动收尾
+    // Centre turns on the ankle midpoint, not the hair/tail bounding box.
+    if (!legacy) inner.position.z = -0.158;
     rig.setFinishedHandler((name) => {
       if (state.mode === 'idle' && state.fidget === name) endFidget();
       else if (state.mode === 'action' && state.action?.clip === name) endAction();
@@ -255,7 +261,8 @@ export function createCharacter() {
     let d = angle - root.rotation.y;
     while (d > Math.PI) d -= Math.PI * 2;
     while (d < -Math.PI) d += Math.PI * 2;
-    root.rotation.y += d * Math.min(1, dt * 10);
+    const limit = Math.min(0.19, 4.6 * dt);
+    root.rotation.y += clamp(d * (1 - Math.exp(-10 * dt)), -limit, limit);
   }
 
   function walkTo(target, onArrive) {
@@ -298,6 +305,7 @@ export function createCharacter() {
       state.nextIdleAt = 8 + Math.random() * 8;
       play(DEFAULT_CLIP, { fade: 0.22 });
     }
+    delete document.body.dataset.action;
     if (typeof done === 'function') done();
   }
 
@@ -323,6 +331,7 @@ export function createCharacter() {
     const tuning = ACTION_TUNING[kind] ?? {};
     state.action = {
       kind,
+      facePoint: opts.facePoint,
       clip,
       t: 0,
       dur: Math.max(opts.duration ?? ACTION_DURATIONS[kind] ?? 3, tuning.minDuration ?? 0),
@@ -365,6 +374,7 @@ export function createCharacter() {
     state.time = 0;
     state.phase = 0;
     inner.position.y = 0;
+    state.lookPoint = null;
     // 切场景复位：丢弃残留的淡出动作，idle 从头播放，弹簧骨同步到待机第一帧
     if (rig) {
       rig.reset();
@@ -420,7 +430,7 @@ export function createCharacter() {
       const dx = state.walkTarget.x - pos.x;
       const dz = state.walkTarget.z - pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.06) {
+      if (dist < 0.008 && (!bounds?.constrain || bounds.constrain(state.walkTarget.x, state.walkTarget.z))) {
         pos.x = state.walkTarget.x;
         pos.z = state.walkTarget.z;
         state.mode = 'idle';
@@ -454,6 +464,10 @@ export function createCharacter() {
     /* ---- 生活动作计时 / 收尾 ---- */
     if (state.mode === 'action' && state.action) {
       const a = state.action;
+      if (a.facePoint) {
+        const dx = a.facePoint.x - root.position.x, dz = a.facePoint.z - root.position.z;
+        if (dx * dx + dz * dz > .04) faceTowards(Math.atan2(dx, dz), dt);
+      }
       a.t += dt;
       if ((!a.loop && a.t >= a.dur) || (a.loop && a.t >= a.dur)) endAction();
     }
@@ -464,6 +478,13 @@ export function createCharacter() {
     /* ---- 模型层驱动：动画 → 弹簧骨 → 表情 ---- */
     if (rig) {
       root.updateMatrixWorld(true); // 先应用本帧位移/转向，弹簧骨惯性才能跟随
+      if (state.mode === 'idle' && state.lookPoint) {
+        const p = root.worldToLocal(lookLocal.copy(state.lookPoint));
+        const distance = Math.hypot(p.x, p.z);
+        const visible = clamp(1 + p.z / Math.max(.01, distance), 0, 1);
+        rig.setGaze(visible * clamp(Math.atan2(p.x, p.z), -1, 1),
+          visible * clamp((p.y - 1.07) / Math.max(.5, distance), -1, 1));
+      } else rig.setGaze(0, 0);
       rig.update(dt);
     }
 

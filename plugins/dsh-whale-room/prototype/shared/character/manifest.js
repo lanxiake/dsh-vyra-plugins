@@ -63,7 +63,7 @@ export const CHARACTER_MANIFEST = {
 
 /**
  * V2 离线重构角色清单（56 骨 + 9 形态键 + V2 动作组，Blender 工程 v2-p1-10d → v2-export-05 导出）。
- * 在页面 URL 附加 ?character=v2 即可在主海岛场景中无损切换验证，默认仍保留旧模型以便回退。
+ * 主岛默认使用 V2，可用 ?character=v1 回退。共享套件的其它调用方仍按 URL 选择。
  *
  *   rig.materials  'v2'：按 V2 网格名做材质特判（无旧眼皮贴面）
  *   rig.face       'v2'：V2 形态键表情控制器（叠加在动作烘焙的眨眼/视线之上）

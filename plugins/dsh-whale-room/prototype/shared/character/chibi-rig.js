@@ -98,6 +98,98 @@ export function createChibiRigKit(THREE, deps) {
    * @param {{ parent: THREE.Object3D, height?: number, raycast?: boolean }} opts
    *   parent 为挂载节点；raycast=true 保留网格射线拾取（玻璃海）
    */
+  // Older gestures were authored for a different shoulder rest pose. Solve in
+  // world space, with targets relative to the character, never to the camera.
+  function createGestureSolver(model) {
+    const arms = ['L', 'R'].map((side, i) => ({
+      sign: i ? -1 : 1,
+      upper: model.getObjectByName(side + '_Upperarm'),
+      elbow: model.getObjectByName(side + '_Forearm'),
+      hand: model.getObjectByName(side + '_Hand'),
+    })).filter(a => a.upper && a.elbow && a.hand);
+    const saved = new Map();
+    for (const { upper, elbow } of arms) {
+      saved.set(upper, upper.quaternion.clone());
+      saved.set(elbow, elbow.quaternion.clone());
+    }
+    let applied = false;
+    function restore() {
+      if (applied) for (const [bone, q] of saved) bone.quaternion.copy(q);
+      applied = false;
+    }
+    const origin = new THREE.Vector3(), mid = origin.clone(), end = origin.clone();
+    const axis = origin.clone(), pole = origin.clone(), goal = origin.clone();
+    const from = origin.clone(), to = origin.clone(), joint = origin.clone();
+    const rotation = new THREE.Matrix4();
+    const delta = new THREE.Quaternion(), parentQ = delta.clone();
+    function aim(bone, child, target, weight) {
+      from.setFromMatrixPosition(child.matrixWorld);
+      joint.setFromMatrixPosition(bone.matrixWorld);
+      from.sub(joint).normalize();
+      to.subVectors(target, joint).normalize();
+      parentQ.setFromRotationMatrix(rotation.extractRotation(bone.parent.matrixWorld)).invert();
+      delta.setFromUnitVectors(from.applyQuaternion(parentQ), to.applyQuaternion(parentQ));
+      bone.quaternion.premultiply(delta);
+      bone.quaternion.slerp(saved.get(bone), 1 - weight);
+      bone.updateMatrixWorld(true);
+    }
+    function solve(actions) {
+      let weight = 0;
+      for (const [name, action] of actions) {
+        if (action.isScheduled() && /^(Bow|Eat|Type|Sleep|Talk|Laugh|Nod)$/.test(name)) weight += action.getEffectiveWeight();
+      }
+      if (weight < 0.001) return;
+      for (const [bone, q] of saved) q.copy(bone.quaternion);
+      applied = true;
+      for (const { sign, upper, elbow, hand } of arms) {
+        origin.setFromMatrixPosition(upper.matrixWorld);
+        mid.setFromMatrixPosition(elbow.matrixWorld);
+        end.setFromMatrixPosition(hand.matrixWorld);
+        goal.set(0, 0, 0);
+        // Local units at a normalized height of 1.56. Blend targets across
+        // interrupted fades too, so the elbows never jump between gestures.
+        for (const [name, action] of actions) {
+          if (!action.isScheduled()) continue;
+          const w = action.getEffectiveWeight() / weight;
+          if (!w) continue;
+          const t = action.time;
+          let x = .31, y = .54, z = .26;
+          switch (name) {
+            case 'Type': x = .145; y = .62 + sign * .019 * Math.sin(t * 15.66); z = .462; break;
+            case 'Eat':
+              if (sign < 0) {
+                const lift = .5 - .5 * Math.cos(t * Math.PI * 4 / action.getClip().duration);
+                x = .19 - lift * .095; y = .59 + lift * .235; z = .44 + lift * .045;
+              } else { x = .19; y = .575; z = .435; }
+              break;
+            case 'Talk':
+              if (sign < 0) { x = .32; y = .68 + .06 * Math.sin(t * 5); z = .395; }
+              break;
+            case 'Laugh': x = .16; y = .65 + .024 * Math.sin(t * 10); z = .45; break;
+            case 'Sleep': x = .22; y = .56; z = .415; break;
+            case 'Bow': x = .32; z = .36; break;
+            case 'Nod': break;
+            default: continue;
+          }
+          goal.x += sign * x * w; goal.y += y * w; goal.z += z * w;
+        }
+        goal.multiplyScalar(1 / 1.56).applyMatrix4(model.matrixWorld);
+        const a = origin.distanceTo(mid), b = mid.distanceTo(end);
+        axis.subVectors(goal, origin);
+        const d = THREE.MathUtils.clamp(axis.length(), Math.abs(a - b) + .0001, (a + b) * .997);
+        axis.normalize();
+        const along = (a * a - b * b + d * d) / (2 * d);
+        pole.set(sign, -.75, -.32).transformDirection(model.matrixWorld);
+        pole.addScaledVector(axis, -pole.dot(axis)).normalize();
+        mid.copy(origin).addScaledVector(axis, along).addScaledVector(pole, Math.sqrt(Math.max(0, a*a - along*along)));
+        goal.copy(origin).addScaledVector(axis, d);
+        aim(upper, elbow, mid, Math.min(1, weight));
+        aim(elbow, hand, goal, Math.min(1, weight));
+      }
+    }
+    return { restore, solve };
+  }
+
   function createChibiRig(gltf, { parent, height = CHARACTER_HEIGHT, raycast = false }) {
     const model = gltf.scene;
     model.name = 'whale-chibi-model';
@@ -114,6 +206,7 @@ export function createChibiRigKit(THREE, deps) {
       const m = c.name.match(/^(.+)_WhaleRig$/);
       if (m && !clips.has(m[1])) clips.set(m[1], c);
     }
+    const gestures = useV2Face ? createGestureSolver(model) : null;
     const actions = new Map();
     let current = null;
     let currentName = '';
@@ -124,6 +217,28 @@ export function createChibiRigKit(THREE, deps) {
     const face = useV2Face ? createV2FaceController(model) : createFaceController(model);
     /** V2：每条动作是否已烘焙眨眼/视线（切动作时告诉表情控制器，避免双重眨眼） */
     const bakedFace = new Map();
+    const gaze = new THREE.Vector2();
+    const attention = new THREE.Vector2();
+    const headRest = new THREE.Quaternion();
+    const headAxis = new THREE.Vector3();
+    const headParent = new THREE.Quaternion();
+    let tracking = false;
+    function restoreHead() {
+      if (tracking) idleBones.head.quaternion.copy(headRest);
+      tracking = false;
+    }
+    function followGaze(dt) {
+      if (!useV2Face || !idleBones.head) return;
+      attention.lerp(gaze, 1 - Math.exp(-dt * 5));
+      if (Math.abs(attention.x) < .001) return;
+      const head = idleBones.head;
+      headRest.copy(head.quaternion);
+      head.parent.getWorldQuaternion(headParent);
+      headAxis.set(0, 1, 0).applyQuaternion(headParent.invert());
+      head.quaternion.premultiply(idleQuat.setFromAxisAngle(headAxis, .19 * attention.x));
+      head.updateMatrixWorld(true);
+      tracking = true;
+    }
     function syncBakedFace(name) {
       if (!useV2Face) return;
       if (!bakedFace.has(name)) bakedFace.set(name, analyzeBakedFace(clips.get(name), model));
@@ -214,28 +329,41 @@ export function createChibiRigKit(THREE, deps) {
 
     /** 按当前动作时间同步表情（形态键）；有手动覆盖时以覆盖为准。 */
     function syncFace(dt) {
-      face.setExpression(exprOverride ?? expressionAt(currentName, current ? current.time : 0));
+      const expr = expressionAt(currentName, current ? current.time : 0);
+      face.setExpression(exprOverride ?? (gaze.lengthSq() ? {
+        ...expr, look_x: gaze.x * .58, look_y: gaze.y * .45, brow_up: .12,
+      } : expr));
       face.update(dt);
     }
 
     /** 每帧驱动：（V2 复位受控形态键）→ 动画 → 骨骼矩阵 → 弹簧骨 → 表情。 */
     function update(dt) {
+      // Keep mixer output separate from procedural facial offsets.
       face.beforeMix?.();
+      restoreHead();
+      gestures?.restore();
       mixer.update(dt);
       applyIdleLife(dt);
       model.updateMatrixWorld(true);
+      gestures?.solve(actions);
+      followGaze(dt);
       spring.update(dt);
       syncFace(dt);
     }
 
     /** 切场景/瞬移复位：清空残留淡出动作，回到待机第一帧并把弹簧骨同步到当前姿势。 */
     function reset() {
+      restoreHead();
+      gestures?.restore();
+      attention.set(0, 0);
+      gaze.set(0, 0);
       mixer.stopAllAction();
       for (const a of actions.values()) a.stop();
       current = null;
       currentName = '';
       idleTime = 0;
       play(CLIP.IDLE, { fade: 0, force: true });
+      // Keep mixer output separate from procedural facial offsets.
       face.beforeMix?.();
       mixer.update(0);
       model.updateMatrixWorld(true);
@@ -251,6 +379,7 @@ export function createChibiRigKit(THREE, deps) {
       /** 一次性动作播完后回调（参数为动作名）；传 null 取消 */
       setFinishedHandler(fn) { onFinished = fn; },
       /** 手动表情覆盖（参数为语义表情对象，传 null 恢复跟随动作） */
+      setGaze(x, y) { if (useV2Face) gaze.set(x, y); },
       setExpressionOverride(expr) { exprOverride = expr ?? null; },
       get clip() { return currentName; },
       get clipTime() { return current ? current.time : 0; },
