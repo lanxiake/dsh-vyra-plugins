@@ -457,13 +457,13 @@ function startHammockNap(opts = {}) {
   const def = entry.def;
   const theta = def.rotation ?? -0.96;
   const px = def.position[0]; const pz = def.position[2];
-  // 吊床布面最低点约在组原点上方 0.76m；再抬 0.13m 容角色背部厚度
-  const center = new THREE.Vector3(px, (def.position[1] ?? 0.03) + 0.76 + 0.13, pz);
+  // 吊床布面最低点约在组原点上方 0.76m；再抬 0.29m 容角色背部厚度
+  const center = new THREE.Vector3(px, (def.position[1] ?? 0.03) + 0.76 + 0.29, pz);
   // 吊床长轴（局部 +X）的世界方向 A；角色头朝 -A 端（靠近站立点/左柱）
   const headDir = new THREE.Vector3(-Math.cos(theta), 0, Math.sin(theta)).normalize();
   const halfLen = 0.68; // 头到脚轴心偏移（角色身高 1.56 的一半略缩短，避免脚穿出布面）
   const targetPos = center.clone().addScaledVector(headDir, -halfLen);
-  const targetQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, theta + Math.PI / 2, 0, 'XYZ'));
+  const targetQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, theta + Math.PI / 2, 0, 'YXZ'));
   if (!napState.homePos) {
     napState.homePos = character.root.position.clone();
     napState.homeQuat = character.root.quaternion.clone();
@@ -498,7 +498,7 @@ function applyNapPose(dt, time) {
 function triggerAction(kind, opts = {}) {
   if (!world || activeAdapter() || !character.rig) return false;
   const def = ACTION_BY_KIND[kind];
-  if (napState.active && kind !== 'sleep') clearNapInstant();
+  if (napState.homePos && kind !== 'sleep') clearNapInstant();
   // 睡觉：点击吊床 / 站在吊床附近 / 宿主传入 hammock 时躺进吊床，否则原地打瞌睡
   if (kind === 'sleep' && hammockNapAvailable() && (opts.hammock || characterNearHammock())) {
     return startHammockNap(opts);
@@ -961,7 +961,7 @@ function handleDockItem(item) {
   if (entry) {
     const def = entry.def;
     const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-    navWalk(stand, () => character.wave(0.8));
+    navWalk(stand, () => interactAt(def));
   }
   setDockExpanded(false);
 }
@@ -1338,6 +1338,12 @@ function navWalk(target, done) {
  * 立即响应（默认）：先打开面板（或切换场景），人物再走过去挥手，不让用户等。
  * options.instant === false 时退化为旧行为（先走到再打开）。
  */
+function interactAt(def) {
+  const kind = ACTION_BY_PROP[def.id] || 'wave';
+  const facePoint = kind === 'wave' || def.id === 'hammock' ? null : { x: def.position[0], z: def.position[2] };
+  triggerAction(kind, { say: false, facePoint, hammock: def.id === 'hammock' });
+}
+
 function handleObjectClick(id, options = {}) {
   const entry = world?.byId.get(id);
   if (!entry) return;
@@ -1365,8 +1371,7 @@ function handleObjectClick(id, options = {}) {
   }
   openPanel(def);
   // 面板已经开了，人物同时走到物件锚点做对应生活动作（打字/吃饭/睡觉/思考…），纯氛围、不阻塞交互
-  const anchorAction = ACTION_BY_PROP[def.id] || 'wave';
-  navWalk(stand, () => triggerAction(anchorAction, { say: false }));
+  navWalk(stand, () => interactAt(def));
 }
 
 function handleClickAt() {
@@ -1671,7 +1676,7 @@ function embedFocusProp(id, options = {}) {
     return;
   }
   const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-  navWalk(stand, () => character.wave(0.9));
+  navWalk(stand, () => interactAt(def));
 }
 
 /** 宿主转发来的点击（背景 iframe 不接收指针）：坐标为 iframe 视口 CSS 像素 */
@@ -1729,7 +1734,7 @@ function embedRest() {
   }
   const def = entry.def;
   const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
-  navWalk(stand, () => character.wave(0.7));
+  navWalk(stand, () => interactAt(def));
 }
 
 function setupEmbedBridge() {
@@ -2510,8 +2515,10 @@ function setActivity(a) {
   if (a) {
     window.dispatchEvent(new CustomEvent('whale:activity', { detail: { ...state.activity } }));
     const kind = ACTIVITY_ACTIONS[a.kind];
-    if (kind && !embed.active && state.sceneId === 'island') {
+    if (kind && state.sceneId === 'island') {
+      const pos = world.byId.get(a.objectId)?.def.position;
       triggerAction(kind, {
+        facePoint: pos && kind !== 'sleep' ? { x: pos[0], z: pos[2] } : null,
         duration: a.objectId === 'hammock' ? 10.5 : 4.2,
         say: Math.random() < 0.7,
         hammock: a.objectId === 'hammock' && kind === 'sleep',
@@ -2664,16 +2671,16 @@ function animate() {
     for (const fn of world.animatables) fn(time, dt);
     updateKeyboardMove();
     // 吊床小睡打断：开始走动 / 被挥手或其它动作替换 / 人物不在睡觉动作里，立即回站姿
-    if (napState.active) {
+    if (napState.homePos) {
       const a = character.state.action;
       const mi = character.state.moveInput;
       const hasMove = (mi && (mi.x !== 0 || mi.z !== 0)) || character.state.mode === 'walk';
-      if (hasMove || !a || a.kind !== 'sleep') clearNapInstant();
+      if (hasMove || (napState.active && !a) || (a && a.kind !== 'sleep')) clearNapInstant();
     }
     const liveBounds = world.bounds ?? world.def.bounds;
     lastMoveInfo = character.update(dt, time, liveBounds);
     // 人物卡在物件碰撞体里（工位展开 / 摆放编辑把物件拖到脚边）→ 自动挪到最近的空位
-    if (world.collision) {
+    if (!napState.homePos && world.collision) {
       const cp = character.root.position;
       if (world.collision.blockedAt(cp.x, cp.z)) {
         const free = world.collision.nearestFree(cp.x, cp.z, { bounds: liveBounds });
@@ -2689,7 +2696,7 @@ function animate() {
       const cp = character.root.position;
       if (gb?.ground) {
         const gy = gb.ground(cp.x, cp.z) + 0.02;
-        cp.y += (gy - cp.y) * (1 - Math.exp(-dt * 14));
+        cp.y = Math.max(gy - .012, cp.y + (gy - cp.y) * (1 - Math.exp(-dt * 14)));
       }
     }
 

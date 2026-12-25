@@ -38,12 +38,13 @@ export const V2_CLIP_EXPRESSIONS = {
   Eat: [[0, {}], [0.8, { talk: 0.45, smile_eyes: 0.35 }], [2.4, { smile_eyes: 0.6 }]],
   Type: [[0, { look_y: -0.55, brow_sad: 0.12 }]],
   Sleep: [[0, { blink: 1, brow_sad: 0.3 }]],
-  Talk: [[0, { talk: 1 }]],
+  Talk: [[0, { talk: .85, brow_up: .25 }], [1.3, { talk: .3, look_x: .24 }],
+    [1.68, { talk: 1 }], [2.8, { smile_eyes: .22, talk: .4 }], [3.5, { talk: .8 }]],
   Think: [[0, { look_x: 0.35, look_y: 0.55, brow_up: 0.2, brow_sad: 0.25 }]],
   Laugh: [[0, { smile_eyes: 1, talk: 0.5 }]],
   Nod: [[0, { smile_eyes: 0.45 }]],
   Bow: [[0, {}], [0.7, { smile_eyes: 1 }], [2.2, {}]],
-  V2_Greet: [[0, {}], [0.6, { smile_eyes: 0.35 }]],
+  V2_Greet: [[0, { brow_up: .35 }], [.6, { smile_eyes: .2 }], [1.45, { smile_eyes: 1 }], [1.72, { brow_up: .2 }], [3, {}]],
 };
 
 /**
@@ -125,7 +126,7 @@ export function createV2FaceController(model, opts = {}) {
       .filter((key) => o.morphTargetDictionary[key] !== undefined)
       .map((key) => {
         const index = o.morphTargetDictionary[key];
-        return { key, index, rest: o.morphTargetInfluences[index] ?? 0 };
+        return { key, index, base: o.morphTargetInfluences[index] ?? 0 };
       });
     if (slots.length) targets.push({ mesh: o, slots });
   });
@@ -147,7 +148,7 @@ export function createV2FaceController(model, opts = {}) {
   /** mixer.update 之前调用：受控形态键复位到模型默认值，未被动作覆盖的键不会残留上一帧的叠加结果。 */
   function beforeMix() {
     for (const { mesh, slots } of targets) {
-      for (const s of slots) mesh.morphTargetInfluences[s.index] = s.rest;
+      for (const s of slots) mesh.morphTargetInfluences[s.index] = s.base;
     }
   }
 
@@ -210,13 +211,20 @@ export function createV2FaceController(model, opts = {}) {
     const expr = { ...current, blink, look_x: current.look_x + lookNow.x, look_y: current.look_y + lookNow.y };
     const talkWave = 0.5 + 0.5 * Math.sin(talkPhase * 11.5) * Math.sin(talkPhase * 3.1 + 0.6);
     const ctrl = v2ControlsFromExpression(expr, talkWave);
+    const lid = targets.find(t => t.mesh.name === 'head')?.mesh;
+    const closure = lid ? lid.morphTargetInfluences[lid.morphTargetDictionary.Blink] ?? 0 : 0;
+    const open = (1 - v2Clamp01(closure)) * (1 - ctrl.Blink);
     for (const { mesh, slots } of targets) {
       const inf = mesh.morphTargetInfluences;
       for (const s of slots) {
         const clipValue = inf[s.index];
+        s.base = clipValue;
         if (s.key === 'Blink') inf[s.index] = 1 - (1 - v2Clamp01(clipValue)) * (1 - ctrl.Blink);
-        else if (s.key === 'LookX' || s.key === 'LookY') inf[s.index] = v2ClampSigned(clipValue + ctrl[s.key]);
-        else inf[s.index] = v2ClampSigned(clipValue + ctrl[s.key] - NEUTRAL[s.key]);
+        else if (s.key === 'LookX' || s.key === 'LookY') inf[s.index] = open * v2ClampSigned(clipValue + ctrl[s.key]);
+        else {
+          const value = clipValue + ctrl[s.key] - NEUTRAL[s.key];
+          inf[s.index] = s.key === 'SoftSmile' ? v2Clamp01(value) : v2ClampSigned(value);
+        }
       }
     }
   }

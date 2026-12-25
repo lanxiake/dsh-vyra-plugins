@@ -94,3 +94,5 @@ P1-02：
 - 不要直接用 46 骨动作覆盖 92 骨运行时
 
 参数、骨骼链和实测见 [reference.md](reference.md)。
+
+Three.js 接入、转身与旧动作穿模排查见 [运行时校正](runtime.md)。
