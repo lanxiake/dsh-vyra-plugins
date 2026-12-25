@@ -4495,7 +4495,7 @@
       },
       "description": {
         "zh": "刚装上 DSH 的最小起点：一个能直接用的模型、一个文件面板、一个插件市场。",
-        "en": "The smallest sensible start: a model you can use right away, a file panel and the plugin market."
+        "en": "The smallest sensible start once you've installed DSH: a model you can use right away, a file panel and the plugin market."
       },
       "audience": {
         "roles": [
@@ -4761,7 +4761,7 @@
       },
       "description": {
         "zh": "把需求拆成可跑的流程，交给子代理并行实现，再在一台机器上收口。",
-        "en": "Turn a request into a runnable workflow, fan it out to subagents, and land it from one terminal."
+        "en": "Turn a request into a runnable workflow, hand it to subagents to build in parallel, and land it on one machine."
       },
       "audience": {
         "roles": [
@@ -4868,7 +4868,7 @@
       },
       "description": {
         "zh": "读资料、整笔记、写稿子：选中即问、OCR 取字、音视频转文字。",
-        "en": "Read, organise and write: ask about a selection, pull text out of scans, and turn audio into notes."
+        "en": "Read, organize and write: ask about a selection, OCR text out of scans, and turn audio and video into text."
       },
       "audience": {
         "roles": [
