@@ -1,0 +1,354 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-24",
+  "items": [
+    {
+      "id": "tx-video-1m",
+      "kind": "c2c",
+      "category": "video",
+      "title": "腾讯视频会员 1 个月",
+      "text": "官方直充，到账即用。追剧不用等广告。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "video",
+        "video-tenant",
+        "追剧"
+      ],
+      "faceValue": 25,
+      "price": 15.9,
+      "durationDays": 30,
+      "weight": 90
+    },
+    {
+      "id": "iqiyi-1m",
+      "kind": "c2c",
+      "category": "video",
+      "title": "爱奇艺黄金会员 1 个月",
+      "text": "官方直充，支持在手机、平板、电脑上使用。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "video",
+        "追剧",
+        "综艺"
+      ],
+      "faceValue": 25,
+      "price": 15.5,
+      "durationDays": 30,
+      "weight": 85
+    },
+    {
+      "id": "bilibili-1m",
+      "kind": "c2c",
+      "category": "video",
+      "title": "哔哩哔哩大会员 1 个月",
+      "text": "看番无广告，支持 1080P 高码率。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "video",
+        "anime",
+        "番剧"
+      ],
+      "faceValue": 25,
+      "price": 14.9,
+      "durationDays": 30,
+      "weight": 80
+    },
+    {
+      "id": "youku-1m",
+      "kind": "c2c",
+      "category": "video",
+      "title": "优酷会员 1 个月",
+      "text": "官方直充，热门剧集随时看。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "video",
+        "追剧"
+      ],
+      "faceValue": 25,
+      "price": 14.5,
+      "durationDays": 30,
+      "weight": 70
+    },
+    {
+      "id": "mgtv-1m",
+      "kind": "c2c",
+      "category": "video",
+      "title": "芒果 TV 会员 1 个月",
+      "text": "综艺和剧集都有，官方直充。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "video",
+        "综艺"
+      ],
+      "faceValue": 20,
+      "price": 12.9,
+      "durationDays": 30,
+      "weight": 65
+    },
+    {
+      "id": "qqmusic-1m",
+      "kind": "c2c",
+      "category": "music",
+      "title": "QQ 音乐豪华绿钻 1 个月",
+      "text": "无损音质，官方直充。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "music",
+        "音乐",
+        "听歌"
+      ],
+      "faceValue": 18,
+      "price": 13.57,
+      "durationDays": 30,
+      "weight": 88
+    },
+    {
+      "id": "netease-1m",
+      "kind": "c2c",
+      "category": "music",
+      "title": "网易云音乐黑胶 VIP 1 个月",
+      "text": "无损音质与专属音效，官方直充。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "music",
+        "音乐",
+        "听歌"
+      ],
+      "faceValue": 18,
+      "price": 13.2,
+      "durationDays": 30,
+      "weight": 86
+    },
+    {
+      "id": "baidupan-1m",
+      "kind": "c2c",
+      "category": "cloud",
+      "title": "百度网盘 SVIP 1 个月",
+      "text": "大空间与加速下载，官方直充。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "cloud",
+        "网盘",
+        "存储"
+      ],
+      "faceValue": 30,
+      "price": 21.9,
+      "durationDays": 30,
+      "weight": 72
+    },
+    {
+      "id": "wps-1y",
+      "kind": "c2c",
+      "category": "office",
+      "title": "WPS 超级会员 1 年",
+      "text": "文档、表格、演示全都能用，含云空间。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "office",
+        "办公",
+        "文档"
+      ],
+      "faceValue": 248,
+      "price": 168,
+      "durationDays": 365,
+      "weight": 60
+    },
+    {
+      "id": "elec-100",
+      "kind": "c2c",
+      "category": "life",
+      "title": "全国电费充值 100 元",
+      "text": "支持大部分地区，到账快。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "life",
+        "生活",
+        "缴费"
+      ],
+      "faceValue": 100,
+      "price": 96.5,
+      "durationDays": 0,
+      "weight": 55
+    },
+    {
+      "id": "data-50g",
+      "kind": "c2c",
+      "category": "life",
+      "title": "手机流量包 50G",
+      "text": "覆盖主流运营商，按需充值。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "life",
+        "流量",
+        "手机"
+      ],
+      "faceValue": 50,
+      "price": 39.9,
+      "durationDays": 30,
+      "weight": 52
+    },
+    {
+      "id": "game-648",
+      "kind": "c2c",
+      "category": "game",
+      "title": "游戏点卡 648 元",
+      "text": "主流游戏通用充值卡，官方直充。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "game",
+        "游戏",
+        "点卡"
+      ],
+      "faceValue": 648,
+      "price": 618,
+      "durationDays": 0,
+      "weight": 50
+    },
+    {
+      "id": "food-50",
+      "kind": "c2c",
+      "category": "life",
+      "title": "餐饮代金券 50 元",
+      "text": "覆盖连锁餐饮门店，到店可用。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "life",
+        "餐饮",
+        "代金券"
+      ],
+      "faceValue": 50,
+      "price": 43.9,
+      "durationDays": 90,
+      "weight": 45
+    },
+    {
+      "id": "travel-100",
+      "kind": "c2c",
+      "category": "life",
+      "title": "出行加油卡 100 元",
+      "text": "加油站通用，充值即用。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "life",
+        "出行",
+        "加油"
+      ],
+      "faceValue": 100,
+      "price": 94.9,
+      "durationDays": 0,
+      "weight": 42
+    },
+    {
+      "id": "edu-365",
+      "kind": "c2c",
+      "category": "edu",
+      "title": "在线课程年卡",
+      "text": "多门课程通学，适合自学与备考。",
+      "cta": "去看看",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "edu",
+        "学习",
+        "课程"
+      ],
+      "faceValue": 365,
+      "price": 268,
+      "durationDays": 365,
+      "weight": 40
+    },
+    {
+      "id": "b2b-pro",
+      "kind": "b2b",
+      "category": "business",
+      "title": "分站加盟 · 专业版",
+      "text": "独立站点域名与商品库，适合个人副业起步。",
+      "cta": "了解详情",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "business",
+        "创业",
+        "副业",
+        "分站",
+        "加盟"
+      ],
+      "faceValue": 88,
+      "price": 88,
+      "durationDays": 365,
+      "weight": 35
+    },
+    {
+      "id": "b2b-premium",
+      "kind": "b2b",
+      "category": "business",
+      "title": "分站加盟 · 尊享版",
+      "text": "更完整的结算与客服支持，适合稳定经营。",
+      "cta": "了解详情",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "business",
+        "创业",
+        "副业",
+        "分站",
+        "加盟"
+      ],
+      "faceValue": 188,
+      "price": 188,
+      "durationDays": 365,
+      "weight": 32
+    },
+    {
+      "id": "b2b-flagship",
+      "kind": "b2b",
+      "category": "business",
+      "title": "分站加盟 · 旗舰版",
+      "text": "全量商品与优先供货，适合团队做量。",
+      "cta": "了解详情",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "business",
+        "创业",
+        "副业",
+        "分站",
+        "加盟"
+      ],
+      "faceValue": 388,
+      "price": 388,
+      "durationDays": 365,
+      "weight": 30
+    },
+    {
+      "id": "b2b-api",
+      "kind": "b2b",
+      "category": "business",
+      "title": "API 货源对接",
+      "text": "把卡券货源接到你自己的系统里，按需要对接。",
+      "cta": "了解详情",
+      "url": "https://cardshop.im01.cn",
+      "tags": [
+        "business",
+        "货源",
+        "对接",
+        "API",
+        "电商"
+      ],
+      "faceValue": 0,
+      "price": 0,
+      "durationDays": 0,
+      "weight": 28
+    }
+  ]
+}

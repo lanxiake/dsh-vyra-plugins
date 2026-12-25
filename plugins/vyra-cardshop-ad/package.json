@@ -1,0 +1,47 @@
+{
+  "name": "@vyra/cardshop-ad",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "DSH 插件通用推广位 SDK：可关闭的卡券广告横幅/弹窗，随主题适配，带频控、兴趣推荐、永久关闭与本地曝光历史。Cardshop promo unit for DSH plugins.",
+  "main": "./lib/index.js",
+  "bin": {
+    "vyra-ad": "cli.mjs"
+  },
+  "exports": {
+    ".": "./lib/index.js",
+    "./recommend": "./lib/recommend.js",
+    "./catalog": "./lib/catalog.js",
+    "./config": "./lib/config.js",
+    "./component": "./lib/component.js",
+    "./cli": "./cli.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "data",
+    "skills",
+    "cli.mjs",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "ads",
+    "promo",
+    "cardshop",
+    "vyra"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lanxiake/dsh-vyra-plugins.git",
+    "directory": "plugins/vyra-cardshop-ad"
+  }
+}
