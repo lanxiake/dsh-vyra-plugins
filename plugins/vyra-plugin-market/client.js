@@ -3178,6 +3178,17 @@ window.__ModuleLoader__.load({
       mdPre: { margin: '0 0 10px', padding: '10px 12px', borderRadius: '8px', background: 'var(--dsw-alias-bg-layer-2)', whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '12px', lineHeight: 1.6, color: 'var(--dsw-alias-label-primary)' },
       mdHr: { border: 0, borderTop: '1px solid var(--dsw-alias-border-l1)', margin: '14px 0' },
       mdImg: { display: 'block', maxWidth: 'min(260px, 100%)', height: 'auto', margin: '10px 0', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)' },
+      shotBlock: { margin: '0 0 14px', padding: '10px 12px', borderRadius: '12px', border: BORDER, background: 'var(--dsw-alias-bg-layer-2)' },
+      shotHead: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '8px', marginBottom: '8px' },
+      shotStrip: { display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px' },
+      shotThumb: { flex: '0 0 auto', width: '148px', height: '94px', padding: 0, border: '1px solid var(--dsw-alias-border-l1)', borderRadius: '8px', overflow: 'hidden', background: 'var(--dsw-alias-bg-layer-1)', cursor: 'zoom-in' },
+      shotImg: { display: 'block', width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left' },
+      lightbox: { position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(8,12,20,.82)', backdropFilter: 'blur(6px)' },
+      lightboxStage: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px', maxWidth: '88vw', maxHeight: '90vh' },
+      lightboxImg: { display: 'block', maxWidth: '88vw', maxHeight: '80vh', objectFit: 'contain', borderRadius: '12px', boxShadow: '0 18px 60px rgba(0,0,0,.45)', background: 'var(--dsw-alias-bg-layer-1)' },
+      lightboxCap: { fontSize: '12px', color: 'rgba(255,255,255,.86)', textAlign: 'center', maxWidth: '70vw' },
+      lightboxBtn: { position: 'fixed', top: '50%', transform: 'translateY(-50%)', width: '42px', height: '42px', borderRadius: '50%', border: '1px solid rgba(255,255,255,.28)', background: 'rgba(15,23,42,.55)', color: '#fff', fontSize: '24px', lineHeight: 1, cursor: 'pointer' },
+      lightboxClose: { position: 'fixed', top: '20px', right: '24px', width: '38px', height: '38px', borderRadius: '50%', border: '1px solid rgba(255,255,255,.28)', background: 'rgba(15,23,42,.55)', color: '#fff', fontSize: '20px', lineHeight: 1, cursor: 'pointer' },
     }
 
     const KEYFRAMES = 'vpm-keyframes'
@@ -3909,6 +3920,173 @@ window.__ModuleLoader__.load({
       try { return new URL(src, base).href } catch { return src }
     }
 
+    /** The QQ group QR shipped in this plugin's own assets, for the market detail footer. */
+    const QQ_GROUP_IMAGE = 'https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/vyra-plugin-market/assets/qq-group.png'
+
+    /** A standalone Markdown image line: `![alt](src "title")`. */
+    const MD_IMAGE_LINE = /^\s*!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+"[^"]*")?\s*\)\s*$/
+
+    /** Section headings whose images are the plugin's feature screenshots. */
+    const SCREENSHOT_HEADING = /^(?:功能截图|截图|预览|screenshots?|feature\s+screenshots?|previews?)$/i
+
+    /**
+     * The line range of a README's feature-screenshot section, or null when the
+     * document has no such heading. Fenced code is skipped so a sample heading
+     * inside a code block never captures the rest of the README.
+     * @returns {{ heading: number, end: number, level: number } | null}
+     */
+    function screenshotSectionRange(lines) {
+      let inFence = false
+      let start = -1
+      let level = 0
+      for (let i = 0; i < lines.length; i += 1) {
+        if (/^\s*(?:```|~~~)/.test(lines[i])) { inFence = !inFence; continue }
+        if (inFence) continue
+        const m = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(lines[i])
+        if (!m) continue
+        const title = m[2].replace(/[*_`]/g, '').trim()
+        if (start === -1) {
+          if (SCREENSHOT_HEADING.test(title)) { start = i; level = m[1].length }
+        } else if (m[1].length <= level) {
+          return { heading: start, end: i, level }
+        }
+      }
+      return start === -1 ? null : { heading: start, end: lines.length, level }
+    }
+
+    /** Whether a README image is a screenshot rather than a badge, logo or contact QR. */
+    function isScreenshotCandidate(src) {
+      const value = String(src ?? '')
+      if (/qq-group|qrcode|qr-code|weixin|wechat/i.test(value)) return false
+      if (/shields\.io|\/badge|badge\.|star-history|starchart|contrib\.rocks|visitor-badge/i.test(value)) return false
+      return true
+    }
+
+    /**
+     * Pull the plugin's feature screenshots out of a README in document order.
+     * The `## 功能截图` / `## Screenshots` section is authoritative; when a README
+     * has none, standalone images that are not QR codes or badges stand in.
+     * Returns at most `max` items with each src passed through `resolve`.
+     * @returns {{ src: string, alt: string }[]}
+     */
+    function screenshotImages(md, resolve = (src) => src, max = 5) {
+      const lines = htmlImages(md).replace(/\r\n/g, '\n').split('\n')
+      const range = screenshotSectionRange(lines)
+      const from = range === null ? 0 : range.heading + 1
+      const to = range === null ? lines.length : range.end
+      const explicit = range !== null
+      const out = []
+      const seen = new Set()
+      let inFence = false
+      for (let i = from; i < to && out.length < max; i += 1) {
+        if (/^\s*(?:```|~~~)/.test(lines[i])) { inFence = !inFence; continue }
+        if (inFence) continue
+        const m = MD_IMAGE_LINE.exec(lines[i])
+        if (!m) continue
+        const raw = m[2]
+        if (seen.has(raw)) continue
+        if (!isScreenshotCandidate(raw)) continue
+        if (!explicit && /(?:^|\/)(?:logo|icon|avatar|banner|cover)\b/i.test(raw)) continue
+        seen.add(raw)
+        const src = resolve(raw)
+        if (src === '') continue
+        out.push({ src, alt: m[1] })
+      }
+      return out
+    }
+
+    /** A README with its feature-screenshot section removed: the dialog gallery shows those images instead. */
+    function withoutScreenshotSection(md) {
+      const text = String(md ?? '').replace(/\r\n/g, '\n')
+      const lines = text.split('\n')
+      const range = screenshotSectionRange(lines)
+      if (range === null) return text
+      const kept = [...lines.slice(0, range.heading), ...lines.slice(range.end)]
+      return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n'
+    }
+
+    /**
+     * URL of an image beside a bundle's detail document, served by the Host's
+     * `api/plugin-manager/detail-file` route. Absolute http(s)/data/blob sources
+     * pass through; unsupported schemes, protocol-relative and fragment
+     * destinations return '' (the same policy as DSH's own detail dialog).
+     */
+    function detailImageUrl(bundleName, documentPath, src, base) {
+      const value = String(src ?? '').trim()
+      if (value === '') return ''
+      if (/^(?:https?:|data:|blob:)/i.test(value)) return value
+      if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)) return ''
+      if (typeof bundleName !== 'string' || bundleName === '' || typeof documentPath !== 'string' || documentPath === '') return ''
+      const query = new URLSearchParams({ bundle: bundleName, document: documentPath, path: value }).toString()
+      const route = `api/plugin-manager/detail-file?${query}`
+      const baseHref = base !== undefined && base !== null
+        ? String(base)
+        : (typeof document !== 'undefined' && typeof document.baseURI === 'string' && document.baseURI !== ''
+          ? document.baseURI
+          : (typeof location !== 'undefined' && typeof location.href === 'string' ? location.href : ''))
+      if (baseHref === '') return route
+      try { return new URL(route, baseHref).href } catch { return route }
+    }
+
+    /**
+     * Feature screenshots inside a detail dialog: a thumbnail strip that opens
+     * an enlarged lightbox with arrow-key paging. Renders nothing for an empty list.
+     */
+    function ScreenshotGallery({ shots, lang }) {
+      const [active, setActive] = useState(null)
+      const count = shots.length
+      useEffect(() => {
+        if (active === null) return undefined
+        const onKey = (event) => {
+          if (event.key === 'Escape') { event.stopImmediatePropagation?.(); setActive(null); return }
+          if (event.key === 'ArrowLeft') setActive((current) => (current === null ? current : (current - 1 + count) % count))
+          if (event.key === 'ArrowRight') setActive((current) => (current === null ? current : (current + 1) % count))
+        }
+        document.addEventListener('keydown', onKey)
+        return () => { document.removeEventListener('keydown', onKey) }
+      }, [active, count])
+      if (count === 0) return null
+      const current = active === null ? null : shots[Math.min(active, count - 1)]
+      const step = (delta) => { setActive((now) => (now === null ? now : (now + delta + count) % count)) }
+      return h('div', { style: S.shotBlock },
+        h('div', { style: S.shotHead },
+          h('span', { style: { fontWeight: 600, fontSize: '12.5px' } }, lang === 'zh' ? '功能截图' : 'Screenshots'),
+          h('span', { style: S.meta }, lang === 'zh' ? `点击放大 · 共 ${count} 张` : `Click to enlarge · ${count} total`)),
+        h('div', { style: S.shotStrip },
+          shots.map((shot, index) => h('button', {
+            key: `${index}-${shot.src}`,
+            type: 'button',
+            style: S.shotThumb,
+            title: shot.alt || '',
+            'aria-label': shot.alt || `${lang === 'zh' ? '功能截图' : 'Screenshot'} ${index + 1}`,
+            onClick: () => { setActive(index) },
+          }, h('img', {
+            src: shot.src, alt: shot.alt, style: S.shotImg, loading: 'lazy', referrerPolicy: 'no-referrer',
+          })))),
+        current === null ? null : h('div', {
+          style: S.lightbox,
+          role: 'dialog',
+          'aria-modal': 'true',
+          'aria-label': lang === 'zh' ? '功能截图预览' : 'Screenshot preview',
+          onClick: () => { setActive(null) },
+        },
+          h('button', {
+            type: 'button', style: { ...S.lightboxBtn, left: '18px' }, 'aria-label': 'previous',
+            onClick: (event) => { event.stopPropagation(); step(-1) },
+          }, '‹'),
+          h('div', { style: S.lightboxStage, onClick: (event) => { event.stopPropagation() } },
+            h('img', { src: current.src, alt: current.alt, style: S.lightboxImg, referrerPolicy: 'no-referrer' }),
+            h('div', { style: S.lightboxCap }, `${active + 1} / ${count}${current.alt ? ` · ${current.alt}` : ''}`)),
+          count > 1 ? h('button', {
+            type: 'button', style: { ...S.lightboxBtn, right: '18px' }, 'aria-label': 'next',
+            onClick: (event) => { event.stopPropagation(); step(1) },
+          }, '›') : null,
+          h('button', {
+            type: 'button', style: S.lightboxClose, 'aria-label': 'close',
+            onClick: (event) => { event.stopPropagation(); setActive(null) },
+          }, '×')))
+    }
+
     /**
      * Render README Markdown as real blocks — headings, bullets, fenced code, images,
      * paragraphs — so the detail view reads like the client's own plugin pages rather than a
@@ -3980,12 +4158,12 @@ window.__ModuleLoader__.load({
       const title = entry.title === undefined ? entry.name : text(entry.title)
       const statistic = statsOfEntry(entry, stats)
       const urls = readmeUrls(entry)
-      const [view, setView] = useState({ loading: true, md: '', error: '' })
+      const [view, setView] = useState({ loading: true, md: '', error: '', base: '' })
 
       useEffect(() => {
         let alive = true
         if (urls.length === 0) {
-          setView({ loading: false, md: '', error: '' })
+          setView({ loading: false, md: '', error: '', base: '' })
           return () => { alive = false }
         }
         void (async () => {
@@ -4005,12 +4183,14 @@ window.__ModuleLoader__.load({
             }
           }
           if (alive) {
-            setView({ loading: false, md: '', error: lang === 'zh' ? 'README 读取失败，可以打开来源页查看' : 'Could not load the README; open the homepage instead' })
+            setView({ loading: false, md: '', error: lang === 'zh' ? 'README 读取失败，可以打开来源页查看' : 'Could not load the README; open the homepage instead', base: '' })
           }
         })()
         return () => { alive = false }
       }, [entry.name, lang])
 
+      const resolveReadmeAsset = (src) => resolveAsset(src, view.base)
+      const shots = view.loading || view.error !== '' ? [] : screenshotImages(view.md, resolveReadmeAsset)
       const state = entryState(entry, bundle?.version)
       const shown = presentedVersion(entry)
       const version = actionVersion(entry, bundle?.version)
@@ -4075,12 +4255,13 @@ window.__ModuleLoader__.load({
             facts.length === 0 ? null : h('span', { style: { ...S.meta, marginLeft: 'auto' } }, facts.join(' · '))),
           // --- README ---
           h('div', { style: { flex: 1, overflow: 'auto', padding: '14px 18px', minHeight: '180px' } },
+            shots.length === 0 ? null : h(ScreenshotGallery, { shots, lang }),
             entry.description === undefined ? null : h('p', { style: { ...S.modalBody, marginTop: 0 } }, text(entry.description)),
             view.loading
               ? h('div', { style: { fontSize: '12.5px', color: 'var(--dsw-alias-label-secondary)', marginTop: '12px' } }, lang === 'zh' ? '正在读取 README…' : 'Loading README…')
               : view.error
                 ? h('div', { style: { fontSize: '12.5px', color: 'var(--dsw-alias-label-secondary)', marginTop: '12px' } }, view.error)
-                : h('div', { style: { marginTop: '12px' } }, renderMarkdown(view.md, `${entry.name}-md`, (src) => resolveAsset(src, view.base))),
+                : h('div', { style: { marginTop: '12px' } }, renderMarkdown(withoutScreenshotSection(view.md), `${entry.name}-md`, resolveReadmeAsset)),
             // --- version history ---
             entry.versions.length === 0 ? null : h('div', { style: { marginTop: '18px', paddingTop: '12px', borderTop: '1px solid var(--dsw-alias-border-l1)' } },
               h('h4', { style: { ...S.mdHead, marginBottom: '8px' } }, lang === 'zh' ? '版本历史' : 'Version history'),
@@ -4092,9 +4273,19 @@ window.__ModuleLoader__.load({
               entry.versions.length > history.length
                 ? h('p', { style: S.meta }, lang === 'zh' ? `还有 ${entry.versions.length - history.length} 个更早版本未显示` : `${entry.versions.length - history.length} older versions not shown`)
                 : null),
-            h('div', { style: { flex: 'none', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--dsw-alias-border-l1)', fontSize: '12.5px', lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary)' } },
-              '有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。'))
+            h('div', { style: { flex: 'none', display: 'flex', alignItems: 'center', gap: '10px', marginTop: '14px', paddingTop: '12px', borderTop: '1px solid var(--dsw-alias-border-l1)', fontSize: '12.5px', lineHeight: 1.7, color: 'var(--dsw-alias-label-secondary)' } },
+              h('img', {
+                src: QQ_GROUP_IMAGE,
+                alt: lang === 'zh' ? 'QQ 交流群二维码，群号 1121362543' : 'QQ community group QR code, group number 1121362543',
+                style: { width: '72px', height: '72px', flex: 'none', objectFit: 'contain', borderRadius: '8px', border: '1px solid var(--dsw-alias-border-l1)', background: '#fff', padding: '4px' },
+                loading: 'lazy',
+                referrerPolicy: 'no-referrer',
+              }),
+              h('span', null, lang === 'zh'
+                ? '有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。'
+                : 'Questions, feature requests, or to see how others use it — join our QQ group (1121362543).'))
         )
+      )
       )
     }
 
@@ -4174,26 +4365,31 @@ window.__ModuleLoader__.load({
      * without that method still show the manifest facts.
      */
     function InstalledDetailDialog({ bundle, remote, lang, t, busy, onToggle, onUninstall, onClose }) {
-      const [view, setView] = useState({ loading: true, markdown: '', error: '' })
+      const [view, setView] = useState({ loading: true, markdown: '', error: '', document: '' })
       useEffect(() => {
         let live = true
         const read = remote.pluginManager.readBundleDetail
         if (typeof read !== 'function') {
-          setView({ loading: false, markdown: '', error: '' })
+          setView({ loading: false, markdown: '', error: '', document: '' })
           return () => { live = false }
         }
-        setView({ loading: true, markdown: '', error: '' })
+        setView({ loading: true, markdown: '', error: '', document: '' })
         Promise.resolve(read.call(remote.pluginManager, bundle.name, lang === 'zh' ? 'zh-CN' : 'en')).then(
           (answer) => {
             if (!live) return
             if (answer.ok && answer.value.status === 'found') {
-              setView({ loading: false, markdown: answer.value.markdown, error: '' })
+              setView({
+                loading: false,
+                markdown: answer.value.markdown,
+                error: '',
+                document: typeof answer.value.path === 'string' ? answer.value.path : '',
+              })
             } else {
-              setView({ loading: false, markdown: '', error: answer.ok ? '' : answer.error.message })
+              setView({ loading: false, markdown: '', error: answer.ok ? '' : answer.error.message, document: '' })
             }
           },
           (error) => {
-            if (live) setView({ loading: false, markdown: '', error: String(error?.message ?? error) })
+            if (live) setView({ loading: false, markdown: '', error: String(error?.message ?? error), document: '' })
           },
         )
         return () => { live = false }
@@ -4221,7 +4417,13 @@ window.__ModuleLoader__.load({
           onClick: () => { onUninstall(bundle) },
         }, t('uninstall')) : null,
       ].filter(Boolean)
-      const resolve = (src) => (/^(?:https?:|data:)/i.test(src) ? src : '')
+      // Relative images (the QQ QR, feature screenshots) are read from the
+// installed bundle beside its detail document through the Host's
+// detail-file route, exactly as DSH's own plugin page draws them.
+      const resolve = (src) => detailImageUrl(bundle.name, view.document, src)
+      const shots = view.loading || view.error !== '' || view.markdown === ''
+        ? []
+        : screenshotImages(view.markdown, resolve)
       return h(Modal, { title, onClose, footer },
         h('p', { style: { ...S.modalBody, margin: 0, fontFamily: 'ui-monospace, Consolas, monospace', fontSize: '11.5px', wordBreak: 'break-all' } }, bundle.name),
         facts.length === 0 ? null : h('p', { style: { ...S.meta, margin: 0 } }, facts.join(' · ')),
@@ -4235,7 +4437,10 @@ window.__ModuleLoader__.load({
               ? h('p', { style: S.meta }, `${t('detailReadmeFailed')} ${view.error}`)
               : view.markdown === ''
                 ? null
-                : h('div', null, renderMarkdown(view.markdown, `${bundle.name}-installed`, resolve))),
+                : [
+                  shots.length === 0 ? null : h(ScreenshotGallery, { key: 'gallery', shots, lang }),
+                  h('div', { key: 'markdown' }, renderMarkdown(withoutScreenshotSection(view.markdown), `${bundle.name}-installed`, resolve)),
+                ]),
         bundle.source === undefined || bundle.source === ''
           ? null
           : h('p', { style: { ...S.meta, margin: 0, wordBreak: 'break-all' } }, `${t('installedSource')}: ${bundle.source}`),
@@ -7008,6 +7213,7 @@ window.__ModuleLoader__.load({
       __internal: {
         marketText, presentedVersion, installable, prerelease, updateTarget, entryState, actionVersion, planBulk, orders, withText,
         TRANSIENT_FAILURE, RETRY_DELAY_MS, htmlImages, resolveAsset, enqueue, pump, newRequestId, runner,
+        screenshotImages, withoutScreenshotSection, detailImageUrl,
         restartBridge, requestRestart,
         compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
         localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,

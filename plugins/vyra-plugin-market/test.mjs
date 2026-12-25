@@ -49,6 +49,7 @@ const { __internal } = loadBundle()
 const {
   marketText, presentedVersion, installable, prerelease, updateTarget, entryState, actionVersion, planBulk, orders, withText,
   TRANSIENT_FAILURE, RETRY_DELAY_MS, htmlImages, resolveAsset,
+  screenshotImages, withoutScreenshotSection, detailImageUrl,
   compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
   localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
   pageCacheKey, cachedPage, rememberPage, pageCache,
@@ -127,6 +128,59 @@ const {
   const base = 'https://cdn.jsdelivr.net/gh/o/r@HEAD/plugins/p/'
   assert.equal(resolveAsset('./assets/qq-group.png', base), 'https://cdn.jsdelivr.net/gh/o/r@HEAD/plugins/p/assets/qq-group.png', 'a relative asset resolves against the README directory')
   assert.equal(resolveAsset('https://x.invalid/a.png', base), 'https://x.invalid/a.png', 'an absolute asset is left alone')
+}
+
+// --- feature screenshots come from the README section, capped at five ----------
+{
+  const base = 'https://cdn.jsdelivr.net/gh/o/r@HEAD/plugins/p/'
+  const resolve = (src) => resolveAsset(src, base)
+  const readme = [
+    '# Plugin',
+    '',
+    '## 功能截图',
+    '',
+    '![截图 1](./assets/screenshots/01.png)',
+    '![截图 2](./assets/screenshots/02.jpg)',
+    '![QQ 群](./assets/qq-group.png)',
+    '![截图 3](./assets/screenshots/03.webp)',
+    '![截图 4](./assets/screenshots/04.png)',
+    '![截图 5](./assets/screenshots/05.gif)',
+    '![截图 6](./assets/screenshots/06.png)',
+    '',
+    '## 用法',
+    '![说明图](./assets/screenshots/other.png)',
+    '![QQ 群](./assets/qq-group.png)',
+  ].join('\n')
+  const shots = screenshotImages(readme, resolve)
+  assert.equal(shots.length, 5, 'at most five screenshots are kept')
+  assert.equal(shots[0].src, `${base}assets/screenshots/01.png`, 'relative screenshot paths resolve against the README')
+  assert.ok(shots.every((shot) => !shot.src.includes('qq-group')), 'the contact QR is not shown as a feature screenshot')
+  assert.ok(!shots.some((shot) => shot.src.endsWith('other.png')), 'images outside the screenshot section are not pulled in')
+
+  const without = withoutScreenshotSection(readme)
+  assert.ok(!without.includes('功能截图'), 'the screenshot heading is removed from the body markdown')
+  assert.ok(!without.includes('01.png'), 'the gallery images are not drawn twice')
+  assert.ok(without.includes('## 用法') && without.includes('other.png'), 'the rest of the README stays intact')
+
+  const fallback = screenshotImages('![badge](https://img.shields.io/badge/x-y-blue)\n![demo](./assets/demo.png)\n![qr](./assets/qq-group.png)')
+  assert.deepEqual(fallback, [{ src: './assets/demo.png', alt: 'demo' }], 'without a section, badges and QR codes are skipped')
+
+  assert.equal(withoutScreenshotSection('# Only text\n\nhello\n'), '# Only text\n\nhello\n', 'a README with no screenshot section is unchanged')
+}
+
+// --- images beside an installed bundle's document resolve through the Host -----
+{
+  const base = 'https://dsh.example/prefix/'
+  assert.equal(
+    detailImageUrl('@acme/x', 'guide/D.md', 'img/a b.png', base),
+    'https://dsh.example/prefix/api/plugin-manager/detail-file?bundle=%40acme%2Fx&document=guide%2FD.md&path=img%2Fa+b.png',
+    'relative images go through api/plugin-manager/detail-file',
+  )
+  assert.equal(detailImageUrl('p', 'README.md', 'https://x.invalid/a.png', base), 'https://x.invalid/a.png', 'absolute http images pass through')
+  assert.equal(detailImageUrl('p', 'README.md', 'data:image/png;base64,AA', base), 'data:image/png;base64,AA', 'data images pass through')
+  assert.equal(detailImageUrl('p', 'README.md', 'javascript:alert(1)', base), '', 'unsupported schemes are dropped')
+  assert.equal(detailImageUrl('p', 'README.md', '//cdn.invalid/a.png', base), '', 'protocol-relative destinations are dropped')
+  assert.equal(detailImageUrl('p', '', './assets/qq-group.png', base), '', 'no document path means no local image URL')
 }
 
 // A transport hiccup earns another run; a verdict about the package does not.

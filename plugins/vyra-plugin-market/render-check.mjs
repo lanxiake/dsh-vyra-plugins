@@ -232,7 +232,7 @@ function makeRemote(state) {
       setBundleEnabled: (name, enabled) => { calls.push(['setBundleEnabled', name, enabled]); return answer('setBundleEnabled', ok({ application: 'applied' })) },
       readBundleDetail: (name, language) => {
         calls.push(['readBundleDetail', name, language])
-        return ok({ status: 'found', origin: 'readme', path: 'README.md', markdown: '# Manual README' })
+        return answer('readBundleDetail', ok({ status: 'found', origin: 'readme', path: 'README.md', markdown: '# Manual README' }))
       },
     },
   }
@@ -771,6 +771,57 @@ await (async () => {
   await settle()
   assert.ok(remote.calls.some(([name, bundleName]) => name === 'removeBundle' && bundleName === 'manual-plugin'),
     'the confirmed uninstall reaches removeBundle')
+}
+
+// --- installed detail draws local README images through the Host route --------
+{
+  const bundle = { name: 'shot-plugin', version: '1.0.0', installed: true, enabled: true, removable: true, rows: [], overrides: [] }
+  const markdown = [
+    '# Shot',
+    '',
+    '## 功能截图',
+    '',
+    '![演示一](./assets/screenshots/01.png)',
+    '![演示二](./assets/screenshots/02.png)',
+    '',
+    '## 说明',
+    '',
+    '正文',
+    '',
+    '![QQ 群二维码](./assets/qq-group.png)',
+  ].join('\n')
+  const { tree, settle } = await mount({
+    entries: [],
+    bundles: [bundle],
+    answers: {
+      readBundleDetail: Promise.resolve({ ok: true, value: { status: 'found', origin: 'readme', path: 'README.md', markdown } }),
+    },
+  })
+  const segment = findAll(tree, (node) => node.type === 'button' && texts(node).join('').includes('viewInstalled'))[0]
+  segment.props.onClick()
+  const installed = await settle()
+  const card = findAll(installed, (node) => node.type === 'li' && node.props.className === 'vpm-card' && texts(node).join('').includes('shot-plugin'))[0]
+  card.props.onClick()
+  const detail = await settle()
+  const imgs = findAll(detail, (node) => node.type === 'img')
+  const route = 'api/plugin-manager/detail-file?bundle=shot-plugin&document=README.md&path='
+  const gallery = imgs.filter((img) => String(img.props.src).includes('screenshots'))
+  assert.equal(gallery.length, 2, 'both screenshots render in the gallery')
+  assert.equal(gallery[0].props.src, `${route}.%2Fassets%2Fscreenshots%2F01.png`, 'a screenshot resolves beside the README through detail-file')
+  assert.equal(imgs.filter((img) => String(img.props.src).includes('01.png')).length, 1, 'the screenshot section is not drawn twice')
+  const qr = imgs.find((img) => String(img.props.src).includes('qq-group'))
+  assert.ok(qr !== undefined, 'the contact QR renders in the installed detail')
+  assert.equal(qr.props.src, `${route}.%2Fassets%2Fqq-group.png`, 'the QR resolves beside the README through detail-file')
+
+  // Enlarging one screenshot opens the lightbox without closing the dialog.
+  const thumb = findAll(detail, (node) => node.type === 'button' && node.props['aria-label'] === '演示一')[0]
+  assert.ok(thumb !== undefined, 'a screenshot thumbnail is a zoomable button')
+  thumb.props.onClick()
+  const zoomed = await settle()
+  const lightbox = findAll(zoomed, (node) => node.props?.role === 'dialog' && node.props['aria-label'] === 'Screenshot preview')[0]
+  assert.ok(lightbox !== undefined, 'clicking a thumbnail opens the lightbox')
+  const big = findAll(lightbox, (node) => node.type === 'img')[0]
+  assert.equal(big.props.src, gallery[0].props.src, 'the lightbox shows the enlarged screenshot')
 }
 
 // --- the installed card states which version is installed --------------------
