@@ -2461,22 +2461,9 @@ code {
   color: var(--error);
 }
 
-.funnel-step .funnel-caveat,
-.funnel-step .planned-tag {
+.funnel-step .funnel-caveat {
   color: var(--amber);
   font-weight: 650;
-  background: var(--bg-2);
-}
-
-.funnel-step-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--s-3);
-  width: 100%;
-  padding: 16px;
-  border: 1px dashed var(--text-3);
-  border-radius: var(--r-3);
   background: var(--bg-2);
 }
 

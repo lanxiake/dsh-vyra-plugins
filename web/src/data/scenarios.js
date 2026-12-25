@@ -4,7 +4,7 @@
  * 契约：
  * - 本模块只存 id、权威包名、状态与 i18n key；全部文案见 web/src/i18n/{zh,en}.json。
  * - 严禁写入 web/public/site/*.json：scripts/build-site-data.mjs 会清空该目录的所有 .json。
- * - listed:true 的包名必须 ∈ docs/index.json 的 34 包；listed:false 必须 ∉ 34 包。
+ * - listed:true 的包名必须 ∈ docs/index.json 的 36 包；listed:false 必须 ∉ 36 包。
  * - pkgToSuites 由所有 chain[].pkg 在模块加载时生成，供 Detail 回链 / 条件 notice / 同套件插件共用。
  */
 
@@ -30,10 +30,9 @@ export const suites = [
       { pkg: 'dsh-vyra-free-model', listed: true, role: 'entry', noteKey: 'scenarios.funnel.step1.body' },
       { pkg: 'dsh-vyra-plugin-market', listed: true, role: 'core', noteKey: 'scenarios.funnel.step2.body' },
       {
-        pkg: 'vyra-free-theme',
-        listed: false,
-        role: 'planned',
-        unlistedReason: 'not-indexed',
+        pkg: 'dsh-vyra-free-theme',
+        listed: true,
+        role: 'support',
         noteKey: 'scenarios.funnel.step3.body',
       },
     ],
@@ -50,9 +49,8 @@ export const suites = [
       { pkg: 'dsh-vyra-xianyu-hunter', listed: true, role: 'entry', noteKey: 'scenarios.suites.xianyu.nodes.hunter' },
       {
         pkg: 'dsh-vyra-card-voucher',
-        listed: false,
-        role: 'planned',
-        unlistedReason: 'not-indexed',
+        listed: true,
+        role: 'support',
         noteKey: 'scenarios.suites.xianyu.nodes.voucher',
       },
       { pkg: 'dsh-vyra-xianyu-delivery', listed: true, role: 'core', noteKey: 'scenarios.suites.xianyu.nodes.delivery' },
@@ -289,10 +287,8 @@ export const notices = [
   },
 ]
 
-/** 底部「规划中」3 包纯文字清单（均未收录，无 href / 无安装命令 / 无 Detail 路由）。 */
+/** 底部「规划中」纯文字清单（未收录，无 href / 无安装命令 / 无 Detail 路由）。 */
 export const plannedPackages = [
-  { pkg: 'vyra-free-theme', unlistedReason: 'not-indexed', labelKey: 'scenarios.common.unlisted' },
-  { pkg: 'dsh-vyra-card-voucher', unlistedReason: 'not-indexed', labelKey: 'scenarios.common.unlisted' },
   { pkg: 'dsh-vyra-fishshop', unlistedReason: 'directory-exists', labelKey: 'scenarios.common.unlistedDirectory' },
 ]
 

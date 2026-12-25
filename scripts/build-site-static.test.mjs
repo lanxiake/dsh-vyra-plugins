@@ -79,8 +79,8 @@ try {
   const nameIdx = manifest.fields.indexOf('name')
   const descIdx = manifest.fields.indexOf('descZh')
 
-  check('生成页面数量（4 固定页 + 34 详情 + 7 编码别名 = 45）', () => {
-    assert.equal(htmlFiles.length, 45, log)
+  check('生成页面数量（4 固定页 + 36 详情 + 7 编码别名 = 47）', () => {
+    assert.equal(htmlFiles.length, 47, log)
     assert.ok(htmlByRel.has('index.html'))
     assert.ok(htmlByRel.has('plugins/index.html'))
     assert.ok(htmlByRel.has('docs/index.html'))
@@ -139,7 +139,8 @@ try {
     assert.ok(html.includes(zh.scenarios.funnel.step1.caveat))
     assert.ok(!html.includes('永久免费'))
     assert.ok(html.includes('dsh-vyra-plugin-market'))
-    assert.ok(html.includes('vyra-free-theme · 未收录'))
+    assert.ok(html.includes(`href="${BASE}plugins/dsh-vyra-free-theme/"`), '主题插件应已收录并带详情链接')
+    assert.ok(html.includes(`href="${BASE}plugins/dsh-vyra-card-voucher/"`), '卡券管理应已收录并带详情链接')
     assert.ok(html.includes('dsh-vyra-fishshop · 未收录 · 仓库有目录'))
     assert.ok(html.includes(zh.scenarios.suites.xianyu.title))
     assert.ok(html.includes(zh.scenarios.suites.creator.title))
@@ -149,7 +150,7 @@ try {
       assert.ok(html.includes(`${item.pkg} ·`), `规划清单缺 ${item.pkg}`)
     }
     // 未收录包在静态正文中只做虚线 span，无 href
-    for (const pkg of ['vyra-free-theme', 'dsh-vyra-card-voucher', 'dsh-vyra-fishshop']) {
+    for (const pkg of ['dsh-vyra-fishshop']) {
       assert.ok(!html.includes(`href="${BASE}plugins/${pkg}`), `${pkg} 不应有详情链接`)
       assert.ok(!html.includes(`href="${BASE}plugins/${encodeURIComponent(pkg)}`), `${pkg} 不应有详情链接`)
     }
@@ -179,7 +180,7 @@ try {
   check('sitemap.xml 每个 URL 对应真实生成的 HTML 文件', () => {
     const xml = readFileSync(join(out, 'sitemap.xml'), 'utf8')
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
-    assert.equal(locs.length, 38, `sitemap 应为 38 条，实际 ${locs.length}`)
+    assert.equal(locs.length, 40, `sitemap 应为 40 条，实际 ${locs.length}`)
     assert.ok(locs.includes(ORIGIN + BASE + 'scenarios/'), 'sitemap 缺少 /scenarios/')
     assert.ok(xml.includes('<lastmod>'), 'sitemap 缺少 lastmod')
     for (const loc of locs) {
@@ -291,10 +292,10 @@ try {
     }
   })
 
-  check('suites / stages / notices / pkgToSuites 包名符合权威 34 包口径', () => {
+  check('suites / stages / notices / pkgToSuites 包名符合权威 36 包口径', () => {
     const docsIndex = JSON.parse(readFileSync(join(ROOT, 'docs/index.json'), 'utf8'))
     const authoritative = new Set(docsIndex.plugins.map((p) => p.name))
-    assert.equal(authoritative.size, 34)
+    assert.equal(authoritative.size, 36)
     for (const suite of suites) {
       for (const node of suite.chain) {
         assert.equal(
@@ -321,8 +322,8 @@ try {
     assert.equal(workbenches.length, 5)
   })
 
-  check('3 个未收录包不进入 site/*.json / sitemap / 详情页；禁用词零出现；5 处 disabled 成员无链接', () => {
-    const unlisted = ['vyra-free-theme', 'dsh-vyra-card-voucher', 'dsh-vyra-fishshop']
+  check('未收录包不进入 site/*.json / sitemap / 详情页；禁用词零出现；5 处 disabled 成员无链接', () => {
+    const unlisted = ['dsh-vyra-fishshop']
     const siteDir = join(ROOT, 'web/public/site')
     const siteFiles = [join(siteDir, 'manifest.json'), join(siteDir, 'featured.json'), join(siteDir, 'top.json'), join(siteDir, 'lookup.json')]
     for (const pkg of unlisted) {

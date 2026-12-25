@@ -141,12 +141,14 @@ export default function Scenarios() {
           </article>
 
           <article className="funnel-step">
-            <div className="funnel-step-inner">
-              <h3>{t('scenarios.funnel.step3.title')}</h3>
-              <p>{t('scenarios.funnel.step3.body')}</p>
-              <UnlistedNode pkg={funnel.chain[2].pkg} labelKey="scenarios.common.unlisted" t={t} />
-              <p className="planned-tag">{t('scenarios.funnel.step3.plannedTag')}</p>
-            </div>
+            <h3>{t('scenarios.funnel.step3.title')}</h3>
+            <p>{t('scenarios.funnel.step3.body')}</p>
+            <Link
+              to={`/plugins/${encodeURIComponent(funnel.chain[2].pkg)}`}
+              className="text-link funnel-link"
+            >
+              {t('scenarios.funnel.step3.link')}
+            </Link>
           </article>
         </div>
       </section>
@@ -302,7 +304,7 @@ export default function Scenarios() {
         </div>
       </section>
 
-      {/* #s-boundaries：合规边界 + 已知缺口 + 规划中 3 包纯文字清单 */}
+      {/* #s-boundaries：合规边界 + 已知缺口 + 规划中包纯文字清单 */}
       <section className="section" id="s-boundaries">
         <h2 tabIndex={-1}>{t('scenarios.boundaries.title')}</h2>
         <p className="muted">{t('scenarios.boundaries.intro')}</p>

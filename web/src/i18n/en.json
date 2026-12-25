@@ -237,7 +237,7 @@
     },
     "funnel": {
       "title": "Getting started: three steps to get people in",
-      "intro": "Install a model you can use right away, then the plugin market, then add whatever else you need. All three packages are real; each step says whether it's indexed.",
+      "intro": "Install a model you can use right away, then the plugin market, then a new look. All three packages are indexed, so every name links to its details.",
       "step1": {
         "title": "Step 01: start with a model you can use right away",
         "body": "Install dsh-vyra-free-model, pick a model and start chatting. No sign-up, no API key.",
@@ -254,8 +254,8 @@
       },
       "step3": {
         "title": "Step 03: switch the theme",
-        "body": "vyra-free-theme isn't indexed yet, so there's no install package and no detail page.",
-        "plannedTag": "Planned · not indexed yet, no install available"
+        "body": "Install dsh-vyra-free-theme: four themes to reskin the interface, a palette that follows your wallpaper, and automatic switching by mood or time of day.",
+        "link": "Theme plugin details →"
       }
     },
     "suites": {
@@ -272,7 +272,7 @@
         "summary": "Picking products, answering messages and shipping: it all runs through your own Xianyu account.",
         "nodes": {
           "hunter": "Find products; draft titles and descriptions modeled on top sellers",
-          "voucher": "Card and voucher pool; not indexed yet",
+          "voucher": "Pick card and voucher products; send codes automatically once sold",
           "delivery": "Answer buyer messages; send the card code as soon as an order is placed",
           "fishshop": "Manage the shop and its products; not indexed yet"
         }
@@ -405,7 +405,7 @@
         "detail": "Details"
       },
       "plannedTitle": "Planned · not indexed yet",
-      "plannedIntro": "These 3 packages are still planned, so only their names appear here: no link, no install command, no detail page, and site search won't find them.",
+      "plannedIntro": "Only dsh-vyra-fishshop is still planned, so only its name appears here: no link, no install command, no detail page, and site search won't find it.",
       "plannedConfirm": "Having a directory in the repo doesn't mean a package is indexed. confirmWrites is still a reserved field, so it doesn't mean writes work today."
     },
     "notices": {

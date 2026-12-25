@@ -16,7 +16,7 @@
  * 设计约束：
  * - 不修改 web/src，不重新跑 Vite；只复用 web/dist/index.html 里已打好的资产标签与 #root。
  * - 静态正文放在 #root > #ssg-content，React 挂载后由 SPA 接管，避免首屏双份内容。
- * - 只生成 34 个自有插件 + 精选条目详情，绝不为 20,345 条聚合数据批量建页。
+ * - 只生成自有插件（当前 36 个）+ 精选条目详情，绝不为两万多条聚合数据批量建页。
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
@@ -769,8 +769,7 @@ function renderScenarios({ base, origin, assetTags, docsIndex }) {
     `<h3>${esc(tz('scenarios.funnel.step2.title'))}</h3>`,
     `<p>${esc(tz('scenarios.funnel.step2.body'))} <a href="${linkHref(base, detailRoute('dsh-vyra-plugin-market'))}">${esc(tz('scenarios.funnel.step2.link'))}</a></p>`,
     `<h3>${esc(tz('scenarios.funnel.step3.title'))}</h3>`,
-    `<p><span class="ssg-unlisted" aria-disabled="true">${esc(funnel.chain[2].pkg)} · ${esc(tz('scenarios.common.unlisted'))}</span>` +
-    ` ${esc(tz('scenarios.funnel.step3.plannedTag'))}</p>`,
+    `<p>${esc(tz('scenarios.funnel.step3.body'))} <a href="${linkHref(base, detailRoute(funnel.chain[2].pkg))}">${esc(tz('scenarios.funnel.step3.link'))}</a></p>`,
 
     `<h2 id="s-suites">${esc(tz('scenarios.suites.title'))}</h2>`,
     `<p class="ssg-muted">${esc(tz('scenarios.suites.intro'))} · ${esc(tz('scenarios.common.chainHint'))}</p>`,
@@ -877,7 +876,7 @@ function main() {
   const top = decode(readJson(join(siteDir, 'top.json')))
   const docsIndex = readJson(docsIndexPath)
 
-  // 详情页集合：manifest.sources.vyra 的 34 个自有插件 + featured 中不在 vyra 的条目
+  // 详情页集合：manifest.sources.vyra 的自有插件 + featured 中不在 vyra 的条目
   const vyraNames = new Set()
   const detailPlugins = []
   const seen = new Set()

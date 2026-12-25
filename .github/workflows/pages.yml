@@ -54,7 +54,7 @@ jobs:
           SITE_BASE: /dsh-vyra-plugins/
         run: npm run build
 
-      # 构建期预渲染真实 HTML：首页 / 目录 / 文档 / 34 个自有插件详情 + robots.txt / sitemap.xml
+      # 构建期预渲染真实 HTML：首页 / 目录 / 文档 / 自有插件详情 + robots.txt / sitemap.xml
       - name: Generate static pages for SEO
         run: node scripts/build-site-static.mjs
         env:
