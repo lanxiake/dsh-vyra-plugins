@@ -29,6 +29,7 @@ export interface StatePatchBody {
   wallpaperOpacity?: number
   marketUrl?: string | null
   auto?: Partial<VyraState['auto']>
+  moodCareEnabled?: boolean
 }
 
 export type PacksPayload = Pick<StatePayload, 'packs'>

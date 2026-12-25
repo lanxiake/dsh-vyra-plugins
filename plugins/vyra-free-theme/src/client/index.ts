@@ -15,6 +15,7 @@ import { WALLPAPER_CSS, mountWallpaper } from './wallpaper.js'
 import { adoptHostThemePreference, init, refreshWallpaper, setHostThemeService, snap, teardown, watchColorMode } from './store.js'
 import { createSettingsComponent } from './ui-settings.js'
 import { createSwitcherComponent } from './ui-switcher.js'
+import { mountCareToast } from './ui-care.js'
 
 interface SlotApi {
   inject(name: string, fn: () => unknown): unknown
@@ -54,12 +55,14 @@ if (loader && typeof loader.load === 'function') {
         document.head.appendChild(uiStyle)
 
         const unmountWallpaper = mountWallpaper()
+        const unmountCareToast = mountCareToast()
 
         const start = () => {
           void init()
           const unwatchMode = watchColorMode()
           return () => {
             unwatchMode()
+            unmountCareToast()
             unmountWallpaper()
             teardown()
             uiStyle.remove()

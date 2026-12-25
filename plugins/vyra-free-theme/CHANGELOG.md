@@ -2,6 +2,30 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 0.4.5 — 2026-12-25 · 快捷壁纸切换、对话情绪自动关怀与顶部提示
+
+**「主题快捷键支持快速更换壁纸；对话里发出情绪变化没有提示、也没有自动切换主题壁纸」反馈后的迭代**。
+
+### 新增
+
+- **快捷切换器壁纸缩略图条**（`src/client/ui-switcher.ts` + `src/client/style.ts`）：会话页头 Vyra 切换器面板新增「壁纸」快捷区——标题「壁纸 / N 张 · 点选即换」+ 右侧「跟随主题」按钮（`data-vyra-action="follow"`）；横向可滚 `.vyra-switcher-wps-strip` 渲染全部壁纸缩略图按钮（含 15 张内置、已下载市场壁纸、用户上传），视频壁纸带 ▶ 徽标 `.vyra-switcher-wp-play`，当前生效高亮 `.is-active`；点击缩略图即换壁纸，**面板保持打开**可连续快速点选；面板宽 300px、最大高 `min(82vh,580px)` 可滚动。
+- **对话情绪自动关怀（宿主侧）**（新 `src/host/care.ts`）：`apply(ctx)` 注册 `ctx.on('session/event')`，从真实 DSH 会话事件里只认真实用户发出的消息（`type === 'user/message'`、`surfaceOp` 缺省或 `append`、`data.source.kind === 'user'`，过滤 runtime-context / skill-catalog / time-context 等系统注入）。`maybeAutoCare` 命中后调用 `applyCare`（与 `vft care` 共用：`applyPackById(..., { trigger: 'care:<emotion>', lockMinutes: 90 })` + `patchState({ wallpaperId, wallpaperEnabled: true })`；壁纸层原本关闭时保留关闭偏好；主题未变导致没写 history 时补写一条 `care:<emotion>`），自动切换对应主题 + 壁纸。同一情绪 30 分钟内不重复触发，不同情绪立即触发；`state.moodCareEnabled === false` 或处于官方原版 `official.native` 时不打扰。
+- **情绪识别增强**（`src/shared/care.ts`）：`CARE_MAP` 补充口语关键词（「心情不好 / 难受 / emo」「好累 / 不想动」「好烦 / 受够」「阳光一点 / 阳关一点 / 明媚 / 明朗 / 好消息」等）；新增 `AUTO_PATTERNS`、`looksLikeEmotionalMessage()`（2–120 字，忽略代码块 / URL / HTML / 命令行 / 文件路径与扩展名 / 报错日志 / API / 函数等技术消息）、`detectCareFromMessage()`（按 `sad → anxious → tired → angry → happy → calm → lonely → festive → focused → morning` 顺序匹配，使「不开心」先命中难过、「换个阳光一点的」命中开心）与 `careMappingFor()`。
+- **页面顶部关怀 toast**（新 `src/client/ui-care.ts` + `src/client/store.ts`）：客户端在 `applyPayload` 检测 `state.history` 新出现的 `care:<emotion>` 条目（首次拉取只建基线不弹；历史封顶 50 条时靠最后一条 key 变化检测；10 分钟内有效），生成固定浮层 `.vyra-care-toast`（role=status / aria-live，显示情绪图标 + 标签 + 安慰话 +「已自动切换：主题 + 壁纸」+ 关闭按钮，9 秒自动收起，按 id 去重）。
+- **情绪关怀开关**：`state.moodCareEnabled`（默认 `true`，`normalizeState` 对旧状态缺省视为开启，不升 schemaVersion）；设置 › 主题与壁纸 › 自动切换新增「情绪关怀」行（已开启 / 已关闭，`data-action="care-toggle"`），宿主 `/state` 白名单 patch、客户端 bridge / store / 离线模式同步支持。
+
+### 变更
+
+- `vft care` 改调 `applyCare`，命令参数、输出字段与退出码保持兼容。
+- `scripts/build.mjs` 客户端体积硬预算由 120 KB 调整为 128 KB（v0.4.5 `lib/client.js` 122.7 KB）。
+- 内置技能 `dsh-vyra-free-theme` / `dsh-vyra-mood-care` 说明自动关怀机制：宿主已自动换肤时 Agent 不必重复调用 `vft care`，把重点放在共情回复；自动关怀被关闭或未命中时仍可手动 `vft care`。
+
+### 测试
+
+- `npm test`：101 例全绿（新增 `tests/care.test.mjs` 10 例：情绪消息识别 / 忽略技术消息、`pickCare`、`moodCareEnabled` 默认与持久化、用户消息过滤、`applyCare` 切主题壁纸与同主题换壁纸仍写 history、壁纸关闭偏好保留、`maybeAutoCare` 触发 / 冷却 / 系统消息忽略 / 「换个阳关一点的」happy、禁用与官方原版 opt-out、`apply(ctx)` 注册 `session/event` 并真实触发）。
+- `npm run smoke`：81 项全绿（新增 10 项：快捷壁纸区 15 张 + 视频徽标、当前高亮、点选即换且面板保持打开、切回持久化、情绪关怀开关状态持久化、CLI `care` toast、`maybeAutoCare`「今天好累」state / toast / UI、同情绪冷却）。
+- 桌面客户端真机验证（2026-12-25）：重启 DSH 并以 CDP 9223 打开真实会话，顶部 `.vyra-switcher-btn` 面板显示 15 张内置壁纸缩略图（`wp.flow` 带视频徽标）、当前 `wp.lighthouse` 高亮，点击 `wp.tea` 立即换为云栖茶山且面板保持打开；新建会话发送「今天好累」后，`state.json` 自动变为 `official.amber` + `wp.harvest`（history 新增 `care:tired`），界面同步切到琥珀 · 秋日稻浪并在页面顶部弹出「情绪关怀 · 疲惫劳累」toast；设置 › 自动切换显示「情绪关怀 已开启」及说明。截图见 `docs/screenshots/v0.4.5/`。
+
 ## 0.4.4 — 2026-12-24 · 4 套精选交互主题、官方原版、跟随壁纸取色、默认 5 秒视频壁纸
 
 **「主题只换颜色没变化、不需要那么多主题、加官方原版、主题跟随壁纸、视频壁纸取消勾选无效、内置默认 5 秒视频壁纸」反馈后的迭代**。

@@ -33,6 +33,7 @@ import {
   type StatePatch,
 } from './host/store.js'
 import { fetchMarketIndex, installFromMarket, installWallpaperFromMarket, readMarketCache, MarketError } from './host/market.js'
+import { maybeAutoCare } from './host/care.js'
 
 export const name = PLUGIN_ID
 export const inject = ['webServer'] as const
@@ -70,6 +71,8 @@ interface PluginContext {
   inject(names: string[], fn: (ctx: HostContext) => void): unknown
   get?(name: string): unknown
   effect?(fn: () => void | (() => void), label?: string): unknown
+  /** DSH host events: `session/event` carries live session events (incl. user/message). */
+  on?(event: string, listener: (...args: unknown[]) => void): unknown
 }
 
 // ── request helpers ───────────────────────────────────────────────────────
@@ -405,6 +408,7 @@ function sanitizePatch(raw: StatePatch): StatePatch {
   if (typeof raw.wallpaperOpacity === 'number' && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity
   if (raw.marketUrl === null) out.marketUrl = null
   else if (typeof raw.marketUrl === 'string' && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl
+  if (typeof raw.moodCareEnabled === 'boolean') out.moodCareEnabled = raw.moodCareEnabled
   if (raw.auto && typeof raw.auto === 'object') {
     const a = raw.auto as Record<string, unknown>
     const auto: NonNullable<StatePatch['auto']> = {}
@@ -496,6 +500,23 @@ function packageRootFrom(importMetaUrl: string): string {
 // ── plugin entry ──────────────────────────────────────────────────────────
 
 export function apply(ctx: PluginContext): void {
+  // v0.4.5: automatic mood care. Listen to live user messages in chat and switch
+  // theme + wallpaper when an emotion is clearly expressed. Host-side so it works
+  // even when the model never calls the `dsh-vyra-mood-care` skill.
+  if (typeof ctx.on === 'function') {
+    try {
+      const careDir = resolveDataDir()
+      try { mkdirSync(careDir, { recursive: true }) } catch { /* read-only home is fine */ }
+      ctx.on('session/event', (_session: unknown, event: unknown) => {
+        try {
+          maybeAutoCare(careDir, event)
+        } catch {
+          // Never let theme care break a chat turn.
+        }
+      })
+    } catch { /* optional host event hook */ }
+  }
+
   ctx.inject(['webServer'], host => {
     const profile = hostProfileFor(dshHome())
     const dir = resolveDataDir()

@@ -19,6 +19,7 @@ import { mergeMarket, mergeWallpaperMarket } from './shared/market.js'
 import { AUTO_THEME_ID, BUILTIN_BY_ID, DEFAULT_PACK_ID, NATIVE_PACK_ID, SPECIAL_PACK_IDS } from './shared/packs.js'
 import { DEFAULT_WALLPAPER_ID } from './shared/wallpapers.js'
 import { CARE_MAP, careEmotionList, pickCare } from './shared/care.js'
+import { applyCare } from './host/care.js'
 import { MOODS, INTERVAL_MINUTES, type Mood, type PackManifest, type VyraState, type WallpaperMeta } from './shared/types.js'
 import { AUTO_TRIGGERS } from './shared/types.js'
 import { PLUGIN_VERSION } from './meta.js'
@@ -208,11 +209,9 @@ async function main(): Promise<void> {
     if (!mapping) fail(`没认出「${word}」对应的情绪；可用：${CARE_MAP.map(c => `${c.emotion}(${c.label})`).join('、')}`)
     const lockIdx = rest.indexOf('--lock')
     const lockMinutes = lockIdx >= 0 ? Number(rest[lockIdx + 1]) : 90
-    const applied = applyPackById(dir, mapping.theme, {
-      trigger: `care:${mapping.emotion}`,
+    const applied = applyCare(dir, mapping, {
       lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : 90,
     })
-    patchState(dir, { wallpaperId: mapping.wallpaper })
     const state = readState(dir)
     const pack = knownPacks(dir).find(p => p.id === state.active)
     const wp = localWallpapers(dir).find(w => w.id === state.wallpaperId)

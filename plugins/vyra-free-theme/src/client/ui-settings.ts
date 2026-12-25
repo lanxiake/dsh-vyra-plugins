@@ -366,6 +366,11 @@ function autoTab(): string {
         <span class="vyra-note">选一个心情会立刻切一套匹配的主题，并持续生效；壁纸若为「跟随主题」会一起换成推荐壁纸</span>
       </div>
       <div class="vyra-row">
+        <span class="vyra-lab">情绪关怀</span>
+        <button type="button" class="vyra-btn${st.moodCareEnabled ? ' is-on' : ''}" data-action="care-toggle">${st.moodCareEnabled ? '已开启' : '已关闭'}</button>
+        <span class="vyra-note">在对话里察觉到你明显难过、疲惫、焦虑、开心等情绪时，自动换成对应的主题 + 壁纸，并在页面顶部弹出关怀提示（同一情绪 30 分钟内不重复切；「官方原版」下不打扰）</span>
+      </div>
+      <div class="vyra-row">
         <span class="vyra-lab">触发源</span>
         ${AUTO_TRIGGERS.map(t => `<label style="display:inline-flex;gap:4px;align-items:center;cursor:pointer"><input type="checkbox" data-action="auto-trigger" data-trigger="${t}"${st.auto.triggers.includes(t) ? ' checked' : ''}/>${esc(triggerLabel(t))}</label>`).join('')}
       </div>
@@ -384,8 +389,8 @@ function autoTab(): string {
     </div>
 
     <div class="vyra-card vyra-care-card">
-      <div class="vyra-h">情绪关怀 · 内置技能 dsh-vyra-mood-care</div>
-      <div class="vyra-note" style="line-height:1.7">在对话里跟 Agent 说说今天的心情（比如「今天好累」「刚被骂了，好委屈」或者「我面试过了！」），Agent 会先接住你的情绪，再自动把主题和壁纸换成对应的那一套：<br/>难过低落 → 天青 · 云栖茶山　｜　焦虑压力 → 天青 · 天青烟雨　｜　疲惫 → 琥珀 · 秋日稻浪　｜　生气 → 青莲 · 星野萤火　｜　开心 → 朱砂 · 海风灯塔　｜　平静 → 青莲 · 青莲月雾　｜　孤独 → 琥珀 · 雪屋暖灯　｜　庆祝 → 朱砂 · 江花日出　｜　专注 → 天青 · 竹影清风　｜　清晨 → 天青 · 茶山少女（5s 视频）</div>
+      <div class="vyra-h">情绪关怀 · 自动觉察 + 内置技能 dsh-vyra-mood-care</div>
+      <div class="vyra-note" style="line-height:1.7">在对话里说说今天的心情（比如「今天好累」「有点伤心」「我面试过了！」「换个阳光一点的」），宿主会直接识别情绪并自动切换主题 + 壁纸，页面顶部弹出关怀提示；也可以让 Agent 用内置技能再关照一句。对应关系：<br/>难过低落 → 天青 · 云栖茶山　｜　焦虑压力 → 天青 · 天青烟雨　｜　疲惫 → 琥珀 · 秋日稻浪　｜　生气 → 青莲 · 星野萤火　｜　开心 → 朱砂 · 海风灯塔　｜　平静 → 青莲 · 青莲月雾　｜　孤独 → 琥珀 · 雪屋暖灯　｜　庆祝 → 朱砂 · 江花日出　｜　专注 → 天青 · 竹影清风　｜　清晨 → 天青 · 茶山少女（5s 视频）</div>
     </div>`
 }
 
@@ -460,6 +465,9 @@ function bind(el: HTMLElement): void {
         break
       case 'auto-toggle':
         void patch({ auto: { enabled: !snap.state.auto.enabled } })
+        break
+      case 'care-toggle':
+        void patch({ moodCareEnabled: !snap.state.moodCareEnabled })
         break
       case 'market-refresh':
         void loadMarket(true)

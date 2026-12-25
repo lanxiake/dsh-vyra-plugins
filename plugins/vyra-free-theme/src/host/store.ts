@@ -383,6 +383,7 @@ export interface StatePatch {
   wallpaperOpacity?: number
   marketUrl?: string | null
   auto?: Partial<AutoConfig>
+  moodCareEnabled?: boolean
 }
 
 /** Whitelisted state edits coming from the settings UI. */
@@ -405,6 +406,7 @@ export function patchState(dir: string, patch: StatePatch): VyraState {
     }
   }
   if (patch.auto !== undefined) next.auto = { ...current.auto, ...patch.auto }
+  if (typeof patch.moodCareEnabled === 'boolean') next.moodCareEnabled = patch.moodCareEnabled
   if (patch.marketUrl === null) delete next.marketUrl
   else if (typeof patch.marketUrl === 'string') next.marketUrl = patch.marketUrl
   return writeState(dir, normalizeState(next))

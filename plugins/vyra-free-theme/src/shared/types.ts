@@ -213,6 +213,8 @@ export interface VyraState {
   installed: Record<string, string>
   /** Downloaded market wallpapers: id -> version. */
   installedWallpapers: Record<string, string>
+  /** v0.4.5: automatic mood care — listen to user chat messages and switch theme + wallpaper + show a toast. */
+  moodCareEnabled: boolean
   /** Optional override for the market index URL. */
   marketUrl?: string
 }

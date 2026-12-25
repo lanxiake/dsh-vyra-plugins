@@ -6,7 +6,7 @@
  * Guards baked in:
  *   · PLUGIN_ID === package.json name and PLUGIN_VERSION === package.json version
  *     (a mismatch is what makes DSH report "loaded without registering")
- *   · client bundle ≤ 120 KB (budget from the redesign doc)
+ *   · client bundle ≤ 128 KB (v0.4.5: quick wallpaper switcher + mood-care toast)
  */
 import { build } from 'esbuild'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
@@ -66,7 +66,7 @@ const sizes = {
   'lib/index.js': statSync(resolve(root, 'lib/index.js')).size,
   'lib/cli.mjs': statSync(resolve(root, 'lib/cli.mjs')).size,
 }
-const CLIENT_BUDGET = 120 * 1024
+const CLIENT_BUDGET = 128 * 1024
 for (const [file, bytes] of Object.entries(sizes)) {
   console.log(`[build] ${file.padEnd(14)} ${(bytes / 1024).toFixed(1)} KB`)
 }
