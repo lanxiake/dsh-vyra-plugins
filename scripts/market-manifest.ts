@@ -2519,6 +2519,7 @@ export const manifest: MarketManifest = {
     },
     {
       // 0.4.0 起整体重写为「主题壁纸商店」；0.4.4 重新上架（旧 0.1.x / 0.2.0 已随下架移除）。
+      // 0.4.5：顶部切换器加壁纸缩略图快捷条，对话情绪自动关怀 + 顶部 toast，设置页情绪关怀开关。
       // 4 套精选交互主题 + 官方原版 + 跟随壁纸 + 15 张内置壁纸（含默认 5 秒少女视频）+ 情绪关怀技能。
       name: 'dsh-vyra-free-theme',
       title: {
@@ -2526,8 +2527,8 @@ export const manifest: MarketManifest = {
         zh: 'Vyra 主题壁纸商店',
       },
       description: {
-        en: 'Redesigns DeepSeek Harness around four hand-tuned themes (Ripple, Lavender, Amber, Cinnabar) with their own button, menu, tab and dialog interaction skins, an Official Native mode that restores the stock look, and a Follow-Wallpaper mode that derives a WCAG-safe OKLCH palette from the active wallpaper. Ships 15 built-in wallpapers — including the default 5-second fixed-camera healing girl video — plus a domestic-mirror wallpaper market and local image/video uploads. Auto-switching follows mood, time of day, season or a schedule, and the bundled mood-care skill lets the agent comfort you and switch to a matching theme and wallpaper with vft care <emotion>.',
-        zh: '把 DSH 换成 4 套带专属按钮、菜单、标签页与弹窗交互设计的精选主题（天青 / 青莲 / 琥珀 / 朱砂），可一键回到「官方原版」或切到「跟随壁纸」按当前壁纸实时取色；内置 15 张壁纸（含默认 5 秒固定镜头治愈系少女视频「茶山少女」），带国内镜像的壁纸市场与本地图片/视频上传；支持按心情、时段、季节或周期自动换肤，内置情绪关怀技能，Agent 能按你的心情换一套主题和壁纸并安慰你。',
+        en: 'Redesigns DeepSeek Harness around four hand-tuned themes (Ripple, Lavender, Amber, Cinnabar) with their own button, menu, tab and dialog interaction skins, an Official Native mode that restores the stock look, and a Follow-Wallpaper mode that derives a WCAG-safe OKLCH palette from the active wallpaper. Ships 15 built-in wallpapers — including the default 5-second fixed-camera healing girl video — plus a domestic-mirror wallpaper market and local image/video uploads. The header quick switcher includes a scrollable wallpaper thumbnail strip for one-click switching, auto-switching follows mood, time of day, season or a schedule, and a host-side mood-care listener automatically switches to a matching theme and wallpaper with a top toast when real user messages signal emotions such as tired, sad or happy (same-emotion cooldown, toggleable, opt-out under Official Native); the bundled mood-care skill still lets the agent comfort you and call vft care <emotion> manually.',
+        zh: '把 DSH 换成 4 套带专属按钮、菜单、标签页与弹窗交互设计的精选主题（天青 / 青莲 / 琥珀 / 朱砂），可一键回到「官方原版」或切到「跟随壁纸」按当前壁纸实时取色；内置 15 张壁纸（含默认 5 秒固定镜头治愈系少女视频「茶山少女」），带国内镜像的壁纸市场与本地图片/视频上传。会话页头切换器带可横滑的壁纸缩略图条，点选即换壁纸；支持按心情、时段、季节或周期自动换肤；宿主会在真实对话消息里察觉疲惫、难过、开心等情绪时自动换成对应的主题和壁纸，并在页面顶部弹出关怀提示（同一情绪 30 分钟不重复、可在设置关闭、官方原版下不打扰）；内置情绪关怀技能仍可让 Agent 按你的心情手动换肤并安慰你。',
       },
       author: 'lanxiake',
       homepage: 'https://github.com/lanxiake/dsh-vyra-plugins#readme',
@@ -2537,6 +2538,15 @@ export const manifest: MarketManifest = {
       },
       icon: FREE_THEME_ICON,
       versions: {
+        '0.4.5': {
+          publishTimestamp: 1798169758,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'b03f1c3fa0b09200b9cc0ed79b1a0257107b08c1',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
         '0.4.4': {
           publishTimestamp: 1798070400,
           source: {
