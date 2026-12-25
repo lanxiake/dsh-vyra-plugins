@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Skill & MCP manager",
-    "description": "Modern skill and MCP connector management with beautiful UI, fast search, and reliable installation"
+    "title": "Skill and MCP Manager",
+    "description": "Browse, search and install skills and MCP servers from one panel, instead of hand-editing profile config rows to add each one."
   }
 }

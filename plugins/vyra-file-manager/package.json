@@ -6,7 +6,8 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -17,7 +18,9 @@
     "README.md",
     "README.en.md",
     "THIRD_PARTY_NOTICES.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",

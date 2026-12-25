@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vyra Screen Recorder",
+    "description": "Screen recording and annotated screenshots in the DSH composer: choose the desktop, a display, a window or a region; record system audio and microphone; save MP4 (H.264/AAC) or WebM; a desktop-top stop bar keeps recording stoppable from any app. Cursor is composited on export with auto zoom (0.5×–2.0× strength), click ripples with custom color, press bounce and cursor size; turning the cursor off still keeps zoom, ripples and click sound. Screenshots stay fast with no loading overlay: selection, annotations, real pixelated mosaic, one-click OCR text (Windows built-in OCR, or any dsh-tool-ocr engine), Chinese↔English translation that outputs only the translation (Chinese to English, other text to Simplified Chinese), and copy text / image / file; text and translation panels can be dragged and resized. Configure video and screenshot folders, format, frame rates, effects and shortcuts in the settings page; toolbar buttons show their shortcut on hover; also installs a vsr CLI and an agent skill. No Python or ffmpeg required."
+  }
+}

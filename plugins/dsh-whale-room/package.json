@@ -32,7 +32,8 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
-    "./prototype/*": "./prototype/*"
+    "./prototype/*": "./prototype/*",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -45,7 +46,8 @@
     "assets/qq-group.png",
     "icon.svg",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {

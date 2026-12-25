@@ -9,6 +9,14 @@
 > 仓库：<https://github.com/lanxiake/dsh-vyra-plugins>（插件在 `plugins/dsh-boot-duel`）
 > 交流群：QQ 群 1121362543
 
+## 功能截图
+
+![开工大吉功能截图 1](./assets/screenshots/01-opening.jpg)
+![开工大吉功能截图 2](./assets/screenshots/02-exchange.jpg)
+![开工大吉功能截图 3](./assets/screenshots/03-combo.jpg)
+![开工大吉功能截图 4](./assets/screenshots/04-finisher.jpg)
+![开工大吉功能截图 5](./assets/screenshots/05-victory.jpg)
+
 ## 这一版做了什么
 
 - **十一质点 Verlet 骨架。** 整副身体由 11 个质点、质量分配与距离约束构成，世界按固定 60Hz（`DT = 1/60`，重力 `2400`）推进；站立与出招是程序化姿势，被击飞和倒地交给 Verlet 积分器，所以人是真的飞出去，不是换一张图。骨架带地面与墙体响应。
@@ -171,7 +179,4 @@ MIT。动画与战斗的技术方案参考了 `Waleee7/ragdoll-riot`（该仓库
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

@@ -339,11 +339,8 @@ node plugins/vyra-skill-mcp-manager/test/search-matcher.check.mjs
 They cover aggregation, categories, paging, SkillNet, MCP sources, translation, usage and body translation, CLI, host RPC and panel rendering;
 `search-matcher.check.mjs` self-checks `matchesAllTerms` character-for-character identical to the client.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

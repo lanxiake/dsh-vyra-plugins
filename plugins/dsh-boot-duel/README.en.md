@@ -9,6 +9,14 @@ One office, two people, an argument that could be about changing requirements, i
 > Repository: <https://github.com/lanxiake/dsh-vyra-plugins> (the plugin lives in `plugins/dsh-boot-duel`)
 > Community: QQ group 1121362543
 
+## Screenshots
+
+![Clock In screenshot 1](./assets/screenshots/01-opening.jpg)
+![Clock In screenshot 2](./assets/screenshots/02-exchange.jpg)
+![Clock In screenshot 3](./assets/screenshots/03-combo.jpg)
+![Clock In screenshot 4](./assets/screenshots/04-finisher.jpg)
+![Clock In screenshot 5](./assets/screenshots/05-victory.jpg)
+
 ## What’s in this build
 
 - **Eleven-point Verlet skeleton.** The whole body is 11 points with mass distribution and distance constraints, simulated at a fixed 60Hz (`DT = 1/60`, gravity `2400`). Standing and attacking use procedural poses; launches and knockdowns go through the Verlet integrator, so bodies really fly instead of swapping sprites. The skeleton also responds to the floor and walls.
@@ -22,17 +30,6 @@ One office, two people, an argument that could be about changing requirements, i
 - **Win, loss, and outro.** Whichever side reaches zero HP triggers the KO: the rival going down stamps 「胜 / 这一版，过了」, while the player going down stamps 「负 / 这版，他先发了」. The outro runs launch (0–0.5s), freeze (0.5–1.1s), seal (from 1.1s), and hold beats, finishing automatically at ~2.8s; once the state is `done`, any key or the watchdog returns to the home page.
 - **Difficulty, settings, and audio.** The in-game gear panel and Host **Settings → Plugins → Stick-figure opening** share player settings in `localStorage['dsh-boot-duel:settings']`: show switch, sound switch, opponent difficulty (`easy`: normal damage; `normal`: your damage halved, rival attacks more often and has a 40% chance to retaliate early), 9 rebindable actions, one more round, and reset keys. Sound samples come from Kenney’s CC0 pack; the battle music `boss_appears.ogg` comes from Beatscribe’s CC0 library and plays once per round from the bell without looping. If the sample route fails, cues fall back to WebAudio synthesis; the HUD also has a mute button.
 - **Reduced motion and resilience.** With `prefers-reduced-motion`, screen shake is ×0.2, flash is ×0.25, and zoom punch and camera tilt are disabled (hit-stop and slow motion are unchanged). If the stylesheet fails to inject (checked after 1.5s), the `shell.overlay` slot is missing, or the duel/draw throws, the layer lets the user through instead of trapping them; window blur or a hidden tab pauses the round and clears held keys.
-
-## Screenshots
-
-| | |
-| --- | --- |
-| ![Opening](https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/images/boot-duel/01-opening.jpg) | ![Exchange](https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/images/boot-duel/02-exchange.jpg) |
-| Opening: press `Enter` to start; four lines appear one by one, then the fight opens; `Esc` skips at once | Exchange: speech bubbles follow whoever is talking |
-| ![Combo](https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/images/boot-duel/03-combo.jpg) | ![Rend](https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/images/boot-duel/04-finisher.jpg) |
-| Combo: hits within 1.1s accumulate; the left-side counter escalates with the chain | Super “Rend”: cinematic freeze, name card, enlarged impact frame |
-| ![Victory](https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/images/boot-duel/05-victory.jpg) | |
-| Outro: rival down, 「胜」 stamp lands; press any key or wait ~2.8s for the home page | |
 
 ## Install
 
@@ -167,11 +164,8 @@ The `window.__ModuleLoader__` factory **only receives `require`**. `host.call` /
 
 MIT. The animation and combat techniques reference `Waleee7/ragdoll-riot` (which offers no open-source license; it was read for study and reimplemented independently). Stage, effects, story, and sound are original or CC0; sound samples are by Kenney and the battle music is by Beatscribe. See `THIRD_PARTY_NOTICES.md` and `sfx/CREDITS.txt` for full attribution and disclosure.
 
-## Community
+## Community group
 
-Questions, feature ideas, or curious how others use it? Join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

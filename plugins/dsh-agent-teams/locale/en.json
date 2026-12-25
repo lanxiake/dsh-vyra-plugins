@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent Teams",
+    "description": "Multi-agent team collaboration for DSH: captain, members, tasks with dependencies and messaging, driven by natural language, with a tree monitor in the web GUI. Members can be composed from an Agent preset."
+  }
+}

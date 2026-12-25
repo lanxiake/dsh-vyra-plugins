@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Claude Artifacts",
-    "description": "What the baoyu-design plugins share: the Artifacts page in the sidebar, and comments from their editors reaching the agent. Installed with each of them; it stays on when a skill is turned off or kept to one agent preset.",
+    "title": "Artifacts",
+    "description": "The Artifacts page in the sidebar, and comments from the baoyu-design editors reaching the agent: every slide deck, design, dashboard, film or whiteboard an agent opened, one click from its conversation. Installed by itself, or brought along by any baoyu-design plugin. MIT for its own code; NOTICE.md records what stays Anthropic's.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Expert Orchestrator",
+    "description": "Expert Orchestrator: a multi-agent orchestration agent preset for DSH — triage, PM planning, delegation to domain experts through a merged roster (summon_expert), a dependency-DAG taskboard, a file message bus, tiered delivery gates and experience pooling."
+  }
+}

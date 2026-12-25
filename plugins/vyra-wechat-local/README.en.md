@@ -229,11 +229,8 @@ Design details are in [DESIGN.md](./DESIGN.md).
 
 This plugin is MIT. `vendor/wechat/` comes from [lumii](https://github.com/lumii) (MIT), and `wxkey4.py` notes it was adapted from `sunhanaix/pc_wechat_exp`. See `THIRD_PARTY_NOTICES.md`.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it — join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

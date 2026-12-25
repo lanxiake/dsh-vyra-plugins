@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Claude 作品",
-    "description": "baoyu-design 各插件共用的部分：侧栏的「作品」页，以及把编辑器里的评论送到 Agent。它随每个插件一起安装；技能关掉或只留给某个 Agent 预设时，它照常运行。",
+    "title": "作品",
+    "description": "侧栏的「作品」页，以及把 baoyu-design 各编辑器里的评论送到 Agent：Agent 打开过的幻灯片、设计、仪表盘、影片或白板，点一下就回到它的对话。可以单独装，也会随任一 baoyu-design 插件一起装上。自身代码为 MIT，NOTICE.md 注明仍属 Anthropic 的部分。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

@@ -21,3 +21,9 @@ the agent unless the agent waits for them itself.
 
 Only for plugins added from a folder, because the app installs no dependencies for those: add this plugin's folder
 first, then the others.
+
+## 交流群
+
+有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
+
+![QQ 交流群二维码，群号 1121362543](../assets/qq-group.png)

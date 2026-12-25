@@ -17,6 +17,10 @@ Ships with the **OP-DSH Hardware Multi-Track Director Console**, 13 official Rem
   <img src="https://raw.githubusercontent.com/STARDUSTLC666/dsh-remotion/master/docs/assets/intro/workflow-en-light.svg" alt="Turn React projects into videos from DSH. · workflow illustration" width="100%">
 </picture>
 
+## Screenshots
+
+![Remotion Studio screenshot 1](./assets/screenshots/01-workbench.webp)
+
 ## Features
 
 | Pillar | Capabilities |
@@ -78,15 +82,8 @@ Check updates at the bottom of the workbench or native plugin details. Automatic
 
 [MIT](https://github.com/STARDUSTLC666/dsh-remotion/blob/master/LICENSE)
 
-## Community
+## Community group
 
-Questions, feature requests, or curious how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
-
-<a id="what-it-does"></a>
-<a id="requirements-and-configuration"></a>
-<a id="skills-and-runtime-versions"></a>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

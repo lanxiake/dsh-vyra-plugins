@@ -103,11 +103,8 @@ npx tsx tests/check.ts            # all checks (needs a sibling dsh-Veyra checko
 
 `check.ts` runs the unit tests, then runs four harness checks from the `dsh-Veyra` checkout: the HTTP endpoints, storage validation, session end-to-end, and **boot-timer liveness** (the reason for the last one is in the top comment of `tests/boot-timers.ts` — a timer once called a deleted function, crashing the host 15 seconds after startup while every synchronous check passed).
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (group 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

@@ -19,7 +19,8 @@
   "exports": {
     ".": "./src/index.js",
     "./client": "./client/bundle.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "engines": {
     "node": ">=22.5",
@@ -39,7 +40,8 @@
     "assets",
     "cordis.patch.yml",
     "README.md",
-    "README.en.md"
+    "README.en.md",
+    "locale/*.json"
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.4"

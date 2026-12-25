@@ -24,6 +24,10 @@ Lyrics · Folia lyric stages · Online playlists · Listening stats · Volume le
 
 ---
 
+## Screenshots
+
+![Music Panel screenshot 1](./assets/screenshots/01-player-preview.svg)
+
 ## Why this one
 
 Most music plugins stop at "it plays". dsh-music-panel aims to be a **player that truly belongs to DSH**: local library, online platforms, lyric stages, cache, and listening stats share one interface and one queue, with no jumping between apps.
@@ -127,16 +131,6 @@ The host registers the `/music` prefix through DSH `webServer`; **loopback acces
 | Online platforms | `/music/online/*`: `providers`, `search`, `stream`, `login/*`, `account*`, `liked`, `my-playlists`, `cloud`, `discover`, `album`, `artist`, `cover`, `cache*`, `lyric*`, `navidrome/login`, `subsonic-cover`, `report-playback`, etc. |
 | Static assets | `/music/assets/lyric-style-thumbs/*`, `/music/assets/icu-folia/*` |
 
-## Screenshots
-
-| Local library | Now playing |
-| :---: | :---: |
-| <img src="https://raw.githubusercontent.com/Aliboder/dsh-music-panel/main/docs/screenshots/library-grid.webp" alt="Local library" /> | <img src="https://raw.githubusercontent.com/Aliboder/dsh-music-panel/main/docs/screenshots/now-playing-lyrics.webp" alt="Now playing" /> |
-
-| Playback queue | Folia lyric stage |
-| :---: | :---: |
-| <img src="https://raw.githubusercontent.com/Aliboder/dsh-music-panel/main/docs/screenshots/queue.webp" alt="Queue" /> | <img src="https://raw.githubusercontent.com/Aliboder/dsh-music-panel/main/docs/screenshots/folia-stage.webp" alt="Folia stage" /> |
-
 ## Privacy and boundaries
 
 - Cookies, tokens, caches, login data, and playback records are stored in `$DSH_HOME/music/` (default `~/.dsh/music/`); online requests are proxied by the Host, and `/music` endpoints are loopback-only and reject cross-site requests.
@@ -176,11 +170,8 @@ Platform APIs, AutoEQ data, and other third-party sources are listed in [THIRD_P
 [AGPL-3.0-only](LICENSE) © Aliboder.  
 Because it includes AGPL-licensed ported code from Folia, the project as a whole stays AGPL-3.0-only.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

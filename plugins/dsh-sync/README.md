@@ -9,6 +9,10 @@
 
 **简体中文** · [English](README.en.md)
 
+## 功能截图
+
+![多机同步与备份功能截图 1](./assets/screenshots/01-sync-demo.gif)
+
 ## 核心功能
 
 - **多协议备份，一个协议一个页签一个开关**：
@@ -406,7 +410,4 @@ New-Item -ItemType Junction -Path $dst -Target "D:\GfKaifaApplication\dsh-sync"
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

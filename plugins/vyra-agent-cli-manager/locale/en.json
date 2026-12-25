@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent CLI Manager",
+    "description": "Drive Claude Code, Codex, OpenCode and other agent CLIs from DSH: install and upgrade them, and manage their MCP servers, skills and prompts in one place."
+  }
+}

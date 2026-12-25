@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-card-voucher",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "icon": "./icon.svg",
   "type": "module",
   "description": "卡券管理：对接卡易信/云鲲卡券站（商户 API 3.0），浏览站内商品，一键同步到闲鱼发布（图片由阿里 CDN 直接传入），并把闲鱼商品与站内商品绑定，买家拍下后自动下单取卡密、发货、确认收货，流程与阿奇索自动发货一致。支持订单回调与主动补单双通道、退款风控与状态提示。",
@@ -8,7 +8,8 @@
     ".": "./index.js",
     "./client": "./views/client.js",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -23,7 +24,9 @@
     "README.md",
     "README.en.md",
     "LICENSE",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "dsh": {
     "bundle": {

@@ -17,6 +17,10 @@ Local FFmpeg media plugin for DeepSeek Harness (`>=0.2.2-rc.3`) with 11 tools: m
   <img src="https://raw.githubusercontent.com/STARDUSTLC666/dsh-ffmpeg/master/docs/assets/intro/workflow-en-light.svg" alt="Turn existing media into the output you need. · workflow illustration" width="100%">
 </picture>
 
+## Screenshots
+
+![FFmpeg screenshot 1](./assets/screenshots/01-workflow-zh.svg)
+
 ## Features
 
 - **11 tools**: `ffmpeg_probe` (stream info including multiple video streams), `ffmpeg_cut` (stream-copy or re-encode trimming), `ffmpeg_concat` (2–20 clips; fills silence for silent clips when mixing audio/no-audio sources, and can re-encode to a unified canvas and frame rate), `ffmpeg_encode` (`bilibili-1080p` / `bilibili-4k` / `vertical-1080p` / `web-720p` presets with optional CRF, fps, and scale overrides), `ffmpeg_subtitle` (SRT/ASS burn-in), `ffmpeg_extract` (audio, frame sequence, single frame, subtitle stream), `ffmpeg_gif` (two-pass palette), `ffmpeg_frames` (batch stills by interval or time list, defaulting to an isolated `run-*` folder per run), `ffmpeg_storyboard` (contact sheet), `ffmpeg_adjust` (speed, volume, mute, rotation), and `ffmpeg_health` (ffmpeg / ffprobe self-check).
@@ -74,14 +78,8 @@ If the plugin helps, a Star makes it easier for others to discover. Report probl
 
 [MIT](https://github.com/STARDUSTLC666/dsh-ffmpeg/blob/master/LICENSE)
 
-## Community
+## Community group
 
-Questions, feature requests, or curious how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
-
-<a id="what-it-does"></a>
-<a id="requirements-and-configuration"></a>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

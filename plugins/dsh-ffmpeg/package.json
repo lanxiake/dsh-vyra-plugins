@@ -25,7 +25,8 @@
     "CHANGELOG.md",
     "assets/plugin-icon.webp",
     "assets/qq-group.png",
-    "locale"
+    "locale",
+    "assets/screenshots"
   ],
   "dsh": {
     "manifestVersion": 1,

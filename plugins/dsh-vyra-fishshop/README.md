@@ -6,6 +6,10 @@
 
 依赖 `dsh-vyra-xianyu-delivery`（闲鱼客服插件）——本插件直接复用它的 `vendor/worker.py`（登录态、mtop 签名、`_m_h5_tk` 保活只有一份真源），不复制、不另起登录。worker 按相对路径查找同级目录 `plugins/vyra-xianyu-delivery/vendor/worker.py`，所以本插件需要与闲鱼客服插件按这个目录布局一起安装。
 
+## 功能截图
+
+![超级鱼小铺功能截图 1](./assets/screenshots/01-product-management.jpg)
+
 ## 安装
 
 **DSH Web（默认）**
@@ -149,11 +153,4 @@ plugins/dsh-vyra-fishshop/
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
-
-## License
-
-MIT
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

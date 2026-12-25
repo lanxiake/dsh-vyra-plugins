@@ -22,7 +22,8 @@
     "./client": "./lib/client.js",
     "./icon": "./icon.svg",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
@@ -31,7 +32,8 @@
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "locale/*.json"
   ],
   "engines": {
     "node": ">=22"

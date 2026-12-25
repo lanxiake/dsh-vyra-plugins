@@ -9,6 +9,14 @@
 
 > 0.4.5 在会话页头「主题快捷切换器」里加入**壁纸快捷区**（15 张内置缩略图横滑、点选即换、面板保持打开可连续切换，另有「跟随主题」按钮）；新增**宿主侧对话情绪自动关怀**——真实用户消息（如「今天好累」「有点伤心」「换个阳光一点的」）命中情绪信号时，宿主自动切到对应主题 + 壁纸并弹出顶部关怀 toast，同一情绪 30 分钟内不重复、设置页可关闭、「官方原版」下不打扰；新增情绪关怀开关 `moodCareEnabled`，`vft care` 与自动关怀共用同一套 `applyCare` 逻辑。真机截图见 [docs/screenshots/v0.4.5](./docs/screenshots/v0.4.5)。
 
+## 功能截图
+
+![Vyra 主题壁纸商店功能截图 1](./assets/screenshots/01-switcher-wallpapers.jpg)
+![Vyra 主题壁纸商店功能截图 2](./assets/screenshots/02-switcher-wallpapers-preview.jpg)
+![Vyra 主题壁纸商店功能截图 3](./assets/screenshots/03-mood-care-toast.jpg)
+![Vyra 主题壁纸商店功能截图 4](./assets/screenshots/04-settings-wallpaper.jpg)
+![Vyra 主题壁纸商店功能截图 5](./assets/screenshots/05-home-video-wallpaper.jpg)
+
 ## 它做什么 / 不做什么
 
 | 做 | 不做 |
@@ -298,7 +306,4 @@ npm run check         # build + node --check 三个产物 + npm test
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

@@ -6,6 +6,10 @@ Exposes the Fishshop (鱼小铺) seller backend (seller.goofish.com) — product
 
 It depends on `dsh-vyra-xianyu-delivery` (the Xianyu customer-service plugin): this plugin directly reuses its `vendor/worker.py` (login state, mtop signing and `_m_h5_tk` keep-alive have a single source of truth), without copying it or starting a separate login. The worker is looked up by relative path at the sibling directory `plugins/vyra-xianyu-delivery/vendor/worker.py`, so this plugin must be installed alongside the customer-service plugin in that directory layout.
 
+## Screenshots
+
+![Super Fish Shop screenshot 1](./assets/screenshots/01-product-management.jpg)
+
 ## Installation
 
 **DSH Web (default)**
@@ -145,15 +149,8 @@ There are currently no automated tests and no `test` script in `package.json`. A
 3. Turn on `readOnly: true` and call a write tool to confirm it returns the read-only refusal;
 4. Check that `~/.dsh/skills/fishshop-ops` is installed and cleaned up on uninstall as expected.
 
-## Community
+## Community group
 
-Questions, feature requests, or a look at how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
-
-## License
-
-MIT
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

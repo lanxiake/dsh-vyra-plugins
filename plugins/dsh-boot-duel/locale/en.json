@@ -79,5 +79,9 @@
   "special.windup": "Windup",
   "special.landed": "Impact",
   "settings.easyNote": "Normal damage",
-  "settings.normalNote": "Your damage halved, rival presses harder"
+  "settings.normalNote": "Your damage halved, rival presses harder",
+  "meta": {
+    "title": "Clock In",
+    "description": "A one-round stick-figure fight that covers the Web home page after each load: settle it with your fists, then get back to work. Eleven-point Verlet skeleton, capsule hits, a King-of-Fighters impact language, and three project rows — scope changes, API integration, release day — argued out in speech bubbles."
+  }
 }

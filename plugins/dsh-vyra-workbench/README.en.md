@@ -175,15 +175,8 @@ npm test
 
 > Windows note: the quoted `'test/*.test.mjs'` in `package.json` is not expanded by Node under cmd / PowerShell, so it reports `tests 0`; run `node --test test/*.test.mjs` (expanded by the shell) or `node --test test` instead.
 
-## Community
+## Community group
 
-Questions, feature requests, or a look at how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
-
-## License
-
-MIT
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

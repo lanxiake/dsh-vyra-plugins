@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createVoucherStore, formatCards } from '../models/store.js'
 import { createPublisher } from '../controllers/publisher.js'
-import { createFulfill, usageFromGoods, htmlToText } from '../controllers/fulfill.js'
+import { createFulfill, usageFromGoods, htmlToText, renderOrderNotify, delayNoticeText, extractOrderTime, parseOrderTimeMs } from '../controllers/fulfill.js'
 import { checkCompliance, syncComplianceDocs, buildCopyPrompt, BASELINE_RULES } from '../controllers/compliance.js'
 import { priceFor, suggestedPrice, floorPrice, evaluatePriceChange, normalizeMarkupTiers, markupTierFor, pricingExplain, DEFAULT_MARKUP_TIERS, RECOMMENDED_POLICY } from '../shared/constants.js'
 import { createStatusMonitor } from '../controllers/status.js'
@@ -838,6 +838,15 @@ store2.close()
   assert.equal(st.listMarkupTiers().length, 6)
   assert.equal(st.getSetting('statusCheckSeconds'), '60', '最小 60 秒')
   assert.equal(st.getSetting('notifyDesktop'), '0')
+  // 延迟发货与订单 IM 通知设置
+  await byT.voucher_settings_set.execute({ deliveryDelayMinutes: 5, orderNotifyEnabled: true, orderNotifyTemplate: '已收到 {order_no}' })
+  assert.equal(st.getSetting('deliveryDelayMinutes'), '5')
+  assert.equal(st.getSetting('orderNotifyEnabled'), '1')
+  assert.equal(st.getSetting('orderNotifyTemplate'), '已收到 {order_no}')
+  const sg2 = await byT.voucher_settings_get.execute({})
+  assert.equal(sg2.data.deliveryDelayMinutes, 5)
+  assert.equal(sg2.data.orderNotifyEnabled, true)
+  assert.equal(sg2.data.orderNotifyTemplate, '已收到 {order_no}')
   st.close()
 
   // 21d. 技能安装：安装到目标目录 + .builtin.json 标记；用户同名目录跳过；重复版本跳过；卸载只删自己的
@@ -1317,6 +1326,106 @@ import { workerError } from '../models/worker.js'
   await assert.rejects(() => pub.saveXianyuDraft(d.id, { confirm: true }), /已正式发布/)
   st.close()
 }
+// 28. 延迟发货 + 收到订单 IM 通知 + 订单时间解析
+{
+  const fmtLocal = (ms) => {
+    const d = new Date(ms)
+    const p = (x) => String(x).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  }
+  assert.equal(delayNoticeText(0), '立即')
+  assert.equal(delayNoticeText(5), '在 5 分钟内')
+  assert.equal(delayNoticeText(90), '在 1 小时 30 分钟内')
+  const preview = renderOrderNotify('已收到 {order_no}（{goods_name}），{delay_text}发货，{unknown}', { order_no: 'XY9', goods_name: '测试卡', delay_minutes: 5 })
+  assert.equal(preview, '已收到 XY9（测试卡），在 5 分钟内发货，{unknown}')
+  assert.match(renderOrderNotify('', { order_no: 'XY9', goods_name: '卡', delay_minutes: 0 }), /立即为您发货/)
+  // 兼容闲鱼 order-detail 的 commonInfo.createTime / orderInfoList 下单时间 / 时间戳
+  const t0 = new Date(2026, 11, 25, 10, 0, 0).getTime()
+  assert.equal(parseOrderTimeMs('2026-12-25 10:00:00'), t0)
+  assert.equal(parseOrderTimeMs(Math.floor(t0 / 1000)), t0)
+  assert.equal(extractOrderTime({ commonInfo: { createTime: '2026-12-25 10:00:00' } }), '2026-12-25 10:00:00')
+  assert.equal(extractOrderTime({ orderInfoList: [{ title: '下单时间', value: '2026-12-25 10:00:00' }] }), '2026-12-25 10:00:00')
+
+  const st = createVoucherStore(':memory:')
+  st.upsertGoods([{ goodsId: 'f1', name: '延迟测试卡', salesPrice: 1, goodsType: 1, status: 1 }])
+  st.upsertBinding({ xianyuItemId: 'F1', title: '延迟测试卡-闲鱼', gid: 'f1', goodsName: '延迟测试卡', costPrice: 1, salePrice: 2, enabled: 1, onSale: 1 })
+  const calls = []
+  let sendShouldFail = false
+  const shop = {
+    goodsDetail: async () => ({ goodsId: 'f1', goodsType: 1, goodsDetail: '<p>使用说明</p>' }),
+    orderCreate: async () => { calls.push(['orderCreate']); return { orderNumber: 'CS-D', cards: [{ cardNo: 'D', cardPwd: 'P' }] } },
+  }
+  const cli = {
+    send: async (msg) => {
+      if (sendShouldFail) { sendShouldFail = false; throw new Error('send boom') }
+      calls.push(['send', msg.text, msg.toid])
+      return { ok: true }
+    },
+    confirm: async (no) => { calls.push(['confirm', no]); return { ok: true } },
+    orderDetail: async () => ({ commonInfo: { createTime: fmtLocal(Date.now() - 60_000) } }),
+  }
+  const ffCfg = {
+    ...cfg, confirmOnSend: true, deliveryDelayMinutes: 5, orderNotifyEnabled: true,
+    orderNotifyTemplate: '亲，已收到 {order_no}（{goods_name}），{delay_text}发货',
+  }
+  const ff = createFulfill({ store: st, shop, cli, cfg: ffCfg })
+  const created = fmtLocal(Date.now() - 60_000)
+  const o = { order_no: 'F-DELAY', item_id: 'F1', buyer_id: 'B-D', buyer_nick: '买家D', quantity: 1, amount: 2, created_at: created }
+  const r1 = await ff.processOrder(o)
+  assert.equal(r1.state, 'waiting')
+  assert.equal(st.getOrder('F-DELAY').state, 'waiting')
+  assert.ok(st.getOrder('F-DELAY').order_created_at)
+  assert.ok(st.getOrder('F-DELAY').delayed_until)
+  assert.equal(st.getOrder('F-DELAY').arrival_notified_at !== '', true)
+  assert.equal(calls.filter((c) => c[0] === 'orderCreate').length, 0, '延迟等待期间不采购卡密')
+  assert.equal(calls.filter((c) => c[0] === 'send').length, 1)
+  assert.equal(calls.find((c) => c[0] === 'send')[1], '亲，已收到 F-DELAY（延迟测试卡-闲鱼），在 5 分钟内发货')
+  // 再次轮询仍在等待：不重复通知、不采购
+  const r2 = await ff.processOrder(o)
+  assert.equal(r2.state, 'waiting')
+  assert.equal(calls.filter((c) => c[0] === 'send').length, 1)
+  assert.equal(calls.filter((c) => c[0] === 'orderCreate').length, 0)
+  // 到点后（把本地记录的下单时间改早）自动发货并确认，不再重复通知
+  st.updateOrder('F-DELAY', { order_created_at: new Date(Date.now() - 10 * 60_000).toISOString(), delayed_until: new Date(Date.now() - 1000).toISOString() })
+  const r3 = await ff.processOrder(o)
+  assert.equal(r3.state, 'delivered')
+  assert.equal(calls.filter((c) => c[0] === 'orderCreate').length, 1)
+  assert.equal(calls.filter((c) => c[0] === 'send').length, 2, '一条订单已收到通知 + 一条卡密发货消息')
+  assert.equal(calls.filter((c) => c[0] === 'confirm').length, 1)
+  assert.equal(st.getOrder('F-DELAY').delayed_until, '')
+
+  // 列表没有下单时间时：开启延迟会拉一次 order-detail 取真实下单时间；通知失败不阻塞等待，下轮重试成功只发一次
+  const st2 = createVoucherStore(':memory:')
+  st2.upsertGoods([{ goodsId: 'f1', name: '延迟测试卡', salesPrice: 1, goodsType: 1, status: 1 }])
+  st2.upsertBinding({ xianyuItemId: 'F1', title: '延迟测试卡-闲鱼', gid: 'f1', goodsName: '延迟测试卡', costPrice: 1, salePrice: 2, enabled: 1, onSale: 1 })
+  const calls2 = []
+  let detailCalls = 0
+  let failNotify = true
+  const cli2 = {
+    orderDetail: async () => { detailCalls += 1; return { commonInfo: { createTime: fmtLocal(Date.now() - 60_000) } } },
+    send: async (msg) => {
+      if (failNotify) { failNotify = false; throw new Error('notify down') }
+      calls2.push(['send', msg.text]); return { ok: true }
+    },
+    confirm: async () => ({ ok: true }),
+  }
+  const ff2 = createFulfill({ store: st2, shop, cli: cli2, cfg: { ...ffCfg } })
+  const o2 = { order_no: 'F-DETAILTIME', item_id: 'F1', buyer_id: 'B-E', buyer_nick: '买家E', quantity: 1, amount: 2 }
+  const d1 = await ff2.processOrder(o2)
+  assert.equal(d1.state, 'waiting')
+  assert.equal(detailCalls, 1, '没有下单时间且开启延迟时拉一次 order-detail')
+  assert.ok(st2.getOrder('F-DETAILTIME').order_created_at)
+  assert.equal(st2.getOrder('F-DETAILTIME').arrival_notified_at, '', '通知失败不标记已通知')
+  assert.ok(st2.listEvents({ limit: 20 }).some((e) => e.kind === 'order_notify_failed'))
+  const d2 = await ff2.processOrder(o2)
+  assert.equal(d2.state, 'waiting')
+  assert.equal(calls2.filter((c) => c[0] === 'send').length, 1, '下一轮重试通知成功')
+  const d3 = await ff2.processOrder(o2)
+  assert.equal(d3.state, 'waiting')
+  assert.equal(calls2.filter((c) => c[0] === 'send').length, 1, '通知成功后不再重复')
+  st.close(); st2.close()
+}
+
 rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 console.log('selfcheck OK')
 

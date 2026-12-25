@@ -15,7 +15,8 @@
       "default": "./lib/client.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
@@ -30,7 +31,9 @@
     "scripts/doctor.mjs",
     "scripts/compatibility.mjs",
     "scripts/legacy-session-source-repair.mjs",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "license": "MIT",
   "author": {

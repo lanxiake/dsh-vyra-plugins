@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Card Voucher Manager",
+    "description": "Card-voucher operations for Xianyu (Goofish): browse a CardShop/Kayixin supplier catalog, generate compliant Xianyu drafts with markup pricing, publish or save to the Xianyu draft box, bind listings and auto-deliver purchased card codes via the supplier API. Supports QR account switching, order polling, delivery templates, on-demand detail sync, upstream delist propagation and Xianyu-to-local reverse sync."
+  }
+}

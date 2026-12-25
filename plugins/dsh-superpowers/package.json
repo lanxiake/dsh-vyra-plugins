@@ -30,7 +30,8 @@
       "default": "./lib/index.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib/index.js",
@@ -42,7 +43,8 @@
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {

@@ -11,7 +11,8 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./package.json": "./package.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -31,7 +32,8 @@
     "README.en.md",
     "native/wgcrec/Program.cs",
     "native/wgcrec/wgcrec.csproj",
-    "native/wgcrec/bin/Release/net8.0-windows10.0.19041.0"
+    "native/wgcrec/bin/Release/net8.0-windows10.0.19041.0",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {

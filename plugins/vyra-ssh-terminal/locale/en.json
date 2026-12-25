@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "SSH terminal and file manager",
-    "description": "Connect to remote servers in DSH: secure terminal UI, agent SSH execution, SFTP file operations. Credentials stay local, supports password/key/agent auth."
+    "title": "SSH Terminal",
+    "description": "An SSH terminal inside DSH with an AI assistant that runs commands in the terminal you can see: connection profiles, jump hosts, SFTP with transfer progress, resource monitoring and host-key pinning. Passwords go to the credentials service, never into the profile file."
   }
 }

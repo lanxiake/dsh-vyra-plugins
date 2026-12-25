@@ -23,6 +23,12 @@
 
 > This is an English translation of the [Chinese README](README.md), which is the primary version. If the two disagree, the Chinese one is correct. The linked docs and the in-app interface are in Chinese.
 
+## Screenshots
+
+![StudyMate Learning screenshot 1](./assets/screenshots/01-overview.jpg)
+![StudyMate Learning screenshot 2](./assets/screenshots/02-lesson.jpg)
+![StudyMate Learning screenshot 3](./assets/screenshots/03-qa-chat.jpg)
+
 ## Preface
 
 This project started as something I vibe-coded for my own use, and I never expected so many people to like it. But vibe-coded things come with a lot of problems, including but not limited to "bloated docs that read like AI wrote them and are hard to follow", "huge amounts of useless defensive code", and "messy feature modules".
@@ -319,11 +325,8 @@ MIT (see [LICENSE](LICENSE), copyright Cattofu).
   </a>
 </p>
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group: 1121362543.
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

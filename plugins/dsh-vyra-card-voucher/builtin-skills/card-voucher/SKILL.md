@@ -55,6 +55,8 @@ voucher_publish({ draftId, confirm:true })       → 真实发布到闲鱼并自
 ### 2.3 订单与自动发货
 
 - 插件轮询 `voucher_orders_list()`：正常会自动下单取卡密 → 闲鱼发送 → 确认发货 → `state=delivered`。
+- 延迟发货：`deliveryDelayMinutes > 0` 时按闲鱼真实下单时间（列表没有则拉一次 order-detail 的 `commonInfo.createTime`）计算，等待期间状态为 `waiting`、不采购卡密，到点后自动进入发货；订单详情可看下单时间与预计发货时间。
+- 收到订单 IM 通知：`orderNotifyEnabled=true` 时，订单一进入发货流程就先给买家发一条模板消息（默认文案含订单号、商品名与延迟发货文案）；每个订单只发一次（`arrival_notified_at`），消息记录在订单详情的 `arrival_notify_text`。模板占位符：`{order_no}` `{goods_name}` `{buyer}` `{quantity}` `{amount}` `{delay_minutes}` `{delay_text}`。
 - 订单异常（`blocked` / `failed`）：
   - 先看订单 `error` 和状态；
   - `voucher_order_retry({ orderNo })` 重试；
@@ -154,6 +156,9 @@ voucher_compliance_check({ title, desc })   → 二次校验，返回 ok/errors/
 | `notifyDesktop` | 状态异常弹桌面系统通知（面板通知中心始终记录） | true |
 | `template` | 发货文案模板 `{card_no}` `{card_pwd}` 等 | 卡号/卡密 |
 | `pollSeconds` / `maxOrdersPerTick` | 发货轮询间隔 / 每轮订单数 | 60 / 10 |
+| `deliveryDelayMinutes` | 下单后延迟发货分钟（0=立即，最大 10080；等待期间不采购卡密） | 0 |
+| `orderNotifyEnabled` | 收到订单后通过闲鱼 IM 通知买家（每单一次） | false |
+| `orderNotifyTemplate` | 订单已收到通知模板（占位符见 2.3） | 默认带 `{delay_text}` 文案 |
 
 ## 4. 工具清单（40 个 voucher_*）
 

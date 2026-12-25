@@ -256,11 +256,8 @@ Supported RPC ops: `status`, `setEnabled`, `setSettings`, `models`, `openInApp`,
 - **The last argument to `koffi.encode` is an element count, not a byte count**. Passing bytes writes twice as many UTF-16 units as allocated and corrupts the heap — short strings may survive by alignment luck, long text will crash. After changing clipboard code, manually test a long text (copy a few thousand characters and then select something) to confirm it does not crash.
 - **A successful `UnhookWindowsHookEx` does not mean the hook is removed**; removal waits until this thread finishes processing its queue. `destroy()` therefore unhooks first, pumps until removal takes effect, and only then stops the pump — reversing the order leaves the hook swallowing right-clicks system-wide. Manual checklist item 11 guards this.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it — join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

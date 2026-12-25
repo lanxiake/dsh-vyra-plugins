@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Free models",
-    "description": "Free models that work out of the box: zero-config chat, a one-click domestic sign-in, and one settings page."
+    "title": "Vyra Free Models",
+    "description": "Free models with no sign-up and no API key: pick one and chat. Real availability checks, a sign-in dialog with the link when a browser blocks the popup, multiple accounts with balances on one page (CodeBuddy / WorkBuddy included), any OpenAI-compatible endpoint you already have a key for, and automatic retry on another model when the router fails. One click installs the Vyra plugin market and adds its index source, and the plugin ships a DSH onboarding skill that helps the agent recommend and install a plugin set for your needs."
   }
 }

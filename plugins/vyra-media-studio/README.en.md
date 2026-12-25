@@ -72,11 +72,8 @@ node scripts/build-client.mjs
 
 MIT (see [LICENSE](LICENSE)).
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

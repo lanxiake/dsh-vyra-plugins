@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH 遥控领航员",
-    "description": "让外部工具或其他 AI 客户端（如 Claude Code、Cursor 等）通过命令行（vyra-pilot）远程操作正在运行的 DSH：发起对话、操作界面（需配合 DSH Console）、调用 Agent 团队与后台任务（主打「别人操作自己」）。"
+    "description": "让外部工具或其他 AI 客户端（如 Claude Code、Cursor 等）通过命令行（vyra-pilot）远程操作正在运行的 DSH：发起对话、操作界面（需配合 DSH Console）、调用 Agent 团队、管理后台任务及回放自动化脚本（主打「别人操作自己」）。"
   }
 }

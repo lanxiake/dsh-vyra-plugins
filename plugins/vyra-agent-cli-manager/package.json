@@ -24,7 +24,8 @@
       "default": "./lib/client.js"
     },
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
@@ -35,7 +36,8 @@
     "THIRD_PARTY_NOTICES.md",
     "assets/qq-group.png",
     "README.md",
-    "README.en.md"
+    "README.en.md",
+    "locale/*.json"
   ],
   "keywords": [
     "dsh",

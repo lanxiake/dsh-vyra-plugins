@@ -8,7 +8,8 @@
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
@@ -20,7 +21,8 @@
     "CHANGELOG.md",
     "LICENSE",
     "NOTICE.md",
-    "icon.svg"
+    "icon.svg",
+    "locale/*.json"
   ],
   "bin": {
     "vft": "./bin/vft"

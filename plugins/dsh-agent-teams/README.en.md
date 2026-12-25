@@ -22,6 +22,11 @@
   <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Web%20%2B%20Headless-5B4CF0?style=flat-square" alt="DSH Web and Headless"></a>
 </p>
 
+## Screenshots
+
+![Agent Teams screenshot 1](./assets/screenshots/01-team-activity-panel.jpg)
+![Agent Teams screenshot 2](./assets/screenshots/02-workspace.jpg)
+
 ## Local extension: members composed from an agent preset
 
 This repository's snapshot (`0.1.31-vyra.1`) adds an optional `agent_preset` to `agent_teams_add_member`, `agent_teams_create`'s `plan.members[]`, and `agent_teams_edit_plan`. When set, the member is composed from that preset (for example a `code-reviewer` created by the Agent manager): the preset's prompt, tools and skills apply, the team protocol arrives in the member's first message, and `tool_policy` still layers on top; a cold restart restores the preset recorded in the member session. The staged-plan Web editor offers a preset dropdown per member. Requires `memberProvider: spawn` and `@deepseek-ai/dsh-agent-preset-registry` mounted in the profile; the `fork` provider cannot mount an independent preset.
@@ -282,11 +287,8 @@ Use an explicit profile flag: `/agent-teams --profile demo-delivery implement th
 
 [MIT](./LICENSE)
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

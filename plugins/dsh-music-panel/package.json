@@ -55,7 +55,8 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
     "CHANGELOG.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "assets/screenshots"
   ],
   "dsh": {
     "bundle": {

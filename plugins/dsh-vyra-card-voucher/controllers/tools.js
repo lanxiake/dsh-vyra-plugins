@@ -9,6 +9,7 @@ import { checkCompliance, syncComplianceDocs, buildCopyPrompt as buildCopyPrompt
 import { priceFor, suggestedPrice, evaluatePriceChange, pricingExplain } from './publisher.js'
 import {
   RECOMMENDED_POLICY, DEFAULT_MARKUP_MODE, DEFAULT_STATUS_CHECK_SECONDS, DEFAULT_NOTIFY_DESKTOP,
+  DEFAULT_DELIVERY_DELAY_MINUTES, MAX_DELIVERY_DELAY_MINUTES, DEFAULT_ORDER_NOTIFY_ENABLED, DEFAULT_ORDER_NOTIFY_TEMPLATE,
 } from '../shared/constants.js'
 
 function definition({ name, description, parameters, run }) {
@@ -69,6 +70,9 @@ export function createVoucherTools({ store, shop, cli, publisher, fulfill, sync,
           autoOffline: store.getSetting('autoOffline', cfg.autoOffline ? '1' : '0') === '1',
           statusCheckSeconds: Number(store.getSetting('statusCheckSeconds', cfg.statusCheckSeconds ?? DEFAULT_STATUS_CHECK_SECONDS)) || 0,
           notifyDesktop: store.getSetting('notifyDesktop', (cfg.notifyDesktop ?? DEFAULT_NOTIFY_DESKTOP) ? '1' : '0') === '1',
+          deliveryDelayMinutes: Number(store.getSetting('deliveryDelayMinutes', cfg.deliveryDelayMinutes ?? DEFAULT_DELIVERY_DELAY_MINUTES)) || 0,
+          orderNotifyEnabled: store.getSetting('orderNotifyEnabled', (cfg.orderNotifyEnabled ?? DEFAULT_ORDER_NOTIFY_ENABLED) ? '1' : '0') === '1',
+          orderNotifyTemplate: store.getSetting('orderNotifyTemplate', cfg.orderNotifyTemplate || DEFAULT_ORDER_NOTIFY_TEMPLATE) || DEFAULT_ORDER_NOTIFY_TEMPLATE,
           lastAdjustSyncAt: store.getSetting('lastAdjustSyncAt', ''),
           lastStatusCheckAt: store.getSetting('lastStatusCheckAt', ''),
           lastStatusResult: store.getSetting('lastStatusResult', ''),
@@ -81,7 +85,7 @@ export function createVoucherTools({ store, shop, cli, publisher, fulfill, sync,
 
     definition({
       name: 'voucher_settings_set',
-      description: '修改卡券管理设置。只传要改的字段。markupMode=tiered（按成本分段模板）/flat（统一加价率）；markupTiers=分段模板数组 [{templateId,name,rate,minCost,maxCost}]；syncSeconds=定时同步间隔秒（0 关）；adjustSyncSeconds=上游调价信息拉取间隔秒（0 关，最小 60）；autoPriceSync=是否按定价策略自动改闲鱼价；costChangeMinPct=拿货价变动阈值(%)；minProfit=最低单件利润(元)；minMarginPct=最低毛利率(%)；autoPriceMinDiff=售价最小变动价差(元)；statusCheckSeconds=状态一致性检测间隔秒（0 关，最小 60）；autoOffline=上游异常是否自动下架闲鱼；notifyDesktop=状态异常桌面通知。',
+      description: '修改卡券管理设置。只传要改的字段。markupMode=tiered（按成本分段模板）/flat（统一加价率）；markupTiers=分段模板数组 [{templateId,name,rate,minCost,maxCost}]；syncSeconds=定时同步间隔秒（0 关）；adjustSyncSeconds=上游调价信息拉取间隔秒（0 关，最小 60）；autoPriceSync=是否按定价策略自动改闲鱼价；costChangeMinPct=拿货价变动阈值(%)；minProfit=最低单件利润(元)；minMarginPct=最低毛利率(%)；autoPriceMinDiff=售价最小变动价差(元)；statusCheckSeconds=状态一致性检测间隔秒（0 关，最小 60）；autoOffline=上游异常是否自动下架闲鱼；notifyDesktop=状态异常桌面通知；deliveryDelayMinutes=下单后延迟发货分钟（0=立即，最大 10080）；orderNotifyEnabled=收到订单后是否通过闲鱼 IM 通知买家；orderNotifyTemplate=通知模板（占位符 {order_no}/{goods_name}/{buyer}/{quantity}/{amount}/{delay_minutes}/{delay_text}）。',
       parameters: {
         type: 'object',
         properties: {
@@ -93,6 +97,9 @@ export function createVoucherTools({ store, shop, cli, publisher, fulfill, sync,
           costChangeMinPct: N, minProfit: N, minMarginPct: N, complianceExtraUrls: S,
           autoOffline: { type: 'boolean' },
           statusCheckSeconds: N, notifyDesktop: { type: 'boolean' },
+          deliveryDelayMinutes: N,
+          orderNotifyEnabled: { type: 'boolean' },
+          orderNotifyTemplate: S,
         },
       },
       async run(args) {
@@ -106,6 +113,12 @@ export function createVoucherTools({ store, shop, cli, publisher, fulfill, sync,
         if (args.autoOffline !== undefined) store.setSetting('autoOffline', args.autoOffline ? '1' : '0')
         if (args.autoPriceSync !== undefined) store.setSetting('autoPriceSync', args.autoPriceSync ? '1' : '0')
         if (args.notifyDesktop !== undefined) store.setSetting('notifyDesktop', args.notifyDesktop ? '1' : '0')
+        if (args.deliveryDelayMinutes !== undefined) {
+          const n = Number(args.deliveryDelayMinutes) || 0
+          store.setSetting('deliveryDelayMinutes', String(Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES, Math.round(n)))))
+        }
+        if (args.orderNotifyEnabled !== undefined) store.setSetting('orderNotifyEnabled', args.orderNotifyEnabled ? '1' : '0')
+        if (args.orderNotifyTemplate !== undefined) store.setSetting('orderNotifyTemplate', String(args.orderNotifyTemplate || ''))
         if (args.statusCheckSeconds !== undefined) {
           const n = Number(args.statusCheckSeconds) || 0
           store.setSetting('statusCheckSeconds', String(n <= 0 ? 0 : Math.max(60, n)))
