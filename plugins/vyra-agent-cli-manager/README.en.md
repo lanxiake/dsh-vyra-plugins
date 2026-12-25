@@ -32,6 +32,10 @@ Pick a CLI next to the composer and chat with it just like you would with a mode
 
 ---
 
+## Screenshots
+
+![Agent CLI Manager screenshot 1](./assets/screenshots/01-agent-cli.jpg)
+
 ## Quick start
 
 Requires DSH `>=0.2.2-rc.1 <0.3.0`, Node.js `>=22`, and a CLI that is installed and logged in.

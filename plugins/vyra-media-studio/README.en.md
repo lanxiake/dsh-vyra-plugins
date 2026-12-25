@@ -12,6 +12,10 @@
 > Jot down one line and the plugin searches for similar content, then gives you reference articles, a writing plan and a short summary. AI helps you draft, revise and review; the lessons you keep feed the next round of research and writing.
 > The assistant panel in the bottom-right corner runs on a **real DSH session**.
 
+## Screenshots
+
+![Media Studio screenshot 1](./assets/screenshots/01-inspiration-desk.jpg)
+
 ## Four pages
 
 | Page | What it does |

@@ -4,6 +4,10 @@
 
 Tiered, agent-decided context compaction for DeepSeek Harness: sense context pressure, deterministically pre-prune re-obtainable tool results while it is safe, then prompt the model to compact when thresholds are crossed, or compact history on demand with `/smart-compact`.
 
+## Screenshots
+
+![Smart Compaction screenshot 1](./assets/screenshots/01-context-pressure.jpg)
+
 ## Installation
 
 ```sh

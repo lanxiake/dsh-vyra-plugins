@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-ssh-terminal
 ```
 
+## Screenshots
+
+![SSH Terminal screenshot 1](./assets/screenshots/01-ssh-connections.jpg)
+
 ## What problem does it solve?
 
 Operating a remote machine from inside DSH usually means switching to a terminal window and pasting results back. This plugin lets the model and you work in the same interface:

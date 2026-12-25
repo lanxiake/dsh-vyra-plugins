@@ -3876,20 +3876,37 @@ window.__ModuleLoader__.load({
       return m ? m[1].replace(/\.git$/, '') : ''
     }
 
-    /** README candidates for one entry: its own directory first, then the repo root. */
+    /**
+     * README candidates for one entry. Every entry this market installs carries
+     * its directory in `versions[].source.path` (our own repository, also for
+     * vendored third-party plugins), so that copy is read first — its README
+     * holds the feature screenshots and the contact QR this market ships. The
+     * upstream repository stays as the fallback when the mirror has no copy.
+     */
     function readmeUrls(entry) {
-      const repo = repoOfEntry(entry)
-      if (!repo) return []
+      const source = (entry.versions ?? []).map((v) => v?.source).find((s) => s && typeof s.path === 'string' && s.path !== '')
+      const dir = source ? String(source.path).replace(/^\/+|\/+$/g, '') : ''
       const raw = entry.repository
-      const dir = raw && typeof raw === 'object' && typeof raw.directory === 'string'
+      const repoDir = raw && typeof raw === 'object' && typeof raw.directory === 'string'
         ? raw.directory.replace(/^\/+|\/+$/g, '')
         : ''
-      const paths = dir && dir !== '.' ? [`${dir}/README.md`, 'README.md'] : ['README.md']
-      const bases = [
-        (p) => `https://cdn.jsdelivr.net/gh/${repo}@HEAD/${p}`,
-        (p) => `https://raw.githubusercontent.com/${repo}/HEAD/${p}`,
-      ]
-      return bases.flatMap((make) => paths.map(make))
+      const urls = []
+      if (dir !== '') {
+        urls.push(
+          `https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/${dir}/README.md`,
+          `https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/${dir}/README.md`,
+        )
+      }
+      const repo = repoOfEntry(entry)
+      if (repo) {
+        const paths = repoDir && repoDir !== '.' ? [`${repoDir}/README.md`, 'README.md'] : ['README.md']
+        const bases = [
+          (p) => `https://cdn.jsdelivr.net/gh/${repo}@HEAD/${p}`,
+          (p) => `https://raw.githubusercontent.com/${repo}/HEAD/${p}`,
+        ]
+        urls.push(...bases.flatMap((make) => paths.map(make)))
+      }
+      return [...new Set(urls)]
     }
 
     /**
@@ -7213,7 +7230,7 @@ window.__ModuleLoader__.load({
       __internal: {
         marketText, presentedVersion, installable, prerelease, updateTarget, entryState, actionVersion, planBulk, orders, withText,
         TRANSIENT_FAILURE, RETRY_DELAY_MS, htmlImages, resolveAsset, enqueue, pump, newRequestId, runner,
-        screenshotImages, withoutScreenshotSection, detailImageUrl,
+        screenshotImages, withoutScreenshotSection, detailImageUrl, readmeUrls,
         restartBridge, requestRestart,
         compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
         localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,

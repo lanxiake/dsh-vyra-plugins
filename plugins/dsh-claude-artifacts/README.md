@@ -8,6 +8,10 @@ baoyu-design 系列插件（Claude 幻灯片、Claude 设计稿、Claude 设计�
 
 即使某个技能自己的插件行被关掉，本包仍然继续运行——这正是「一个技能只留给某个 Agent 预设」能成立的原因。详见 [docs/DETAIL.zh.md](docs/DETAIL.zh.md)（English: [docs/DETAIL.md](docs/DETAIL.md)）。
 
+## 功能截图
+
+![作品功能截图 1](./assets/screenshots/01-artifacts-panel.jpg)
+
 ## 它做什么
 
 - **作品页。** 在左侧栏加入 **作品**（Artifacts）面板：Agent 用 baoyu-design 技能打开过的作品都列在这里，点一下即可回到它的对话和编辑器。

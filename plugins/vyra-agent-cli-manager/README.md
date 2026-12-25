@@ -30,6 +30,10 @@
 
 ---
 
+## 功能截图
+
+![Agent CLI 管理功能截图 1](./assets/screenshots/01-agent-cli.jpg)
+
 ## 快速开始
 
 需要 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js `>=22`，以及已安装并登录的 CLI。

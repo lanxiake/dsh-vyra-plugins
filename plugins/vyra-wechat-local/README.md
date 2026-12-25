@@ -11,6 +11,10 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 
 仅 Windows。需要本机微信 4.x 已登录。
 
+## 功能截图
+
+![PC微信功能截图 1](./assets/screenshots/01-wechat-live.jpg)
+
 ## 运行前提
 
 - **微信正在运行**：数据库密钥要从进程内存只读扫描（不注入、不重启微信）。

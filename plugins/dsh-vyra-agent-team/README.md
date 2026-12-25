@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-agent-team
 ```
 
+## 功能截图
+
+![智能体团队功能截图 1](./assets/screenshots/01-bot-team.jpg)
+
 ## 这是什么
 
 一个 DeepSeek Harness 插件：在**一个窗口**里维持一支常驻的 Agent 团队（一个 Lead + 若干成员），

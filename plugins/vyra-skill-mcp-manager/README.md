@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-skill-mcp-manager
 ```
 
+## 功能截图
+
+![技能与 MCP 管理功能截图 1](./assets/screenshots/01-skills-mcp.jpg)
+
 ## 它解决什么问题
 
 DSH 的技能和 MCP 服务器分别由不同插件管理，装一个技能要改 `cordis.yml`、装一个 MCP 要改另一个地方，还得自己找路径。这个插件把两件事收进一个界面：

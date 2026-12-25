@@ -16,6 +16,7 @@
     "lib",
     "vendor/worker.py",
     "assets/qq-group.png",
+    "assets/screenshots",
     "icon.svg",
     "cordis.patch.yml",
     "README.md",

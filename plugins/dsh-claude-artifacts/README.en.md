@@ -8,6 +8,10 @@ Each skill plugin (`dsh-claude-slides`, `dsh-claude-design`, …) depends on thi
 
 It keeps running when a skill's own row is off, which is what lets a skill stay in one agent preset. See [docs/DETAIL.md](docs/DETAIL.md) (Chinese: [docs/DETAIL.zh.md](docs/DETAIL.zh.md)).
 
+## Screenshots
+
+![Artifacts screenshot 1](./assets/screenshots/01-artifacts-panel.jpg)
+
 ## What it does
 
 - **The Artifacts page.** Adds **Artifacts** to the left sidebar: everything the agent has opened with one of these skills, each a click away from its conversation and editor.

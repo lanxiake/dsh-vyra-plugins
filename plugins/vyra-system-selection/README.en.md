@@ -8,6 +8,9 @@ Select text in **any application**, release, and a horizontal menu pops up: Tran
 dsh plugin --profile web add dsh-vyra-system-selection
 ```
 
+## Screenshots
+
+![System Selection screenshot 1](./assets/screenshots/01-selection-settings.jpg)
 
 ## Usage
 

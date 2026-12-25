@@ -8,6 +8,9 @@
 dsh plugin --profile web add dsh-vyra-tool-usage-stats
 ```
 
+## 功能截图
+
+![工具分析功能截图 1](./assets/screenshots/01-tool-usage.jpg)
 
 ## 它做什么
 

@@ -8,6 +8,9 @@
 dsh plugin --profile web add dsh-vyra-system-selection
 ```
 
+## 功能截图
+
+![系统级划词功能截图 1](./assets/screenshots/01-selection-settings.jpg)
 
 ## 用法
 

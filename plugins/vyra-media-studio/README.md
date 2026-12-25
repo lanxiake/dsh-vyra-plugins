@@ -14,6 +14,10 @@
 
 ---
 
+## 功能截图
+
+![内容工作室功能截图 1](./assets/screenshots/01-inspiration-desk.jpg)
+
 ## 四个页面
 
 | 页面 | 做什么 |

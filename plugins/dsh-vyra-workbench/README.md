@@ -6,6 +6,10 @@
 
 > 这一版包含**存储层**（路径白名单、`vyra.workbench/1` 校验、原子写、快照与逐级撤销）、**HTTP 端点**（同源 + 绑定地址 + 大小上限）、**记录包**、**五个 Agent 工具**、**当前工作台的系统提示段**，以及运行时注册的 `workbench` 技能；市场页面的「工作台」页签由 `dsh-vyra-plugin-market` 读取这些端点。模板副本 `lib/templates.data.json` 由仓库脚本 `scripts/build-index.mjs` 生成，漂移由 `test/templates.test.mjs` 与 `verify:index` 两道守卫拦住。
 
+## 功能截图
+
+![工作台 Host功能截图 1](./assets/screenshots/01-workbench-templates.jpg)
+
 ## 安装
 
 **DSH Web（默认）**

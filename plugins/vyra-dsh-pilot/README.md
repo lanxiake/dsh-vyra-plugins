@@ -47,6 +47,10 @@ vyra-pilot run ./walkthrough.json --report=./out                       # 回放�
 
 ---
 
+## 功能截图
+
+![DSH 遥控领航员功能截图 1](./assets/screenshots/01-pilot-cli.jpg)
+
 ## 安全边界
 
 外部调用默认开启 `allowPrivileged: true`，允许通过 CLI / 外部 Agent 调用全部功能（包括 `permission.setPreset`、`sandbox.setMode`、`credentials.set`、`approval.answer` 四类高权限动作，以及 `console.settings.set` 修改权限/凭据等设置命名空间）。如需收紧边界，可在插件设置中将 `allowPrivileged` 设为 `false`，恢复对上述四类高权限动作的永久拒绝（`status: forbidden`；`console.` 前缀写法同样受约束）。

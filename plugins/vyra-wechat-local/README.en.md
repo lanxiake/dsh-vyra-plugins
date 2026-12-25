@@ -11,6 +11,10 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 
 Windows only. Requires a logged-in local WeChat 4.x.
 
+## Screenshots
+
+![PC WeChat screenshot 1](./assets/screenshots/01-wechat-live.jpg)
+
 ## Prerequisites
 
 - **WeChat must be running**: the database key is scanned read-only from process memory (no injection, no WeChat restart).

@@ -8,6 +8,10 @@ An auto-reply and auto-delivery assistant for virtual goods on Xianyu (Goofish):
 dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ```
 
+## Screenshots
+
+![Xianyu Auto Service screenshot 1](./assets/screenshots/01-customer-service.jpg)
+
 ## Dependencies
 
 - **Node.js 24+** (the plugin uses `node:sqlite`)

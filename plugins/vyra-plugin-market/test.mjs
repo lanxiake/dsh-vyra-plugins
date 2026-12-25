@@ -49,7 +49,7 @@ const { __internal } = loadBundle()
 const {
   marketText, presentedVersion, installable, prerelease, updateTarget, entryState, actionVersion, planBulk, orders, withText,
   TRANSIENT_FAILURE, RETRY_DELAY_MS, htmlImages, resolveAsset,
-  screenshotImages, withoutScreenshotSection, detailImageUrl,
+  screenshotImages, withoutScreenshotSection, detailImageUrl, readmeUrls,
   compactCount, npmSpecName, specVersion, dshSoIndexUrlFrom, normalizeDshSo, dshSoPage, statsOfEntry, normalizeStats, marketSourceLabel,
   localizedValue, shortBundleName, bundleTitle, bundleDescription, visibility, region,
   pageCacheKey, cachedPage, rememberPage, pageCache,
@@ -166,6 +166,25 @@ const {
   assert.deepEqual(fallback, [{ src: './assets/demo.png', alt: 'demo' }], 'without a section, badges and QR codes are skipped')
 
   assert.equal(withoutScreenshotSection('# Only text\n\nhello\n'), '# Only text\n\nhello\n', 'a README with no screenshot section is unchanged')
+}
+
+// --- README lookup prefers the market repository copy with screenshots --------
+{
+  const mirrored = {
+    name: '@acme/plugin',
+    homepage: 'https://github.com/acme/plugin#readme',
+    repository: { url: 'https://github.com/acme/plugin' },
+    versions: [{ version: '1.0.0', source: { type: 'git', url: 'https://gitcode.com/x/dsh-vyra-plugins.git', path: 'plugins/acme-plugin' } }],
+  }
+  const urls = readmeUrls(mirrored)
+  assert.equal(urls[0], 'https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/acme-plugin/README.md', 'our repository copy is read first')
+  assert.ok(urls.includes('https://cdn.jsdelivr.net/gh/acme/plugin@HEAD/README.md'), 'the upstream repository remains a fallback')
+  const upstreamOnly = { name: 'plain', repository: { url: 'https://github.com/o/r' }, versions: [] }
+  assert.deepEqual(readmeUrls(upstreamOnly), [
+    'https://cdn.jsdelivr.net/gh/o/r@HEAD/README.md',
+    'https://raw.githubusercontent.com/o/r/HEAD/README.md',
+  ], 'without a source path only the upstream repository is tried')
+  assert.deepEqual(readmeUrls({ name: 'none', versions: [] }), [], 'an entry with no repository yields no README candidate')
 }
 
 // --- images beside an installed bundle's document resolve through the Host -----

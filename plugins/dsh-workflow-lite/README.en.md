@@ -21,6 +21,11 @@ A soft-workflow plugin for [DeepSeek Harness](https://github.com/deepseek-ai/dee
 
 **Documentation**: <https://xiaoso456.github.io/dsh-workflow-lite/> — installation, getting started, canvas display, and settings, with screenshots.
 
+## Screenshots
+
+![Workflow Lite screenshot 1](./assets/screenshots/01-workflow-editor.jpg)
+![Workflow Lite screenshot 2](./assets/screenshots/02-workflow-blank.jpg)
+
 ## Install
 
 Supports DeepSeek Harness 0.2.0, 0.2.1, and 0.2.2, including their preview releases (such as 0.2.2-rc.1).

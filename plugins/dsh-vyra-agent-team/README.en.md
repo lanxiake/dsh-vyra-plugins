@@ -8,6 +8,10 @@ An Agent team made of one Lead and N resident bots: direct it with `@`, hand out
 dsh plugin --profile web add dsh-vyra-agent-team
 ```
 
+## Screenshots
+
+![Agent Team screenshot 1](./assets/screenshots/01-bot-team.jpg)
+
 ## What this is
 
 A DeepSeek Harness plugin that keeps a resident Agent team (one Lead plus members) alive in **one window**. Members are real host sessions (`agents.create`) with their own persona section and tool surface. The Lead uses `team_delegate` to hand out work; members report, speak, and ask with `team_update` / `team_post` / `team_ask`; group chat supports `@name` mentions.

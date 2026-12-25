@@ -26,6 +26,10 @@ Once this plugin is installed, you can ask DSH's AI in conversation to operate t
 dsh plugin --profile web add dsh-vyra-dsh-console
 ```
 
+## Screenshots
+
+![DSH Console screenshot 1](./assets/screenshots/01-console-cli.jpg)
+
 ## Core boundary
 
 What matters about this plugin is not only what it **can** do, but what it **cannot** do. The Agent may change what the harness looks like and how it is configured, but it can never change **how much authority it holds**. Four categories of actions — sandbox mode, permission presets, approval answers, and credential writes — are permanently refused in the `FORBIDDEN` table in `core.js`, together with an alternative for the user. Every action is dispatched through the single `ACTIONS` registry, so the boundary is defined in one place and shared by all callers: the Agent tool, the HTTP endpoint, the `vyra-console` CLI refuse table, and DSH Pilot's `console.*` proxy.

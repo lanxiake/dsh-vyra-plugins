@@ -4,6 +4,10 @@
 
 **A plugin market in the left sidebar that is also a tab on the plugins page.** Three top-level segments — Market / Workbench / Installed: multi-source aggregation and cross-source search across Veyra, dsh.so, dshmarket.com, DSH Open Market and DSH Go Market; Apple-style cards with stars and npm downloads; batch install, update, uninstall, enable and disable; a Workbench segment that packages a set of plugins, entry points and Agent capabilities into a workbench you can install, switch and edit in one step; and a `vyra-market` CLI.
 
+## Screenshots
+
+![Plugin Market screenshot 1](./assets/screenshots/01-market-home.jpg)
+
 ## What it solves
 
 DSH's built-in Discover browses one market source at a time and installs one plugin at a time. Community market plugins (`dsh-plugin`) add yet another install channel.

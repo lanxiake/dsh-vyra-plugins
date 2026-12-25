@@ -47,6 +47,10 @@ vyra-pilot run ./walkthrough.json --report=./out                       # replay 
 
 ---
 
+## Screenshots
+
+![DSH Pilot screenshot 1](./assets/screenshots/01-pilot-cli.jpg)
+
 ## Security boundary
 
 External calls have `allowPrivileged: true` by default, allowing the CLI / external Agent to call every capability, including the four privileged actions `permission.setPreset`, `sandbox.setMode`, `credentials.set`, and `approval.answer`, as well as setting namespaces such as `console.settings.set` for permissions/credentials. To tighten the boundary, set `allowPrivileged` to `false` in the plugin settings to restore permanent refusal (`status: forbidden`) for those four actions; the `console.`-prefixed spelling is constrained too.

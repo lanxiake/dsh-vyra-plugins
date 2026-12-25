@@ -63,7 +63,8 @@
     "THIRD_PARTY_NOTICES.md",
     "README.md",
     "README.en.md",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "assets/screenshots"
   ],
   "dsh": {
     "manifestVersion": 1,

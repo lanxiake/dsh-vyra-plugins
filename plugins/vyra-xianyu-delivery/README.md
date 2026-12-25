@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ```
 
+## 功能截图
+
+![闲鱼自动客服功能截图 1](./assets/screenshots/01-customer-service.jpg)
+
 ## 依赖
 
 - **Node.js 24+**（插件使用 `node:sqlite`）

@@ -17,6 +17,7 @@
     "README.md",
     "README.en.md",
     "assets/qq-group.png",
+    "assets/screenshots",
     "locale/*.json"
   ],
   "dsh": {

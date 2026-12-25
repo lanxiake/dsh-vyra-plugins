@@ -8,6 +8,9 @@
 dsh plugin --profile web add dsh-vyra-tool-usage-stats
 ```
 
+## Screenshots
+
+![Tool Analysis screenshot 1](./assets/screenshots/01-tool-usage.jpg)
 
 ## What it does
 

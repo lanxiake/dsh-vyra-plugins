@@ -21,6 +21,11 @@
 
 **使用文档**：<https://xiaoso456.github.io/dsh-workflow-lite/>——安装、上手、画布展示和各项设置，带截图。
 
+## 功能截图
+
+![轻量工作流功能截图 1](./assets/screenshots/01-workflow-editor.jpg)
+![轻量工作流功能截图 2](./assets/screenshots/02-workflow-blank.jpg)
+
 ## 安装
 
 适配 DeepSeek Harness 0.2.0、0.2.1 与 0.2.2，包括它们的各个预览版（如 0.2.2-rc.1）。

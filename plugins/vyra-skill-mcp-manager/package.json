@@ -25,7 +25,8 @@
     "README.md",
     "README.en.md",
     "vendor",
-    "assets/qq-group.png"
+    "assets/qq-group.png",
+    "assets/screenshots"
   ],
   "dsh": {
     "bundle": {

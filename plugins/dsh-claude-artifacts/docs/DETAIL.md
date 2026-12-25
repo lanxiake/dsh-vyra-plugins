@@ -3,6 +3,10 @@
 What the baoyu-design plugins (Claude Slides, Claude Design, Claude Design System, Claude Data, Claude Motion, Claude Whiteboard)
 share. It comes with each of them, so you normally never install it yourself.
 
+## Screenshots
+
+![Artifacts screenshot 1](../assets/screenshots/01-artifacts-panel.jpg)
+
 ## What it does
 
 - **The Artifacts page.** Adds **Artifacts** to the left sidebar: everything the agent has opened with one of these

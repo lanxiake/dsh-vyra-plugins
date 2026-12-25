@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-skill-mcp-manager
 ```
 
+## Screenshots
+
+![Skill and MCP Manager screenshot 1](./assets/screenshots/01-skills-mcp.jpg)
+
 ## What problem it solves
 
 DSH manages skills and MCP servers in different plugins: installing a skill means editing `cordis.yml`, installing an MCP server means editing somewhere else, and you still have to find the paths yourself. This plugin brings both into one interface:
