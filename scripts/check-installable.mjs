@@ -156,10 +156,27 @@ for (const dir of readdirSync(join(root, 'plugins'))) {
   // The contact block is a repository-wide development rule: every plugin README names
   // the group, and the QR it renders ships in `files` — otherwise the market detail
   // page renders a broken image. `pnpm run contact` writes the README half.
+  // The QR must be a Markdown image (not HTML `<picture>`): DSH's detail page renders
+  // plugin documents with `omitHtml`, so raw HTML images are dropped and the reader only
+  // sees the group number.
   const readme = at('README.md')
   if (!existsSync(readme)) failures(name, 'missing README.md (the contact block lives there)')
-  else if (!readFileSync(readme, 'utf8').includes('1121362543')) {
-    failures(name, 'README.md has no contact block (QQ group 1121362543); run "pnpm run contact"')
+  else {
+    const text = readFileSync(readme, 'utf8')
+    if (!text.includes('1121362543')) {
+      failures(name, 'README.md has no contact block (QQ group 1121362543); run "pnpm run contact"')
+    } else if (!/!\[[^\]]*\]\(\.\/assets\/qq-group\.png\)/u.test(text)) {
+      failures(name, 'README.md contact QR must be a Markdown image ![...](./assets/qq-group.png); raw HTML <picture> is omitted by DSH detail pages')
+    } else if (/<picture>[\s\S]*?qq-group\.png[\s\S]*?<\/picture>/u.test(text)) {
+      failures(name, 'README.md still contains the old HTML <picture> contact QR; run "pnpm run contact"')
+    }
+  }
+  const readmeEn = at('README.en.md')
+  if (existsSync(readmeEn)) {
+    const text = readFileSync(readmeEn, 'utf8')
+    if (text.includes('1121362543') && !/!\[[^\]]*\]\(\.\/assets\/qq-group\.png\)/u.test(text)) {
+      failures(name, 'README.en.md contact QR must be a Markdown image ![...](./assets/qq-group.png)')
+    }
   }
   const qr = 'assets/qq-group.png'
   const shipsQr = (manifest.files ?? []).some((entry) => {
@@ -168,6 +185,41 @@ for (const dir of readdirSync(join(root, 'plugins'))) {
   })
   if (!existsSync(at(qr))) failures(name, `missing ${qr} (contact QR)`)
   else if (!shipsQr) failures(name, `files does not include ${qr}`)
+
+  // DSH 原生「已安装 / 发现」列表读插件包自己的 locale/<lang>.json `meta.title`，
+  // 不读市场索引；缺了 en/zh locale、没在 exports/files 里暴露，就会回退显示英文包名。
+  // `pnpm run locale:sync` 从 docs/index.json 同步这些字段。
+  const localeDir = at('locale')
+  if (!existsSync(localeDir)) {
+    failures(name, 'missing locale/zh.json + locale/en.json (DSH native plugin list falls back to the English package name); run "pnpm run locale:sync"')
+  } else {
+    for (const lang of ['zh', 'en']) {
+      const file = at(`locale/${lang}.json`)
+      if (!existsSync(file)) {
+        failures(name, `missing locale/${lang}.json; run "pnpm run locale:sync"`)
+        continue
+      }
+      let parsed
+      try {
+        parsed = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/u, ''))
+      } catch (error) {
+        failures(name, `locale/${lang}.json is not valid JSON: ${String(error.message ?? error)}`)
+        continue
+      }
+      const title = parsed?.meta?.title
+      if (typeof title !== 'string' || title.trim() === '') {
+        failures(name, `locale/${lang}.json has no non-empty meta.title; run "pnpm run locale:sync"`)
+      }
+    }
+    if (manifest.exports?.['./locale/*.json'] !== './locale/*.json') {
+      failures(name, 'package.json exports does not expose "./locale/*.json": "./locale/*.json" (DSH cannot read locale meta)')
+    }
+    const shipsLocale = (manifest.files ?? []).some((entry) => {
+      const value = String(entry).replace(/\/$/, '')
+      return value === 'locale' || value.startsWith('locale/')
+    })
+    if (!shipsLocale) failures(name, 'package.json files does not include locale/*.json (DSH cannot read locale meta after install)')
+  }
 }
 
 // Every plugin client bundle executes as a classic script on the same page, so their

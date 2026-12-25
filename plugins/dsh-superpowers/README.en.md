@@ -80,11 +80,8 @@ Install this plugin **once** per profile. Do not also copy Superpowers skills in
 
 MIT. The plugin code is under [LICENSE](LICENSE); the vendored Superpowers skills come from obra/superpowers under its MIT license (Copyright (c) 2025 Jesse Vincent), included at `vendor/superpowers/LICENSE`.
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

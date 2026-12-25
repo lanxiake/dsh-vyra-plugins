@@ -21,6 +21,11 @@ A soft-workflow plugin for [DeepSeek Harness](https://github.com/deepseek-ai/dee
 
 **Documentation**: <https://xiaoso456.github.io/dsh-workflow-lite/> — installation, getting started, canvas display, and settings, with screenshots.
 
+## Screenshots
+
+![Workflow Lite screenshot 1](./assets/screenshots/01-workflow-editor.jpg)
+![Workflow Lite screenshot 2](./assets/screenshots/02-workflow-blank.jpg)
+
 ## Install
 
 Supports DeepSeek Harness 0.2.0, 0.2.1, and 0.2.2, including their preview releases (such as 0.2.2-rc.1).
@@ -122,11 +127,8 @@ The plugin itself contains no execution engine and needs no extra service; sched
 
 [MIT](./LICENSE) © xiaoso
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Content Decisions",
-    "description": "A workbench for one person making content: lead, teardown, topic, draft, publish, review, in one line. Every judgement grows out of an account profile, and four kinds of asset get reused instead of rewritten."
+    "title": "Media Studio",
+    "description": "Capture an idea, research it, write it, review it. One line of inspiration searches similar content and assembles reference articles and a writing plan; AI drafts, rewrites and reviews, and the lessons you keep are used next time; hand off to Media Desk in one click. The assistant panel in the bottom-right corner runs on a real DSH session."
   },
   "nav": {
     "today": "Today",

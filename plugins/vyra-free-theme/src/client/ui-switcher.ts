@@ -1,14 +1,31 @@
 /**
  * Header utilities switcher: a small pill showing the active pack + its
- * wallpaper thumbnail; clicking it opens a 5-column grid of the packs known to
- * the client (built-in + installed) plus a wallpaper-opacity slider so the
- * user can calm the wallpaper down right from the top bar when the text in
- * the conversation or in a dialog is hard to read. One click on a pack applies
- * it (locks auto rules for 60 minutes, same as the settings grid).
+ * wallpaper thumbnail; clicking it opens a quick panel with:
+ *   · 4 curated theme cells (click applies + closes)
+ *   · a horizontally scrollable wallpaper strip (all built-in + market + uploads;
+ *     click applies the wallpaper immediately and keeps the panel open for rapid
+ *     switching; 跟随主题 resets to the theme's recommended wallpaper)
+ *   · the two special modes (官方原版 / 跟随壁纸), the wallpaper opacity slider and
+ *     the light/dark/system appearance buttons.
  */
 import { L } from './lang.js'
 import { modeLabel } from './labels.js'
-import { currentPack, currentWallpaper, effectiveWallpaper, orderedPacks, patch, previewWallpaperOpacity, snap, subscribe, switchTo, wallpaperForPack, wallpaperThumbUrl } from './store.js'
+import {
+  applyWallpaper,
+  currentPack,
+  currentWallpaper,
+  effectiveWallpaper,
+  followThemeWallpaper,
+  isWallpaperSelected,
+  orderedPacks,
+  patch,
+  previewWallpaperOpacity,
+  snap,
+  subscribe,
+  switchTo,
+  wallpaperForPack,
+  wallpaperThumbUrl,
+} from './store.js'
 import { esc } from './ui-settings.js'
 import { AUTO_THEME_ID, NATIVE_PACK_ID } from '../shared/packs.js'
 import type { ThemeMode } from '../shared/types.js'
@@ -31,17 +48,36 @@ function cellBg(packId: string): string {
   return pack ? swatchGradient(pack) : ''
 }
 
+function thumbBg(wp: { thumb?: string; id: string; version: string; file: string; preview?: { top: string; bottom: string } }): string {
+  const url = wallpaperThumbUrl(wp as never)
+  if (url) return `background-image:url(&quot;${esc(url)}&quot;);background-size:cover;background-position:center`
+  if (wp.preview) return `background:linear-gradient(135deg,${esc(wp.preview.top)},${esc(wp.preview.bottom)})`
+  return ''
+}
+
 function renderSwitcher(el: HTMLElement, open: boolean): void {
   const pack = currentPack()
   const wp = currentWallpaper()
   const wpShown = effectiveWallpaper()
   const packs = orderedPacks()
+  const wallpapers = snap.wallpapers
   const dotStyle = wpShown ? cellBg(pack?.id ?? '') : (pack ? swatchGradient(pack) : '')
   const opacity = snap.state.wallpaperOpacity
   const modes: Array<{ id: string; label: string; hint: string }> = [
     { id: NATIVE_PACK_ID, label: '官方原版', hint: '回到 DSH 原生外观，不染色、不叠加壁纸' },
     { id: AUTO_THEME_ID, label: '跟随壁纸', hint: '按当前壁纸的主色自动生成主题配色' },
   ]
+  const wpsBlock = `<div class="vyra-switcher-wps">
+      <div class="vyra-switcher-wps-head">
+        <span class="vyra-switcher-mode-lab">${esc(L('壁纸'))}</span>
+        <span class="vyra-switcher-wps-count">${esc(L(`${wallpapers.length} 张 · 点选即换`, `${wallpapers.length} · click to switch`))}</span>
+        <button type="button" class="vyra-switcher-link" data-vyra-action="follow" title="${esc(L('跟随当前主题自动推荐壁纸', 'Follow the active theme recommendation'))}">${esc(L('跟随主题', 'Follow theme'))}</button>
+      </div>
+      <div class="vyra-switcher-wps-strip" role="group" aria-label="${esc(L('快速切换壁纸'))}">${wallpapers.map(w => `<button type="button" class="vyra-switcher-wp${isWallpaperSelected(w.id) ? ' is-active' : ''}" data-vyra-action="wallpaper" data-wp="${esc(w.id)}" title="${esc(w.name)}${w.poem ? ` · ${esc(w.poem)}` : ''}${w.kind === 'video' ? ` · ${esc(L('视频壁纸'))}` : ''}" aria-pressed="${isWallpaperSelected(w.id)}">
+          <span class="vyra-switcher-wp-thumb" style="${thumbBg(w)}">${w.kind === 'video' ? '<i class="vyra-switcher-wp-play">▶</i>' : ''}</span>
+          <span class="vyra-switcher-wp-name">${esc(w.name)}</span>
+        </button>`).join('')}</div>
+    </div>`
   el.innerHTML = `<button type="button" class="vyra-switcher-btn" data-vyra-action="toggle" title="${esc(L('切换主题与壁纸（Vyra 主题壁纸商店）'))}">
       <span class="vyra-switcher-dot" style="${dotStyle}">${wpShown ? '' : esc(pack?.glyph ?? '')}</span>
       <span>${esc(pack?.name ?? '')}</span>
@@ -50,6 +86,7 @@ function renderSwitcher(el: HTMLElement, open: boolean): void {
           <span class="vyra-switcher-swatch" style="${cellBg(p.id)};border-color:${esc(p.tokens.accentL)}"></span>
           <span>${esc(p.name)}</span>
         </button>`).join('')}</div>
+      ${wpsBlock}
       <div class="vyra-switcher-modes">
         <span class="vyra-switcher-mode-lab">${esc(L('模式'))}</span>
         <div class="vyra-switcher-seg" role="group" aria-label="${esc(L('主题模式'))}">${modes.map(m => `<button type="button" class="vyra-switcher-mode-btn${snap.state.active === m.id ? ' is-active' : ''}" data-vyra-action="pick" data-id="${m.id}" title="${esc(m.hint)}" aria-pressed="${snap.state.active === m.id}">${esc(m.label)}</button>`).join('')}</div>
@@ -86,6 +123,11 @@ export function createSwitcherComponent(React: ReactLike) {
           open = false
           void switchTo(target.dataset.id, { trigger: 'manual' })
           render()
+        } else if (action === 'wallpaper' && target.dataset.wp) {
+          // Keep the panel open so the user can click through several wallpapers quickly.
+          void applyWallpaper(target.dataset.wp)
+        } else if (action === 'follow') {
+          void followThemeWallpaper()
         } else if (action === 'mode' && target.dataset.mode) {
           // Keep the panel open so the user sees the three-way state update in place.
           void patch({ themeMode: target.dataset.mode as ThemeMode })

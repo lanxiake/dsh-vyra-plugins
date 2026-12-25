@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "System Selection",
-    "description": "Select text in any application and get a native toolbar: AI search, translate, summarize, explain, copy. Windows only."
+    "description": "Select text in any application and get a native toolbar: translate, copy, explain, summarize. Answers render as Markdown, scroll, expand, and copy on drag-select. It takes over the right mouse button, so the application menu you would otherwise get does not appear in front of it."
   }
 }

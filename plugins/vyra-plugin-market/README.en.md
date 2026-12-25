@@ -4,6 +4,10 @@
 
 **A plugin market in the left sidebar that is also a tab on the plugins page.** Three top-level segments — Market / Workbench / Installed: multi-source aggregation and cross-source search across Veyra, dsh.so, dshmarket.com, DSH Open Market and DSH Go Market; Apple-style cards with stars and npm downloads; batch install, update, uninstall, enable and disable; a Workbench segment that packages a set of plugins, entry points and Agent capabilities into a workbench you can install, switch and edit in one step; and a `vyra-market` CLI.
 
+## Screenshots
+
+![Plugin Market screenshot 1](./assets/screenshots/01-market-home.jpg)
+
 ## What it solves
 
 DSH's built-in Discover browses one market source at a time and installs one plugin at a time. Community market plugins (`dsh-plugin`) add yet another install channel.
@@ -305,7 +309,4 @@ The pure-logic modules under `workbench/` (`api.mjs`, `config.mjs`, `derive.mjs`
 
 Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

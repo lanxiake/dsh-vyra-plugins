@@ -44,6 +44,10 @@
 
 ---
 
+## Screenshots
+
+![Instant Messaging Bridge screenshot 1](./assets/screenshots/01-menu-card.png)
+
 ## ❤️ Sponsors
 
 <table width="100%">
@@ -568,9 +572,6 @@ Maintainers can run `npx --yes --package=all-contributors-cli@6.26.1 all-contrib
 
 ## Community group
 
-Questions, feature ideas, or curious how others use it — join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ community group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Workflow Lite",
-    "description": "Connect steps into a graph on a canvas, compile it into a dispatch plan the model executes."
+    "description": "Lightweight agent workflow for DeepSeek Harness: one workflow = one JSON (React Flow native) with prompts inline, compiled into a dispatch plan the model executes itself. No execution engine; optional per-workflow run state kept by the model in a YAML file."
   }
 }

@@ -1,6 +1,6 @@
 /** Identity constants shared by bundle, host half, CLI and tests. */
 export const PLUGIN_ID = 'dsh-vyra-free-theme'
-export const PLUGIN_VERSION = '0.4.4'
+export const PLUGIN_VERSION = '0.4.5'
 export const API_PREFIX = '/api/vyra-theme'
 export const ROUTES = {
   state: `${API_PREFIX}/state`,

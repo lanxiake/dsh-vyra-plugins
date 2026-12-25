@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-ssh-terminal
 ```
 
+## 功能截图
+
+![SSH 终端功能截图 1](./assets/screenshots/01-ssh-connections.jpg)
+
 ## 它解决什么问题
 
 在 DSH 里操作远程机器，通常要切出去开一个终端窗口，再把结果贴回来。这个插件让模型和你在同一个界面上完成：
@@ -166,7 +170,4 @@ node test/run.mjs                  # 纯 node 测试
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

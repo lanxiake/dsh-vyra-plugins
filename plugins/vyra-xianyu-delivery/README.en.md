@@ -8,6 +8,10 @@ An auto-reply and auto-delivery assistant for virtual goods on Xianyu (Goofish):
 dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ```
 
+## Screenshots
+
+![Xianyu Auto Service screenshot 1](./assets/screenshots/01-customer-service.jpg)
+
 ## Dependencies
 
 - **Node.js 24+** (the plugin uses `node:sqlite`)
@@ -624,11 +628,8 @@ Updated coverage includes: drafts / preflight / publishing, product config, dual
 
 Uses unofficial interfaces and violates Xianyu's user agreement; accounts may be restricted or banned. Use a secondary account and judge platform-rule changes yourself. The plugin does not bypass sliders/captchas, forge device fingerprints, or operate account matrices.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it — join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

@@ -32,7 +32,8 @@
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
-    "./prototype/*": "./prototype/*"
+    "./prototype/*": "./prototype/*",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -43,12 +44,14 @@
     "cordis.patch.yml",
     "prototype",
     "assets/qq-group.png",
+    "assets/screenshots",
     "icon.svg",
     "LICENSE",
     "README.md",
     "promo-ad",
     "skills/vyra-ad-guide",
-    "ad-skill.js"
+    "ad-skill.js",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {

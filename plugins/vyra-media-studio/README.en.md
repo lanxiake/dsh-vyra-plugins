@@ -12,6 +12,10 @@
 > Jot down one line and the plugin searches for similar content, then gives you reference articles, a writing plan and a short summary. AI helps you draft, revise and review; the lessons you keep feed the next round of research and writing.
 > The assistant panel in the bottom-right corner runs on a **real DSH session**.
 
+## Screenshots
+
+![Media Studio screenshot 1](./assets/screenshots/01-inspiration-desk.jpg)
+
 ## Four pages
 
 | Page | What it does |
@@ -72,11 +76,8 @@ node scripts/build-client.mjs
 
 MIT (see [LICENSE](LICENSE)).
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

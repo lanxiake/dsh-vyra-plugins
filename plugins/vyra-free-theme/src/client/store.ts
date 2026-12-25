@@ -30,15 +30,27 @@ import { makeWallpaperPack, samplePixels, samplePreview, type PaletteSample } fr
 import { buildNativeCss, buildInteractionCss } from '../shared/interactions.js'
 import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type MarketRow, type WallpaperMarketRow } from '../shared/market.js'
 import { currentSlotKey, decide, pickByMood, type RuleCandidate } from '../shared/rules.js'
+import { CARE_MAP, type CareEmotion } from '../shared/care.js'
 import { defaultState, normalizeState, pushHistory, resolveActiveId } from '../shared/state.js'
 import { buildThemeCss, buildThemeTokenOverrides } from '../shared/tokens.js'
-import type { MarketIndex, Mood, PackManifest, ThemeMode, VyraState, WallpaperMeta } from '../shared/types.js'
+import type { HistoryEntry, MarketIndex, Mood, PackManifest, ThemeMode, VyraState, WallpaperMeta } from '../shared/types.js'
 import { PLUGIN_ID, PLUGIN_VERSION } from '../meta.js'
 
 export interface Notice {
   kind: 'ok' | 'err'
   text: string
   at: number
+}
+
+/** A mood-care switch observed in state.history (`care:<emotion>`); rendered as a floating toast. */
+export interface CareToast {
+  id: string
+  at: number
+  emotion: CareEmotion
+  label: string
+  message: string
+  themeId: string
+  wallpaperId: string
 }
 
 export interface AppSnapshot {
@@ -60,6 +72,8 @@ export interface AppSnapshot {
   marketLoading: boolean
   busy: string | null
   notice: Notice | null
+  /** Latest automatic/CLI mood-care result for the floating toast; null before any care. */
+  careToast: CareToast | null
   appVersion: string
 }
 
@@ -84,6 +98,7 @@ export const snap: AppSnapshot = {
   marketLoading: false,
   busy: null,
   notice: null,
+  careToast: null,
   appVersion: PLUGIN_VERSION,
 }
 
@@ -515,10 +530,33 @@ let lastSig = ''
 
 function signature(state: VyraState = snap.state, packs: Map<string, PackManifest> = snap.packs, wallpapers: WallpaperMeta[] = snap.wallpapers): string {
   return JSON.stringify([
-    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers,
+    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers, state.moodCareEnabled,
     [...packs.entries()].map(([id, p]) => `${id}@${p.version}`).sort(),
     wallpapers.map(w => `${w.id}@${w.version}:${w.kind}:${w.file}`).sort(),
   ])
+}
+
+/** Baseline markers for detecting newly appended `care:<emotion>` history entries. */
+let careSeenCount = -1
+let careSeenLast = ''
+
+function careToastFor(entry: HistoryEntry): CareToast | null {
+  if (!entry.trigger.startsWith('care:')) return null
+  const emotion = entry.trigger.slice(5) as CareEmotion
+  const mapping = CARE_MAP.find(c => c.emotion === emotion)
+  if (!mapping) return null
+  const at = Date.parse(entry.at)
+  // Ignore stale history (e.g. old entries replayed after reconnecting); live poll is within seconds.
+  if (Number.isFinite(at) && Date.now() - at > 10 * 60_000) return null
+  return {
+    id: `${entry.at}|${entry.trigger}`,
+    at: Date.now(),
+    emotion: mapping.emotion,
+    label: mapping.label,
+    message: mapping.message,
+    themeId: mapping.theme,
+    wallpaperId: mapping.wallpaper,
+  }
 }
 
 interface StateLike {
@@ -546,6 +584,30 @@ function applyPayload(payload: StateLike): void {
   lastSig = signature(snap.state, snap.packs, snap.wallpapers)
   rebuildCss()
   applyActive()
+
+  // Mood-care toast: history is the single source of truth, so auto-detected chat care
+  // (host session/event listener) and `vft care` both surface the same floating card.
+  const hist = nextState.history
+  const lastEntry = hist[hist.length - 1]
+  const lastKey = lastEntry ? `${lastEntry.at}|${lastEntry.trigger}` : ''
+  let newToast: CareToast | null = null
+  if (careSeenCount < 0) {
+    // First payload = baseline; never toast for pre-existing history on load.
+    careSeenCount = hist.length
+    careSeenLast = lastKey
+  } else {
+    let fresh: HistoryEntry[] = []
+    if (hist.length > careSeenCount) fresh = hist.slice(careSeenCount)
+    else if (hist.length === careSeenCount && lastKey !== careSeenLast && lastEntry) fresh = [lastEntry]
+    careSeenCount = hist.length
+    careSeenLast = lastKey
+    for (const entry of fresh) {
+      const toast = careToastFor(entry)
+      if (toast) newToast = toast
+    }
+  }
+  if (newToast) snap.careToast = newToast
+
   if (snap.marketIndex) {
     snap.market = mergeMarket(snap.marketIndex, installedVersions())
     snap.marketWallpapers = mergeWallpaperMarket(snap.marketIndex, nextState.installedWallpapers)
@@ -620,6 +682,7 @@ export async function patch(patchBody: StatePatchBody): Promise<void> {
     ...(patchBody.wallpaperEnabled !== undefined ? { wallpaperEnabled: patchBody.wallpaperEnabled } : {}),
     ...(patchBody.wallpaperId !== undefined ? { wallpaperId: patchBody.wallpaperId } : {}),
     ...(patchBody.wallpaperOpacity !== undefined ? { wallpaperOpacity: patchBody.wallpaperOpacity } : {}),
+    ...(patchBody.moodCareEnabled !== undefined ? { moodCareEnabled: patchBody.moodCareEnabled } : {}),
     auto: patchBody.auto ? { ...snap.state.auto, ...patchBody.auto } : snap.state.auto,
   }
   snap.state = normalizeState(merged)
@@ -969,6 +1032,9 @@ export function teardown(): void {
   hostTokenSig = ''
   packsSignature = ''
   lastSig = ''
+  careSeenCount = -1
+  careSeenLast = ''
+  snap.careToast = null
   dynamicWallpaperKey = ''
   dynamicSampleKey = ''
   dynamicSampleSeq += 1

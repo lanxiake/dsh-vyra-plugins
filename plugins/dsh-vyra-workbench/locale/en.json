@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Workbench Host",
+    "description": "Host side of the Workbench service: stores user workbench definitions under ~/.dsh/workbench-suites/ with atomic writes, schema validation, credential stripping, snapshots and undo."
+  }
+}

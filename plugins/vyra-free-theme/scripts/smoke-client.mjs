@@ -25,7 +25,8 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { mountRoutes } from '../src/index.ts'
-import { patchState } from '../src/host/store.ts'
+import { patchState, readState } from '../src/host/store.ts'
+import { maybeAutoCare } from '../src/host/care.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = resolve(root, '..', '..')
@@ -558,10 +559,22 @@ try {
   // ── 9. auto rules from the UI (自动切换 tab) + mood care copy ───────────────
   await page.click('#settings [data-action="tab"][data-tab="auto"]')
   await until(() => page.evaluate(() => Boolean(document.querySelector('#settings [data-action="auto-toggle"]'))), { label: 'auto tab' })
-  check('auto tab: mood-care card explains dsh-vyra-mood-care in Chinese with the v0.4.4 mapping', await page.evaluate(() => {
+  check('auto tab: mood-care card explains dsh-vyra-mood-care in Chinese with the mapping', await page.evaluate(() => {
     const t = document.querySelector('#settings .vyra-care-card')?.textContent ?? ''
-    return t.includes('dsh-vyra-mood-care') && t.includes('天青 · 云栖茶山') && t.includes('朱砂 · 海风灯塔') && t.includes('5s 视频')
+    return t.includes('dsh-vyra-mood-care') && t.includes('天青 · 云栖茶山') && t.includes('朱砂 · 海风灯塔') && t.includes('5s 视频') && t.includes('自动觉察')
   }))
+  const careToggle = await page.evaluate(() => ({
+    text: document.querySelector('#settings [data-action="care-toggle"]')?.textContent.trim(),
+    on: Boolean(document.querySelector('#settings [data-action="care-toggle"]')?.classList.contains('is-on')),
+    row: document.querySelector('#settings [data-action="care-toggle"]')?.closest('.vyra-row')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+  }))
+  check('auto tab: 情绪关怀开关默认开启（已开启），说明自动识别对话情绪并弹出提示', careToggle.text === '已开启' && careToggle.on && careToggle.row.includes('情绪关怀') && careToggle.row.includes('页面顶部'), JSON.stringify(careToggle))
+  await page.click('#settings [data-action="care-toggle"]')
+  await until(() => diskState().moodCareEnabled === false && page.evaluate(() => document.querySelector('#settings [data-action="care-toggle"]')?.textContent.trim() === '已关闭'), { label: 'moodCareEnabled false persisted + button 已关闭' })
+  check('auto tab: 关闭情绪关怀 → moodCareEnabled=false 写入 state.json，按钮显示已关闭', await page.evaluate(() => !document.querySelector('#settings [data-action="care-toggle"]')?.classList.contains('is-on')))
+  await page.click('#settings [data-action="care-toggle"]')
+  await until(() => diskState().moodCareEnabled === true && page.evaluate(() => document.querySelector('#settings [data-action="care-toggle"]')?.textContent.trim() === '已开启'), { label: 'moodCareEnabled true restored + button 已开启' })
+  check('auto tab: 再次点击恢复情绪关怀 → moodCareEnabled=true', await page.evaluate(() => document.querySelector('#settings [data-action="care-toggle"]')?.classList.contains('is-on')))
   await page.click('#settings [data-action="auto-toggle"]')
   await until(() => diskState().auto.enabled === true, { label: 'auto on' })
   const prevActive = diskState().active
@@ -603,6 +616,29 @@ try {
     foot: document.querySelector('#hdr .vyra-switcher-foot')?.textContent ?? '',
   }))
   check('switcher: panel lists 4 curated packed cells with wallpaper swatches, 模式 row 官方原版 / 跟随壁纸, footer 更多壁纸与上传：设置 › 主题与壁纸', swInfo.cells.join() === 'official.ripple,official.lavender,official.amber,official.cinnabar' && swInfo.activeCount === 1 && swInfo.swatchesOk && swInfo.modes[0] === 'official.native:官方原版' && swInfo.modes[1] === 'auto.wallpaper:跟随壁纸' && swInfo.foot.includes('主题与壁纸'), JSON.stringify(swInfo))
+
+  // v0.4.5: quick wallpaper strip in the header switcher.
+  const swWps = await page.evaluate(() => ({
+    ids: [...document.querySelectorAll('#hdr .vyra-switcher-wps .vyra-switcher-wp')].map(b => b.dataset.wp),
+    active: [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp),
+    hasVideo: Boolean(document.querySelector('#hdr .vyra-switcher-wp[data-wp="wp.flow"] .vyra-switcher-wp-play')),
+    follow: Boolean(document.querySelector('#hdr .vyra-switcher-link[data-vyra-action="follow"]')),
+    thumbsOk: [...document.querySelectorAll('#hdr .vyra-switcher-wp-thumb')].every(t => (t.getAttribute('style') ?? '').includes('id=wp.')),
+    head: document.querySelector('#hdr .vyra-switcher-wps-head')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+  }))
+  check('switcher: 壁纸快捷区列出全部内置壁纸缩略图（含视频徽标），当前 wp.cinnabar 高亮，带跟随主题入口', swWps.ids.length >= 15 && swWps.ids.includes('wp.flow') && swWps.ids.includes('wp.tea') && swWps.active.join() === 'wp.cinnabar' && swWps.hasVideo && swWps.follow && swWps.thumbsOk && swWps.head.includes('跟随主题'), JSON.stringify(swWps))
+  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.tea"]')
+  await until(() => diskState().wallpaperId === 'wp.tea' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.tea'), { label: 'switcher quick wallpaper wp.tea' })
+  const swWpAfter = await page.evaluate(() => ({
+    panelOpen: Boolean(document.querySelector('#hdr .vyra-switcher-panel')),
+    active: [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp),
+    bg: document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '',
+  }))
+  check('switcher: 点击壁纸缩略图立即切换 wp.tea，面板保持打开用于连续快速切换，选中态跟随', diskState().wallpaperId === 'wp.tea' && diskState().wallpaperEnabled === true && swWpAfter.panelOpen && swWpAfter.active.join() === 'wp.tea' && swWpAfter.bg.includes('tea.jpg'), JSON.stringify(swWpAfter))
+  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.cinnabar"]')
+  await until(() => diskState().wallpaperId === 'wp.cinnabar' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.cinnabar'), { label: 'switcher quick wallpaper back to wp.cinnabar' })
+  check('switcher: 再点另一张壁纸（wp.cinnabar）立即切回，状态持久化到磁盘', diskState().wallpaperId === 'wp.cinnabar' && await page.evaluate(() => [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp).join() === 'wp.cinnabar'))
+
   const swOp = await page.evaluate(() => {
     const r = document.querySelector('#hdr input[data-vyra-opacity]')
     return { value: r?.value, min: r?.min, max: r?.max, label: document.querySelector('#hdr .vyra-switcher-op-val')?.textContent, row: document.querySelector('#hdr .vyra-switcher-opacity')?.textContent.replace(/\s+/g, ' ').trim() }
@@ -671,6 +707,38 @@ try {
   check('cli: vft care 难过 --json exits 0, maps to 天青 + 云栖茶山 (wp.tea), prints a comforting line', careOut && careOut.emotion === 'sad' && careOut.theme.id === 'official.ripple' && careOut.wallpaper.id === 'wp.tea' && /天青|茶山/.test(careOut.message), cli.stderr || cli.stdout.slice(0, 200))
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.tea'), { timeout: 7000, label: 'client picks up CLI care via 2s poll' })
   check('cli → ui: browser half picked up the care switch (theme ripple + wallpaper wp.tea) within one poll', diskState().active === 'official.ripple' && diskState().wallpaperId === 'wp.tea' && await page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && document.body.dataset.vyraPack === 'official.ripple' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('tea.jpg')))
+
+  // v0.4.5: floating mood-care toast for CLI care (same path as host auto-detected chat care).
+  await until(() => page.evaluate(() => Boolean(document.querySelector('.vyra-care-toast.is-on')) && (document.querySelector('.vyra-care-toast')?.textContent ?? '').includes('云栖茶山')), { timeout: 4000, label: 'care toast after CLI care' })
+  const careToast1 = await page.evaluate(() => ({
+    text: document.querySelector('.vyra-care-toast.is-on')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+    hasClose: Boolean(document.querySelector('.vyra-care-toast [data-vyra-care-close]')),
+    fixed: getComputedStyle(document.querySelector('.vyra-care-toast')).position,
+  }))
+  check('情绪关怀提示: vft care 切换后页面顶部弹出固定 toast（情绪名 + 安慰文案 + 已自动切换主题壁纸），可关闭', careToast1.text.includes('情绪关怀') && careToast1.text.includes('难过低落') && careToast1.text.includes('云栖茶山') && careToast1.text.includes('已自动切换') && careToast1.hasClose && careToast1.fixed === 'fixed', JSON.stringify(careToast1))
+
+  // v0.4.5: automatic mood care from a real user chat message (host session/event path).
+  const autoCare = maybeAutoCare(dataDir, {
+    type: 'user/message',
+    surfaceOp: 'append',
+    data: { content: [{ type: 'text', text: '今天好累' }], source: { kind: 'user' }, role: 'user' },
+  })
+  check('自动情绪关怀: 用户消息「今天好累」→ tired 映射（琥珀 + wp.harvest），记录 care:tired 历史', autoCare?.mapping.emotion === 'tired' && autoCare.to === 'official.amber' && autoCare.toWallpaper === 'wp.harvest' && readState(dataDir).history.at(-1)?.trigger === 'care:tired', JSON.stringify(autoCare && { emotion: autoCare.mapping.emotion, to: autoCare.to, wp: autoCare.toWallpaper }))
+  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.amber' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.harvest'), { timeout: 7000, label: 'client picks up auto mood care via 2s poll' })
+  await until(() => page.evaluate(() => (document.querySelector('.vyra-care-toast.is-on')?.textContent ?? '').includes('秋日稻浪')), { timeout: 4000, label: 'auto care toast 秋日稻浪' })
+  const careToast2 = await page.evaluate(() => ({
+    text: document.querySelector('.vyra-care-toast.is-on')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+    pack: document.body.dataset.vyraPack,
+    wp: document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper,
+  }))
+  check('自动情绪关怀 → 界面: 2 秒内自动切到琥珀 + 秋日稻浪，toast 更新为疲惫关怀文案', careToast2.pack === 'official.amber' && careToast2.wp === 'wp.harvest' && careToast2.text.includes('疲惫劳累') && careToast2.text.includes('秋日稻浪'), JSON.stringify(careToast2))
+  // Same emotion inside the cooldown is skipped (no second switch).
+  const again = maybeAutoCare(dataDir, {
+    type: 'user/message',
+    surfaceOp: 'append',
+    data: { content: [{ type: 'text', text: '今天好累' }], source: { kind: 'user' }, role: 'user' },
+  })
+  check('自动情绪关怀: 同一情绪 30 分钟内不重复切换（防刷屏）', again === null)
 
   // ── 12. hygiene ───────────────────────────────────────────────────────────
   const errs = await page.evaluate(() => window.__errors)

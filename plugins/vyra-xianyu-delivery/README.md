@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ```
 
+## 功能截图
+
+![闲鱼自动客服功能截图 1](./assets/screenshots/01-customer-service.jpg)
+
 ## 依赖
 
 - **Node.js 24+**（插件使用 `node:sqlite`）
@@ -628,7 +632,4 @@ node test/im-check.mjs            # 常驻 IM 通道：复用连接、往返耗�
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

@@ -113,6 +113,10 @@ CREATE TABLE IF NOT EXISTS voucher_orders (
   error           TEXT NOT NULL DEFAULT '',
   cards_json      TEXT NOT NULL DEFAULT '',
   delivery_text   TEXT NOT NULL DEFAULT '',
+  order_created_at      TEXT NOT NULL DEFAULT '',
+  delayed_until         TEXT NOT NULL DEFAULT '',
+  arrival_notified_at   TEXT NOT NULL DEFAULT '',
+  arrival_notify_text   TEXT NOT NULL DEFAULT '',
   profit          REAL NOT NULL DEFAULT 0,
   attempts        INTEGER NOT NULL DEFAULT 0,
   last_attempt_at TEXT NOT NULL DEFAULT '',
@@ -263,6 +267,10 @@ const MIGRATIONS = {
   ],
   voucher_orders: [
     ['delivery_text', "TEXT NOT NULL DEFAULT ''"],
+    ['order_created_at', "TEXT NOT NULL DEFAULT ''"],
+    ['delayed_until', "TEXT NOT NULL DEFAULT ''"],
+    ['arrival_notified_at', "TEXT NOT NULL DEFAULT ''"],
+    ['arrival_notify_text', "TEXT NOT NULL DEFAULT ''"],
   ],
 }
 
@@ -1070,7 +1078,7 @@ export function createVoucherStore(file) {
     updateOrder(orderNo, patch = {}) {
       const cur = this.getOrder(orderNo)
       if (!cur) throw new Error(`订单不存在：${orderNo}`)
-      const allowed = ['account_id', 'buyer_id', 'buyer_nick', 'gid', 'cardshop_no', 'state', 'error', 'cards_json', 'delivery_text', 'attempts', 'last_attempt_at']
+      const allowed = ['account_id', 'buyer_id', 'buyer_nick', 'gid', 'cardshop_no', 'state', 'error', 'cards_json', 'delivery_text', 'attempts', 'last_attempt_at', 'order_created_at', 'delayed_until', 'arrival_notified_at', 'arrival_notify_text']
       const set = [], args = []
       for (const [k, v] of Object.entries(patch)) {
         if (!allowed.includes(k)) continue

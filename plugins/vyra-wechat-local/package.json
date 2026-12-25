@@ -13,7 +13,8 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./icon": "./icon.svg",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -22,6 +23,7 @@
     "lib",
     "vendor",
     "assets/qq-group.png",
+    "assets/screenshots",
     "cordis.patch.yml",
     "README.md",
     "README.en.md",
@@ -29,7 +31,8 @@
     "THIRD_PARTY_NOTICES.md",
     "promo-ad",
     "skills/vyra-ad-guide",
-    "ad-skill.js"
+    "ad-skill.js",
+    "locale/*.json"
   ],
   "keywords": [
     "dsh",

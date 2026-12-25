@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Smart compaction",
-    "description": "Tiered context compaction for long sessions: deterministic pruning inside the pressure band, a live pressure readout, and context_report / compact_context tools so the agent decides when and how much history to compact."
+    "title": "Smart Compaction",
+    "description": "Tiered, agent-decided context compaction: a pressure ladder, a deterministic pre-prune gated on how much it actually reclaims, and compaction the model can call itself. Keeps long sessions alive without churning the prompt cache."
   }
 }

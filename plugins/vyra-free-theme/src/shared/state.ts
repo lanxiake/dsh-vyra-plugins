@@ -53,6 +53,7 @@ export function defaultState(): VyraState {
     history: [],
     installed: {},
     installedWallpapers: {},
+    moodCareEnabled: true,
   }
 }
 
@@ -156,6 +157,8 @@ export function normalizeState(raw: unknown): VyraState {
       if (PACK_ID_RE.test(id) && typeof ver === 'string' && VERSION_RE.test(ver)) next.installedWallpapers[id] = ver
     }
   }
+
+  if (typeof working.moodCareEnabled === 'boolean') next.moodCareEnabled = working.moodCareEnabled
 
   return next
 }

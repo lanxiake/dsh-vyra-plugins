@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "File Manager",
+    "description": "A file manager in the right Sidebar that opens by default: browse every workspace file type (images, video, audio, documents, archives, HTML, code), zoom the whole grid, switch compact/detailed list views, preview PDFs and rich HTML in an opaque-origin sandbox, copy files onto the system clipboard as real file drops, rename, delete, reveal (selected in Explorer) or insert files into the composer, and list only the conversation turns that changed files."
+  }
+}

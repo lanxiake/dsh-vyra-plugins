@@ -6,7 +6,8 @@
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -20,7 +21,9 @@
     "assets/qq-group.png",
     "promo-ad",
     "skills/vyra-ad-guide",
-    "ad-skill.js"
+    "ad-skill.js",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",

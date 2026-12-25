@@ -8,6 +8,10 @@
 dsh plugin --profile web add dsh-vyra-ssh-terminal
 ```
 
+## Screenshots
+
+![SSH Terminal screenshot 1](./assets/screenshots/01-ssh-connections.jpg)
+
 ## What problem does it solve?
 
 Operating a remote machine from inside DSH usually means switching to a terminal window and pasting results back. This plugin lets the model and you work in the same interface:
@@ -162,11 +166,8 @@ node test/run.mjs                  # Pure Node tests
 
 After changing source or styles, rebuild and **commit client.js together** — otherwise users get the old interface. `check-build-sync.mjs` guards this.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it? Join the QQ group (group number 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

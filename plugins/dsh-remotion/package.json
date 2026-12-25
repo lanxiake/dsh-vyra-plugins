@@ -12,7 +12,8 @@
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
-    "./client": "./lib/client.js"
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
@@ -33,7 +34,9 @@
     "templates/DESIGN.md",
     "assets/plugin-icon.webp",
     "assets/qq-group.png",
-    "SOURCE.md"
+    "SOURCE.md",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "dsh": {
     "bundle": {

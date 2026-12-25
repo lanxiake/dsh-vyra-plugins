@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DSH Sync",
+    "description": "Keep skills, sessions, settings and plugin lists aligned across machines through a private Git repository, WebDAV or a local folder."
+  }
+}

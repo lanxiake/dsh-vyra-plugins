@@ -22,6 +22,11 @@
   <a href="./cordis.patch.yml"><img src="https://img.shields.io/badge/DSH-Web%20%2B%20Headless-5B4CF0?style=flat-square" alt="DSH Web 与 Headless"></a>
 </p>
 
+## 功能截图
+
+![智能体团队功能截图 1](./assets/screenshots/01-team-activity-panel.jpg)
+![智能体团队功能截图 2](./assets/screenshots/02-workspace.jpg)
+
 ## 本地扩展：成员使用 Agent 预设
 
 本仓库的这份快照（`0.1.31-vyra.1`）在 `agent_teams_add_member`、`agent_teams_create` 的 `plan.members[]` 和 `agent_teams_edit_plan` 上增加了可选的 `agent_preset`。填写后，成员由该预设（例如 Agent 管理器创建的 `code-reviewer`）组装：预设的提示词、工具与技能生效，团队协议放在成员的首条消息里，`tool_policy` 仍叠加生效；冷重启后按成员会话记录的预设恢复。暂存计划的 Web 编辑器会在成员行提供预设下拉。要求 `memberProvider: spawn`，且 profile 中挂载了 `@deepseek-ai/dsh-agent-preset-registry`；`fork` provider 不支持独立预设。
@@ -276,7 +281,4 @@ profiles:
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

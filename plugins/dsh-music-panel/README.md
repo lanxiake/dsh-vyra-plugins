@@ -24,6 +24,10 @@
 
 ---
 
+## 功能截图
+
+![音乐面板功能截图 1](./assets/screenshots/01-player-preview.svg)
+
 ## 为什么是它
 
 大多数音乐插件只做到“能播”。dsh-music-panel 想做的是一台**真正属于 DSH 的播放器**：本地曲库、在线平台、歌词舞台、缓存和播放统计共享同一套界面与队列，不用在应用之间来回切换。
@@ -180,7 +184,4 @@ npm run check        # 语法检查、i18n key 检查、各产物 --check
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

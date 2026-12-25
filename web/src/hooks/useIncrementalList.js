@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 /**
- * 增量列表：只渲染第一批，末尾哨兵进入视口时追加下一批。
+ * 增量列表：只渲染第一批，末尾哨兵进入视口时追加下一批；
+ * 同时返回 loadMore，供「加载更多」按钮做键盘兜底。
  * 移植自 dsh-plugin-hub `src/client/hooks/useIncrementalList.ts`（MIT）。
  */
 const PAGE_SIZE = 100
@@ -11,14 +12,17 @@ export function useIncrementalList(items) {
   const [limit, setLimit] = useState(PAGE_SIZE)
   const sentinelRef = useRef(null)
 
-  // 筛选 / 分类 / 搜索变化 → items 引用变化 → 窗口重置回首批
   useEffect(() => {
     setLimit(PAGE_SIZE)
   }, [items])
 
+  const loadMore = useCallback(() => {
+    setLimit((current) => Math.min(current + PAGE_SIZE, items.length))
+  }, [items.length])
+
   useEffect(() => {
     const el = sentinelRef.current
-    if (el === null || limit >= items.length) return
+    if (el === null || limit >= items.length) return undefined
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -33,5 +37,11 @@ export function useIncrementalList(items) {
     return () => observer.disconnect()
   }, [limit, items.length])
 
-  return { visible: items.slice(0, limit), sentinelRef, total: items.length }
+  return {
+    visible: items.slice(0, limit),
+    sentinelRef,
+    total: items.length,
+    hasMore: limit < items.length,
+    loadMore,
+  }
 }

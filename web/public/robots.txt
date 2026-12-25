@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /site/
+Disallow: /index.json
+Disallow: /index-github.json
+
+Sitemap: https://lanxiake.github.io/dsh-vyra-plugins/sitemap.xml

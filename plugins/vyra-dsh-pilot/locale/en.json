@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DSH Pilot",
-    "description": "Let external tools or other AI clients (e.g. Claude Code, Cursor) remotely control a running DSH via the vyra-pilot CLI: create and prompt sessions, drive the UI (with DSH Console), call agent teams, and manage background jobs (focused on external control)."
+    "description": "Let external tools or other AI clients (e.g. Claude Code, Cursor) remotely control a running DSH via the vyra-pilot CLI: create and prompt sessions, drive the UI (with DSH Console), call agent teams, manage background jobs, and replay walkthrough scripts (focused on external control)."
   }
 }

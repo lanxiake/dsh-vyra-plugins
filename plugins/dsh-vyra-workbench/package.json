@@ -6,7 +6,8 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
-    "./lib/*": "./lib/*"
+    "./lib/*": "./lib/*",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
@@ -17,7 +18,9 @@
     "README.en.md",
     "assets/qq-group.png",
     "promo-ad",
-    "ad-skill.js"
+    "ad-skill.js",
+    "assets/screenshots",
+    "locale/*.json"
   ],
   "dsh": {
     "bundle": {

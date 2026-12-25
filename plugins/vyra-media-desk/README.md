@@ -44,6 +44,14 @@
 
 <br>
 
+## 功能截图
+
+![自媒体工作台功能截图 1](./assets/screenshots/01-home.webp)
+![自媒体工作台功能截图 2](./assets/screenshots/02-studio.webp)
+![自媒体工作台功能截图 3](./assets/screenshots/03-schedule.webp)
+![自媒体工作台功能截图 4](./assets/screenshots/04-insights.webp)
+![自媒体工作台功能截图 5](./assets/screenshots/05-style.webp)
+
 ## 它是什么
 
 装在 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 侧栏里的一个页面。打开是一面灵感墙，一句话记一个灵感；点开任何一条，一键生成口播脚本、标题、视频封面、配图和黑白线稿分镜；左边聊一句，右边就改。做好的稿子拖到日历上排期，发布之后回来看数据。
@@ -383,7 +391,4 @@ npm pack                       # 打出可安装的 tgz（先 --dry-run 核对�
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

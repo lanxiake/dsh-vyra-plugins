@@ -44,6 +44,14 @@
 
 <br>
 
+## Screenshots
+
+![Media Desk screenshot 1](./assets/screenshots/01-home.webp)
+![Media Desk screenshot 2](./assets/screenshots/02-studio.webp)
+![Media Desk screenshot 3](./assets/screenshots/03-schedule.webp)
+![Media Desk screenshot 4](./assets/screenshots/04-insights.webp)
+![Media Desk screenshot 5](./assets/screenshots/05-style.webp)
+
 ## What it is
 
 A page inside the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. Open it to an idea wall where one line records one idea; open any idea and generate a spoken script, title, video cover, illustrations and black-and-white line-art storyboard frames in one click; say one sentence on the left and the right side updates. Drag finished drafts onto the calendar to schedule them, then come back after publishing to look at the numbers.
@@ -377,11 +385,8 @@ Restart DeepSeek Harness after changing `src/`.
 
 <p align="center"><sub><a href="LICENSE">MIT</a> · Community plugin, not affiliated with DeepSeek. DeepSeek Harness names and marks belong to their owners.</sub></p>
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (group 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

@@ -24,6 +24,7 @@ import {
   DEFAULT_POLL_SECONDS, DEFAULT_TEMPLATE, DEFAULT_DELIVERY_TEMPLATE, DEFAULT_AUTO_PRICE_SYNC, DEFAULT_PRICE_MIN_DIFF,
   DEFAULT_COST_CHANGE_MIN_PCT, DEFAULT_MIN_PROFIT, DEFAULT_MIN_MARGIN_PCT, DEFAULT_ADJUST_SYNC_SECONDS,
   DEFAULT_PAGE_SIZE, DEFAULT_MARKUP_MODE, DEFAULT_STATUS_CHECK_SECONDS, DEFAULT_NOTIFY_DESKTOP, RECOMMENDED_POLICY,
+  DEFAULT_DELIVERY_DELAY_MINUTES, MAX_DELIVERY_DELAY_MINUTES, DEFAULT_ORDER_NOTIFY_ENABLED, DEFAULT_ORDER_NOTIFY_TEMPLATE,
   GOODS_STATE_TEXT, isUpstreamMissingError,
 } from './shared/constants.js'
 
@@ -126,6 +127,11 @@ export function apply(ctx, config = {}) {
     // 状态一致性检测：间隔秒（0=关，默认 600）与桌面通知（面板通知中心始终记录）
     statusCheckSeconds: Math.max(0, Number(setting('statusCheckSeconds', cfg.statusCheckSeconds ?? DEFAULT_STATUS_CHECK_SECONDS)) || 0),
     notifyDesktop: setting('notifyDesktop', (cfg.notifyDesktop ?? DEFAULT_NOTIFY_DESKTOP) ? '1' : '0') === '1',
+    // 下单后延迟发货（分钟，0=立即）与收到订单后的 IM 通知
+    deliveryDelayMinutes: Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES,
+      Math.round(Number(setting('deliveryDelayMinutes', cfg.deliveryDelayMinutes ?? DEFAULT_DELIVERY_DELAY_MINUTES)) || 0))),
+    orderNotifyEnabled: setting('orderNotifyEnabled', (cfg.orderNotifyEnabled ?? DEFAULT_ORDER_NOTIFY_ENABLED) ? '1' : '0') === '1',
+    orderNotifyTemplate: setting('orderNotifyTemplate', cfg.orderNotifyTemplate || DEFAULT_ORDER_NOTIFY_TEMPLATE) || DEFAULT_ORDER_NOTIFY_TEMPLATE,
   })
 
   // 首次启动把结构化基线规则写入 voucher_compliance_rules（让规范真正落在数据库里）
@@ -466,6 +472,13 @@ export function apply(ctx, config = {}) {
         }
         for (const k of ['markupRate', 'markupFixed', 'autoPriceMinDiff', 'costChangeMinPct', 'minProfit', 'minMarginPct']) setNum(k, 0)
         for (const k of ['pollSeconds', 'maxOrdersPerTick']) setNum(k, 1)
+        if (body.deliveryDelayMinutes !== undefined && body.deliveryDelayMinutes !== '') {
+          const n = Number(body.deliveryDelayMinutes)
+          if (!Number.isFinite(n)) throw new Error('deliveryDelayMinutes 必须是数字')
+          store.setSetting('deliveryDelayMinutes', String(Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES, Math.round(n)))))
+        }
+        if (body.orderNotifyEnabled !== undefined) store.setSetting('orderNotifyEnabled', body.orderNotifyEnabled ? '1' : '0')
+        if (body.orderNotifyTemplate !== undefined) store.setSetting('orderNotifyTemplate', String(body.orderNotifyTemplate || ''))
         for (const k of ['syncSeconds', 'adjustSyncSeconds', 'xianyuSyncSeconds']) {
           if (body[k] === undefined || body[k] === '') continue
           const n = Number(body[k]) || 0

@@ -2,6 +2,10 @@
 
 baoyu-design 各插件（Claude 幻灯片、Claude 设计稿、Claude 设计系统、Claude 数据、Claude 动画、Claude 白板）共用的部分。它随每个插件一起安装，一般不用自己装。
 
+## 功能截图
+
+![作品功能截图 1](../assets/screenshots/01-artifacts-panel.jpg)
+
 ## 做什么
 
 - **作品页。** 在左侧栏加入 **Artifacts**（「作品」）：Agent 用这些技能打开过的所有东西，点一下就回到它的对话和编辑器。
@@ -15,3 +19,9 @@ baoyu-design 各插件（Claude 幻灯片、Claude 设计稿、Claude 设计系�
 ## 什么时候要自己装
 
 只有从文件夹添加插件时才要：应用不会替这种插件安装依赖。先添加这个插件的文件夹，再添加其他插件。
+
+## 交流群
+
+有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
+
+![QQ 交流群二维码，群号 1121362543](../assets/qq-group.png)

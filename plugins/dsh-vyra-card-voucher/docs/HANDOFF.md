@@ -487,3 +487,13 @@ node --check <file>              # 语法检查
 - `views/client.js`：已上架列表/编辑弹窗优先显示 `xianyu_status`（在售/审核中/已下架）；审核中禁用重复上架并显示审核提示。
 - `controllers/publisher.js` / `status.js`：发布/上架/下架同步维护 `xianyu_status`；审核中后端也禁止重复上架。
 - 真实验证：`xianyuItemsSync` → 回填草稿 #9（Gid 69164）为已发布并新增绑定 `1111672400398`（在售）；`1108409487358`、`1108461351976` 同步为「审核中」；第二次同步 `updated=0,reconciled=0` 幂等。
+
+## 25. 延迟发货 + 收到订单 IM 通知 + 卡券商城注册引导（2026-12-25）
+
+- `controllers/fulfill.js`：
+  - 新增 `deliveryDelayMinutes`：按闲鱼真实下单时间（列表项时间或开启延迟后拉一次 `order-detail` 的 `commonInfo.createTime`）计算；等待期间订单状态 `waiting`，不采购卡密，到点后下一轮轮询自动发货。
+  - 新增 `orderNotifyEnabled` / `orderNotifyTemplate`：订单一进入发货流程即通过闲鱼 IM 通知买家一次（`arrival_notified_at` 幂等；失败下轮重试），文案支持 `{order_no}` `{goods_name}` `{buyer}` `{quantity}` `{amount}` `{delay_minutes}` `{delay_text}`；记录到订单详情 `arrival_notify_text`。
+- `models/store.js`：`voucher_orders` 增加 `order_created_at` / `delayed_until` / `arrival_notified_at` / `arrival_notify_text`（含老库自动补列）。
+- `views/client.js`：设置页「发货与轮询」增加延迟分钟、通知开关与模板（含恢复默认、占位符提示）；订单列表增加「等待发货」和预计时间；订单详情显示下单时间、预计发货时间与已发 IM 通知文案；「商户与连接」在未配置凭据或连接失败时显示卡券商城注册引导与「去卡券商城注册」（`https://cardshop.im01.cn`）、「已注册，填写配置」按钮。
+- `controllers/tools.js` / `index.js`：`voucher_settings_get/set` 与面板保存均支持以上字段；`package.json` 版本升至 0.3.0。
+- 验证：`node test/selfcheck.mjs` → `selfcheck OK`（覆盖延迟等待、到期发货、通知幂等/失败重试、真实下单时间解析、设置读写）。

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "工作台 Host",
+    "description": "工作台（Workbench）服务的 Host 半边：把用户的工作台定义存在 ~/.dsh/workbench-suites/，提供原子写、schema 校验、凭据剥离、快照与撤销。"
+  }
+}

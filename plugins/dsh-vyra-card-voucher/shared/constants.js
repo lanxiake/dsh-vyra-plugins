@@ -6,7 +6,7 @@
 export const API_VERSION = '3.0'
 export const DEFAULT_API_BASE = 'https://cardshop.im01.cn'
 
-export const ORDER_STATES = ['new', 'ordering', 'delivering', 'delivered', 'blocked', 'failed', 'refunded', 'cancelled']
+export const ORDER_STATES = ['new', 'waiting', 'ordering', 'delivering', 'delivered', 'blocked', 'failed', 'refunded', 'cancelled']
 export const DRAFT_STATUSES = ['draft', 'blocked', 'publishing', 'published', 'failed']
 
 export const DEFAULT_MARKUP_RATE = 20
@@ -42,6 +42,14 @@ export const DEFAULT_ADJUST_SYNC_SECONDS = 0
 export const DEFAULT_STATUS_CHECK_SECONDS = 600
 /** 状态异常时是否弹桌面系统通知（浏览器 Notification；面板内通知中心始终记录）。 */
 export const DEFAULT_NOTIFY_DESKTOP = true
+/** 下单后延迟发货（分钟，0=立即；从闲鱼下单时间起算，等待期间不采购卡密）。 */
+export const DEFAULT_DELIVERY_DELAY_MINUTES = 0
+export const MAX_DELIVERY_DELAY_MINUTES = 10080
+/** 收到订单后是否通过闲鱼 IM 通知买家。默认关，避免未确认话术前自动发消息。 */
+export const DEFAULT_ORDER_NOTIFY_ENABLED = false
+export const DEFAULT_ORDER_NOTIFY_TEMPLATE = '亲，已收到您的订单 {order_no}（{goods_name}），我们会{delay_text}为您发货，请稍候～'
+/** 卡券商城默认注册/登录入口。 */
+export const CARDSHOP_SITE_URL = 'https://cardshop.im01.cn'
 
 /**
  * 分段加价模板（按拿货价区间选费率）。默认六段与卡易信后台「加价模板」一一对应：

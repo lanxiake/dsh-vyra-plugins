@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.4";
+var PLUGIN_VERSION = "0.4.5";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -1561,7 +1561,8 @@ function defaultState() {
     lastSlotKey: "",
     history: [],
     installed: {},
-    installedWallpapers: {}
+    installedWallpapers: {},
+    moodCareEnabled: true
   };
 }
 var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -1649,6 +1650,7 @@ function normalizeState(raw) {
       if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installedWallpapers[id] = ver;
     }
   }
+  if (typeof working.moodCareEnabled === "boolean") next.moodCareEnabled = working.moodCareEnabled;
   return next;
 }
 function pushHistory(state, entry) {
@@ -1904,6 +1906,7 @@ function patchState(dir, patch) {
     }
   }
   if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
+  if (typeof patch.moodCareEnabled === "boolean") next.moodCareEnabled = patch.moodCareEnabled;
   if (patch.marketUrl === null) delete next.marketUrl;
   else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
   return writeState(dir, normalizeState(next));
@@ -2294,6 +2297,217 @@ async function installWallpaperFromMarket(dir, id, opts = {}) {
   }
 }
 
+// src/shared/care.ts
+var CARE_MAP = [
+  {
+    emotion: "sad",
+    label: "\u96BE\u8FC7\u4F4E\u843D",
+    keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "\u96BE\u53D7", "\u5FC3\u60C5\u4E0D\u597D", "\u5FC3\u60C5\u5F88\u5DEE", "\u5FC3\u60C5\u5DEE", "emo", "sad"],
+    theme: "official.ripple",
+    wallpaper: "wp.tea",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u4E91\u6816\u8336\u5C71\u300D\u2014\u2014\u5C71\u96FE\u6162\u6162\u6563\u5F00\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
+  },
+  {
+    emotion: "anxious",
+    label: "\u7126\u8651\u7D27\u5F20",
+    keywords: ["\u7126\u8651", "\u7D27\u5F20", "\u538B\u529B", "\u62C5\u5FC3", "\u5BB3\u6015", "\u4E0D\u5B89", "\u5FC3\u614C", "\u7740\u6025", "\u622A\u6B62", "\u7126\u8651\u75C7", "\u538B\u529B\u5927", "\u538B\u529B\u597D\u5927", "\u6765\u4E0D\u53CA", "\u5931\u7720", "anxious", "anxiety"],
+    theme: "official.ripple",
+    wallpaper: "wp.ripple",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u5929\u9752\u70DF\u96E8\u300D\u2014\u2014\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904\uFF0C\u5929\u5927\u7684\u4E8B\u4E5F\u7B49\u96E8\u505C\u518D\u8BF4\uFF0C\u5148\u628A\u547C\u5438\u653E\u6162\u4E00\u70B9\u3002"
+  },
+  {
+    emotion: "tired",
+    label: "\u75B2\u60EB\u52B3\u7D2F",
+    keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "\u4E0D\u60F3\u52A8", "\u5026\u4E86", "tired", "exhausted"],
+    theme: "official.amber",
+    wallpaper: "wp.harvest",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u79CB\u65E5\u7A3B\u6D6A\u300D\u2014\u2014\u7A3B\u9999\u6DF7\u7740\u6696\u5149\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
+  },
+  {
+    emotion: "angry",
+    label: "\u751F\u6C14\u70E6\u8E81",
+    keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u597D\u6C14", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u597D\u70E6", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u53D7\u591F", "\u5D29\u6E83", "angry", "annoyed"],
+    theme: "official.lavender",
+    wallpaper: "wp.firefly",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u8BA9\u591C\u98CE\u548C\u6D41\u8424\u628A\u8FD9\u53E3\u6C14\u5E26\u8D70\uFF0C\u5148\u628A\u60C5\u7EEA\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
+  },
+  {
+    emotion: "happy",
+    label: "\u5F00\u5FC3\u5174\u594B",
+    keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "\u9633\u5149\u4E00\u70B9", "\u9633\u5149\u70B9", "\u9633\u5173\u4E00\u70B9", "\u9633\u5173\u70B9", "\u660E\u5A9A", "\u660E\u6717", "\u597D\u6D88\u606F", "happy", "excited", "great"],
+    theme: "official.cinnabar",
+    wallpaper: "wp.lighthouse",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
+  },
+  {
+    emotion: "calm",
+    label: "\u5E73\u9759\u653E\u677E",
+    keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "\u677E\u5F1B", "calm", "relaxed"],
+    theme: "official.lavender",
+    wallpaper: "wp.lavender",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6708\u5149\u843D\u5728\u8584\u96FE\u4E0A\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
+  },
+  {
+    emotion: "lonely",
+    label: "\u5B64\u72EC\u60F3\u5FF5",
+    keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u6CA1\u4EBA\u966A", "\u5B64\u72EC\u611F", "lonely"],
+    theme: "official.amber",
+    wallpaper: "wp.snowlamp",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u96EA\u5C4B\u6696\u706F\u300D\u2014\u2014\u96EA\u591C\u91CC\u7559\u7740\u4E00\u76CF\u6696\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
+  },
+  {
+    emotion: "festive",
+    label: "\u5E86\u795D\u597D\u6D88\u606F",
+    keywords: ["\u8FC7\u8282", "\u8282\u65E5", "\u5E86\u795D", "\u606D\u559C", "\u6210\u529F\u4E86", "\u4E0A\u5CB8", "offer", "\u901A\u8FC7", "\u4E2D\u5956", "\u751F\u65E5", "\u597D\u6D88\u606F", "festive", "celebrate"],
+    theme: "official.cinnabar",
+    wallpaper: "wp.cinnabar",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6C5F\u82B1\u65E5\u51FA\u300D\u2014\u2014\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B\uFF0C\u503C\u5F97\u5E86\u795D\uFF01"
+  },
+  {
+    emotion: "focused",
+    label: "\u9700\u8981\u4E13\u6CE8",
+    keywords: ["\u4E13\u6CE8", "\u4E13\u5FC3", "\u5B66\u4E60", "\u5DE5\u4F5C", "\u5199\u4EE3\u7801", "\u8D76\u7A3F", "\u5907\u8003", "\u4E13\u6CE8\u529B", "focused", "focus"],
+    theme: "official.ripple",
+    wallpaper: "wp.sage",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u7AF9\u5F71\u6E05\u98CE\u300D\u2014\u2014\u98CE\u8FC7\u7AF9\u6797\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
+  },
+  {
+    emotion: "morning",
+    label: "\u6E05\u6668\u5143\u6C14",
+    keywords: ["\u65E9\u4E0A", "\u6E05\u6668", "\u8D77\u5E8A", "\u5143\u6C14", "\u65B0\u7684\u4E00\u5929", "\u65E9\u5B89", "morning"],
+    theme: "official.ripple",
+    wallpaper: "wp.flow",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u8336\u5C71\u5C11\u5973\u300D\u2014\u2014\u4E00\u7A97\u6674\u65E5\uFF0C\u534A\u76CF\u6E05\u8336\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
+  }
+];
+var AUTO_PATTERNS = {
+  sad: [/(难过|伤心|委屈|沮丧|失落|想哭|哭了|心碎|郁闷|不开心|好丧|悲伤|崩溃|失恋|难受|心情(?:很|好|有点|不太|特别)?(?:不好|差|糟糕)|emo\b|sad\b)/i],
+  anxious: [/(焦虑|紧张|压力(?:好|很|太|挺|有点|特别)?大|有压力|担心|害怕|不安|心慌|着急|来不及|失眠|anxious|anxiety)/i],
+  tired: [/((?:好|很|太|有点|特别|真的|真|超|快)累|累(?:了|死|坏|瘫|得慌)|疲惫|好困|困死|好累|没力气|撑不住|加班|熬夜|不想动|倦了|心累)/i],
+  angry: [/(生气|气死|好气|愤怒|烦躁|烦死|好烦|恼火|火大|讨厌|受够|抓狂|angry|annoyed)/i],
+  happy: [/(开心|高兴|快乐|兴奋|激动|太棒|好耶|幸福|哈哈+|好消息|阳光一点|阳光点|阳关一点|阳关点|明媚|明朗|暖暖|happy|excited)/i],
+  calm: [/(平静|放松|安静|舒服|惬意|悠闲|松弛|calm|relaxed)/i],
+  lonely: [/(孤独|寂寞|想家|想念|一个人|没人陪|lonely)/i],
+  festive: [/(过节|节日|庆祝|恭喜|成功了|上岸|offer|中奖|生日|festive|celebrate)/i],
+  focused: [/(专注|专心|赶稿|备考|专注力|focused)/i],
+  morning: [/(早上好|清晨|起床|元气|新的一天|早安|morning)/i]
+};
+var AUTO_ORDER = ["sad", "anxious", "tired", "angry", "happy", "calm", "lonely", "festive", "focused", "morning"];
+function looksLikeEmotionalMessage(input) {
+  const text = String(input ?? "").trim();
+  if (text.length < 2 || text.length > 120) return false;
+  if (text.includes("```") || /https?:\/\//i.test(text) || /<\/?[a-z][\w-]*[^>]*>/i.test(text)) return false;
+  if (/(^|\s)(git|npm|pnpm|node|vft)\s/i.test(text)) return false;
+  if (/\.(?:ts|tsx|js|mjs|json|md|css|html|py)\b/i.test(text)) return false;
+  if (/\/api\/|\/src\/|plugins\//i.test(text)) return false;
+  if (/\b(bug|error|exception|stack)\b/i.test(text) || /(报错|异常日志|日志|编译|接口|函数)/.test(text)) return false;
+  return true;
+}
+function detectCareFromMessage(input) {
+  if (!looksLikeEmotionalMessage(input)) return null;
+  for (const emotion of AUTO_ORDER) {
+    const patterns = AUTO_PATTERNS[emotion];
+    if (!patterns.some((re) => re.test(input))) continue;
+    const mapping = CARE_MAP.find((c) => c.emotion === emotion);
+    if (mapping) return mapping;
+  }
+  return null;
+}
+
+// src/host/care.ts
+var CARE_LOCK_MINUTES = 90;
+var CARE_SAME_EMOTION_COOLDOWN_MS = 30 * 6e4;
+function extractMessageText(content) {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  let out = "";
+  for (const block of content) {
+    if (block && typeof block === "object" && block.type === "text") {
+      const text = block.text;
+      if (typeof text === "string") out += text;
+    }
+  }
+  return out;
+}
+function isUserAuthoredMessage(event) {
+  if (!event || typeof event !== "object") return false;
+  const e = event;
+  if (e.type !== "user/message") return false;
+  if (e.surfaceOp !== void 0 && e.surfaceOp !== "append") return false;
+  if (e.data?.source?.kind !== "user") return false;
+  return true;
+}
+function applyCare(dir, mapping, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const before = readState(dir);
+  const lockMinutes = opts.lockMinutes ?? CARE_LOCK_MINUTES;
+  const applied = applyPackById(dir, mapping.theme, {
+    trigger: `care:${mapping.emotion}`,
+    lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : CARE_LOCK_MINUTES,
+    now
+  });
+  const hasWallpaper = localWallpapers(dir).some((w) => w.id === mapping.wallpaper);
+  let state;
+  if (hasWallpaper) {
+    if (opts.preserveDisabledWallpaper && before.wallpaperEnabled === false) {
+      patchState(dir, { wallpaperId: mapping.wallpaper });
+      state = patchState(dir, { wallpaperEnabled: false });
+    } else {
+      state = patchState(dir, { wallpaperId: mapping.wallpaper, wallpaperEnabled: true });
+    }
+  } else {
+    state = readState(dir);
+  }
+  const careTrigger = `care:${mapping.emotion}`;
+  const nowIso = new Date(now).toISOString();
+  const last = state.history[state.history.length - 1];
+  const recorded = last?.trigger === careTrigger && last?.at === nowIso;
+  if (!recorded) {
+    state = writeState(dir, pushHistory(state, {
+      at: nowIso,
+      from: before.active,
+      to: state.active,
+      trigger: careTrigger,
+      ok: true
+    }));
+  }
+  return {
+    mapping,
+    state,
+    from: before.active,
+    to: state.active,
+    fromWallpaper: before.wallpaperId,
+    toWallpaper: state.wallpaperId,
+    wallpaperChanged: before.wallpaperId !== state.wallpaperId || before.wallpaperEnabled !== state.wallpaperEnabled
+  };
+}
+function maybeAutoCare(dir, event, now = Date.now()) {
+  if (!isUserAuthoredMessage(event)) return null;
+  const data = event.data;
+  const text = extractMessageText(data?.content).trim();
+  if (!text) return null;
+  const mapping = detectCareFromMessage(text);
+  if (!mapping) return null;
+  const state = readState(dir);
+  if (state.moodCareEnabled === false) return null;
+  if (state.active === NATIVE_PACK_ID) return null;
+  const careTrigger = `care:${mapping.emotion}`;
+  for (let i = state.history.length - 1; i >= 0; i -= 1) {
+    const entry = state.history[i];
+    if (!entry || !entry.trigger.startsWith("care:")) continue;
+    if (entry.trigger === careTrigger) {
+      const at = Date.parse(entry.at);
+      if (Number.isFinite(at) && now - at >= 0 && now - at < CARE_SAME_EMOTION_COOLDOWN_MS) return null;
+    }
+    break;
+  }
+  return applyCare(dir, mapping, {
+    lockMinutes: CARE_LOCK_MINUTES,
+    preserveDisabledWallpaper: state.wallpaperEnabled === false,
+    now
+  });
+}
+
 // src/index.ts
 var name = PLUGIN_ID;
 var inject = ["webServer"];
@@ -2617,6 +2831,7 @@ function sanitizePatch(raw) {
   if (typeof raw.wallpaperOpacity === "number" && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity;
   if (raw.marketUrl === null) out.marketUrl = null;
   else if (typeof raw.marketUrl === "string" && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl;
+  if (typeof raw.moodCareEnabled === "boolean") out.moodCareEnabled = raw.moodCareEnabled;
   if (raw.auto && typeof raw.auto === "object") {
     const a = raw.auto;
     const auto = {};
@@ -2695,6 +2910,22 @@ function packageRootFrom(importMetaUrl) {
   return join3(dirname2(fileURLToPath(importMetaUrl)), "..");
 }
 function apply(ctx) {
+  if (typeof ctx.on === "function") {
+    try {
+      const careDir = resolveDataDir();
+      try {
+        mkdirSync3(careDir, { recursive: true });
+      } catch {
+      }
+      ctx.on("session/event", (_session, event) => {
+        try {
+          maybeAutoCare(careDir, event);
+        } catch {
+        }
+      });
+    } catch {
+    }
+  }
   ctx.inject(["webServer"], (host) => {
     const profile = hostProfileFor(dshHome());
     const dir = resolveDataDir();

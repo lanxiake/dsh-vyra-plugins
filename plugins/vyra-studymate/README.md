@@ -21,6 +21,12 @@
 
 <p align="center"><img src="docs/images/taitou.png" width="860" alt="StudyMate：看板娘 + 手写体品牌字 + 覆盖科目（线代／微积分／概率论／C++／Python／机器学习／深度学习）+「任何科目，一站式搞定 / Learn With Doing」"></p>
 
+## 功能截图
+
+![StudyMate 学习功能截图 1](./assets/screenshots/01-overview.jpg)
+![StudyMate 学习功能截图 2](./assets/screenshots/02-lesson.jpg)
+![StudyMate 学习功能截图 3](./assets/screenshots/03-qa-chat.jpg)
+
 ## 前言
 
 本项目原先是vibe出来给自己用的一个小项目，没想到有这么多人喜欢。但是vibe出来的东西有很多的问题，包括但不限于「文档过于臃肿且充满AI味、可读性极差」、「海量且无用的防御性代码」、「混乱的功能模块」。
@@ -321,7 +327,4 @@ MIT（见 [LICENSE](LICENSE)，版权 Cattofu）。
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

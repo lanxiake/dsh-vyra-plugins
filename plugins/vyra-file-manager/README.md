@@ -10,6 +10,14 @@
 dsh plugin --profile web add dsh-vyra-file-manager
 ```
 
+## 功能截图
+
+![文件管理功能截图 1](./assets/screenshots/01-grid-images.jpg)
+![文件管理功能截图 2](./assets/screenshots/02-grid-videos.jpg)
+![文件管理功能截图 3](./assets/screenshots/03-grid-audio.jpg)
+![文件管理功能截图 4](./assets/screenshots/04-grid-documents.jpg)
+![文件管理功能截图 5](./assets/screenshots/05-media-carousel.jpg)
+
 ## 能做什么
 
 - 在右侧栏浏览当前工作区内的全部文件：图片、视频、音频、文档、压缩包、代码与其他类型
@@ -148,7 +156,4 @@ pnpm test
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

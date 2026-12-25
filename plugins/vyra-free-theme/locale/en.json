@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Vyra Themes & Wallpapers",
+    "description": "Redesigns DeepSeek Harness around four hand-tuned themes (Ripple, Lavender, Amber, Cinnabar) with their own button, menu, tab and dialog interaction skins, an Official Native mode that restores the stock look, and a Follow-Wallpaper mode that derives a WCAG-safe OKLCH palette from the active wallpaper. Ships 15 built-in wallpapers — including the default 5-second fixed-camera healing girl video — plus a domestic-mirror wallpaper market and local image/video uploads. The header quick switcher includes a scrollable wallpaper thumbnail strip for one-click switching, auto-switching follows mood, time of day, season or a schedule, and a host-side mood-care listener automatically switches to a matching theme and wallpaper with a top toast when real user messages signal emotions such as tired, sad or happy (same-emotion cooldown, toggleable, opt-out under Official Native); the bundled mood-care skill still lets the agent comfort you and call vft care <emotion> manually."
+  }
+}

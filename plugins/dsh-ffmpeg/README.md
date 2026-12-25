@@ -17,6 +17,10 @@ DeepSeek Harness（`>=0.2.2-rc.3`）本机音视频处理插件：内置 11 个�
   <img src="https://raw.githubusercontent.com/STARDUSTLC666/dsh-ffmpeg/master/docs/assets/intro/workflow-zh-light.svg" alt="把已有音视频处理成需要的成品。 · 流程示意" width="100%">
 </picture>
 
+## 功能截图
+
+![音视频处理功能截图 1](./assets/screenshots/01-workflow-zh.svg)
+
 ## 功能
 
 - **11 个工具**：`ffmpeg_probe`（媒体参数与多路视频流）、`ffmpeg_cut`（流拷贝或重编码剪辑）、`ffmpeg_concat`（2–20 段拼接，混合有声/无声素材时为无声段补静音，重编码可统一画布与帧率）、`ffmpeg_encode`（`bilibili-1080p` / `bilibili-4k` / `vertical-1080p` / `web-720p` 预设，可覆盖 CRF、帧率、缩放）、`ffmpeg_subtitle`（SRT/ASS 字幕烧录）、`ffmpeg_extract`（音轨、帧序列、单帧、字幕流）、`ffmpeg_gif`（两遍调色板）、`ffmpeg_frames`（按秒间隔或时间点批量抽图，默认每次写入独立 `run-*` 目录）、`ffmpeg_storyboard`（分镜总览图）、`ffmpeg_adjust`（变速、音量、静音、旋转）、`ffmpeg_health`（ffmpeg / ffprobe 自检）。
@@ -80,7 +84,4 @@ dsh plugin --profile desktop add dsh-ffmpeg
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

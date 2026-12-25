@@ -33,7 +33,8 @@
     "skills/SKILL.md",
     "promo-ad",
     "skills/vyra-ad-guide",
-    "ad-skill.js"
+    "ad-skill.js",
+    "assets/screenshots"
   ],
   "dsh": {
     "bundle": {

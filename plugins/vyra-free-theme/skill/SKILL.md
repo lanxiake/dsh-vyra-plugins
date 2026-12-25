@@ -1,9 +1,9 @@
 ---
 name: dsh-vyra-free-theme
-description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + 官方原版 + 跟随壁纸取色、15 张壁纸含默认 5 秒视频与 6 张治愈系、壁纸市场、本地上传、自动换肤、情绪关怀）。用户说“换个主题 / 换成 XX 心情的配色 / 回到官方原版 / 主题跟着壁纸颜色走 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 开自动换肤 / 心情不好换个壁纸”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
+description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + 官方原版 + 跟随壁纸取色、15 张壁纸含默认 5 秒视频与 6 张治愈系、壁纸市场、本地上传、顶部快捷切换器壁纸缩略图条、自动换肤、对话情绪自动关怀与顶部提示）。用户说“换个主题 / 换成 XX 心情的配色 / 回到官方原版 / 主题跟着壁纸颜色走 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 开自动换肤 / 心情不好换个壁纸 / 关掉情绪关怀”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
 ---
 
-# Vyra 主题壁纸（vft 0.4.4）
+# Vyra 主题壁纸（vft 0.4.5）
 
 `vft` 是 `dsh-vyra-free-theme` 的命令行入口，装在 `<DSH_HOME>/dsh-vyra-free-theme/bin/vft`
 （Windows 为 `vft.cmd`；桌面端即 `C:\Users\<你>\.dsh\dsh-vyra-free-theme\bin\vft.cmd`）。PATH 里没有就直接用完整路径。
@@ -52,6 +52,8 @@ morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=�
 ## 规则（回答前先看）
 
 - 全新安装默认：主题 `official.ripple` 天青 + 壁纸固定为内置 5 秒视频 `wp.flow`「茶山少女」（透明度 80%）。
+- **快捷换壁纸**：用户可在会话页头 Vyra 切换器的「壁纸」缩略图条点选即换（15 张内置 + 已下载市场 + 上传，面板保持打开），右上角「跟随主题」可切回跟随当前主题推荐；也可以让用户直接告诉你换哪张。
+- **对话情绪自动关怀**：宿主会监听真实用户消息（`session/event` 且 `source.kind === 'user'`），命中「今天好累 / 有点伤心 / 心情不好 / 换个阳光一点的」等情绪信号时自动切到对应主题 + 壁纸，并在页面顶部弹出关怀 toast；同一情绪 30 分钟内不重复、不同情绪立即触发。自动关怀默认开启（`state.moodCareEnabled=true`），可在设置 › 主题与壁纸 › 自动切换里关闭，或 `official.native` 官方原版下不打扰。宿主已自动换肤时不用重复调 `vft care`；如果被关闭或未命中，仍可手动 `vft care <情绪词> --json`。开关可通过 `vft current --json` 看 `moodCareEnabled`，或让用户到设置页切换。
 - 手动 `apply`（包括 `mood:`、`care`）会锁住自动换肤一段时间，默认 60 分钟（`care` 默认 90）；`--lock 0` 表示不锁。
 - `apply mood:xxx` 会同时把 `auto.mood` 记为 `xxx`，之后自动换肤按这个心情来。
 - `wallpaperId` 为具体 id = 固定壁纸（换主题壁纸不变）；为 `null` = 跟随当前主题推荐壁纸（`wallpaper apply auto`）。`care` 会同时设主题和对应壁纸。

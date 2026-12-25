@@ -11,6 +11,10 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 
 Windows only. Requires a logged-in local WeChat 4.x.
 
+## Screenshots
+
+![PC WeChat screenshot 1](./assets/screenshots/01-wechat-live.jpg)
+
 ## Prerequisites
 
 - **WeChat must be running**: the database key is scanned read-only from process memory (no injection, no WeChat restart).
@@ -229,11 +233,8 @@ Design details are in [DESIGN.md](./DESIGN.md).
 
 This plugin is MIT. `vendor/wechat/` comes from [lumii](https://github.com/lumii) (MIT), and `wxkey4.py` notes it was adapted from `sunhanaix/pc_wechat_exp`. See `THIRD_PARTY_NOTICES.md`.
 
-## Community
+## Community group
 
-Questions, feature requests, or just curious how others use it — join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group number 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

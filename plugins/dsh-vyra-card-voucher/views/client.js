@@ -172,6 +172,8 @@ window.__ModuleLoader__.load({
       markupMode: 'tiered', costChangeMinPct: 3, autoPriceMinDiff: 0.1, minProfit: 0.1, minMarginPct: 3,
       adjustSyncSeconds: 900, xianyuSyncSeconds: 180, syncSeconds: 0, statusCheckSeconds: 600, autoOffline: true, autoPriceSync: false, notifyDesktop: true,
     }
+    const DEFAULT_ORDER_NOTIFY_TEMPLATE = '亲，已收到您的订单 {order_no}（{goods_name}），我们会{delay_text}为您发货，请稍候～'
+    const CARDSHOP_SITE_URL = 'https://cardshop.im01.cn'
     const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
     const normalizeMarkupTiers = (tiers) => {
       const list = Array.isArray(tiers) ? tiers : []
@@ -244,8 +246,8 @@ window.__ModuleLoader__.load({
     const comboKey = (names, values) => (names || []).map((n) => `${n}=${values?.[n] ?? ''}`).join('|')
     const specsToText = (specs) => (specs || []).map((sp) => `${sp.name}: ${(sp.values || []).join(', ')}`).join('\n')
 
-    const STATE_TEXT = { new: '待处理', ordering: '下单中', delivering: '发货中', delivered: '已发货', blocked: '已拦截', failed: '失败', refunded: '已退款', cancelled: '已取消' }
-    const STATE_PILL = { new: 'muted', ordering: 'blue', delivering: 'blue', delivered: 'ok', blocked: 'warn', failed: 'err', refunded: 'muted', cancelled: 'muted' }
+    const STATE_TEXT = { new: '待处理', waiting: '等待发货', ordering: '下单中', delivering: '发货中', delivered: '已发货', blocked: '已拦截', failed: '失败', refunded: '已退款', cancelled: '已取消' }
+    const STATE_PILL = { new: 'muted', waiting: 'blue', ordering: 'blue', delivering: 'blue', delivered: 'ok', blocked: 'warn', failed: 'err', refunded: 'muted', cancelled: 'muted' }
     const BIND_TEXT = { none: ['未上架', 'muted'], draft: ['草稿中', 'warn'], bound: ['已绑定', 'blue'], listed: ['已上架', 'ok'] }
     const ORDER_KIND = { 1: ['卡券', 'ok'], 3: ['直充', 'warn'] }
     const DRAFT_STATUS_TEXT = { draft: '待编辑', blocked: '合规拦截', publishing: '发布中', published: '已发布', failed: '发布失败' }
@@ -339,6 +341,7 @@ window.__ModuleLoader__.load({
       const [switchingAccount, setSwitchingAccount] = useState('')
       const [settings, setSettings] = useState(null)
       const [secretInput, setSecretInput] = useState('')
+      const [merchantError, setMerchantError] = useState('')
       const [catTree, setCatTree] = useState([])
       const [summary, setSummary] = useState(null)
       const [preview, setPreview] = useState([])
@@ -1492,7 +1495,9 @@ window.__ModuleLoader__.load({
         try {
           const payload = { op: 'saveSettings' }
           for (const k of ['appId', 'apiBase', 'template', 'complianceExtraUrls']) payload[k] = settings[k] ?? ''
-          for (const k of ['markupRate', 'markupFixed', 'pollSeconds', 'maxOrdersPerTick', 'syncSeconds', 'adjustSyncSeconds', 'xianyuSyncSeconds', 'autoPriceMinDiff', 'costChangeMinPct', 'minProfit', 'minMarginPct', 'statusCheckSeconds']) payload[k] = settings[k] ?? 0
+          for (const k of ['markupRate', 'markupFixed', 'pollSeconds', 'maxOrdersPerTick', 'syncSeconds', 'adjustSyncSeconds', 'xianyuSyncSeconds', 'autoPriceMinDiff', 'costChangeMinPct', 'minProfit', 'minMarginPct', 'statusCheckSeconds', 'deliveryDelayMinutes']) payload[k] = settings[k] ?? 0
+          payload.orderNotifyEnabled = !!settings.orderNotifyEnabled
+          payload.orderNotifyTemplate = settings.orderNotifyTemplate ?? DEFAULT_ORDER_NOTIFY_TEMPLATE
           payload.autoOffline = !!settings.autoOffline
           payload.autoPriceSync = !!settings.autoPriceSync
           payload.notifyDesktop = !!settings.notifyDesktop
@@ -1501,6 +1506,7 @@ window.__ModuleLoader__.load({
           if (secretInput.trim()) payload.appSecret = secretInput.trim()
           await rpc(payload)
           setSecretInput('')
+          setMerchantError('')
           const st = await rpc({ op: 'status' })
           setStatus(st); setSettings(st.settings)
           say('设置已保存（即时生效，无需重启）')
@@ -1514,7 +1520,8 @@ window.__ModuleLoader__.load({
           setStatus(st)
           if (r.balanceError && r.accountError) fail(new Error(`连接失败：${r.balanceError}；${r.accountError}`))
           else say(`连接正常：余额 ${r.balance ?? '—'} 元${r.account?.unb ? `，闲鱼 ${r.account.unb}` : ''}`)
-        } catch (e) { fail(e) } finally { setBusy('') }
+          setMerchantError(r.balanceError ? String(r.balanceError) : '')
+        } catch (e) { setMerchantError(String(e?.message || e)); fail(e) } finally { setBusy('') }
       }
       const syncCompliance = async () => {
         setBusy('complianceSync')
@@ -2006,7 +2013,7 @@ window.__ModuleLoader__.load({
                 h('td', { style: { ...S.td, fontSize: '12px' } }, o.item_id),
                 h('td', { style: S.td }, money(o.amount)),
                 h('td', { style: { ...S.td, color: Number(o.profit) < 0 ? PILL_COLORS[theme].err : PILL_COLORS[theme].ok } }, money(o.profit)),
-                h('td', { style: S.td }, h('span', { style: pill(P, STATE_PILL[o.state] || 'muted') }, STATE_TEXT[o.state] || o.state)),
+                h('td', { style: S.td }, h('span', { style: pill(P, STATE_PILL[o.state] || 'muted') }, STATE_TEXT[o.state] || o.state), o.state === 'waiting' && o.delayed_until && h('div', { style: S.tiny }, `预计 ${fmtTime(o.delayed_until)}`)),
                 h('td', { style: { ...S.td, whiteSpace: 'nowrap' } },
                   h('button', { style: S.small, onClick: () => setOrderDetail(o), 'data-cv-order-detail': o.order_no }, '详情'),
                   ['failed', 'blocked'].includes(o.state) && h('button', { style: { ...S.small, marginLeft: '6px' }, onClick: () => retryOrder(o.order_no) }, '重试'),
@@ -2100,21 +2107,48 @@ window.__ModuleLoader__.load({
       const numField = (label, key, extra = {}) => h('div', null,
         h('label', { style: S.label }, label),
         h('input', { style: S.input, type: 'number', step: extra.step || 'any', value: settings?.[key] ?? '', onChange: (e) => setS(key, e.target.value) }))
-      const textField = (label, key) => h('div', null,
+      const textField = (label, key, extra = {}) => h('div', null,
         h('label', { style: S.label }, label),
-        h('input', { style: S.input, value: settings?.[key] ?? '', onChange: (e) => setS(key, e.target.value) }))
+        h('input', { style: S.input, value: settings?.[key] ?? '', onChange: (e) => setS(key, e.target.value), ...extra }))
       const checkField = (label, key, hint) => h('label', { style: { display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '13px', marginBottom: '8px', cursor: 'pointer' } },
         h('input', { type: 'checkbox', style: { accentColor: P.primaryBg, marginTop: '3px' }, checked: !!settings?.[key], onChange: (e) => setS(key, e.target.checked) }),
         h('span', null, label, hint ? h('div', { style: S.tiny }, hint) : null))
       const trial = settings ? pricingExplain(Number(trialCost) || 0, settings) : null
+      const merchantConfigured = !!(String(settings?.appId || '').trim() && String(settings?.appSecret || '').trim())
+      const merchantCredentialIssue = !!merchantError && /未注册|未开通|不存在|无效|invalid|商户|merchant|appId|appSecret|密钥|签名/i.test(merchantError)
+      const showMerchantGuide = !merchantConfigured || merchantCredentialIssue
       const lastStatusRes = (() => { try { return status?.lastStatusResult ? JSON.parse(status.lastStatusResult) : null } catch { return null } })()
       const settingsView = settings ? h('div', null,
         h('div', { style: S.card },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' } },
             h('span', { style: { fontWeight: 600, flex: 1 } }, '商户与连接'),
             h('button', { style: S.btn, onClick: refreshAccount, disabled: busy === 'account' }, busy === 'account' ? '测试中…' : '测试连接（访问远程）')),
+          showMerchantGuide && h('div', {
+            'data-cv-merchant-guide': '1',
+            style: { ...S.info, borderColor: PILL_COLORS[theme].warn + '66', marginBottom: '10px' },
+          },
+            h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, merchantConfigured ? '卡券商城连接失败，可能未注册或配置有误' : '还没有注册卡券商城？'),
+            h('div', { style: { ...S.muted, marginBottom: '8px' } },
+              '卡券管理需要先有卡券商城（卡易信）商户账号。建议先去官网注册，拿到商户 ID（appId）和商户密钥（appSecret）后，再回到这里填写并点「测试连接」。'),
+            merchantError && h('div', { style: { ...S.err, marginBottom: '8px', wordBreak: 'break-all' } }, `最近一次连接错误：${merchantError}`),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' } },
+              h('a', {
+                href: CARDSHOP_SITE_URL, target: '_blank', rel: 'noopener noreferrer',
+                'data-cv-open-cardshop': '1',
+                style: { ...S.primary, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box' },
+              }, '去卡券商城注册'),
+              h('button', {
+                style: S.btn,
+                onClick: () => {
+                  try {
+                    const el = document.querySelector('[data-cv-app-id]')
+                    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.focus() }
+                  } catch { /* 忽略 */ }
+                },
+              }, '已注册，填写配置'),
+              h('span', { style: S.tiny }, CARDSHOP_SITE_URL))),
           h('div', { style: { ...S.grid3, marginBottom: '10px' } },
-            textField('商户 ID（appId）', 'appId'),
+            textField('商户 ID（appId）', 'appId', { 'data-cv-app-id': '1' }),
             h('div', null, h('label', { style: S.label }, '密钥（appSecret，留空不修改）'), h('input', { style: S.input, type: 'password', placeholder: settings.appSecret ? '已保存（如需修改请输入新密钥）' : '未设置', value: secretInput, onChange: (e) => setSecretInput(e.target.value) })),
             textField('API 域名', 'apiBase')),
           h('div', { style: { ...S.muted, marginBottom: '10px' } },
@@ -2191,10 +2225,26 @@ window.__ModuleLoader__.load({
             !(statusPreview.items || []).length && !(statusPreview.errors || []).length && h('div', { style: { ...S.muted, fontSize: '13px' } }, '所有绑定商品上游均在售且状态一致，无需处理。'))),
         h('div', { style: S.card },
           h('div', { style: { fontWeight: 600, marginBottom: '10px' } }, '发货与轮询'),
-          h('div', { style: { ...S.grid3, marginBottom: '10px' } },
+          h('div', { style: { ...S.grid3, marginBottom: '6px' } },
             numField('订单轮询间隔（秒）', 'pollSeconds'),
-            numField('每轮最多处理订单数', 'maxOrdersPerTick')),
-          h('div', null, h('label', { style: S.label }, '发货模板'), h('input', { style: S.input, value: settings.template || '', onChange: (e) => setS('template', e.target.value) }))),
+            numField('每轮最多处理订单数', 'maxOrdersPerTick'),
+            numField('下单后延迟发货（分钟，0=立即）', 'deliveryDelayMinutes')),
+          h('div', { style: { ...S.muted, fontSize: '12px', marginBottom: '10px' } },
+            '延迟发货按闲鱼真实下单时间计算，最多 10080 分钟（7 天）；等待期间订单状态为「等待发货」，不会提前采购卡密，到点后下一轮轮询自动发货。'),
+          h('div', null, h('label', { style: S.label }, '发货模板'), h('input', { style: S.input, value: settings.template || '', onChange: (e) => setS('template', e.target.value) })),
+          h('div', { style: { marginTop: '10px', paddingTop: '10px', borderTop: `1px solid ${P.cardBorder}` } },
+            checkField('收到订单后通过闲鱼 IM 通知买家', 'orderNotifyEnabled', '开启后，绑定且启用的订单一进入发货流程就给买家发一条通知（延迟发货时也会先通知）；每个订单只发一次。'),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' } },
+              h('label', { style: { ...S.label, flex: 1, margin: 0 } }, '订单已收到通知模板'),
+              h('button', { style: S.small, onClick: () => setS('orderNotifyTemplate', DEFAULT_ORDER_NOTIFY_TEMPLATE) }, '恢复默认文案')),
+            h('textarea', {
+              'data-cv-order-notify-template': '1',
+              style: { ...S.input, minHeight: '62px', fontFamily: 'inherit', resize: 'vertical' },
+              value: settings.orderNotifyTemplate ?? DEFAULT_ORDER_NOTIFY_TEMPLATE,
+              onChange: (e) => setS('orderNotifyTemplate', e.target.value),
+            }),
+            h('div', { style: { ...S.tiny, marginTop: '4px' } },
+              '占位符：{order_no} 订单号 · {goods_name} 商品名称 · {buyer} 买家昵称 · {quantity} 数量 · {amount} 金额 · {delay_minutes} 延迟分钟数 · {delay_text} 延迟文案（如“立即”/“在 5 分钟内”）'))),
         h('div', { style: S.card },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' } },
             h('span', { style: { fontWeight: 600, flex: 1 } }, '闲鱼社区规范库（保存在本地数据库）'),
@@ -2484,6 +2534,7 @@ window.__ModuleLoader__.load({
         let cards = []
         try { cards = JSON.parse(o.cards_json || '[]') } catch { cards = [] }
         const deliveryText = String(o.delivery_text || '')
+        const notifyText = String(o.arrival_notify_text || '')
         const info = [
           ['闲鱼单号', o.order_no],
           ['买家', `${o.buyer_nick || '—'}${o.buyer_id ? `（${o.buyer_id}）` : ''}`],
@@ -2493,6 +2544,9 @@ window.__ModuleLoader__.load({
           ['卡券站单号', o.cardshop_no || '—'],
           ['创建 / 更新', `${o.created_at || '—'} / ${o.updated_at || '—'}`],
         ]
+        if (o.order_created_at) info.push(['闲鱼下单时间', fmtTime(o.order_created_at)])
+        if (o.delayed_until) info.push(['预计发货时间', fmtTime(o.delayed_until)])
+        if (o.arrival_notified_at) info.push(['已发订单通知', fmtTime(o.arrival_notified_at)])
         const copyText = async () => {
           try {
             if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -2519,6 +2573,12 @@ window.__ModuleLoader__.load({
                   h('div', { style: S.tiny }, k),
                   h('div', { style: { fontSize: '13px', wordBreak: 'break-all', marginTop: '2px' } }, String(v ?? '—'))))),
               o.error && h('div', { style: S.err }, `错误：${o.error}`),
+              notifyText && h('div', null,
+                h('div', { style: { ...S.tiny, marginBottom: '4px' } }, '发给买家的订单已收到 IM 通知'),
+                h('pre', {
+                  'data-cv-order-notify-text': '1',
+                  style: { margin: 0, padding: '10px 12px', borderRadius: '8px', background: P.codeBg, border: `1px solid ${P.cardBorder}`, color: P.text, fontSize: '12px', lineHeight: 1.65, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontFamily: 'inherit' },
+                }, notifyText)),
               h('div', null,
                 h('div', { style: { ...S.tiny, marginBottom: '4px' } }, `卡密（${cards.length}）`),
                 cards.length

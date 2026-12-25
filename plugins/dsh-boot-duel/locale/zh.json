@@ -79,5 +79,9 @@
   "special.windup": "起势",
   "special.landed": "命中",
   "settings.easyNote": "伤害正常",
-  "settings.normalNote": "我方伤害减半，对手更凶"
+  "settings.normalNote": "我方伤害减半，对手更凶",
+  "meta": {
+    "title": "开工大吉",
+    "description": "每次打开 Web 界面先打一局火柴人：把对手血条打空就能进首页，按 Esc 直接放行，打完接着上班。十一质点 Verlet 骨架、胶囊命中、拳皇式打击感，三套项目故事（改需求 / 联调 / 上线）用台词气泡吵完。"
+  }
 }

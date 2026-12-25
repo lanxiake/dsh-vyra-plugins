@@ -26,7 +26,8 @@
     "./client": "./lib/client.js",
     "./icon": "./icon.svg",
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib/*.js",
@@ -39,7 +40,9 @@
     "LICENSE",
     "assets/qq-group.png",
     "promo-ad",
-    "skills/vyra-ad-guide"
+    "skills/vyra-ad-guide",
+    "locale/*.json",
+    "assets/screenshots"
   ],
   "engines": {
     "node": ">=22"

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Agent CLI 管理",
+    "description": "在 DSH 里驱动 Claude Code、Codex、OpenCode 等 Agent CLI：安装升级，并统一管理它们的 MCP、技能与提示词。"
+  }
+}

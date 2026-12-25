@@ -4,6 +4,10 @@
 
 **左侧栏里的插件市场，同时也是插件页的一个标签页。** 顶部有「市场 / 工作台 / 已安装」三个分段：Veyra、dsh.so、dshmarket.com、DSH Open Market、DSH Go Market 多源聚合与跨源搜索，苹果式卡片展示 star 与 npm 下载量，支持批量安装、更新、卸载、启停；工作台分段把一套插件、入口动作与 Agent 能力打包成可一键安装、切换、编辑的工作台；附带 `vyra-market` CLI。
 
+## 功能截图
+
+![插件市场功能截图 1](./assets/screenshots/01-market-home.jpg)
+
 ## 它解决什么问题
 
 DSH 自带的 Discover 是一次一个市场源、一次装一个；社区市场插件（`dsh-plugin`）又另建了一套安装通道。
@@ -305,7 +309,4 @@ pnpm run build:index        # 重新生成 docs/index.json（会读取 stats.jso
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

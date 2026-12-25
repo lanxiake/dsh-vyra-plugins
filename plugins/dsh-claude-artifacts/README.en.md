@@ -8,6 +8,10 @@ Each skill plugin (`dsh-claude-slides`, `dsh-claude-design`, …) depends on thi
 
 It keeps running when a skill's own row is off, which is what lets a skill stay in one agent preset. See [docs/DETAIL.md](docs/DETAIL.md) (Chinese: [docs/DETAIL.zh.md](docs/DETAIL.zh.md)).
 
+## Screenshots
+
+![Artifacts screenshot 1](./assets/screenshots/01-artifacts-panel.jpg)
+
 ## What it does
 
 - **The Artifacts page.** Adds **Artifacts** to the left sidebar: everything the agent has opened with one of these skills, each a click away from its conversation and editor.
@@ -89,11 +93,8 @@ Environment variables:
 
 This package's own code and files are MIT; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for the full terms and exceptions.
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)

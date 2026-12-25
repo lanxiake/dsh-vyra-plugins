@@ -1549,7 +1549,8 @@ function defaultState() {
     lastSlotKey: "",
     history: [],
     installed: {},
-    installedWallpapers: {}
+    installedWallpapers: {},
+    moodCareEnabled: true
   };
 }
 var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -1637,6 +1638,7 @@ function normalizeState(raw) {
       if (PACK_ID_RE.test(id) && typeof ver === "string" && VERSION_RE2.test(ver)) next.installedWallpapers[id] = ver;
     }
   }
+  if (typeof working.moodCareEnabled === "boolean") next.moodCareEnabled = working.moodCareEnabled;
   return next;
 }
 function pushHistory(state, entry) {
@@ -1876,6 +1878,7 @@ function patchState(dir, patch) {
     }
   }
   if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
+  if (typeof patch.moodCareEnabled === "boolean") next.moodCareEnabled = patch.moodCareEnabled;
   if (patch.marketUrl === null) delete next.marketUrl;
   else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
   return writeState(dir, normalizeState(next));
@@ -2240,7 +2243,7 @@ var CARE_MAP = [
   {
     emotion: "sad",
     label: "\u96BE\u8FC7\u4F4E\u843D",
-    keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "sad"],
+    keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "\u96BE\u53D7", "\u5FC3\u60C5\u4E0D\u597D", "\u5FC3\u60C5\u5F88\u5DEE", "\u5FC3\u60C5\u5DEE", "emo", "sad"],
     theme: "official.ripple",
     wallpaper: "wp.tea",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u4E91\u6816\u8336\u5C71\u300D\u2014\u2014\u5C71\u96FE\u6162\u6162\u6563\u5F00\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
@@ -2248,7 +2251,7 @@ var CARE_MAP = [
   {
     emotion: "anxious",
     label: "\u7126\u8651\u7D27\u5F20",
-    keywords: ["\u7126\u8651", "\u7D27\u5F20", "\u538B\u529B", "\u62C5\u5FC3", "\u5BB3\u6015", "\u4E0D\u5B89", "\u5FC3\u614C", "\u7740\u6025", "\u622A\u6B62", "\u7126\u8651\u75C7", "anxious", "anxiety"],
+    keywords: ["\u7126\u8651", "\u7D27\u5F20", "\u538B\u529B", "\u62C5\u5FC3", "\u5BB3\u6015", "\u4E0D\u5B89", "\u5FC3\u614C", "\u7740\u6025", "\u622A\u6B62", "\u7126\u8651\u75C7", "\u538B\u529B\u5927", "\u538B\u529B\u597D\u5927", "\u6765\u4E0D\u53CA", "\u5931\u7720", "anxious", "anxiety"],
     theme: "official.ripple",
     wallpaper: "wp.ripple",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u5929\u9752\u70DF\u96E8\u300D\u2014\u2014\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904\uFF0C\u5929\u5927\u7684\u4E8B\u4E5F\u7B49\u96E8\u505C\u518D\u8BF4\uFF0C\u5148\u628A\u547C\u5438\u653E\u6162\u4E00\u70B9\u3002"
@@ -2256,7 +2259,7 @@ var CARE_MAP = [
   {
     emotion: "tired",
     label: "\u75B2\u60EB\u52B3\u7D2F",
-    keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "tired", "exhausted"],
+    keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "\u4E0D\u60F3\u52A8", "\u5026\u4E86", "tired", "exhausted"],
     theme: "official.amber",
     wallpaper: "wp.harvest",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u79CB\u65E5\u7A3B\u6D6A\u300D\u2014\u2014\u7A3B\u9999\u6DF7\u7740\u6696\u5149\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
@@ -2264,7 +2267,7 @@ var CARE_MAP = [
   {
     emotion: "angry",
     label: "\u751F\u6C14\u70E6\u8E81",
-    keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u5D29\u6E83", "angry", "annoyed"],
+    keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u597D\u6C14", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u597D\u70E6", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u53D7\u591F", "\u5D29\u6E83", "angry", "annoyed"],
     theme: "official.lavender",
     wallpaper: "wp.firefly",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u8BA9\u591C\u98CE\u548C\u6D41\u8424\u628A\u8FD9\u53E3\u6C14\u5E26\u8D70\uFF0C\u5148\u628A\u60C5\u7EEA\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
@@ -2272,7 +2275,7 @@ var CARE_MAP = [
   {
     emotion: "happy",
     label: "\u5F00\u5FC3\u5174\u594B",
-    keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "happy", "excited", "great"],
+    keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "\u9633\u5149\u4E00\u70B9", "\u9633\u5149\u70B9", "\u9633\u5173\u4E00\u70B9", "\u9633\u5173\u70B9", "\u660E\u5A9A", "\u660E\u6717", "\u597D\u6D88\u606F", "happy", "excited", "great"],
     theme: "official.cinnabar",
     wallpaper: "wp.lighthouse",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
@@ -2280,7 +2283,7 @@ var CARE_MAP = [
   {
     emotion: "calm",
     label: "\u5E73\u9759\u653E\u677E",
-    keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "calm", "relaxed"],
+    keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "\u677E\u5F1B", "calm", "relaxed"],
     theme: "official.lavender",
     wallpaper: "wp.lavender",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6708\u5149\u843D\u5728\u8584\u96FE\u4E0A\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
@@ -2288,7 +2291,7 @@ var CARE_MAP = [
   {
     emotion: "lonely",
     label: "\u5B64\u72EC\u60F3\u5FF5",
-    keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u5B64\u72EC\u611F", "lonely"],
+    keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u6CA1\u4EBA\u966A", "\u5B64\u72EC\u611F", "lonely"],
     theme: "official.amber",
     wallpaper: "wp.snowlamp",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u96EA\u5C4B\u6696\u706F\u300D\u2014\u2014\u96EA\u591C\u91CC\u7559\u7740\u4E00\u76CF\u6696\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
@@ -2296,7 +2299,7 @@ var CARE_MAP = [
   {
     emotion: "festive",
     label: "\u5E86\u795D\u597D\u6D88\u606F",
-    keywords: ["\u8FC7\u8282", "\u8282\u65E5", "\u5E86\u795D", "\u606D\u559C", "\u6210\u529F\u4E86", "\u4E0A\u5CB8", "offer", "\u901A\u8FC7", "\u4E2D\u5956", "\u751F\u65E5", "festive", "celebrate"],
+    keywords: ["\u8FC7\u8282", "\u8282\u65E5", "\u5E86\u795D", "\u606D\u559C", "\u6210\u529F\u4E86", "\u4E0A\u5CB8", "offer", "\u901A\u8FC7", "\u4E2D\u5956", "\u751F\u65E5", "\u597D\u6D88\u606F", "festive", "celebrate"],
     theme: "official.cinnabar",
     wallpaper: "wp.cinnabar",
     message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6C5F\u82B1\u65E5\u51FA\u300D\u2014\u2014\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B\uFF0C\u503C\u5F97\u5E86\u795D\uFF01"
@@ -2336,8 +2339,56 @@ function careEmotionList() {
   return CARE_MAP.map((c) => c.emotion);
 }
 
+// src/host/care.ts
+var CARE_LOCK_MINUTES = 90;
+var CARE_SAME_EMOTION_COOLDOWN_MS = 30 * 6e4;
+function applyCare(dir, mapping, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const before = readState(dir);
+  const lockMinutes = opts.lockMinutes ?? CARE_LOCK_MINUTES;
+  const applied = applyPackById(dir, mapping.theme, {
+    trigger: `care:${mapping.emotion}`,
+    lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : CARE_LOCK_MINUTES,
+    now
+  });
+  const hasWallpaper = localWallpapers(dir).some((w) => w.id === mapping.wallpaper);
+  let state;
+  if (hasWallpaper) {
+    if (opts.preserveDisabledWallpaper && before.wallpaperEnabled === false) {
+      patchState(dir, { wallpaperId: mapping.wallpaper });
+      state = patchState(dir, { wallpaperEnabled: false });
+    } else {
+      state = patchState(dir, { wallpaperId: mapping.wallpaper, wallpaperEnabled: true });
+    }
+  } else {
+    state = readState(dir);
+  }
+  const careTrigger = `care:${mapping.emotion}`;
+  const nowIso = new Date(now).toISOString();
+  const last = state.history[state.history.length - 1];
+  const recorded = last?.trigger === careTrigger && last?.at === nowIso;
+  if (!recorded) {
+    state = writeState(dir, pushHistory(state, {
+      at: nowIso,
+      from: before.active,
+      to: state.active,
+      trigger: careTrigger,
+      ok: true
+    }));
+  }
+  return {
+    mapping,
+    state,
+    from: before.active,
+    to: state.active,
+    fromWallpaper: before.wallpaperId,
+    toWallpaper: state.wallpaperId,
+    wallpaperChanged: before.wallpaperId !== state.wallpaperId || before.wallpaperEnabled !== state.wallpaperEnabled
+  };
+}
+
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.4";
+var PLUGIN_VERSION = "0.4.5";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -2524,11 +2575,9 @@ async function main() {
     if (!mapping) fail(`\u6CA1\u8BA4\u51FA\u300C${word}\u300D\u5BF9\u5E94\u7684\u60C5\u7EEA\uFF1B\u53EF\u7528\uFF1A${CARE_MAP.map((c) => `${c.emotion}(${c.label})`).join("\u3001")}`);
     const lockIdx = rest.indexOf("--lock");
     const lockMinutes = lockIdx >= 0 ? Number(rest[lockIdx + 1]) : 90;
-    const applied = applyPackById(dir, mapping.theme, {
-      trigger: `care:${mapping.emotion}`,
+    const applied = applyCare(dir, mapping, {
       lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : 90
     });
-    patchState(dir, { wallpaperId: mapping.wallpaper });
     const state = readState(dir);
     const pack = knownPacks(dir).find((p) => p.id === state.active);
     const wp = localWallpapers(dir).find((w) => w.id === state.wallpaperId);

@@ -6,6 +6,13 @@
 
 ---
 
+## 功能截图
+
+![闲鱼猎手功能截图 1](./assets/screenshots/01-research-dashboard.jpg)
+![闲鱼猎手功能截图 2](./assets/screenshots/02-keyword-compare.jpg)
+![闲鱼猎手功能截图 3](./assets/screenshots/03-ai-insights.jpg)
+![闲鱼猎手功能截图 4](./assets/screenshots/04-listing-plan.jpg)
+
 ## 它解决什么
 
 在闲鱼选品时，手工搜关键词会碰到三个问题：
@@ -349,7 +356,4 @@ MIT
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

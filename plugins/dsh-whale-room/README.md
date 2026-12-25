@@ -5,6 +5,11 @@ DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**�
 （默认 15%，与 `dsh-video-skin` 同一套边界：只覆盖 `--dsw-alias-bg-base` / `--dsw-specific-sidebar-fill`，
 不碰 `layer-1/2/3`，对话框依旧不透明；侧栏 / 宿主浮窗玻璃底用 `+0.10 / +0.20 / +0.30` 联动）。交互始终使用 DSH 原生界面与原生服务。
 
+## 功能截图
+
+![鲸屋功能截图 1](./assets/screenshots/01-island-day.jpg)
+![鲸屋功能截图 2](./assets/screenshots/02-island-night.jpg)
+
 ## v0.18「服装补洞 + 扭腰内衬 + 动作重做 + 自由活动录屏」更新
 
 - **补洞与扭腰**：`skirt` 左右肘下/裙侧边界环与 `arm_L/R` 边洞、`chest` 肩洞/底环补上同材质补片（独立节点 `cloth_patch_arm_L/R / skirt / belt / chest`，随 `WhaleRig` 蒙皮）；`skirt` 腰部顶点权重重做（y≥0.365 跟 Spine01 0.93 / Spine02 0.07，y0.325~0.365 过渡），并新增椭圆筒内衬 `waist_core`，扭腰不再露空腔。GLB 现 30 meshes / 20 animations。
@@ -283,7 +288,4 @@ PLAYWRIGHT_CORE=E:/my-project/dsh-vyra-plugins/plugins/vyra-free-theme/node_modu
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

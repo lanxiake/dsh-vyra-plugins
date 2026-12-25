@@ -11,6 +11,10 @@ dsh plugin --profile web add dsh-vyra-free-model
 
 ---
 
+## 功能截图
+
+![Vyra 免费模型功能截图 1](./assets/screenshots/01-models-and-accounts.jpg)
+
 ## 快速上手
 
 ### 第一步：装上
@@ -69,129 +73,8 @@ Google 的 Gemini 没有列出来：这台机器访问不到 `accounts.google.co
 
 ---
 
-## 更多插件与 DSH 使用指南
-
-插件启动时会做三件事：
-
-1. **安装 `vyra-dsh-guide` 技能**：写到 `~/.dsh/skills/vyra-dsh-guide/SKILL.md`（内容有变化才重写）。
-   之后你问 Agent「DSH 怎么用」「该装什么插件」「帮我配一套工作台」时，
-   它会先了解你的场景（最多问 3 个问题），再推荐 2–3 档插件组合，并优先检索 Veyra 源。
-   指南里的安装方式会固定到仓库提交号：`git+https://...#<commit>&path:/plugins/<plugin>`，
-   同时使用 `plugin_market` / `plugin_manager` 工具与 `vyra-market` CLI，并说明 jsDelivr 回退的注意事项。
-2. **设置页底部常驻一张「还想要更多」卡片**：点「一键安装插件市场」会
-   - 把 Veyra 插件源加入「设置 → 插件 → 索引源」（已加则跳过）；
-   - 没装过 `dsh-vyra-plugin-market` 就按插件市场提示词里固定的提交号装上，装完重启 DSH 就能在左侧栏或插件页打开；
-   - **已经装过**则把按钮换成「更新插件市场」，确保索引源存在后通过宿主的 `updateBundle` 更新到
-     索引里的最新版本，并显示 `v旧 → v新`；没有新版本时提示「插件市场已是最新版本。」。
-   - 当前 DSH 版本不支持一键安装时，卡片会提示去「设置 → 插件」手动安装。
-
-卡片里还有四句 DSH 使用提示：直接说目标、不知道做什么就问 Agent 要推荐、
-插件装完要重启、这里装的市场和「设置 → 插件」里的是同一个。
-安装或更新失败时卡片会给出宿主返回的原因。
-
-3. **页面标题行右侧固定着「QQ 交流群」和「GitHub」两个入口**，和标题同一行、
-   靠右对齐，不用翻到页面底部。点 QQ 打开二维码浮层（扫一扫加群，也能直接复制群号
-   1121362543，按 Escape 关闭）。二维码由插件自己的路由 `/api/dsh-vyra-free-model/assets/qq-group.png`
-   提供，不依赖外网图床，也不塞进页面里当 base64。
-
-这两个入口用的就是页面里「刷新积分」「添加账号」同一种按钮（同样的尺寸、圆角、
-文字颜色和悬停效果），全页只有一套按钮语言。
-
-> 配色全部取自宿主的主题变量（背景色与文字色成对使用），
-> 浅色、深色以及「自由主题」这类自定义主题下都能看清，悬停不会让文字消失。
-
----
-
-## 界面长什么样
-
-设置页（`dsh-vyra-free-model`，`order: 36`，页签「免费模型」）从上到下：
-
-| 块 | 展开方式 | 你在这里做什么 |
-| --- | --- | --- |
-| **标题行** | 始终显示 | 左边是页面标题；右边靠右对齐「QQ 交流群」「GitHub」两个入口和整组模型的总开关。关闭后页面提示「已关闭。模型不会出现在选择器里；随时可以重新打开。」 |
-| **模型** | 默认收起，摘要显示「N 个模型 · 自动选择（推荐）」 | 看模型清单与可用状态；右上角「重新检测」（最长约 90 秒）会刷新目录并对每个模型发一次真实请求 |
-| **账号（可选）** | 默认收起，摘要显示「未登录」或「N 个已登录」 | 登录国内账号（含 CodeBuddy / WorkBuddy），管理多个账号、余额与每日领取；右上角「刷新积分」 |
-| **自带 Key 的模型（可选）** | 默认收起 | 豆包、Kimi、智谱 GLM、SiliconFlow、DeepSeek 等 OpenAI 兼容接口；添加、检测、编辑、删除端点 |
-| **还想要更多** | 始终显示在页面底部 | 一键安装或更新插件市场、添加 Veyra 插件源，附 DSH 使用提示 |
-
-点块标题展开/收起。展开后：
-
-- **模型**：模型行列出厂商标签、上下文长度、是否支持图片和探测状态；「自动选择」排在第一，运行一轮后显示实际路由到的模型、上下文和视觉能力（尚未运行时显示「运行一次后显示实际模型」）。其余模型默认显示前 5 个，展开后显示全部（含 CodeBuddy / 自带 Key 模型）。每行探测状态为 可用 / 限流 / 不可用 / 未确认 / 未检测 之一。块底部是自动切换模型开关，按钮按当前状态显示「关闭」或「打开」。
-- **账号**：登录弹窗、登录状态、积分与今日领取、账号启用/停用/删除；领取失败时卡片给出提示与「重试」。
-- **自带 Key 的模型**：选择预设或填写名称、Base URL、API Key；检测模型、查看列表、编辑、删除。留空 Key 保存会保留原 Key；接口只返回 `hasKey`，不返回 Key。
-
-模型来源写在「模型」块里：Kilo AI 公共免费网关（默认 `https://ai-gateway.kilo.ai/api/v1`，可用环境变量 `VYRA_KILO_BASE` 覆盖），只取清单里的 `isFree` 模型。目录会在启动后约 1.5 秒拉取一次，之后每 30 分钟在后台刷新；「重新检测」会立即刷新目录并探测。每行带厂商标签。模型提供方路由为 `vyra-free`，模型标签为「免费模型」，自动选择 id 为 `kilo-auto/free`。
-
-**可用性状态**：探测会向 `/chat/completions` 发一次 1 token 的真实请求，12 秒超时，并发上限 4。结果分为：
-
-- **可用**：2xx；
-- **限流**：429 或 402；
-- **不可用**：404，或上游明确返回模型不存在 / 已下架 / 未知模型；
-- **未确认**：超时、传输错误、5xx 或其它错误；
-- 刚加载尚未探测时为 **未检测**。
-
-**只有「不可用」会从选择器里剔除**；限流、超时、5xx 只标注状态，不隐藏——一次临时故障不该把模型藏起来。
-
-**自动选择**：第一轮对话结束后，模型选择器和设置页会显示实际路由到的模型名、上下文长度和是否支持图片。上下文缺失时按 131072 回退，最大输出缺失时按 `min(窗口 / 4, 65536)` 回退；图片支持来自模型目录的 `architecture.input_modalities`。
-
-**自动切换模型**（默认开启）：自动选择失败后，适配器会从回退列表里继续尝试，**总共最多试 3 个模型**：先试 `自动选择`，再按「探测可用优先、其余随后」的顺序补最多 2 个回退模型（适配器从候选里取前 5 个后再截取 2 个）。仅在**还没有输出任何正文**时切换，且只对传输失败或开始输出前返回的错误重试；已经输出正文后绝不中途换模型，避免屏幕上出现重复内容。对 SERVER / TIMEOUT / TRANSPORT 错误最多额外重试 1 次，429 不重试。只有全部失败才把错误给你。
-
----
-
-## 数据、接口与配置
-
-- 数据目录：`~/.dsh/dsh-vyra-free-model`（设置 `DSH_HOME` 时用 `$DSH_HOME/dsh-vyra-free-model`）。
-- 文件：`catalog.json`（模型目录缓存）、`settings.json`（`{ enabled, endpoints, autoSwitch }`）、`probes.json`（探测结果）、`auto.json`（实际路由）、`buddy.json`（CodeBuddy / WorkBuddy 账号与模型）、`usage.json`（按天按模型统计 token，保留 30 天）。
-- 全部 JSON 以临时文件 + 重命名原子写入，权限 `0600`；损坏的文件会备份为 `.corrupt-*`；写入有约 800ms 的合并窗口。
-- 不向接口返回任何密钥内容；保存端点时留空 API Key 表示沿用原 Key；Base URL 只接受 `http(s)`，拒绝带凭据的地址。
-- 插件不提供 Cordis `config` 字段（`cordis.patch.yml` 里是 `config: {}`），行为开关保存在设置页对应的 `settings.json` 中。
-- 支持的 HTTP 路由前缀为 `/api/dsh-vyra-free-model`：`GET /summary`、`GET /diag`、`GET /credits`、`GET /assets/<file>`（QQ 二维码等安全文件名）、`POST /recheck`、`POST /enabled`、`POST /auto-switch`、`POST /accounts/refresh`、`POST /accounts/dedupe`、`POST /credits/claim`、`POST /channel`、`POST /buddy`、`POST /endpoints`。路由会做同源检查，并拒绝带 `x-forwarded-for` 的请求；错误统一返回 JSON。
-- `/channel` 只接受白名单方法：`provider.status`、`account.create`、`account.list`、`account.update`、`account.delete`、`credits.claimAll`、`credits.status`；宿主的 channel-pack 可用时走它的调用服务，否则回退到 HTTP `/api/channel-pack`。
-- 自动领取的失败原因会留在 `accounts.claimFailedAt` 中供卡片显示；成功后静默。
-
----
-
-## 已知限制
-
-说清楚比说好听重要。以下都是当前版本真实存在的行为：
-
-1. **免费池是上游的，不是我们的。** 这些模型由第三方免费池提供，上游随时可能调整、限流或下线某一个。某一个突然不可用，通常等一会儿或换个模型就好。
-2. **提示词可能被上游记录。** 免费池通常会把请求记进日志用于改进服务。**别在免费模型里发敏感内容** —— 密码、身份证、公司内部资料都不合适。
-3. **免费额度有上限。** 每个模型有各自的免费配额，用完会提示额度耗尽。这不是故障，等一段时间恢复，或者登录账号换取更多。
-4. **积分是各家自己的。** 登录账号后拿到的积分属于对应产品，规则、有效期、能否叠加都由那家决定。本插件只负责帮你领取，不保证领得到。
-5. **不能保证一直可用。** 上游接口、授权流程、页面结构都可能变。真出问题时，设置页会给你一句人话和「重试」，而不是一个空白页。
-6. **腾讯账号协议是逆向实现。** CodeBuddy / WorkBuddy 的提示词指纹拦截规则可能随时增加；届时需要更新内置的中性文案。失败时会如实报错，不会静默重试。
-7. **自带 Key 的端点由你自己负责。** 豆包等服务的免费额度、计费和条款归对应厂商，本插件只负责转发请求，不代管、不退款。
-8. **本机转发与工具配置目前没有界面入口。** 代码里仍保留本机 OpenAI 兼容转发网关（`/forward`、`/forward/key`，只绑定 `127.0.0.1`，端口从 8899 起最多尝试 10 个，提供 `/v1/models`、`/v1/chat/completions` 和 Responses 形状，请求体上限 8MB）以及 Claude Code / Codex 配置和启动器（`/configure/status`、`/configure`、`/configure/restore`，写入 `~/.claude/settings.json` 的 `vyraFree`、`~/.codex/config.toml` 的 `model_providers.vyra-free`，在 `~/.dsh/dsh-vyra-free-model/bin/` 生成 `claude-vyra` / `codex-vyra` 启动器，并支持备份 `.vyra-bak-<stamp>` 与恢复）。**当前设置页不渲染这些区块**，所以不能从界面启用或配置它们；这是本版本尚未接完的界面入口，不要把它当作可用功能宣传。
-9. **用量统计目前没有界面。** `usage.json` 会记录每日每模型 token 用量并保留 30 天，但设置页不显示用量面板。
-10. **Google Gemini 不在账号列表里。** 这台机器访问不到 `accounts.google.com`，因此没有提供注定无法完成的登录入口。
-
----
-
-## 致谢
-
-这个插件的账号能力来自几个上游项目的代码，在此署名：
-
-- **channel-pack** —— 作者 **Jet**，MIT 许可证，随包分发的副本见
-  [`vendor/channel-pack/LICENSE`](vendor/channel-pack/LICENSE) 与
-  [`vendor/channel-pack/NOTICE.md`](vendor/channel-pack/NOTICE.md)。
-- **Our Free Model** —— 作者 Ebony-Vinyl，本插件的免费模型车道、转发端口与设置页
-  设计都从那里裁剪而来。如果你需要更完整的功能（多条车道、用量面板、更多渠道），
-  去装那个。
-- **dsh-codebuddy** —— 作者 muti2607，CodeBuddy / WorkBuddy 的登录协议与提示词
-  净化规则从那里移植（MIT，许可证副本见
-  [`assets/licenses/dsh-codebuddy-LICENSE.txt`](assets/licenses/dsh-codebuddy-LICENSE.txt)）。
-
-## 许可证
-
-MIT。见 [LICENSE](LICENSE)。
-
 ## 交流群
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
-设置页标题行右侧的「QQ 交流群」里也能直接点开二维码。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

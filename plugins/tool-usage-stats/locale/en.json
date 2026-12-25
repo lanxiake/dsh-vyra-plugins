@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tool Analysis",
+    "description": "Counts every tool call and records why each failure happened, then hands you the ones you pick as text to paste into a conversation — statistics and the recent failure samples, with a prompt that asks the model to find the repeat offender and fix it."
+  }
+}

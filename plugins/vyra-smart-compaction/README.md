@@ -4,6 +4,10 @@
 
 为 DeepSeek Harness 提供分层、由智能体决定的上下文压缩：先感知上下文压力，在安全范围内确定性地预剪枝可重新获取的工具结果，超过阈值时再提示模型调用压缩工具，或用 `/smart-compact` 主动压缩历史。
 
+## 功能截图
+
+![智能压缩功能截图 1](./assets/screenshots/01-context-pressure.jpg)
+
 ## 安装
 
 ```sh
@@ -160,7 +164,4 @@ node --check client.js
 
 有问题、想提功能、或者想看看别人怎么用，欢迎加 QQ 群（群号 1121362543）。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ 交流群二维码，群号 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ 交流群二维码，群号 1121362543](./assets/qq-group.png)

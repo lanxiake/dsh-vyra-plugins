@@ -1,43 +1,75 @@
 {
-  "notFound": "Page not found.",
+  "notFound": "No such page.",
+  "meta": {
+    "titleHome": "Vyra × DSH Plugin Directory",
+    "titleBrowse": "Plugin Market · Vyra × DSH",
+    "titleDocs": "Docs · Vyra × DSH",
+    "titleDetail": "{name} · Vyra × DSH",
+    "title404": "Page not found · Vyra × DSH",
+    "titleScenarios": "Scenarios: what you can do, and what's still missing · Vyra × DSH",
+    "descriptionScenarios": "What DSH plugins can do: getting started, selling on Xianyu, making content, looking after your own customers, automation and technical demos. Which of the seven stages already have plugins, which still have gaps, and where the compliance lines are."
+  },
   "nav": {
+    "label": "Primary navigation",
     "browse": "Plugin Market",
     "docs": "Docs",
-    "github": "GitHub"
+    "github": "GitHub",
+    "scenarios": "Scenarios"
+  },
+  "theme": {
+    "label": "Switch theme",
+    "auto": "System",
+    "dark": "Dark",
+    "light": "Light"
   },
   "home": {
     "title": "Everything is a Plugin.",
-    "subtitle": "Aggregated from {sources} indexes, {total} plugins. Discover, compare, install in one click.",
+    "subtitle": "Plugins from {sources} sources, {total} in all. If there's a one-click install, copy the command. If it's manual, follow the notes in the author's repo.",
     "kicker": "DEEPSEEK HARNESS · PLUGIN MARKET",
-    "recLegend": "Vyra Picks — each plugin refined from a user's perspective",
-    "statTotal": "Plugins indexed",
-    "statVyra": "By Vyra · curated plugins",
-    "statSources": "Indexes merged",
-    "statUpkeep": "Continuously indexed",
-    "upkeep": "Solo-maintained · daily updates",
-    "installTitle": "Install the market into your DSH",
-    "installHint": "No dsh command? Check the FAQ · Available on macOS and Linux, Windows coming soon",
+    "recLegend": "Sorted by GitHub stars, high to low. Anything marked Manual install has no ready-made command; follow the notes in the author's repo.",
+    "statTotal": "Plugins listed",
+    "statVyra": "By Vyra",
+    "statSources": "Sources with data",
+    "statUpkeep": "Solo-maintained",
+    "upkeep": "Updated daily",
+    "installTitle": "Install the market into DSH first",
+    "installHint": "No dsh command? You can also install from Settings → Plugins inside DSH: search for the plugin name. The command works on macOS and Linux; Windows support is still in progress.",
     "copy": "Copy install command",
     "copied": "Copied ✓",
     "browse": "Browse market",
+    "quickVyra": "By Vyra",
+    "quickEditors": "Editor's picks",
+    "quickInstallable": "One-click install",
     "featured": "By Vyra",
-    "featuredNote": "Vyra plugins · sorted by recommendation",
-    "viewVyra": "View Vyra plugins",
+    "featuredNote": "All {count} Vyra plugins, sorted by GitHub stars.",
+    "viewVyra": "See all Vyra plugins",
     "editorsPick": "Editor's picks",
-    "editorsPickNote": "From 5 indexes · sorted by stars",
-    "enterMarket": "Enter market",
+    "editorsPickNote": "The highest-starred picks from {sources} index sources.",
+    "enterMarket": "See all editor's picks",
     "sources": "Data sources",
-    "footer": "Aggregated from 5 public indexes · every plugin browsable by GitHub stars"
+    "footer": "Data comes from {sources} public index sources, deduplicated and compiled into these pages. Lists sort by GitHub stars by default.",
+    "valueTiers": {
+      "acquisition": {
+        "title": "Getting started",
+        "desc": "One model you can use right away, plus a plugin market"
+      },
+      "monetization": {
+        "title": "Making money",
+        "desc": "Four routes: Xianyu, content, customer chat and automation"
+      },
+      "brand": {
+        "title": "Technical brand",
+        "desc": "AI driving DSH itself, plus skills and platform connections"
+      }
+    }
   },
   "browse": {
     "title": "Plugin Market",
     "search": "Search {total} plugins…",
     "sortRecommend": "By stars",
     "sortUpdated": "Recently added",
-    "sortDownloads": "Downloads",
     "sortName": "Name",
     "sourceAll": "All sources",
-    "sourceVyra": "By Vyra",
     "sourceLabels": {
       "vyra": "By Vyra",
       "market": "DSH Plugin Market",
@@ -45,60 +77,366 @@
       "dshopen": "DSH Open Market",
       "dshtui": "DSH Go Market"
     },
-    "quality": "Quality tiers",
+    "quality": "Quick filters",
     "filterAll": "All",
     "filterInstallable": "One-click install",
     "filterVyra": "By Vyra",
     "filterEditors": "Editor's picks",
     "filterLatest": "Recently added",
-    "filterMultiSource": "Multi-index",
+    "filterMultiSource": "Multi-source",
     "allCategories": "All categories",
     "found": "Found",
     "pluginsFound": "plugins",
-    "sortedBy": "sorted by ★ stars",
+    "sortedBy": "sorted by ★ stars, high to low",
     "empty": "No matching plugins",
-    "count": "plugins"
+    "emptyHint": "Try a shorter search term, or clear the filters to see everything.",
+    "clearFilters": "Clear filters",
+    "viewAll": "View all",
+    "count": "plugins",
+    "shownOf": "Showing {shown} / {total}",
+    "loadMore": "Load more",
+    "resetFilters": "Reset filters",
+    "filters": "Filters",
+    "searchShort": "Type at least 2 characters to search.",
+    "loadAllCategories": "Load all {total} plugins",
+    "loadAllHint": "Showing {shown} for now; there are {total} in all. Click the button below to load the rest.",
+    "loadingAll": "Loading all plugins…",
+    "density": "Density",
+    "density3": "Comfortable 3 cols",
+    "density4": "Compact 4 cols",
+    "methodOneClick": "One-click install",
+    "searchScope": "Search the market for",
+    "scrollCategoriesRight": "Scroll categories right",
+    "shortcut": "⌘K",
+    "clearSearch": "Clear search",
+    "scenariosEntry": "Find plugins by scenario →"
   },
   "detail": {
     "install": "Install",
     "copy": "Copy command",
     "copied": "Copied",
+    "copyFailed": "Copy failed, select manually",
     "version": "Version",
     "updated": "Updated",
     "category": "Category",
     "sources": "Sources",
     "homepage": "Homepage",
     "repo": "Repository",
-    "recommend": "Vyra recommendation",
-    "notFound": "Plugin not found.",
-    "noInstall": "No runnable install command for this plugin. Check the repository README.",
-    "back": "Back to market"
+    "stars": "GitHub stars",
+    "recommend": "GitHub stars",
+    "credibility": "Credibility",
+    "sourcesList": "Listed on",
+    "metadata": "Plugin details",
+    "license": "License",
+    "tags": "Tags",
+    "notFound": "No such plugin.",
+    "noInstallTitle": "Manual install",
+    "noInstall": "This plugin has no ready-made install command. Open the author's repo and follow the instructions there.",
+    "openRepo": "Open GitHub repository",
+    "back": "Back to market",
+    "breadcrumb": "Plugin Market",
+    "installMethod": "Install method",
+    "methodLabel": {
+      "dsh-plugin-add": "DSH plugin command",
+      "npm-global": "npm global install",
+      "git-clone": "Git clone",
+      "manual": "Manual install",
+      "script": "Script install",
+      "desktop": "Desktop app",
+      "pack": "Extension pack",
+      "unknown": "Unknown"
+    },
+    "verifiedNote": "Verified means the index source checked this entry: the format is valid and the fields are all filled in. It doesn't mean one-click install works; see the install method for how it actually installs.",
+    "backlinkPrefix": "Scenario: ",
+    "sameSuiteTitle": "Other plugins in this scenario",
+    "suiteMoreSr": "{count} more scenarios",
+    "scenariosSr": "{count} scenarios",
+    "suiteBacklinkSr": "Go to scenario {title}"
   },
   "docs": {
     "title": "Docs",
-    "intro": "This site is a multi-source plugin market for DeepSeek Harness. The catalog is fetched, deduplicated and generated at build time; the pages themselves are static.",
-    "installTitle": "Installing a plugin",
-    "installBody": "Open Settings → Plugins in the DSH client and search for the package name, or run:",
+    "intro": "This site gathers DeepSeek Harness plugins from several public index sources, removes duplicates and sorts them into categories. The data is compiled before publishing, so the pages are ready to read as soon as they open.",
+    "installTitle": "Installing plugins",
+    "installBody": "Open Settings → Plugins in DSH and search for the plugin name. Or run this in a terminal:",
     "indexTitle": "Adding an index source",
-    "indexBody": "Add either URL under Settings → Plugins → Index sources. Use the GitCode source in mainland China and the GitHub source elsewhere.",
-    "indexDomestic": "Mainland (GitCode)",
+    "indexBody": "Add either address under Settings → Plugins → Index sources. Use the GitCode source in mainland China, and the GitHub source elsewhere.",
+    "indexDomestic": "Mainland China (GitCode)",
     "indexOverseas": "Overseas (GitHub)",
     "sourceTitle": "Data sources",
-    "sourceBody": "This site aggregates the following indexes. Deduplication is keyed by package name plus repository owner, so forks with the same package name are never merged."
+    "sourceBody": "All the index sources below feed into this directory, and {active} of them currently have data. Deduplication uses package name + repository owner: the same package counts once, while a same-name fork under a different owner counts separately.",
+    "sourceTableSource": "Index source",
+    "sourceTableUrl": "URL",
+    "sourceTableCount": "Plugins",
+    "onThisSite": "Directory index URL",
+    "copyCode": "Copy code",
+    "workbenchesTitle": "Workbench templates",
+    "workbenchesIntro": "5 workbench templates. Members marked Off by default are listed by name only, with no install link.",
+    "boundariesTitle": "Compliance boundaries and known gaps",
+    "boundariesIntro": "These boundary notes and known gaps are the same ones shown on the Scenarios page and on plugin detail pages. A detail page only shows the ones that apply to that plugin.",
+    "boundariesLink": "See the full list on the Scenarios page →"
   },
   "badge": {
-    "manual": "Manual install"
+    "manual": "Manual install",
+    "editors": "Editor's picks",
+    "sourcesUnit": "sources",
+    "verified": "Verified"
+  },
+  "card": {
+    "copyInstall": "Copy install command for {name}"
+  },
+  "announce": {
+    "copied": "Copied the install command for {name}",
+    "copyFailed": "Copy failed. Select the command and copy it yourself.",
+    "resultsUpdated": "Updated: {count} plugins"
   },
   "footer": {
     "contactTitle": "Contact",
     "email": "Email",
     "qq": "QQ group",
-    "qqJoin": "Join group",
-    "qqHint": "Scan the code or follow the link to join — questions and feature ideas welcome.",
+    "qqJoin": "Click to join",
+    "qqHint": "Scan the code or click the link to join. If something's not working or you want a feature, say so in the group.",
     "qrAlt": "QQ group QR code"
   },
   "common": {
-    "loading": "Loading…",
-    "error": "Failed to load the catalog. Run npm run build:site-data to generate site data."
+    "refreshing": "Updating results",
+    "skipToContent": "Skip to main content",
+    "retry": "Retry",
+    "error": "Couldn't load the data. Try again in a moment.",
+    "errorDetail": "Technical details"
+  },
+  "scenarios": {
+    "title": "Scenarios: what you can do, and what's still missing",
+    "intro": "Grouped by what you want to do: getting started, selling on Xianyu, making content, customer chat on your own accounts, automation, and technical demos. Every package name mentioned is real: listed ones open a detail page, unlisted ones just mark a place. Every route installs package by package; there are no bundles.",
+    "legendTitle": "Legend",
+    "legend": {
+      "listed": "Listed: cyan link with a green dot",
+      "unlisted": "Not indexed: gray dashed text, no link",
+      "compliance": "Compliance note: amber left border",
+      "gap": "Known gap: dashed label"
+    },
+    "anchors": {
+      "funnel": "Three steps to start",
+      "suites": "Four routes",
+      "differentiation": "Technical showcase",
+      "matrix": "Seven stages",
+      "workbenches": "Workbench templates",
+      "boundaries": "Compliance & gaps"
+    },
+    "common": {
+      "chainHint": "Packages in a route install one at a time. There are no bundles.",
+      "unlisted": "Not indexed",
+      "unlistedDirectory": "Not indexed · has repo dir",
+      "defaultOff": "Off by default",
+      "required": "Required",
+      "planned": "Planned",
+      "plannedHint": "Not indexed yet",
+      "enterScenario": "See this route →",
+      "unlistedAria": "Unlisted package {pkg}",
+      "dependencyAria": "Depends on {pkg}",
+      "defaultOffAria": "Off-by-default member {pkg}"
+    },
+    "funnel": {
+      "title": "Getting started: three steps to get people in",
+      "intro": "Install a model you can use right away, then the plugin market, then a new look. All three packages are indexed, so every name links to its details.",
+      "step1": {
+        "title": "Step 01: start with a model you can use right away",
+        "body": "Install dsh-vyra-free-model, pick a model and start chatting. No sign-up, no API key.",
+        "cmd": "dsh plugin --profile web add dsh-vyra-free-model",
+        "copy": "Copy install command",
+        "copied": "Copied",
+        "copyFailed": "Copy failed, select manually",
+        "caveat": "It uses third-party accounts, and the quota is controlled by those providers. Not guaranteed to stay free."
+      },
+      "step2": {
+        "title": "Step 02: add the plugin market",
+        "body": "Install dsh-vyra-plugin-market. Browsing and installing plugins both happen there; add what you're missing as you go.",
+        "link": "Plugin market details →"
+      },
+      "step3": {
+        "title": "Step 03: switch the theme",
+        "body": "Install dsh-vyra-free-theme: four themes to reskin the interface, a palette that follows your wallpaper, and automatic switching by mood or time of day.",
+        "link": "Theme plugin details →"
+      }
+    },
+    "suites": {
+      "title": "Making money: four routes that do real work",
+      "intro": "Each route covers a real kind of work. Packages in a route install separately; the gray dashed ones aren't indexed yet and are only placeholders.",
+      "subAnchors": {
+        "xianyu": "Selling on Xianyu",
+        "creator": "Content creation",
+        "private": "Customer chat",
+        "automation": "Automation"
+      },
+      "xianyu": {
+        "title": "Selling on Xianyu: from picking products to shipping",
+        "summary": "Picking products, answering messages and shipping: it all runs through your own Xianyu account.",
+        "nodes": {
+          "hunter": "Find products; draft titles and descriptions modeled on top sellers",
+          "voucher": "Pick card and voucher products; send codes automatically once sold",
+          "delivery": "Answer buyer messages; send the card code as soon as an order is placed",
+          "fishshop": "Manage the shop and its products; not indexed yet"
+        }
+      },
+      "creator": {
+        "title": "Content creation: from one line to a finished video",
+        "summary": "Write the idea down in one line, then do the script, cover, storyboard and final cut in the same place.",
+        "nodes": {
+          "studio": "Capture ideas, research, write first drafts",
+          "desk": "Scripts, covers, illustrations and storyboards",
+          "remotion": "Build multi-track video in React",
+          "ffmpeg": "Trim audio and video, transcode, export",
+          "recorder": "Record the screen and take screenshots"
+        },
+        "collaboration": "⟲ Verified: studio:<work id> can be sent to the desk, and \"Fetch from desk\" brings it back."
+      },
+      "private": {
+        "title": "Customer chat: your own accounts only",
+        "summary": "Replies, after-sales and posts go out only on your own accounts, with four guardrails on top.",
+        "nodes": {
+          "im": "Connect IM from 10 platforms to DSH",
+          "wechat": "Read WeChat locally, with a per-person reply policy",
+          "workflow": "Write your reply steps as a workflow"
+        }
+      },
+      "automation": {
+        "title": "Automation: turn repetitive work into workflows",
+        "summary": "Workflows, expert orchestration and subagent teams all live in this group. With dsh-pilot, an external AI can drive DSH remotely too.",
+        "nodes": {
+          "workbench": "Store workbench definitions, with snapshots and undo",
+          "workflow": "Write steps as a workflow and let the model run it",
+          "orchestrator": "Route tasks to different experts",
+          "agentTeam": "Assemble a team of subagents and hand out work in parallel",
+          "pilot": "Let an external AI operate DSH remotely"
+        }
+      }
+    },
+    "differentiation": {
+      "title": "Technical brand: AI operates DSH itself",
+      "intro": "AI operating DSH itself, external AI or Claude Code taking over remotely, plus skill and MCP management and 10 platform integrations. When you talk about technical work, these are the ones you can actually run in front of people.",
+      "nodes": {
+        "console": "Let the AI inside DSH operate DSH itself",
+        "pilot": "Let external AI (Claude Code, Cursor and others) operate DSH remotely",
+        "skill": "Install skills and manage MCP servers",
+        "cli": "Install and drive Claude Code, Codex and other agent CLIs",
+        "im": "Connect 10 platforms; third-party plugin",
+        "studymate": "Break a subject into lessons and exercises, with audio versions too",
+        "remotion": "Make demo videos"
+      }
+    },
+    "matrix": {
+      "title": "Seven stages: what has plugins, and what's still missing",
+      "intro": "Seven stages, from your first launch to showing the work off. The table lists what actually works today; anything missing gets its own column at the end.",
+      "col": {
+        "stage": "Stage",
+        "packages": "Plugins available",
+        "canDo": "What it can do",
+        "gap": "Still missing"
+      },
+      "stackAria": "Seven stages, one by one",
+      "stageTitle": "Showcase and sharing",
+      "stageSummary": "Take what the first six stages produce and show it to people, with demos that run and technical content."
+    },
+    "stages": {
+      "gapNone": "No gaps recorded so far",
+      "entry": {
+        "title": "01 Getting started",
+        "canDo": "Install a model and start chatting. Find plugins in the market and install them in one click."
+      },
+      "lead": {
+        "title": "02 Finding products and product info",
+        "canDo": "Find products on Xianyu, rewrite titles and descriptions modeled on good listings, and manage local files too."
+      },
+      "convert": {
+        "title": "03 Buyer questions and orders",
+        "canDo": "Answer buyer messages from your product info, and deliver after a sale using the rules you set."
+      },
+      "content": {
+        "title": "04 Making content",
+        "canDo": "Turn ideas into scripts, covers and finished videos, with studio and the desk syncing both ways."
+      },
+      "publish": {
+        "title": "05 Publishing and distribution",
+        "canDo": "Polish drafts, look things up and get posting-time suggestions; you decide whether and when to publish."
+      },
+      "retention": {
+        "title": "06 Existing customers and repeat sales",
+        "canDo": "Reply to customers, handle after-sales and post content on your own accounts, within the four guardrails."
+      },
+      "amplify": {
+        "title": "07 Demos and spreading the word",
+        "canDo": "Show the technical side with demos that run, Artifacts and a boot duel."
+      }
+    },
+    "workbenches": {
+      "title": "5 workbench templates",
+      "intro": "The small print on each card is the template id, the same one the index uses. Members marked Off by default are listed by name only, with no install link; turn them on yourself if you want them.",
+      "members": "Members",
+      "items": {
+        "starter": {
+          "title": "Getting started",
+          "summary": "The smallest sensible start once you've installed DSH: a model you can use right away, a file panel and the plugin market."
+        },
+        "creator": {
+          "title": "Creator",
+          "summary": "Capture an idea in one line, then take it to a script, cover, storyboard and final cut."
+        },
+        "shop": {
+          "title": "Shop support",
+          "summary": "Watch buyer messages on Xianyu and WeChat, answer from your product notes, and deliver automatically after a sale."
+        },
+        "dev": {
+          "title": "Developer",
+          "summary": "Turn a request into a runnable workflow, hand it to subagents to build in parallel, and land it on one machine."
+        },
+        "office": {
+          "title": "Office and writing",
+          "summary": "Read, organize and write: ask about a selection, OCR text out of scans, and turn audio and video into text."
+        }
+      }
+    },
+    "boundaries": {
+      "title": "What it can't do, and what it can't do yet",
+      "intro": "These limits are the same ones shown on detail pages and in Docs. Where something is missing, it's marked with a dashed label and the reason is written next to it.",
+      "notices": "In detail",
+      "gapTableTitle": "Seven stages, and what's missing at each",
+      "col": {
+        "stage": "Stage",
+        "gap": "Gap",
+        "detail": "Details"
+      },
+      "plannedTitle": "Planned · not indexed yet",
+      "plannedIntro": "Only dsh-vyra-fishshop is still planned, so only its name appears here: no link, no install command, no detail page, and site search won't find it.",
+      "plannedConfirm": "Having a directory in the repo doesn't mean a package is indexed. confirmWrites is still a reserved field, so it doesn't mean writes work today."
+    },
+    "notices": {
+      "compliance": {
+        "title": "Works only on your own account",
+        "body": "These plugins only help you run your own accounts: replying to customers, after-sales and posting content. Four guardrails apply: a human confirms every step, actions only apply to an allowlist, there are rate limits, and there's an audit trail. No bulk outbound outreach, no auto friend-adding, no bulk account operation."
+      },
+      "autoFillGap": {
+        "title": "You import products and orders yourself",
+        "body": "There's no automatic feed from the platform to pull product info, orders and buyer details yet. You confirm or import them yourself."
+      },
+      "confirmWritesGap": {
+        "title": "fishshop isn't indexed yet, and writes are only reserved",
+        "body": "dsh-vyra-fishshop has a directory in the repo, but it isn't indexed yet. A directory doesn't mean it's listed, and its confirmWrites field is only reserved for now. It can't perform writes today."
+      },
+      "publishApiGap": {
+        "title": "No publishing APIs for Xiaohongshu, Douyin or WeChat Official Accounts",
+        "body": "Topics, scripts and when to post: that part the plugins can help with. Pressing publish is still on you, because there are no open publishing APIs for Xiaohongshu, Douyin or WeChat Official Accounts connected here."
+      },
+      "utmGap": {
+        "title": "No ad campaign management, UTM or conversion attribution",
+        "body": "These plugins don't manage ad campaigns, don't generate UTM parameters and can't trace which step a user converted at. For numbers, use an outside analytics tool."
+      },
+      "scrmGap": {
+        "title": "No SCRM, and no rate-limit or allowlist panel",
+        "body": "The customer chat plugins don't include an SCRM customer system, and there's no ready-made panel for rate limits or allowlists. Whoever integrates them has to set both up and keep a human in the review loop."
+      },
+      "imEndorsement": {
+        "title": "dsh-im is a third-party plugin, and you still follow platform rules",
+        "body": "@lanxiake/dsh-im connects 10 platforms. It's a third-party plugin with GitHub Trending backing. When you connect it, follow each platform's rules and the compliance boundaries above."
+      }
+    }
   }
 }

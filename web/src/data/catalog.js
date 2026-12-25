@@ -15,38 +15,42 @@ import { CATEGORY_ORDER } from '../logic/categories.js'
  * 组件不接触文件路径，只调这里的函数。
  */
 const DATA_BASE = import.meta.env.BASE_URL + 'site/'
+/** 只缓存已解析的结果，不缓存可能被 abort 的 in-flight promise。 */
 const cache = new Map()
 
-function loadJson(relative) {
-  const hit = cache.get(relative)
-  if (hit !== undefined) return hit
+function loadJson(relative, options = {}) {
+  const { signal, forceCache = false } = options
+  const key = (forceCache ? 'fc:' : '') + relative
+  const hit = cache.get(key)
+  if (hit !== undefined) return Promise.resolve(hit)
 
-  const task = fetch(DATA_BASE + relative, { cache: 'no-cache' })
+  return fetch(DATA_BASE + relative, {
+    cache: forceCache ? 'force-cache' : 'no-cache',
+    signal,
+  })
     .then((response) => {
       if (!response.ok) throw new Error(`site/${relative} → HTTP ${response.status}`)
       return response.json()
     })
-    .catch((error) => {
-      cache.delete(relative)
-      throw error
+    .then((data) => {
+      cache.set(key, data)
+      return data
     })
-
-  cache.set(relative, task)
-  return task
 }
 
 export const loadManifest = () => loadJson('manifest.json')
 export const loadFeatured = () => loadJson('featured.json')
 export const loadTop = () => loadJson('top.json')
-export const loadCategory = (key) => loadJson(`cat/${key}.json`)
-export const loadSearchIndex = () => loadJson('search.json')
+export const loadCategory = (key, signal) => loadJson(`cat/${key}.json`, { signal })
+/** 2.5MB 搜索索引：强制走浏览器缓存，并支持 AbortController 取消旧请求。 */
+export const loadSearchIndex = (signal) => loadJson('search.json', { signal, forceCache: true })
 export const loadLookup = () => loadJson('lookup.json')
 
-/** 「全部分类」：按 manifest 中实际有数据的分类并行拉取并合并。 */
-export async function loadAllCategories() {
+/** 「全部分类」：按 manifest 中实际有数据的分类并行拉取并合并（显式动作才调用）。 */
+export async function loadAllCategories(signal) {
   const manifest = await loadManifest()
   const keys = manifest.categories.filter((entry) => entry.count > 0).map((entry) => entry.key)
-  const lists = await Promise.all(keys.map((key) => loadCategory(key)))
+  const lists = await Promise.all(keys.map((key) => loadCategory(key, signal)))
   return lists.flat()
 }
 

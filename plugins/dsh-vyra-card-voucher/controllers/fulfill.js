@@ -5,7 +5,9 @@
 //   2. 同一闲鱼订单只下一次卡券站单（outerNumber=order_no 唯一，重复则回查）；
 //   3. 任何失败都留痕（voucher_orders.error + voucher_events），不静默吞。
 import { formatCards } from '../models/store.js'
-import { profitFor } from '../shared/constants.js'
+import {
+  profitFor, DEFAULT_DELIVERY_DELAY_MINUTES, MAX_DELIVERY_DELAY_MINUTES, DEFAULT_ORDER_NOTIFY_TEMPLATE,
+} from '../shared/constants.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -47,6 +49,69 @@ export function usageFromGoods(goods) {
     if (text && !parts.includes(text)) parts.push(text)
   }
   return parts.join('\n\n').slice(0, 4000)
+}
+
+/** 解析闲鱼订单时间（兼容 "YYYY-MM-DD HH:mm:ss"、ISO、秒/毫秒时间戳）。 */
+export function parseOrderTimeMs(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return 0
+  if (/^\d{10,13}$/.test(s)) {
+    const n = Number(s)
+    return n < 1e12 ? n * 1000 : n
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(s)
+  if (m && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] || 0)).getTime()
+  }
+  const t = Date.parse(s)
+  return Number.isFinite(t) ? t : 0
+}
+
+function localDateTime(ms) {
+  const d = new Date(ms)
+  const p = (x) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
+/** 从列表项或 order-detail 返回里取闲鱼下单时间（用于按真实下单时间计算延迟发货）。 */
+export function extractOrderTime(order) {
+  const o = order?.order || order || {}
+  const fromInfo = Array.isArray(o.orderInfoList)
+    ? (o.orderInfoList.find((x) => /下单时间/.test(String(x?.title || '')))?.value || '')
+    : ''
+  return o.commonInfo?.createTime || o.createTime || o.create_time || o.order_time || o.orderTime
+    || fromInfo || o.created_at || o.createdAt || ''
+}
+
+/** 延迟发货的人类可读文案：0 → “立即”，5 → “在 5 分钟内”。 */
+export function delayNoticeText(minutes) {
+  const m = Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES, Math.round(Number(minutes) || 0)))
+  if (!m) return '立即'
+  if (m < 60) return `在 ${m} 分钟内`
+  const h = Math.floor(m / 60)
+  const rest = m % 60
+  return rest ? `在 ${h} 小时 ${rest} 分钟内` : `在 ${h} 小时内`
+}
+
+/** 渲染“订单已收到”IM 通知模板；未知占位符原样保留，漏填的已知占位符为空。 */
+export function renderOrderNotify(template, vars = {}) {
+  const minutes = Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES, Math.round(Number(vars.delay_minutes) || 0)))
+  const map = {
+    order_no: vars.order_no || '',
+    order_id: vars.order_no || '',
+    item_id: vars.item_id || '',
+    buyer: vars.buyer || '',
+    goods_name: vars.goods_name || '',
+    quantity: vars.quantity ?? 1,
+    amount: vars.amount ?? 0,
+    delay_minutes: minutes,
+    delay_text: vars.delay_text || delayNoticeText(minutes),
+  }
+  const source = String(template || DEFAULT_ORDER_NOTIFY_TEMPLATE)
+  return source
+    .replace(/\{(\w+)\}/g, (raw, key) => (Object.prototype.hasOwnProperty.call(map, key) ? String(map[key] ?? '') : raw))
+    .trim()
+    .slice(0, 1000)
 }
 
 function cardListText(cards, opts) {
@@ -142,6 +207,44 @@ export function createFulfill({ store, shop, cli, cfg = {}, logger = () => {}, g
     throw new Error(`send_failed:${String(lastErr?.message || lastErr)}`)
   }
 
+  /** 下单后延迟分钟数（每次实时读最新设置，改设置后立即生效；0=立即）。 */
+  const delayMinutes = () => Math.max(0, Math.min(MAX_DELIVERY_DELAY_MINUTES, Math.round(Number(cfg.deliveryDelayMinutes ?? DEFAULT_DELIVERY_DELAY_MINUTES) || 0)))
+
+  /**
+   * 收到订单后给买家发一条 IM 通知；每个订单只成功发一次（arrival_notified_at 幂等）。
+   * 这里只尝试一次，失败不阻塞发货，下一轮轮询会重试；避免像卡密发货那样连续重试触发风控。
+   */
+  async function notifyOrderArrival(order, binding, delay) {
+    if (!cfg.orderNotifyEnabled) return false
+    const orderNo = String(order.order_no || '')
+    if (!orderNo || !String(order.buyer_id || '').trim()) return false
+    const cur = store.getOrder(orderNo)
+    if (!cur || cur.arrival_notified_at) return false
+    const text = renderOrderNotify(cfg.orderNotifyTemplate, {
+      order_no: orderNo,
+      item_id: order.item_id || '',
+      buyer: order.buyer_nick || '',
+      goods_name: binding?.title || binding?.goods_name || order.item_id || '',
+      quantity: Number(order.quantity) || 1,
+      amount: Number(order.amount) || 0,
+      delay_minutes: delay,
+    })
+    if (!text) return false
+    try {
+      const sent = await cli.send({ toid: order.buyer_id, itemId: order.item_id || '', text })
+      const rejected = sendRejectOf(sent)
+      if (rejected) throw Object.assign(new Error(`send_rejected:${rejected}`), { code: 'send_rejected' })
+      store.updateOrder(orderNo, { arrival_notified_at: new Date().toISOString(), arrival_notify_text: text })
+      store.addEvent({ kind: 'order_notified', orderNo, gid: binding?.gid || '', message: `订单 ${orderNo} 已通过闲鱼 IM 通知买家（订单已收到）` })
+      return true
+    } catch (err) {
+      const msg = String(err?.message || err)
+      store.addEvent({ kind: 'order_notify_failed', orderNo, gid: binding?.gid || '', message: `订单 ${orderNo} 订单已收到通知发送失败：${msg}` })
+      log(`order ${orderNo} arrival notify failed: ${msg}`)
+      return false
+    }
+  }
+
   /** 拼发货全文：卡密文案 + 上游商品详情里的使用/激活说明（失败退回绑定描述）。 */
   async function buildDeliveryText({ orderNo, binding, cardRow, cards, quantity, amount, buyer }) {
     const gid = binding?.gid || cardRow?.gid || ''
@@ -208,7 +311,38 @@ export function createFulfill({ store, shop, cli, cfg = {}, logger = () => {}, g
     }
     const prev = store.getOrder(orderNo)
     try {
-      store.updateOrder(orderNo, { state: 'ordering', error: '' })
+      // 延迟发货：按闲鱼真实下单时间计算（列表没有下单时间时，仅在开启延迟后拉一次 order-detail 补齐）。
+      let orderTimeMs = parseOrderTimeMs(prev?.order_created_at || extractOrderTime(order))
+      const delay = delayMinutes()
+      if (!orderTimeMs && delay > 0 && typeof cli.orderDetail === 'function') {
+        try {
+          const detail = await cli.orderDetail(orderNo)
+          orderTimeMs = parseOrderTimeMs(extractOrderTime(detail))
+        } catch (err) { log(`order ${orderNo} fetch order time failed: ${err?.message || err}`) }
+      }
+      if (!orderTimeMs) orderTimeMs = parseOrderTimeMs(prev?.created_at) || Date.now()
+      const createdIso = new Date(orderTimeMs).toISOString()
+      if (!prev?.order_created_at || Math.abs(parseOrderTimeMs(prev.order_created_at) - orderTimeMs) > 1000) {
+        store.updateOrder(orderNo, { order_created_at: createdIso })
+      }
+      // 收到订单后给买家发 IM 通知（配置开启时；每个订单只发一次，失败不阻塞发货）。
+      await notifyOrderArrival(order, binding, delay)
+      const scheduledMs = orderTimeMs + delay * 60_000
+      if (delay > 0 && Date.now() < scheduledMs) {
+        const until = new Date(scheduledMs).toISOString()
+        if (prev?.state !== 'waiting' || prev?.delayed_until !== until) {
+          store.updateOrder(orderNo, { state: 'waiting', error: '', delayed_until: until })
+          store.addEvent({
+            kind: 'order_waiting', orderNo, gid: binding.gid,
+            message: `订单 ${orderNo} 已收到，按延迟发货设置将在 ${localDateTime(scheduledMs)} 自动处理（延迟 ${delay} 分钟）`,
+          })
+        }
+        return {
+          order: orderNo, state: 'waiting', delayedUntil: until,
+          waitSeconds: Math.max(1, Math.ceil((scheduledMs - Date.now()) / 1000)),
+        }
+      }
+      store.updateOrder(orderNo, { state: 'ordering', error: '', delayed_until: '' })
       const { cards, cardshopNo } = await ensureCards(order, binding)
       store.updateOrder(orderNo, {
         state: 'delivering', cardshop_no: cardshopNo || prev?.cardshop_no || '',

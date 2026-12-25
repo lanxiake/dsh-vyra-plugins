@@ -8,6 +8,13 @@ A seller-side product-research panel for Xianyu (Goofish): AI understands the ne
 
 ---
 
+## Screenshots
+
+![Xianyu Hunter screenshot 1](./assets/screenshots/01-research-dashboard.jpg)
+![Xianyu Hunter screenshot 2](./assets/screenshots/02-keyword-compare.jpg)
+![Xianyu Hunter screenshot 3](./assets/screenshots/03-ai-insights.jpg)
+![Xianyu Hunter screenshot 4](./assets/screenshots/04-listing-plan.jpg)
+
 ## What it solves
 
 When researching products on Xianyu by hand, searching keywords runs into three problems:
@@ -339,11 +346,8 @@ MIT
 
 This plugin collects publicly visible product listing information for personal product research. **Scraping may be subject to the platform's terms of service; assess the risk yourself and control your frequency.** The plugin does not provide automatic publishing, repricing or delisting.
 
-## QQ group
+## Community group
 
-Questions, feature ideas, or just to see how others use it: join the QQ group (group 1121362543).
+Questions, feature requests, or just curious how others use it — join the QQ group (group number 1121362543).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/qq-group.png" />
-  <img alt="QQ group QR code, group 1121362543" src="./assets/qq-group.png" width="220" />
-</picture>
+![QQ community group QR code, group number 1121362543](./assets/qq-group.png)
