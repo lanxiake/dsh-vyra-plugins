@@ -10,16 +10,18 @@ export default function Footer() {
         <section className="contact">
           <div className="contact-info">
             <h2 className="contact-title">{t('footer.contactTitle')}</h2>
-            <div className="contact-line">
-              <span className="contact-key">{t('footer.email')}</span>
-              <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
-            </div>
-            <div className="contact-line">
-              <span className="contact-key">{t('footer.qq')}</span>
-              <a href={CONTACT.qqGroupUrl} target="_blank" rel="noopener noreferrer">
-                {t('footer.qqJoin')} ↗
-              </a>
-            </div>
+            <ul className="contact-list">
+              <li>
+                <span className="contact-key">{t('footer.email')}</span>
+                <a href={`mailto:${CONTACT.email}`}>{CONTACT.email}</a>
+              </li>
+              <li>
+                <span className="contact-key">{t('footer.qq')}</span>
+                <a href={CONTACT.qqGroupUrl} target="_blank" rel="noopener noreferrer">
+                  {t('footer.qqJoin')} ↗
+                </a>
+              </li>
+            </ul>
             <p className="contact-hint">{t('footer.qqHint')}</p>
           </div>
           <a
@@ -29,7 +31,7 @@ export default function Footer() {
             rel="noopener noreferrer"
             aria-label={t('footer.qrAlt')}
           >
-            <img src={CONTACT.qqQr} alt={t('footer.qrAlt')} width="112" height="112" />
+            <img src={CONTACT.qqQr} alt={t('footer.qrAlt')} width="96" height="96" loading="lazy" />
           </a>
         </section>
         <div className="footer-bottom">

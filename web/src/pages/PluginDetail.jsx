@@ -1,25 +1,54 @@
-import { useState } from 'react'
 import { Link } from '../router.jsx'
 import { useAsync } from '../hooks/useAsync.js'
+import { useCopy } from '../hooks/useClipboard.js'
 import { useI18n } from '../i18n/index.jsx'
-import { categoryLabel } from '../logic/categories.js'
-import { CATEGORY_ORDER } from '../logic/categories.js'
+import { CATEGORY_ORDER, categoryLabel } from '../logic/categories.js'
+import { installCommandOf, isOneClickInstall } from '../logic/install.js'
 import { decodeRows, loadCategory, loadLookup, loadManifest, lookupMap } from '../data/catalog.js'
+import { notices, pkgToSuites, suiteById } from '../data/scenarios.js'
 import Badge from '../components/ui/Badge.jsx'
+import PluginIcon from '../components/ui/PluginIcon.jsx'
+import Notice from '../components/scenarios/Notice.jsx'
+import { ErrorPanel } from '../components/ui/ErrorPanel.jsx'
 
-/** 展示用的安装命令。第 3 步会换成 install-info.mjs 的 5 类判定。 */
-function installCommandOf(plugin) {
-  if (plugin.install?.command) return plugin.install.command
-  if (plugin.install?.spec) return `dsh plugin --profile web add ${plugin.install.spec}`
-  if (plugin.package) return `dsh plugin --profile web add ${plugin.package}`
-  return ''
+const SUITE_SHORT_KEYS = {
+  acquisition: 'scenarios.anchors.funnel',
+  differentiation: 'scenarios.anchors.differentiation',
+  distribution: 'scenarios.anchors.matrix',
+}
+
+function suiteShortTitleKey(id) {
+  return SUITE_SHORT_KEYS[id] ?? `scenarios.suites.subAnchors.${id}`
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="detail detail-layout" aria-hidden="true">
+      <div className="sk sk-back" />
+      <div className="detail-head">
+        <span className="sk sk-detail-icon" />
+        <div className="detail-titles">
+          <span className="sk sk-detail-title" />
+          <span className="sk sk-pkg" />
+          <span className="sk sk-pill" />
+        </div>
+      </div>
+      <aside className="detail-install">
+        <span className="sk sk-install-box" />
+      </aside>
+      <div className="detail-body">
+        <span className="sk sk-line" />
+        <span className="sk sk-line" />
+      </div>
+    </div>
+  )
 }
 
 export default function PluginDetail({ name }) {
   const { lang, t, pick } = useI18n()
-  const [copied, setCopied] = useState(false)
+  const { copied, failed, copy } = useCopy()
 
-  const { status, data, error } = useAsync(async () => {
+  const { data, error, showSkeleton, isRefreshing, retry } = useAsync(async () => {
     const [manifest, lookup] = await Promise.all([loadManifest(), loadLookup()])
     const index = lookupMap(lookup)
     const catIdx = index.get(name)
@@ -27,27 +56,27 @@ export default function PluginDetail({ name }) {
 
     const rows = await loadCategory(CATEGORY_ORDER[catIdx] ?? 'other')
     const plugin = decodeRows(rows, manifest.sources).find((item) => item.name === name) ?? null
-    return { manifest, plugin }
+    return { manifest, plugin, lookupNames: new Set(index.keys()) }
   }, [name])
 
-  if (status === 'loading') {
-    return <section className="section"><p className="muted">{t('common.loading')}</p></section>
-  }
-  if (status === 'error') {
+  if (showSkeleton || !data) {
     return (
       <section className="section">
-        <p className="error">{t('common.error')}</p>
-        <p className="muted">{String(error?.message ?? error)}</p>
+        {error ? <ErrorPanel error={error} t={t} onRetry={retry} /> : <DetailSkeleton />}
       </section>
     )
   }
 
-  const { plugin } = data
+  const { manifest, plugin, lookupNames } = data
   if (plugin === null) {
     return (
-      <section className="section">
-        <h1>{t('detail.notFound')}</h1>
-        <Link to="/plugins">{t('detail.back')}</Link>
+      <section className="section not-found">
+        <h1 tabIndex={-1}>{t('detail.notFound')}</h1>
+        <p className="muted"><code>{name}</code></p>
+        <div className="empty-actions">
+          <Link to="/plugins" query={{ q: name }} className="button primary">{t('browse.searchScope')}「{name}」</Link>
+          <Link to="/plugins" className="button">{t('detail.back')}</Link>
+        </div>
       </section>
     )
   }
@@ -55,110 +84,227 @@ export default function PluginDetail({ name }) {
   const title = pick(plugin.title, plugin.name)
   const description = pick(plugin.description, '')
   const command = installCommandOf(plugin)
+  const oneClick = isOneClickInstall(plugin)
+  const methodLabel = t(`detail.methodLabel.${plugin.install?.method ?? 'unknown'}`)
+  const repoUrl = plugin.repo ? `https://github.com/${plugin.repo}` : null
+  const sourceLabel = (id) => {
+    const key = `browse.sourceLabels.${id}`
+    const label = t(key)
+    return label === key ? id : label
+  }
 
-  async function copy() {
-    if (command === '') return
-    try {
-      await navigator.clipboard.writeText(command)
-    } catch {
-      const ta = document.createElement('textarea')
-      ta.value = command
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      try { document.execCommand('copy') } catch { /* 忽略 */ }
-      document.body.removeChild(ta)
-    }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1600)
+  // 由 pkgToSuites 单一反查索引派生：回链、条件 notice、同场景插件，杜绝双份映射。
+  const suiteIds = pkgToSuites.get(plugin.name) ?? []
+  const visibleSuites = suiteIds.slice(0, 2)
+  const extraSuites = suiteIds.length - visibleSuites.length
+  const applicableNotices = notices.filter(
+    (n) => (n.tone === 'compliance' || n.tone === 'gap') && n.appliesTo.includes(plugin.name),
+  )
+  const sameSuitePkgs = [...new Set(
+    suiteIds
+      .flatMap((id) => suiteById.get(id)?.chain ?? [])
+      .filter((node) => node.listed && node.pkg !== plugin.name && lookupNames.has(node.pkg))
+      .map((node) => node.pkg),
+  )].slice(0, 12)
+
+  function copyInstall() {
+    copy(command, t('announce.copied', { name: title }), t('announce.copyFailed'))
   }
 
   return (
-    <article className="section detail">
-      <Link to="/plugins" className="back">
-        ← {t('detail.back')}
-      </Link>
+    <article className={`section detail detail-layout${isRefreshing ? ' is-refreshing' : ''}`}>
+      {isRefreshing && <div className="refresh-bar" role="progressbar" aria-label={t('common.refreshing')} />}
+
+      <nav className="breadcrumb" aria-label={t('detail.breadcrumb')}>
+        <Link to="/plugins" className="back">← {t('detail.back')}</Link>
+        <span className="crumb-sep" aria-hidden="true">/</span>
+        <Link to="/plugins" query={{ category: plugin.category }}>{categoryLabel(plugin.category, lang)}</Link>
+        <span className="crumb-sep" aria-hidden="true">/</span>
+        <span aria-current="page">{title}</span>
+      </nav>
 
       <header className="detail-head">
-        {plugin.icon ? (
-          <img className="detail-icon" src={plugin.icon} alt="" />
-        ) : (
-          <span className="detail-icon fallback">{String(title).slice(0, 1).toUpperCase()}</span>
-        )}
-        <div>
-          <h1>{title}</h1>
+        <PluginIcon src={plugin.icon} name={plugin.name} title={title} size="detail" className="detail-icon" />
+        <div className="detail-titles">
+          <h1 tabIndex={-1}>{title}</h1>
           <code className="detail-name">{plugin.name}</code>
           <div className="card-meta">
             <Badge>{categoryLabel(plugin.category, lang)}</Badge>
-            {plugin.version && <Badge tone="muted">v{plugin.version}</Badge>}
             {plugin.featured && <Badge tone="brand">Vyra</Badge>}
+            {!oneClick && <Badge tone="amber" dot>{t('badge.manual')}</Badge>}
             {plugin.stats?.stars != null && (
-              <span className="card-recommend">★ {plugin.stats.stars} {t('detail.recommend')}</span>
+              <span className="card-recommend" title={t('detail.stars')}>★ {plugin.stats.stars.toLocaleString()} {t('detail.recommend')}</span>
             )}
           </div>
+          {visibleSuites.length > 0 && (
+            <div className="suite-backlink">
+              <span className="suite-backlink-label">{t('detail.backlinkPrefix')}</span>
+              {visibleSuites.map((id) => {
+                const suite = suiteById.get(id)
+                return (
+                  <Link
+                    key={id}
+                    to={`/scenarios${suite.anchor}`}
+                    className="suite-backlink-item"
+                    aria-label={t('detail.suiteBacklinkSr', { title: t(suiteShortTitleKey(id)) })}
+                  >
+                    {t(suiteShortTitleKey(id))} →
+                  </Link>
+                )
+              })}
+              {extraSuites > 0 && (
+                <span className="suite-backlink-more">
+                  <span aria-hidden="true">+{extraSuites}</span>
+                  <span className="sr-only">{t('detail.suiteMoreSr', { count: extraSuites })}</span>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </header>
 
-      {description !== '' && <p className="detail-desc">{description}</p>}
+      <aside className="detail-install" aria-label={t('detail.install')}>
+        <div className="install-panel">
+          <h2>{t('detail.install')}</h2>
+          {oneClick ? (
+            <>
+              <div className="install-box">
+                <code>{command}</code>
+                <button
+                  type="button"
+                  className={`button primary${copied ? ' is-copied' : ''}`}
+                  onClick={copyInstall}
+                  aria-label={t('card.copyInstall', { name: title })}
+                >
+                  {copied ? t('detail.copied') : failed ? t('detail.copyFailed') : t('detail.copy')}
+                </button>
+              </div>
+              <p className="install-method-note">{t('detail.installMethod')}: {methodLabel}</p>
+            </>
+          ) : (
+            <div className="manual-install-panel">
+              <p className="manual-title">{t('detail.noInstallTitle')} · {methodLabel}</p>
+              <p>{t('detail.noInstall')}</p>
+              {repoUrl && (
+                <a href={repoUrl} target="_blank" rel="noopener noreferrer" className="button">
+                  {t('detail.openRepo')} ↗
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
 
-      <section className="block">
-        <h2>{t('detail.install')}</h2>
-        {command !== '' ? (
-          <div className="install-box">
-            <code>{command}</code>
-            <button type="button" className="button" onClick={copy}>
-              {copied ? t('detail.copied') : t('detail.copy')}
-            </button>
+      <div className="detail-body">
+        {description !== '' && <p className="detail-desc">{description}</p>}
+
+        {applicableNotices.length > 0 && (
+          <div className="boundaries-notices">
+            {applicableNotices.map((notice) => (
+              <Notice key={notice.id} notice={notice} t={t} />
+            ))}
           </div>
-        ) : (
-          <p className="muted">{t('detail.noInstall')}</p>
         )}
-      </section>
 
-      <section className="block">
-        <h2>{t('detail.category')}</h2>
-        <dl className="meta-grid">
-          {plugin.version && (
+        <section className="block">
+          <h2>{t('detail.credibility')}</h2>
+          <dl className="meta-grid credibility-grid">
+            <div>
+              <dt>{t('detail.stars')}</dt>
+              <dd className="mono-num">{plugin.stats?.stars != null ? `★ ${plugin.stats.stars.toLocaleString()}` : '—'}</dd>
+            </div>
+            <div>
+              <dt>{t('detail.sources')}</dt>
+              <dd>{plugin.sources.length || 1}</dd>
+            </div>
             <div>
               <dt>{t('detail.version')}</dt>
-              <dd>{plugin.version}</dd>
+              <dd className="mono-num">{plugin.version ?? '—'}</dd>
             </div>
-          )}
-          {plugin.publishedAt && (
             <div>
               <dt>{t('detail.updated')}</dt>
-              <dd>{new Date(plugin.publishedAt).toLocaleDateString()}</dd>
+              <dd>{plugin.publishedAt ? new Date(plugin.publishedAt).toLocaleDateString() : '—'}</dd>
             </div>
-          )}
-          <div>
-            <dt>{t('detail.sources')}</dt>
-            <dd>{plugin.sources.join(', ')}</dd>
-          </div>
-        </dl>
-      </section>
-
-      {(plugin.repo || plugin.homepage) && (
-        <section className="block">
-          <h2>{t('detail.repo')}</h2>
-          <ul className="link-list">
-            {plugin.repo && (
-              <li>
-                <a href={`https://github.com/${plugin.repo}`} target="_blank" rel="noopener noreferrer">
-                  github.com/{plugin.repo}
-                </a>
-              </li>
-            )}
-            {plugin.homepage && (
-              <li>
-                <a href={plugin.homepage} target="_blank" rel="noopener noreferrer">
-                  {plugin.homepage}
-                </a>
-              </li>
-            )}
-          </ul>
+          </dl>
+          {plugin.verified && <p className="muted verified-note">{t('detail.verifiedNote')}</p>}
         </section>
-      )}
+
+        {plugin.sources.length > 0 && (
+          <section className="block">
+            <h2>{t('detail.sourcesList')}</h2>
+            <ul className="source-list">
+              {plugin.sources.map((id) => (
+                <li key={id}>
+                  <code>{id}</code>
+                  <span>{sourceLabel(id)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="block">
+          <h2>{t('detail.metadata')}</h2>
+          <dl className="meta-grid">
+            <div>
+              <dt>{t('detail.category')}</dt>
+              <dd>{categoryLabel(plugin.category, lang)}</dd>
+            </div>
+            <div>
+              <dt>{t('detail.installMethod')}</dt>
+              <dd>{methodLabel}</dd>
+            </div>
+            {plugin.license && (
+              <div>
+                <dt>{t('detail.license')}</dt>
+                <dd>{plugin.license}</dd>
+              </div>
+            )}
+            {plugin.tags.length > 0 && (
+              <div>
+                <dt>{t('detail.tags')}</dt>
+                <dd>{plugin.tags.slice(0, 8).join(' · ')}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
+
+        {(repoUrl || plugin.homepage) && (
+          <section className="block">
+            <h2>{t('detail.repo')}</h2>
+            <ul className="link-list">
+              {repoUrl && (
+                <li>
+                  <a href={repoUrl} target="_blank" rel="noopener noreferrer">
+                    github.com/{plugin.repo} ↗
+                  </a>
+                </li>
+              )}
+              {plugin.homepage && (
+                <li>
+                  <a href={plugin.homepage} target="_blank" rel="noopener noreferrer">
+                    {plugin.homepage} ↗
+                  </a>
+                </li>
+              )}
+            </ul>
+          </section>
+        )}
+
+        {sameSuitePkgs.length > 0 && (
+          <section className="block">
+            <h2>{t('detail.sameSuiteTitle')}</h2>
+            <ul className="source-list">
+              {sameSuitePkgs.map((pkg) => (
+                <li key={pkg}>
+                  <Link to={`/plugins/${encodeURIComponent(pkg)}`}>{pkg}</Link>
+                  <span aria-hidden="true">→</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
     </article>
   )
 }

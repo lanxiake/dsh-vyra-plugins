@@ -1,81 +1,78 @@
-import { useState } from 'react'
 import { Link } from '../../router.jsx'
 import { useI18n } from '../../i18n/index.jsx'
 import { categoryLabel } from '../../logic/categories.js'
+import { installCommandOf, isOneClickInstall } from '../../logic/install.js'
+import { useCopy } from '../../hooks/useClipboard.js'
+import PluginIcon from '../ui/PluginIcon.jsx'
 import Badge from '../ui/Badge.jsx'
 
-/** 卡片上的安装命令（与详情页一致）。 */
-function installCommandOf(plugin) {
-  if (plugin.install?.command) return plugin.install.command
-  if (plugin.install?.spec) return `dsh plugin --profile web add ${plugin.install.spec}`
-  if (plugin.package) return `dsh plugin --profile web add ${plugin.package}`
-  return ''
-}
-
+/** 合规卡片：<article> + stretched-link <Link> + 同级安装按钮，无 <a> 嵌 <button>。 */
 export default function PluginCard({ plugin, showInstall = true }) {
   const { lang, t, pick } = useI18n()
-  const [copied, setCopied] = useState(false)
+  const { copied, failed, copy } = useCopy()
+
   const title = pick(plugin.title, plugin.name)
   const description = pick(plugin.description, '')
-  const installable = plugin.install != null && plugin.install.method !== 'unknown'
   const command = installCommandOf(plugin)
-
-  // 推荐分：Vyra 出品用构建期注入的 stars，第三方沿用索引源 star。
+  const oneClick = isOneClickInstall(plugin)
   const recommend = plugin.stats?.stars ?? null
-  const downloads = plugin.stats?.downloads ?? null
   const sourceCount = plugin.sources?.length ?? 0
+  const isEditorsPick = recommend !== null && recommend >= 80
+  const href = `/plugins/${encodeURIComponent(plugin.name)}`
 
-  async function copyInstall(event) {
-    event.preventDefault()
-    event.stopPropagation()
-    if (command === '') return
-    try {
-      await navigator.clipboard.writeText(command)
-    } catch {
-      const ta = document.createElement('textarea')
-      ta.value = command
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      try { document.execCommand('copy') } catch { /* 忽略 */ }
-      document.body.removeChild(ta)
-    }
-    setCopied(true)
-    setTimeout(() => setCopied(false), 1600)
+  async function copyInstall() {
+    await copy(
+      command,
+      t('announce.copied', { name: title }),
+      t('announce.copyFailed'),
+    )
+  }
+
+  // 徽章优先级：手动安装 > Vyra 出品 > 编辑精选 > 多源（≤2 个；一键安装用按钮表达，不共现徽章）
+  const badges = []
+  if (!oneClick) {
+    badges.push(<Badge key="manual" tone="amber" dot>{t('badge.manual')}</Badge>)
+  }
+  if (plugin.featured) {
+    badges.push(<Badge key="vyra" tone="brand">Vyra</Badge>)
+  }
+  if (isEditorsPick && badges.length < 2) {
+    badges.push(<Badge key="editors" tone="amber">{t('badge.editors')}</Badge>)
+  }
+  if (sourceCount > 1 && badges.length < 2) {
+    badges.push(<Badge key="sources" tone="default">{sourceCount} {t('badge.sourcesUnit')}</Badge>)
   }
 
   return (
-    <Link
-      to={`/plugins/${encodeURIComponent(plugin.name)}`}
-      className={plugin.featured ? 'card vyra-own' : 'card'}
-    >
-      <div className="card-head">
-        {plugin.icon ? (
-          <img className="card-icon" src={plugin.icon} alt="" loading="lazy" />
-        ) : (
-          <span className="card-icon fallback">{String(title).slice(0, 1).toUpperCase()}</span>
-        )}
-        <div className="card-titles">
-          <h3 title={title}>{title}</h3>
-          <code>{plugin.name}</code>
+    <article className={`card${plugin.featured ? ' vyra-own' : ''}${showInstall && oneClick ? ' has-install' : ''}`}>
+      <Link to={href} className="card-main">
+        <div className="card-head">
+          <PluginIcon src={plugin.icon} name={plugin.name} title={title} size="card" className="card-icon" />
+          <div className="card-titles">
+            <h3 title={title}>{title}</h3>
+            <code title={plugin.name}>{plugin.name}</code>
+          </div>
         </div>
-      </div>
 
-      <p className="card-desc">{description}</p>
+        <p className="card-desc">{description}</p>
 
-      <div className="card-meta compact">
-        {recommend !== null && <span className="card-recommend">★ {recommend}</span>}
-        {downloads !== null && <span className="card-downloads">↓ {downloads}</span>}
-        {sourceCount > 1 && <span className="card-sources">{sourceCount} 源</span>}
-        {plugin.featured && <Badge tone="brand">Vyra</Badge>}
-        {!installable && <Badge tone="warn">{t('badge.manual')}</Badge>}
-        {showInstall && installable && command !== '' && (
-          <button type="button" className="card-install" onClick={copyInstall}>
-            {copied ? t('detail.copied') : t('detail.install')}
-          </button>
-        )}
-      </div>
-    </Link>
+        <div className="card-meta compact">
+          {recommend !== null && <span className="card-recommend" title={t('detail.stars')}>★ {recommend.toLocaleString()}</span>}
+          {badges}
+        </div>
+        <span className="sr-only">{categoryLabel(plugin.category, lang)}</span>
+      </Link>
+
+      {showInstall && oneClick && (
+        <button
+          type="button"
+          className={`card-install${copied ? ' copied' : ''}${failed ? ' failed' : ''}`}
+          aria-label={t('card.copyInstall', { name: title })}
+          onClick={copyInstall}
+        >
+          {copied ? t('detail.copied') : failed ? t('detail.copyFailed') : t('detail.install')}
+        </button>
+      )}
+    </article>
   )
 }

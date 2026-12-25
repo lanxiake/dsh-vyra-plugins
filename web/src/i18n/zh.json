@@ -1,43 +1,75 @@
 {
-  "notFound": "页面不存在。",
+  "notFound": "没有这个页面。",
+  "meta": {
+    "titleHome": "Vyra × DSH 插件目录",
+    "titleBrowse": "插件市场 · Vyra × DSH",
+    "titleDocs": "使用说明 · Vyra × DSH",
+    "titleDetail": "{name} · Vyra × DSH",
+    "title404": "页面不存在 · Vyra × DSH",
+    "titleScenarios": "场景地图 · Vyra × DSH",
+    "descriptionScenarios": "DSH 插件能用来干什么：拉新上手、闲鱼卖货、自媒体、私域客服、自动化、技术品牌各需要哪些插件，七个环节哪些已经做到、哪些还缺，以及合规边界。"
+  },
   "nav": {
+    "label": "主导航",
     "browse": "插件市场",
     "docs": "使用说明",
-    "github": "GitHub"
+    "github": "GitHub",
+    "scenarios": "场景"
+  },
+  "theme": {
+    "label": "切换主题",
+    "auto": "跟随系统",
+    "dark": "深色",
+    "light": "浅色"
   },
   "home": {
     "title": "Everything is a Plugin.",
-    "subtitle": "聚合 {sources} 个索引源，收录 {total} 个插件。发现、比较、一键安装。",
+    "subtitle": "{sources} 个来源的插件汇总到一处，共 {total} 个。能一键装的直接复制命令，要手动装的照作者仓库的说明来。",
     "kicker": "DEEPSEEK HARNESS · 插件市场",
-    "recLegend": "Vyra 推荐 — 对每个插件都是从使用者的角度精心打磨",
+    "recLegend": "按 GitHub Star 从高到低排。标着「手动安装」的没有现成命令，要照作者仓库的说明装。",
     "statTotal": "收录插件",
-    "statVyra": "Vyra 出品 · 精心收录",
-    "statSources": "索引源聚合",
-    "statUpkeep": "持续收录",
-    "upkeep": "个人维护 · 每日更新",
-    "installTitle": "把插件市场装进你的 DSH",
-    "installHint": "如果本地没有 dsh 命令，请到 FAQ 查找答案 · 目前插件市场支持 macOS、Linux，Windows 正在适配中",
+    "statVyra": "Vyra 出品",
+    "statSources": "有数据的来源",
+    "statUpkeep": "个人维护",
+    "upkeep": "每天更新",
+    "installTitle": "先把插件市场装进 DSH",
+    "installHint": "没有 dsh 命令？在 DSH 里打开「设置 → 插件」搜插件名也能装。命令目前支持 macOS 和 Linux，Windows 还在适配。",
     "copy": "复制安装命令",
     "copied": "已复制 ✓",
     "browse": "浏览市场",
+    "quickVyra": "Vyra 出品",
+    "quickEditors": "编辑精选",
+    "quickInstallable": "可一键安装",
     "featured": "Vyra 出品",
-    "featuredNote": "个 Vyra 插件 · 按推荐度排序",
-    "viewVyra": "查看Vyra出品",
+    "featuredNote": "共 {count} 个 Vyra 插件，按 GitHub Star 排序。",
+    "viewVyra": "全部 Vyra 插件",
     "editorsPick": "编辑精选",
-    "editorsPickNote": "来自 5 个索引源 · 按 Star 排序",
-    "enterMarket": "进入市场",
+    "editorsPickNote": "从 {sources} 个索引源里挑出 Star 最高的几个。",
+    "enterMarket": "查看全部编辑精选",
     "sources": "数据来源",
-    "footer": "数据由 5 个公开索引源聚合 · 所有插件均可按 GitHub Star 浏览"
+    "footer": "数据来自 {sources} 个公开索引源，去重整理后生成页面；列表默认按 GitHub Star 排序。",
+    "valueTiers": {
+      "acquisition": {
+        "title": "拉新",
+        "desc": "一个能用的模型，加一个插件市场"
+      },
+      "monetization": {
+        "title": "变现",
+        "desc": "闲鱼、自媒体、私域、自动化四条线"
+      },
+      "brand": {
+        "title": "技术品牌",
+        "desc": "AI 自己操作 DSH，技能与平台接入"
+      }
+    }
   },
   "browse": {
     "title": "插件市场",
     "search": "搜索 {total} 个插件…",
     "sortRecommend": "按 Star",
     "sortUpdated": "最新收录",
-    "sortDownloads": "下载量",
     "sortName": "名称",
     "sourceAll": "全部来源",
-    "sourceVyra": "Vyra 出品",
     "sourceLabels": {
       "vyra": "Vyra 出品",
       "market": "DSH Plugin Market",
@@ -45,7 +77,7 @@
       "dshopen": "DSH Open Market",
       "dshtui": "DSH Go Market"
     },
-    "quality": "质量分层",
+    "quality": "快捷筛选",
     "filterAll": "全部",
     "filterInstallable": "可一键安装",
     "filterVyra": "Vyra 出品",
@@ -55,50 +87,356 @@
     "allCategories": "全部分类",
     "found": "找到",
     "pluginsFound": "个插件",
-    "sortedBy": "按 ★ Star 降序",
+    "sortedBy": "按 ★ Star 从高到低",
     "empty": "没有匹配的插件",
-    "count": "个插件"
+    "emptyHint": "换个短一点的关键词，或者清掉筛选看看全部。",
+    "clearFilters": "清除筛选",
+    "viewAll": "查看全部",
+    "count": "个插件",
+    "shownOf": "已显示 {shown} / {total}",
+    "loadMore": "加载更多",
+    "resetFilters": "重置筛选",
+    "filters": "筛选",
+    "searchShort": "至少输入 2 个字才能搜索。",
+    "loadAllCategories": "加载全部 {total} 个插件",
+    "loadAllHint": "现在先显示 {shown} 个，全量有 {total} 个。想看全部，点下面的按钮。",
+    "loadingAll": "正在加载全部插件…",
+    "density": "密度",
+    "density3": "舒适 3 列",
+    "density4": "紧凑 4 列",
+    "methodOneClick": "可一键安装",
+    "searchScope": "去市场搜",
+    "scrollCategoriesRight": "向右滚动分类",
+    "shortcut": "⌘K",
+    "clearSearch": "清除搜索",
+    "scenariosEntry": "按场景找插件 →"
   },
   "detail": {
     "install": "安装",
     "copy": "复制命令",
     "copied": "已复制",
+    "copyFailed": "复制失败，请手动选中",
     "version": "版本",
     "updated": "更新于",
     "category": "分类",
     "sources": "来源",
     "homepage": "主页",
     "repo": "仓库",
-    "recommend": "Vyra 推荐度",
+    "stars": "GitHub Star",
+    "recommend": "GitHub Star",
+    "credibility": "可信度",
+    "sourcesList": "收录它的来源",
+    "metadata": "插件信息",
+    "license": "许可证",
+    "tags": "标签",
     "notFound": "没有找到这个插件。",
-    "noInstall": "该插件没有可直接执行的安装命令，请查看仓库说明。",
-    "back": "返回市场"
+    "noInstallTitle": "手动安装",
+    "noInstall": "这个插件没有现成的安装命令。点开作者仓库，照里面的说明自己装。",
+    "openRepo": "打开 GitHub 仓库",
+    "back": "返回市场",
+    "breadcrumb": "插件市场",
+    "installMethod": "安装方式",
+    "methodLabel": {
+      "dsh-plugin-add": "DSH 插件命令",
+      "npm-global": "npm 全局安装",
+      "git-clone": "Git 克隆",
+      "manual": "手动安装",
+      "script": "脚本安装",
+      "desktop": "桌面应用",
+      "pack": "扩展包",
+      "unknown": "未知"
+    },
+    "verifiedNote": "索引源校验过这条记录，说明资料格式没问题、信息是齐的。校验过不代表能一键装，具体怎么装，看安装方式那栏。",
+    "backlinkPrefix": "所属场景：",
+    "sameSuiteTitle": "同场景的其他插件",
+    "suiteMoreSr": "另有 {count} 个场景",
+    "scenariosSr": "{count} 个场景",
+    "suiteBacklinkSr": "跳转到场景 {title}"
   },
   "docs": {
     "title": "使用说明",
-    "intro": "本站是多源聚合的 DeepSeek Harness 插件市场。数据在构建时从各索引源拉取、去重后生成，页面本身是静态的。",
+    "intro": "这里把几个公开索引源里的 DeepSeek Harness 插件汇总到一起，去重、分好类。数据在发布前就整理好了，打开页面直接看。",
     "installTitle": "安装插件",
-    "installBody": "在 DSH 客户端里打开「设置 → 插件」，搜索插件名即可安装；也可以直接用命令行：",
+    "installBody": "在 DSH 里打开「设置 → 插件」，搜插件名就能装。也可以在终端里跑命令：",
     "indexTitle": "添加索引源",
     "indexBody": "在「设置 → 插件 → 索引源」里加入下面任意一个地址。国内选 GitCode 源，海外选 GitHub 源。",
     "indexDomestic": "国内（GitCode）",
     "indexOverseas": "海外（GitHub）",
     "sourceTitle": "数据来源",
-    "sourceBody": "本站聚合以下索引源，去重规则以包名 + 仓库所有者为键，同名 fork 不会被合并。"
+    "sourceBody": "下面这些索引源都汇总进来了，其中 {active} 个目前有数据。去重看的是「包名 + 仓库所有者」：同一个包只算一条，换了所有者的同名 fork 分开算。",
+    "sourceTableSource": "索引源",
+    "sourceTableUrl": "地址",
+    "sourceTableCount": "收录数",
+    "onThisSite": "目录索引地址",
+    "copyCode": "复制代码",
+    "workbenchesTitle": "工作台模板",
+    "workbenchesIntro": "5 个工作台模板。标了「默认关闭」的成员只列出名字，不提供安装入口。",
+    "boundariesTitle": "合规边界与已知缺口",
+    "boundariesIntro": "下面这些边界说明和已知缺口，跟场景页、详情页是同一份。详情页只显示跟当前插件相关的那几条。",
+    "boundariesLink": "去场景页看完整版 →"
   },
   "badge": {
-    "manual": "手动安装"
+    "manual": "手动安装",
+    "editors": "编辑精选",
+    "sourcesUnit": "源",
+    "verified": "已校验"
+  },
+  "card": {
+    "copyInstall": "复制 {name} 的安装命令"
+  },
+  "announce": {
+    "copied": "已复制 {name} 的安装命令",
+    "copyFailed": "复制失败，请手动选中命令复制",
+    "resultsUpdated": "已更新，共 {count} 个插件"
   },
   "footer": {
     "contactTitle": "联系方式",
     "email": "邮箱",
     "qq": "QQ 交流群",
     "qqJoin": "点击加入",
-    "qqHint": "扫码或点击链接加入交流群，有问题、想提功能都欢迎。",
+    "qqHint": "扫码或点链接进群。用着有问题、想加什么功能，直接在群里说。",
     "qrAlt": "QQ 交流群二维码"
   },
   "common": {
-    "loading": "加载中…",
-    "error": "数据加载失败。请先运行 npm run build:site-data 生成站点数据。"
+    "refreshing": "正在更新结果",
+    "skipToContent": "跳到主要内容",
+    "retry": "重试",
+    "error": "数据暂时加载失败，请稍后重试。",
+    "errorDetail": "技术细节"
+  },
+  "scenarios": {
+    "title": "场景地图：能做什么，还差什么",
+    "intro": "按用途分成几组：先上手、闲鱼卖货、做内容、私域客服、自动化，还有技术展示。点到的包名都真实存在，已收录的能点开详情，没收录的只标个位置；每条线都一个个装，没有打包合集。",
+    "legendTitle": "图例",
+    "legend": {
+      "listed": "已收录：青蓝链接，带绿点",
+      "unlisted": "未收录：灰字虚线，没有链接",
+      "compliance": "合规提醒：琥珀色左边框",
+      "gap": "数据缺口：虚线标签"
+    },
+    "anchors": {
+      "funnel": "上手三步",
+      "suites": "四条路线",
+      "differentiation": "技术展示",
+      "matrix": "七个环节",
+      "workbenches": "工作台模板",
+      "boundaries": "合规与缺口"
+    },
+    "common": {
+      "chainHint": "路线里的包要一个个装，没有打包合集。",
+      "unlisted": "未收录",
+      "unlistedDirectory": "未收录 · 仓库有目录",
+      "defaultOff": "默认关闭",
+      "required": "必装",
+      "planned": "规划中",
+      "plannedHint": "还没进索引",
+      "enterScenario": "看看这条线 →",
+      "unlistedAria": "未收录插件 {pkg}",
+      "dependencyAria": "依赖插件 {pkg}",
+      "defaultOffAria": "默认关闭成员 {pkg}"
+    },
+    "funnel": {
+      "title": "拉新：三步把人带进来",
+      "intro": "先装一个能直接用的模型，再装插件市场，剩下的按需要加。三步里的包都真实存在，收没收录取分别标了。",
+      "step1": {
+        "title": "Step 01：先装一个能直接用的模型",
+        "body": "装上 dsh-vyra-free-model，不用注册也不用填 key，选一个模型就能聊。",
+        "cmd": "dsh plugin --profile web add dsh-vyra-free-model",
+        "copy": "复制安装命令",
+        "copied": "已复制",
+        "copyFailed": "复制失败，请手动选中",
+        "caveat": "要用第三方账号，额度也归那边管，不保证一直免费。"
+      },
+      "step2": {
+        "title": "Step 02：再装插件市场",
+        "body": "装好 dsh-vyra-plugin-market，翻插件、装插件都在里面，缺什么再补。",
+        "link": "看插件市场详情 →"
+      },
+      "step3": {
+        "title": "Step 03：换个界面主题",
+        "body": "vyra-free-theme 还没进索引，现在没有安装包，也没有详情页。",
+        "plannedTag": "规划中 · 还没进索引，暂不提供安装"
+      }
+    },
+    "suites": {
+      "title": "变现：四条能直接干活的线",
+      "intro": "每条线对应一种具体的活儿。线上的包要单独装；灰字虚线的是还没收录的，先占个位。",
+      "subAnchors": {
+        "xianyu": "闲鱼卖货",
+        "creator": "自媒体创作",
+        "private": "私域客服",
+        "automation": "自动化"
+      },
+      "xianyu": {
+        "title": "闲鱼卖货：从选品到发货",
+        "summary": "选品、回消息、发货，都围着你自己的闲鱼号转。",
+        "nodes": {
+          "hunter": "选品、仿写标题和介绍",
+          "voucher": "卡券池，还没收录",
+          "delivery": "回买家消息，拍下就发卡密",
+          "fishshop": "管店铺和商品，还没收录"
+        }
+      },
+      "creator": {
+        "title": "自媒体：从一句灵感到成片",
+        "summary": "灵感记一句话就行，后面脚本、封面、分镜、成片都在一个地方往下做。",
+        "nodes": {
+          "studio": "记灵感、查资料、写初稿",
+          "desk": "出脚本、封面、配图和分镜",
+          "remotion": "用 React 拼多轨视频",
+          "ffmpeg": "剪音视频，转码导出",
+          "recorder": "录屏、截图收素材"
+        },
+        "collaboration": "⟲ 已验证：studio:<作品 id> 能送进工作台，「从工作台取回」也能带回来。"
+      },
+      "private": {
+        "title": "私域客服：只服务你自己的号",
+        "summary": "只在你自己的号上回客户、做售后、发内容，另外有四道护栏管着。",
+        "nodes": {
+          "im": "把 10 个平台的 IM 接进 DSH",
+          "wechat": "在本机读微信，按每人策略回消息",
+          "workflow": "把回消息的步骤写成流程"
+        }
+      },
+      "automation": {
+        "title": "自动化：把重复的活儿串成流程",
+        "summary": "工作流、专家编排、子代理协同都在这一组里；配合 dsh-pilot，外部 AI 也能远程驱动。",
+        "nodes": {
+          "workbench": "保存工作台定义，支持快照与撤销",
+          "workflow": "把步骤编成流程，模型来跑",
+          "orchestrator": "按任务分派给不同专家",
+          "agentTeam": "拉一队子代理，并行派活",
+          "pilot": "让外部 AI 远程操作 DSH"
+        }
+      }
+    },
+    "differentiation": {
+      "title": "技术品牌：AI 自己动手操作 DSH",
+      "intro": "AI 自己操作 DSH，外部 AI 或 Claude Code 远程接管；再加上技能与 MCP 管理、10 个平台接入。讲技术品牌时，能拿出来跑的就是这些。",
+      "nodes": {
+        "console": "让 DSH 里的 AI 操作 DSH 自己",
+        "pilot": "让外部 AI（Claude Code、Cursor 等）远程操作 DSH",
+        "skill": "装技能、管 MCP 服务器",
+        "cli": "装好并驱动 Claude Code、Codex 等 Agent CLI",
+        "im": "接 10 个平台，第三方插件",
+        "studymate": "拆课程、出练习，还能转成音频课",
+        "remotion": "拿来做演示视频"
+      }
+    },
+    "matrix": {
+      "title": "七个环节：哪些有插件，哪些还缺",
+      "intro": "从第一次上手到拿出去讲，一共七个环节。表里写的是现在真能做到的，缺的那块单独列在最后一栏。",
+      "col": {
+        "stage": "环节",
+        "packages": "已有插件",
+        "canDo": "能做什么",
+        "gap": "缺口"
+      },
+      "stackAria": "七个环节逐项对照",
+      "stageTitle": "展示与传播",
+      "stageSummary": "把前六个环节做出来的东西，用能跑的演示和技术内容讲给别人听。"
+    },
+    "stages": {
+      "gapNone": "目前没记录到缺口",
+      "entry": {
+        "title": "01 第一次上手",
+        "canDo": "装上模型就能对话，插件市场里找插件、一键安装。"
+      },
+      "lead": {
+        "title": "02 找品与商品资料",
+        "canDo": "在闲鱼找品、仿写标题和介绍，本地文件也能一起管。"
+      },
+      "convert": {
+        "title": "03 咨询与成交",
+        "canDo": "照着商品资料回买家消息，成交后按你定的规则发货。"
+      },
+      "content": {
+        "title": "04 做内容",
+        "canDo": "灵感写成脚本、封面和成片，studio 与工作台双向回填。"
+      },
+      "publish": {
+        "title": "05 发布与分发",
+        "canDo": "整理稿件、查资料、给发布时间建议，发不发由你确认。"
+      },
+      "retention": {
+        "title": "06 老客与复购",
+        "canDo": "用自己的号回客户、做售后、发内容，守四道护栏。"
+      },
+      "amplify": {
+        "title": "07 演示与传播",
+        "canDo": "用能跑的演示、Artifacts 和启动对战做技术展示。"
+      }
+    },
+    "workbenches": {
+      "title": "5 个工作台模板",
+      "intro": "5 个工作台模板，卡片上那行小字是模板 id，跟索引里写的一致。标了「默认关闭」的成员只列名字，没有安装入口，要用得自己开。",
+      "members": "成员",
+      "items": {
+        "starter": {
+          "title": "入门三件套",
+          "summary": "刚装上 DSH 的最小起点：一个能直接用的模型、一个文件面板、一个插件市场。"
+        },
+        "creator": {
+          "title": "自媒体创作",
+          "summary": "一句话记灵感，一路做到脚本、封面、分镜与成片。"
+        },
+        "shop": {
+          "title": "电商客服",
+          "summary": "盯闲鱼与微信里的买家消息，按商品资料回话，售出后自动发货。"
+        },
+        "dev": {
+          "title": "开发",
+          "summary": "把需求拆成可跑的流程，交给子代理并行实现，再在一台机器上收口。"
+        },
+        "office": {
+          "title": "办公与写作",
+          "summary": "读资料、整笔记、写稿子：选中即问、OCR 取字、音视频转文字。"
+        }
+      }
+    },
+    "boundaries": {
+      "title": "不能做的，和还做不到的",
+      "intro": "下面这些限制，详情页和使用说明里写的是同一套；有缺口的地方用虚线标出，旁边写着原因。",
+      "notices": "逐条说明",
+      "gapTableTitle": "七个环节，逐个看缺口",
+      "col": {
+        "stage": "环节",
+        "gap": "缺口",
+        "detail": "说明"
+      },
+      "plannedTitle": "规划中 · 还没进索引",
+      "plannedIntro": "下面这 3 个包还在规划里，这里只列名字：没有链接，没有安装命令，也没有详情页，站内搜索也搜不到。",
+      "plannedConfirm": "仓库里有目录，不等于已经收录。confirmWrites 也还只是预留字段，不代表现在就能执行写入。"
+    },
+    "notices": {
+      "compliance": {
+        "title": "只在你本人的账号上工作",
+        "body": "这些插件只帮你打理自己的号：回客户、做售后、发内容，并且守着四道护栏：每一步都要你本人确认，只对白名单生效，有频率上限，操作全程留痕可查。不做批量对外触达，不自动加好友，也不代你批量运营账号。"
+      },
+      "autoFillGap": {
+        "title": "商品和订单得你自己导入",
+        "body": "商品资料、订单和买家信息，现在没有从平台自动拉回来的通道，要你自己确认或手动导入。"
+      },
+      "confirmWritesGap": {
+        "title": "fishshop 还没收录，写入只是预留",
+        "body": "dsh-vyra-fishshop 在仓库里有目录，但还没进索引。有目录不等于已收录，里面的 confirmWrites 目前只是预留字段，现在还执行不了写入。"
+      },
+      "publishApiGap": {
+        "title": "小红书、抖音、公众号没有发布接口",
+        "body": "选题、脚本、什么时候发，这些可以帮你理；真正点发布还得你自己来，因为现在没接小红书、抖音、公众号的开放发布接口。"
+      },
+      "utmGap": {
+        "title": "不做投放管理、UTM 和转化归因",
+        "body": "这些插件不管广告投放，不会生成 UTM 参数，也追踪不了用户是从哪一步转化来的。要看效果，得用外面的统计工具。"
+      },
+      "scrmGap": {
+        "title": "没有 SCRM，也没有频率和白名单面板",
+        "body": "这套私域插件里没有 SCRM 客户资产系统，也没有现成的频率限制和白名单管理面板。这两样要接入方自己配好，并保留人工审核。"
+      },
+      "imEndorsement": {
+        "title": "dsh-im 是第三方插件，接入要守平台规则",
+        "body": "@lanxiake/dsh-im 支持接入 10 个平台。它属于第三方插件，有 GitHub Trending 背书；接入时既要守各平台的规则，也要守前面说的合规边界。"
+      }
+    }
   }
 }
