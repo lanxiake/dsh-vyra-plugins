@@ -4186,7 +4186,7 @@ window.__ModuleLoader__.load({
         void (async () => {
           for (const url of urls) {
             try {
-              const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+              const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
               if (res.ok) {
                 const md = await res.text()
                 // The README's own directory is the base every relative asset resolves
