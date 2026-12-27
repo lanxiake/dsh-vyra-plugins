@@ -198,6 +198,27 @@ test('patchState: whitelisted edits merge cleanly; marketUrl can be set and clea
   assert.equal(s.marketUrl, undefined)
 })
 
+test('patchState: wallpaperTakeover can be switched off/on; applying a wallpaper turns it back on unless explicitly kept off', () => {
+  const dir = mkTmpDir()
+  let s = patchState(dir, { wallpaperTakeover: false })
+  assert.equal(s.wallpaperTakeover, false)
+  assert.equal(s.wallpaperEnabled, true, 'taking over off does not change the wallpaper on/off choice')
+
+  // explicit apply turns takeover back on
+  s = patchState(dir, { wallpaperId: 'wp.sage', wallpaperEnabled: true })
+  assert.equal(s.wallpaperTakeover, true)
+  assert.equal(s.wallpaperId, 'wp.sage')
+
+  // explicit wallpaperTakeover:false in the same patch wins (used by mood care to respect the off choice)
+  patchState(dir, { wallpaperTakeover: false })
+  s = patchState(dir, { wallpaperId: 'wp.ripple', wallpaperEnabled: true, wallpaperTakeover: false })
+  assert.equal(s.wallpaperId, 'wp.ripple')
+  assert.equal(s.wallpaperTakeover, false)
+
+  s = patchState(dir, { wallpaperTakeover: true })
+  assert.equal(s.wallpaperTakeover, true)
+})
+
 test('sha256 + storePaths sanity', () => {
   assert.equal(sha256(Buffer.from('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
   const dir = mkTmpDir()

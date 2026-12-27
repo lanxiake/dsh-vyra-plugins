@@ -78,13 +78,14 @@ export function applyCare(dir: string, mapping: CareMapping, opts: CareApplyOpti
   const hasWallpaper = localWallpapers(dir).some(w => w.id === mapping.wallpaper)
   let state: VyraState
   if (hasWallpaper) {
-    if (opts.preserveDisabledWallpaper && before.wallpaperEnabled === false) {
-      // patchState({ wallpaperId }) turns the layer on; restore the user's off choice explicitly.
-      patchState(dir, { wallpaperId: mapping.wallpaper })
-      state = patchState(dir, { wallpaperEnabled: false })
-    } else {
-      state = patchState(dir, { wallpaperId: mapping.wallpaper, wallpaperEnabled: true })
+    // patchState({ wallpaperId }) turns both the wallpaper layer and takeover on; restore the
+    // user's explicit off choices (disabled layer / takeover handed to another plugin).
+    const patch: { wallpaperId: string; wallpaperEnabled: boolean; wallpaperTakeover: boolean } = {
+      wallpaperId: mapping.wallpaper,
+      wallpaperEnabled: !(opts.preserveDisabledWallpaper && before.wallpaperEnabled === false),
+      wallpaperTakeover: before.wallpaperTakeover !== false,
     }
+    state = patchState(dir, patch)
   } else {
     state = readState(dir)
   }
@@ -112,7 +113,10 @@ export function applyCare(dir: string, mapping: CareMapping, opts: CareApplyOpti
     to: state.active,
     fromWallpaper: before.wallpaperId,
     toWallpaper: state.wallpaperId,
-    wallpaperChanged: before.wallpaperId !== state.wallpaperId || before.wallpaperEnabled !== state.wallpaperEnabled,
+    wallpaperChanged:
+      before.wallpaperId !== state.wallpaperId ||
+      before.wallpaperEnabled !== state.wallpaperEnabled ||
+      before.wallpaperTakeover !== state.wallpaperTakeover,
   }
 }
 

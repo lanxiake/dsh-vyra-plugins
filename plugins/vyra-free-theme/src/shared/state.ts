@@ -38,6 +38,7 @@ export function defaultState(): VyraState {
     active: DEFAULT_PACK_ID,
     themeMode: 'system',
     wallpaperEnabled: true,
+    wallpaperTakeover: true,
     // v0.4.4: fresh installs start with the bundled 5s video wallpaper pinned.
     wallpaperId: DEFAULT_WALLPAPER_ID,
     wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
@@ -115,6 +116,7 @@ export function normalizeState(raw: unknown): VyraState {
   if (typeof working.active === 'string' && PACK_ID_RE.test(working.active) && working.active.length <= 64) next.active = working.active
   if (typeof working.themeMode === 'string' && (MODES as string[]).includes(working.themeMode)) next.themeMode = working.themeMode as ThemeMode
   if (typeof working.wallpaperEnabled === 'boolean') next.wallpaperEnabled = working.wallpaperEnabled
+  if (typeof working.wallpaperTakeover === 'boolean') next.wallpaperTakeover = working.wallpaperTakeover
   if (working.wallpaperId === null) next.wallpaperId = null
   else if (typeof working.wallpaperId === 'string' && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId
   if (typeof working.wallpaperOpacity === 'number' && Number.isFinite(working.wallpaperOpacity)) {

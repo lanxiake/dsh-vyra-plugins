@@ -144,11 +144,18 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   assert.deepEqual(st.auto.triggers, ['mood'])
   assert.equal(st.hacked, undefined)
 
-  // pinning a wallpaper re-enables the wallpaper layer
+  // pinning a wallpaper re-enables the wallpaper layer (and takes the wallpaper back over)
+  const off = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperTakeover: false } })
+  assert.equal(off.statusCode, 200)
+  assert.equal(off.json().state.wallpaperTakeover, false)
+  const stillOff = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperTakeover: 'nope' } })
+  assert.equal(stillOff.json().state.wallpaperTakeover, false)
+
   const pinned = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperId: 'wp.sage' } })
   assert.equal(pinned.statusCode, 200)
   assert.equal(pinned.json().state.wallpaperId, 'wp.sage')
   assert.equal(pinned.json().state.wallpaperEnabled, true)
+  assert.equal(pinned.json().state.wallpaperTakeover, true)
 
   // unknown wallpaper ids are rejected by the store (structured 400), state unchanged
   const bogusWp = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperId: 'wp.nope' } })

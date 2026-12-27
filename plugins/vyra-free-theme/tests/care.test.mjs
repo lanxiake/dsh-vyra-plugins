@@ -113,6 +113,21 @@ test('applyCare: preserveDisabledWallpaper keeps the wallpaper layer off but upd
   }
 })
 
+test('applyCare: wallpaperTakeover=false is preserved even when the care rule switches the wallpaper', () => {
+  const dir = tempDir()
+  try {
+    patchState(dir, { wallpaperTakeover: false })
+    applyCare(dir, pickCare('累'), { preserveDisabledWallpaper: true, now: Date.parse('2026-12-25T10:00:00Z') })
+    const st = readState(dir)
+    assert.equal(st.active, 'official.amber')
+    assert.equal(st.wallpaperId, 'wp.harvest')
+    assert.equal(st.wallpaperTakeover, false)
+    assert.equal(st.history.at(-1).trigger, 'care:tired')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('maybeAutoCare: reacts to a real user message, honors cooldown, ignores system/other messages', () => {
   const dir = tempDir()
   try {

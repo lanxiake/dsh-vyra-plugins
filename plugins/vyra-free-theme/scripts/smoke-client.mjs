@@ -437,6 +437,38 @@ try {
   await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')), { label: 'wallpaper on again + translucent tokens' })
   check('wallpaper toggle on: layer visible + translucent host tokens', diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'))
 
+  // 壁纸接管总开关：关闭后不建壁纸层、清掉弹窗背景、透明底色退回不透明主题色；已选壁纸保留；重新开启恢复
+  await page.click('#settings [data-action="wallpaper-takeover"]')
+  await until(() => page.evaluate(() => !document.getElementById('vyra-theme-wallpaper') && !document.body.classList.contains('vyra-wp-on') && !JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')), { label: 'wallpaper takeover off' })
+  await until(() => diskState().wallpaperTakeover === false, { label: 'wallpaperTakeover=false persisted' })
+  const takeoverOff = await page.evaluate(() => ({
+    layer: Boolean(document.getElementById('vyra-theme-wallpaper')),
+    dialogLight: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
+    dialogDark: document.body.style.getPropertyValue('--vyra-dialog-image-dark'),
+    activeCard: document.querySelectorAll('#settings .vyra-wall-card.is-active').length,
+    btn: document.querySelector('#settings [data-action="wallpaper-takeover"]')?.textContent.trim(),
+    status: document.querySelector('#settings .vyra-card .vyra-current')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+    note: document.querySelector('#settings [data-action="wallpaper-takeover"]')?.closest('.vyra-row')?.querySelector('.vyra-note')?.textContent ?? '',
+  }))
+  check('壁纸接管 off: layer removed from DOM, dialog vars cleared, host tokens opaque, wallpaper choice kept (enabled=true / id=null), UI shows 已关闭',
+    diskState().wallpaperTakeover === false && diskState().wallpaperEnabled === true && diskState().wallpaperId === null &&
+    takeoverOff.layer === false && takeoverOff.dialogLight === '' && takeoverOff.dialogDark === '' && takeoverOff.activeCard === 0 &&
+    takeoverOff.btn === '已关闭' && takeoverOff.status.includes('壁纸接管已关闭') && takeoverOff.note.includes('不建壁纸层'), JSON.stringify(takeoverOff))
+
+  await page.click('#settings [data-action="wallpaper-takeover"]')
+  await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')), { label: 'wallpaper takeover back on' })
+  await until(() => diskState().wallpaperTakeover === true, { label: 'wallpaperTakeover=true persisted' })
+  check('壁纸接管 on: layer re-created with the kept wallpaper (wp.ripple) + translucent host tokens + active card restored',
+    diskState().wallpaperTakeover === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple' && document.body.classList.contains('vyra-wp-on') && document.querySelectorAll('#settings .vyra-wall-card.is-active').length === 1))
+
+  // 接管关闭时点壁纸卡片 = 明确要显示这张壁纸 → 自动重新开启接管
+  await page.click('#settings [data-action="wallpaper-takeover"]')
+  await until(() => diskState().wallpaperTakeover === false && page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')), { label: 'takeover off again' })
+  await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
+  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage' && document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'clicking a wallpaper card re-enables takeover' })
+  check('壁纸接管 off → clicking a wallpaper card takes it back over (state takeover=true, id=wp.sage, layer visible)',
+    diskState().wallpaperTakeover === true && diskState().wallpaperId === 'wp.sage' && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id === 'wp.sage'))
+
   // ── 6. upload a local image → applied → served → deleted ──────────────────
   await page.setInputFiles('#settings input[data-action="wp-upload"]', uploadPhoto)
   await until(() => /^upload\./.test(diskState().wallpaperId ?? ''), { label: 'upload applied' })

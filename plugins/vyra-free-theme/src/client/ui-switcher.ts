@@ -17,6 +17,7 @@ import {
   effectiveWallpaper,
   followThemeWallpaper,
   isWallpaperSelected,
+  isWallpaperTakeoverOn,
   orderedPacks,
   patch,
   previewWallpaperOpacity,
@@ -100,7 +101,7 @@ function renderSwitcher(el: HTMLElement, open: boolean): void {
         <span class="vyra-switcher-mode-lab">${esc(L('外观'))}</span>
         <div class="vyra-switcher-seg" role="group" aria-label="${esc(L('外观'))}">${(['system', 'light', 'dark'] as const).map(m => `<button type="button" class="vyra-switcher-mode-btn${snap.state.themeMode === m ? ' is-active' : ''}" data-vyra-action="mode" data-mode="${m}" aria-pressed="${snap.state.themeMode === m}">${esc(modeLabel(m))}</button>`).join('')}</div>
       </div>
-      <div class="vyra-switcher-foot"><span>${esc(wp ? L('更多壁纸与上传：设置 › 主题与壁纸') : L('壁纸已关闭 · 设置 › 主题与壁纸'))}</span></div>
+      <div class="vyra-switcher-foot"><span>${esc(!isWallpaperTakeoverOn() ? L('壁纸接管已关闭 · 设置 › 主题与壁纸') : wp ? L('更多壁纸与上传：设置 › 主题与壁纸') : L('壁纸已关闭 · 设置 › 主题与壁纸'))}</span></div>
     </div>` : ''}`
 }
 

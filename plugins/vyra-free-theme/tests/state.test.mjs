@@ -16,6 +16,7 @@ test('defaultState: sane defaults (4 curated themes, default video wallpaper)', 
   assert.equal(s.active, 'official.ripple')
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
+  assert.equal(s.wallpaperTakeover, true)
   assert.equal(s.wallpaperId, 'wp.flow')
   assert.equal(s.wallpaperOpacity, 80)
   assert.deepEqual(s.auto.triggers, ['time', 'season', 'interval'])
@@ -43,6 +44,7 @@ test('normalizeState: repairs every field instead of trusting it', () => {
     active: 'Not A Valid Id!!',
     themeMode: 'sepia',
     wallpaperEnabled: 'yes',
+    wallpaperTakeover: 'no',
     wallpaperId: '../evil',
     wallpaperOpacity: 999,
     lockUntil: -5,
@@ -57,6 +59,7 @@ test('normalizeState: repairs every field instead of trusting it', () => {
   assert.equal(s.active, 'official.ripple')
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
+  assert.equal(s.wallpaperTakeover, true)
   assert.equal(s.wallpaperId, 'wp.flow')
   assert.equal(s.wallpaperOpacity, 100) // clamped to MAX_WALLPAPER_OPACITY
   assert.equal(s.lockUntil, 0)
@@ -75,6 +78,11 @@ test('normalizeState: repairs every field instead of trusting it', () => {
 test('normalizeState: an explicit empty trigger list is kept (user turned everything off)', () => {
   const s = normalizeState({ schemaVersion: 3, auto: { triggers: [] } })
   assert.deepEqual(s.auto.triggers, [])
+})
+
+test('normalizeState: wallpaperTakeover=false is kept; missing (older state.json) defaults to true', () => {
+  assert.equal(normalizeState({ schemaVersion: 3, wallpaperTakeover: false }).wallpaperTakeover, false)
+  assert.equal(normalizeState({ schemaVersion: 3, wallpaperEnabled: true }).wallpaperTakeover, true)
 })
 
 test('normalizeState: wallpaperOpacity clamps low values, rounds fractions and ignores non-numbers', () => {

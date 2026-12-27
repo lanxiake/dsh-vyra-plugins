@@ -64,6 +64,7 @@ function stateLine(dir: string): string {
 
 /** What is on screen right now: off · pinned id · follow-the-theme recommendation. */
 function effectiveWallpaper(dir: string, state: VyraState): { id: string | null; mode: 'off' | 'pinned' | 'theme'; wallpaper?: WallpaperMeta } {
+  if (state.wallpaperTakeover === false) return { id: null, mode: 'off' }
   if (!state.wallpaperEnabled || state.active === NATIVE_PACK_ID) return { id: null, mode: 'off' }
   const pool = localWallpapers(dir)
   if (state.wallpaperId) return { id: state.wallpaperId, mode: 'pinned', wallpaper: pool.find(w => w.id === state.wallpaperId) }
@@ -77,6 +78,7 @@ function effectiveWallpaper(dir: string, state: VyraState): { id: string | null;
 }
 
 function wallpaperSummary(dir: string, state: VyraState): string {
+  if (state.wallpaperTakeover === false) return '壁纸接管已关闭（不接管壁纸）'
   if (state.active === NATIVE_PACK_ID) return '官方原版不叠加壁纸'
   const eff = effectiveWallpaper(dir, state)
   if (eff.mode === 'off') return '关闭'
@@ -141,7 +143,7 @@ async function main(): Promise<void> {
     const active = knownPacks(dir).find(p => p.id === state.active)
     const eff = effectiveWallpaper(dir, state)
     if (asJson) {
-      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaper: eff, wallpaperOpacity: state.wallpaperOpacity, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2))
+      out(JSON.stringify({ active: state.active, pack: active ?? null, wallpaperEnabled: state.wallpaperEnabled, wallpaperTakeover: state.wallpaperTakeover !== false, wallpaper: eff, wallpaperOpacity: state.wallpaperOpacity, auto: state.auto, lockUntil: state.lockUntil, history: state.history.slice(-5) }, null, 2))
       return
     }
     out(stateLine(dir))
@@ -239,7 +241,7 @@ async function main(): Promise<void> {
       const pool = localWallpapers(dir)
       const eff = effectiveWallpaper(dir, state)
       if (asJson) {
-        out(JSON.stringify({ enabled: state.wallpaperEnabled, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, opacity: state.wallpaperOpacity, wallpapers: pool.map(w => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2))
+        out(JSON.stringify({ enabled: state.wallpaperEnabled, takeover: state.wallpaperTakeover !== false, pinned: state.wallpaperId, active: eff.id, mode: eff.mode, opacity: state.wallpaperOpacity, wallpapers: pool.map(w => ({ id: w.id, name: w.name, kind: w.kind, source: w.source, theme: w.theme ?? null, active: w.id === eff.id })) }, null, 2))
         return
       }
       out(`壁纸：${wallpaperSummary(dir, state)}（透明度 ${state.wallpaperOpacity} / 100）`)
@@ -254,7 +256,7 @@ async function main(): Promise<void> {
       const target = rest[1]
       if (!target) fail('用法：vft wallpaper apply <id|auto|off>')
       if (target === 'auto') {
-        patchState(dir, { wallpaperId: null, wallpaperEnabled: true })
+        patchState(dir, { wallpaperId: null, wallpaperEnabled: true, wallpaperTakeover: true })
         out(asJson ? JSON.stringify({ mode: 'theme', state: readState(dir) }) : `壁纸已改为跟随当前主题：${wallpaperSummary(dir, readState(dir))}`)
         return
       }

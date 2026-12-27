@@ -18,6 +18,7 @@ import {
   followThemeWallpaper,
   installMarketWallpaper,
   isWallpaperSelected,
+  isWallpaperTakeoverOn,
   loadMarket,
   localMarketWallpaper,
   marketAssetUrl,
@@ -266,6 +267,7 @@ function wallTab(): string {
   const cur = currentWallpaper()
   const curThumb = wallpaperThumbUrl(cur)
   const enabled = st.wallpaperEnabled
+  const takeover = isWallpaperTakeoverOn(st)
   const follow = st.wallpaperId === null
   const builtins = snap.wallpapers.filter(w => w.source === 'builtin')
   const users = snap.wallpapers.filter(w => w.source === 'user')
@@ -273,13 +275,15 @@ function wallTab(): string {
   const uploadBusy = Boolean(snap.busy && snap.busy.startsWith('upload:'))
 
   const nativeMode = st.active === NATIVE_PACK_ID
-  const statusText = !enabled
-    ? '壁纸已关闭'
-    : nativeMode
-      ? '官方原版 · 不叠加壁纸（点任意壁纸即可切回并应用）'
-      : follow
-        ? (cur ? `跟随主题推荐：${cur.name}` : '跟随主题（当前主题暂无推荐壁纸）')
-        : `固定壁纸：${cur?.name ?? st.wallpaperId ?? ''}`
+  const statusText = !takeover
+    ? '壁纸接管已关闭 · 不显示壁纸、不接管弹窗背景与界面透明底色'
+    : !enabled
+      ? '壁纸已关闭'
+      : nativeMode
+        ? '官方原版 · 不叠加壁纸（点任意壁纸即可切回并应用）'
+        : follow
+          ? (cur ? `跟随主题推荐：${cur.name}` : '跟随主题（当前主题暂无推荐壁纸）')
+          : `固定壁纸：${cur?.name ?? st.wallpaperId ?? ''}`
 
   const showBuiltin = wallFilter === 'all' || wallFilter === 'builtin'
   const showUser = wallFilter === 'all' || wallFilter === 'user'
@@ -289,10 +293,15 @@ function wallTab(): string {
       <div class="vyra-current">
         <span class="vyra-wp-now" style="${curThumb ? `background-image:${cssUrl(curThumb)}` : (cur ? previewBg(cur) : 'background:var(--dsw-alias-bg-layer-2)')}" aria-hidden="true"></span>
         <div class="vyra-grow">
-          <div><b>${enabled ? esc(cur?.name ?? '未选择壁纸') : '壁纸已关闭'}</b> <span class="vyra-sub">${esc(statusText)}</span></div>
-          <div class="vyra-poem">${enabled && cur?.poem ? esc(cur.poem) : (enabled ? (cur?.kind === 'video' ? '视频壁纸 · 循环播放' : '') : '打开壁纸后，主题的推荐壁纸会作为桌面背景出现')}</div>
+          <div><b>${!takeover ? '壁纸接管已关闭' : enabled ? esc(cur?.name ?? '未选择壁纸') : '壁纸已关闭'}</b> <span class="vyra-sub">${esc(statusText)}</span></div>
+          <div class="vyra-poem">${!takeover ? '已把壁纸让给其他插件；已选壁纸和透明度会保留，重新开启接管即可恢复' : enabled && cur?.poem ? esc(cur.poem) : (enabled ? (cur?.kind === 'video' ? '视频壁纸 · 循环播放' : '') : '打开壁纸后，主题的推荐壁纸会作为桌面背景出现')}</div>
           <div class="vyra-chips">${cur?.theme ? `<span class="vyra-chip">推荐主题 · ${esc(themeName(cur.theme))}</span>` : ''}${cur?.kind === 'video' ? '<span class="vyra-chip">动态视频</span>' : ''}${cur?.license ? `<span class="vyra-chip">${esc(cur.license)}</span>` : ''}</div>
         </div>
+      </div>
+      <div class="vyra-row">
+        <span class="vyra-lab">壁纸接管</span>
+        <button type="button" class="vyra-btn${takeover ? ' is-on' : ''}" data-action="wallpaper-takeover">${takeover ? '已开启' : '已关闭'}</button>
+        <span class="vyra-note">${takeover ? '由本插件接管壁纸层、弹窗背景与界面透明底色；关闭后不接管，把壁纸让给其他插件，避免冲突' : '已关闭接管：不建壁纸层、不接管弹窗背景与界面透明底色；点任意壁纸卡片可重新开启接管'}</span>
       </div>
       <div class="vyra-row">
         <span class="vyra-lab">壁纸</span>
@@ -447,6 +456,9 @@ function bind(el: HTMLElement): void {
         break
       case 'mode':
         if (target.dataset.mode) void patch({ themeMode: target.dataset.mode as VyraState['themeMode'] })
+        break
+      case 'wallpaper-takeover':
+        void patch({ wallpaperTakeover: !isWallpaperTakeoverOn() })
         break
       case 'wallpaper-toggle':
         void patch({ wallpaperEnabled: !snap.state.wallpaperEnabled })

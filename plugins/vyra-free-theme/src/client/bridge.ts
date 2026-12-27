@@ -25,6 +25,7 @@ export interface TickRequest {
 export interface StatePatchBody {
   themeMode?: VyraState['themeMode']
   wallpaperEnabled?: boolean
+  wallpaperTakeover?: boolean
   wallpaperId?: string | null
   wallpaperOpacity?: number
   marketUrl?: string | null

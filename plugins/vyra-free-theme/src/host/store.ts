@@ -379,6 +379,8 @@ export function commitAuto(
 export interface StatePatch {
   themeMode?: ThemeMode
   wallpaperEnabled?: boolean
+  /** 壁纸接管总开关：false = 不接管壁纸（不建壁纸层、不接管弹窗背景与透明底色）。 */
+  wallpaperTakeover?: boolean
   wallpaperId?: string | null
   wallpaperOpacity?: number
   marketUrl?: string | null
@@ -391,7 +393,6 @@ export function patchState(dir: string, patch: StatePatch): VyraState {
   const current = readState(dir)
   const next: VyraState = { ...current }
   if (patch.themeMode !== undefined) next.themeMode = patch.themeMode
-  if (patch.wallpaperEnabled !== undefined) next.wallpaperEnabled = patch.wallpaperEnabled
   if (patch.wallpaperOpacity !== undefined && Number.isFinite(patch.wallpaperOpacity)) {
     next.wallpaperOpacity = Math.max(0, Math.min(100, Math.round(patch.wallpaperOpacity)))
   }
@@ -401,10 +402,17 @@ export function patchState(dir: string, patch: StatePatch): VyraState {
     } else if (localWallpapers(dir).some(w => w.id === patch.wallpaperId)) {
       next.wallpaperId = patch.wallpaperId
       next.wallpaperEnabled = true
+      // Picking a wallpaper to apply is an explicit "show it" action: take wallpaper back over
+      // unless the same patch explicitly says not to.
+      if (patch.wallpaperTakeover === undefined) next.wallpaperTakeover = true
     } else {
       throw new StoreError('not-installed', `wallpaper is not available: ${patch.wallpaperId}`)
     }
   }
+  // Applied after wallpaperId so an explicit wallpaperEnabled (e.g. care's preserveDisabledWallpaper)
+  // wins over the implicit "applying a wallpaper turns the layer on" above.
+  if (patch.wallpaperEnabled !== undefined) next.wallpaperEnabled = patch.wallpaperEnabled
+  if (typeof patch.wallpaperTakeover === 'boolean') next.wallpaperTakeover = patch.wallpaperTakeover
   if (patch.auto !== undefined) next.auto = { ...current.auto, ...patch.auto }
   if (typeof patch.moodCareEnabled === 'boolean') next.moodCareEnabled = patch.moodCareEnabled
   if (patch.marketUrl === null) delete next.marketUrl

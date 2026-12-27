@@ -403,6 +403,7 @@ function sanitizePatch(raw: StatePatch): StatePatch {
   const out: StatePatch = {}
   if (raw.themeMode === 'system' || raw.themeMode === 'light' || raw.themeMode === 'dark') out.themeMode = raw.themeMode
   if (typeof raw.wallpaperEnabled === 'boolean') out.wallpaperEnabled = raw.wallpaperEnabled
+  if (typeof raw.wallpaperTakeover === 'boolean') out.wallpaperTakeover = raw.wallpaperTakeover
   if (raw.wallpaperId === null) out.wallpaperId = null
   else if (typeof raw.wallpaperId === 'string' && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(raw.wallpaperId) && raw.wallpaperId.length <= 64) out.wallpaperId = raw.wallpaperId
   if (typeof raw.wallpaperOpacity === 'number' && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity

@@ -69,10 +69,23 @@ function stopVideo(): void {
   video = null
 }
 
-function hide(): void {
+/**
+ * Remove the layer from the DOM entirely (not just fade it out), so a disabled
+ * takeover leaves no `.vyra-wallpaper` node or <video> behind for other plugins
+ * to trip over. The next renderWallpaper() re-creates the layer on demand.
+ */
+function detachLayer(): void {
   currentKey = ''
-  if (layer) layer.classList.remove('is-on')
   stopVideo()
+  if (layer && layer.parentNode) layer.parentNode.removeChild(layer)
+  layer = null
+  bufA = null
+  bufB = null
+  activeBuf = 'a'
+}
+
+function hide(): void {
+  detachLayer()
 }
 
 /** Drop the body-level dialog wallpaper state (class + CSS vars). */
@@ -124,9 +137,9 @@ function clampOpacity(value: number): number {
  * `scrubbing` disables the buffer transition while the opacity slider is dragged.
  * Passing `undefined` hides the layer.
  */
-export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperOpacity'>, scrubbing = false, pack?: PackManifest): void {
+export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperTakeover' | 'wallpaperOpacity'>, scrubbing = false, pack?: PackManifest): void {
   if (typeof document === 'undefined') return
-  if (!wp || !state.wallpaperEnabled) {
+  if (!wp || !state.wallpaperEnabled || state.wallpaperTakeover === false) {
     clearDialogWallpaper()
     hide()
     return
@@ -206,13 +219,8 @@ export function mountWallpaper(): () => void {
   return () => {
     if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
     onVisibility = null
-    stopVideo()
+    detachLayer()
     clearDialogWallpaper()
-    if (layer && layer.parentNode) layer.parentNode.removeChild(layer)
-    layer = null
-    bufA = null
-    bufB = null
-    currentKey = ''
   }
 }
 

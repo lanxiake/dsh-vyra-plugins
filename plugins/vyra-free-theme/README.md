@@ -2,8 +2,8 @@
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
-[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.5-2ea44f)](#安装)
-[![Version](https://img.shields.io/badge/version-0.4.5-informational)](./package.json)
+[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.6-2ea44f)](#安装)
+[![Version](https://img.shields.io/badge/version-0.4.6-informational)](./package.json)
 
 为 DeepSeek Harness 提供 **精选主题 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：4 套带专属交互设计的 OKLCH 主题（天青 / 青莲 / 琥珀 / 朱砂），外加「官方原版」一键回到 DSH 原生外观与「跟随壁纸」按当前壁纸实时取色；15 张内置壁纸（含默认 5 秒固定镜头视频壁纸「茶山少女」与 6 张治愈系画作）随插件离线可用，另有壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以在对话里察觉你的情绪后**自动**换一套主题壁纸并在页面顶部弹出关怀提示，或者让 Agent 用 `vft care <情绪>` 主动换肤并安慰你。
 
@@ -31,7 +31,7 @@
 
 ## 安装
 
-当前版本 **v0.4.5** 已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
+当前版本 **v0.4.6**（0.4.6 新增「壁纸接管」总开关：设置 › 主题与壁纸 › 壁纸里可关闭接管，关闭后不建壁纸层、不接管弹窗背景与界面透明底色，把壁纸让给其他插件，已选壁纸与透明度保留）已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -56,7 +56,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 
 | 位置 | 能做什么 |
 |---|---|
-| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色，经 `ctx.theme.setTheme()` 真正切换 DSH 客户端浅深色）、主题模式 2 张（官方原版 / 跟随壁纸，跟随壁纸会显示当前取色与色相）、4 张带推荐壁纸缩略图的精选主题瓦片（每套有专属按钮 / 菜单 / 标签页 / 弹窗交互设计）；不再展示主题市场。<br>**壁纸**：当前壁纸卡、壁纸开关、跟随主题、壁纸透明度滑杆（0–100%，默认 80%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 / 我的上传 / 壁纸市场）、15 张内置壁纸（含默认视频「茶山少女」）、我的上传、壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、**情绪关怀开关与说明卡**（`moodCareEnabled`，默认开启）<br>
+| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色，经 `ctx.theme.setTheme()` 真正切换 DSH 客户端浅深色）、主题模式 2 张（官方原版 / 跟随壁纸，跟随壁纸会显示当前取色与色相）、4 张带推荐壁纸缩略图的精选主题瓦片（每套有专属按钮 / 菜单 / 标签页 / 弹窗交互设计）；不再展示主题市场。<br>**壁纸**：当前壁纸卡、**壁纸接管开关**（关闭后不建壁纸层、不接管弹窗背景与界面透明底色，把壁纸让给其他插件）、壁纸开关、跟随主题、壁纸透明度滑杆（0–100%，默认 80%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 / 我的上传 / 壁纸市场）、15 张内置壁纸（含默认视频「茶山少女」）、我的上传、壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、**情绪关怀开关与说明卡**（`moodCareEnabled`，默认开启）<br>
 | **会话页头 · Vyra 切换器**（`conversation.session.header.utilities` 槽位） | 一个带当前壁纸缩略图的胶囊；点开是 4 套精选主题的 4 宫格（每格带壁纸缩略图），一键切换；下方新增**「壁纸」快捷区**（15 张内置壁纸缩略图横向滚动、点选即换、面板保持打开可连续点击、当前生效高亮、视频壁纸带 ▶ 徽标，右上角「跟随主题」按钮）；再往下依次是「模式」行（官方原版 / 跟随壁纸）、「壁纸透明度」滑杆（0–100%，实时预览、松手写入）与「外观」三段开关（跟随系统 / 浅色 / 深色），不用进设置就能快速换壁纸、改模式、透明度与浅深色 |
 | `vft` 命令（Agent / 终端） | 见下表 |
 
@@ -107,7 +107,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 - 点击壁纸卡片（内置 / 我的上传 / 市场已安装）统一走「勾选」开关：点当前生效的卡片会取消勾选（`wallpaperEnabled=false`，隐藏壁纸层与视频，并提示「已取消勾选壁纸：xxx」），再点一次重新应用；视频壁纸与图片壁纸同样生效。
 - 外观模式：`state.themeMode`（`system` | `light` | `dark`）是插件侧偏好，真正的浅深色由 DSH 宿主决定。`applyActive()` / `setHostThemeService()` 里先比对 `ctx.theme.getTheme().preference`，不一致就调用 `ctx.theme.setTheme(mode)`，宿主随之切换 `body[data-ds-dark-theme]`、自身 token 与 `theme/change` 快照；`theme/change` 监听里如果发现用户在 DSH「通用设置 › 外观」改了偏好，会反向同步回 `state.themeMode` 并落盘（带短暂防抖标记，避免 2 秒 polling 旧状态把外观翻回去）。没有宿主（离线预览）时只存偏好、不动 DOM。
 - 壁纸透明度：`state.wallpaperOpacity`（0–100，默认 80）驱动 buffer 的 `--vyra-wp-opacity` 与弹窗背景玻璃层的浓淡（浅色 `1 - 0.34k`、深色 `1 - 0.26k`，k = 透明度/100）；壁纸层自带当前主题底色（`--dsw-alias-bg-layer-2`），调低透明度是图片向主题底色渐隐（0% 只剩主题底色），不会露出空白画布。`.vyra-wp-scrim` 只叠一层很轻的底色薄雾（浅色 8% / 深色 45%），保证文字可读。设置页「壁纸」标签与会话页头切换器面板各有一个滑杆，拖动时实时预览（暂时关闭 buffer 过渡），松手后写入 `state.json`。
-- 状态 `state.wallpaperId`：**全新安装默认 `wp.flow`（固定为内置 5 秒少女视频壁纸）**；`null` = 跟随当前主题推荐壁纸；具体 id = 固定壁纸。v2 → v3 迁移与旧状态升级保持 `wallpaperId` 原值（`null` 仍跟随主题）。`wallpaperEnabled=false` 时整层隐藏，宿主表面变量回到不透明。
+- 状态 `state.wallpaperId`：**全新安装默认 `wp.flow`（固定为内置 5 秒少女视频壁纸）**；`null` = 跟随当前主题推荐壁纸；具体 id = 固定壁纸。v2 → v3 迁移与旧状态升级保持 `wallpaperId` 原值（`null` 仍跟随主题）。`wallpaperEnabled=false` 时整层隐藏，宿主表面变量回到不透明。`state.wallpaperTakeover=false`（设置 › 壁纸 › 壁纸接管 已关闭）时**不接管壁纸**：不建壁纸层、清弹窗背景变量、宿主表面回到不透明主题色，已选壁纸与透明度保留；点壁纸卡片 / 跟随主题 / 上传或下载壁纸会自动重新接管。
 - 上传限制：JPG / PNG / WebP ≤ 24 MB，MP4 / WebM ≤ 64 MB；宿主按文件魔数校验，不信任扩展名；`GET /asset` 只服务 `meta.file` / `meta.thumb` 两个文件。
 
 ## 情绪关怀（`vft care` + 内置技能）
@@ -226,7 +226,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 
 | 文件 | 说明 |
 |---|---|
-| `state.json`（+ `state.json.bak`） | 唯一真相（schemaVersion 3）：`active`、`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题）、`wallpaperOpacity`（0–100，默认 80）、`moodCareEnabled`（默认 `true`，情绪自动关怀开关）、`auto{enabled,mood,triggers,intervalMinutes,avoidRecent}`、`lockUntil`、`lastSlotKey`、`history[≤50]`、`installed`、`installedWallpapers`、可选 `marketUrl`。临时文件 + rename 原子写，写前备份上一版；JSON 损坏或 `active` 不可用时自动回退 `.bak` → 默认值；v1 → v2 迁移自动开启壁纸，v2 → v3 丢弃旧 `wallpaperDim` 并设 `wallpaperOpacity=80` |
+| `state.json`（+ `state.json.bak`） | 唯一真相（schemaVersion 3）：`active`、`themeMode`、`wallpaperEnabled`、`wallpaperTakeover`（默认 `true`，壁纸接管总开关：关闭后不建壁纸层、不接管弹窗背景与界面底色）、`wallpaperId`（`null` 跟随主题）、`wallpaperOpacity`（0–100，默认 80）、`moodCareEnabled`（默认 `true`，情绪自动关怀开关）、`auto{enabled,mood,triggers,intervalMinutes,avoidRecent}`、`lockUntil`、`lastSlotKey`、`history[≤50]`、`installed`、`installedWallpapers`、可选 `marketUrl`。临时文件 + rename 原子写，写前备份上一版；JSON 损坏或 `active` 不可用时自动回退 `.bak` → 默认值；v1 → v2 迁移自动开启壁纸，v2 → v3 丢弃旧 `wallpaperDim` 并设 `wallpaperOpacity=80` |
 | `packs/<id>@<version>/` | 已安装的非内置主题包 |
 | `wallpapers/<id>/wallpaper.<ext>` + `thumb.<ext>` | 已下载的市场壁纸 |
 | `uploads/<id>.<ext>` | 用户上传的壁纸 / 视频 |
@@ -239,7 +239,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 | 方法与路径 | 作用 |
 |---|---|
 | `GET /api/vyra-theme/state` | `{ ok, state, packs, official, defaultPack, wallpapers, marketWallpapers, marketUrl, appVersion }` |
-| `POST /api/vyra-theme/state` | 白名单 patch：`themeMode`、`wallpaperEnabled`、`wallpaperId`（`null` 跟随主题；未知 id → 400 `not-installed`）、`wallpaperOpacity`、`moodCareEnabled`、`auto.*`、`marketUrl`（`null` 清除）；设置 `wallpaperId` 自动开启壁纸 |
+| `POST /api/vyra-theme/state` | 白名单 patch：`themeMode`、`wallpaperEnabled`、`wallpaperTakeover`（`false` = 不接管壁纸）、`wallpaperId`（`null` 跟随主题；未知 id → 400 `not-installed`）、`wallpaperOpacity`、`moodCareEnabled`、`auto.*`、`marketUrl`（`null` 清除）；设置 `wallpaperId` 自动开启壁纸与接管（同一次 patch 显式 `wallpaperTakeover:false` 可覆盖） |
 | `POST /api/vyra-theme/apply` | `{ spec: '<id>' \| 'mood:<m>', lockMinutes?, trigger?, seed?, setState? }` |
 | `POST /api/vyra-theme/tick` | 提交一次自动切换结果 `{ from, to, slotKey, trigger, reason }`（`to` 必须是已知包） |
 | `POST /api/vyra-theme/install` / `uninstall` | 从市场安装 / 卸载主题包 `{ id }` |

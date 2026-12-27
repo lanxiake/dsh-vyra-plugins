@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.5";
+var PLUGIN_VERSION = "0.4.6";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -1547,6 +1547,7 @@ function defaultState() {
     active: DEFAULT_PACK_ID,
     themeMode: "system",
     wallpaperEnabled: true,
+    wallpaperTakeover: true,
     // v0.4.4: fresh installs start with the bundled 5s video wallpaper pinned.
     wallpaperId: DEFAULT_WALLPAPER_ID,
     wallpaperOpacity: DEFAULT_WALLPAPER_OPACITY,
@@ -1613,6 +1614,7 @@ function normalizeState(raw) {
   if (typeof working.active === "string" && PACK_ID_RE.test(working.active) && working.active.length <= 64) next.active = working.active;
   if (typeof working.themeMode === "string" && MODES.includes(working.themeMode)) next.themeMode = working.themeMode;
   if (typeof working.wallpaperEnabled === "boolean") next.wallpaperEnabled = working.wallpaperEnabled;
+  if (typeof working.wallpaperTakeover === "boolean") next.wallpaperTakeover = working.wallpaperTakeover;
   if (working.wallpaperId === null) next.wallpaperId = null;
   else if (typeof working.wallpaperId === "string" && PACK_ID_RE.test(working.wallpaperId) && working.wallpaperId.length <= 64) next.wallpaperId = working.wallpaperId;
   if (typeof working.wallpaperOpacity === "number" && Number.isFinite(working.wallpaperOpacity)) {
@@ -1891,7 +1893,6 @@ function patchState(dir, patch) {
   const current = readState(dir);
   const next = { ...current };
   if (patch.themeMode !== void 0) next.themeMode = patch.themeMode;
-  if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
   if (patch.wallpaperOpacity !== void 0 && Number.isFinite(patch.wallpaperOpacity)) {
     next.wallpaperOpacity = Math.max(0, Math.min(100, Math.round(patch.wallpaperOpacity)));
   }
@@ -1901,10 +1902,13 @@ function patchState(dir, patch) {
     } else if (localWallpapers(dir).some((w) => w.id === patch.wallpaperId)) {
       next.wallpaperId = patch.wallpaperId;
       next.wallpaperEnabled = true;
+      if (patch.wallpaperTakeover === void 0) next.wallpaperTakeover = true;
     } else {
       throw new StoreError("not-installed", `wallpaper is not available: ${patch.wallpaperId}`);
     }
   }
+  if (patch.wallpaperEnabled !== void 0) next.wallpaperEnabled = patch.wallpaperEnabled;
+  if (typeof patch.wallpaperTakeover === "boolean") next.wallpaperTakeover = patch.wallpaperTakeover;
   if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
   if (typeof patch.moodCareEnabled === "boolean") next.moodCareEnabled = patch.moodCareEnabled;
   if (patch.marketUrl === null) delete next.marketUrl;
@@ -2449,12 +2453,12 @@ function applyCare(dir, mapping, opts = {}) {
   const hasWallpaper = localWallpapers(dir).some((w) => w.id === mapping.wallpaper);
   let state;
   if (hasWallpaper) {
-    if (opts.preserveDisabledWallpaper && before.wallpaperEnabled === false) {
-      patchState(dir, { wallpaperId: mapping.wallpaper });
-      state = patchState(dir, { wallpaperEnabled: false });
-    } else {
-      state = patchState(dir, { wallpaperId: mapping.wallpaper, wallpaperEnabled: true });
-    }
+    const patch = {
+      wallpaperId: mapping.wallpaper,
+      wallpaperEnabled: !(opts.preserveDisabledWallpaper && before.wallpaperEnabled === false),
+      wallpaperTakeover: before.wallpaperTakeover !== false
+    };
+    state = patchState(dir, patch);
   } else {
     state = readState(dir);
   }
@@ -2478,7 +2482,7 @@ function applyCare(dir, mapping, opts = {}) {
     to: state.active,
     fromWallpaper: before.wallpaperId,
     toWallpaper: state.wallpaperId,
-    wallpaperChanged: before.wallpaperId !== state.wallpaperId || before.wallpaperEnabled !== state.wallpaperEnabled
+    wallpaperChanged: before.wallpaperId !== state.wallpaperId || before.wallpaperEnabled !== state.wallpaperEnabled || before.wallpaperTakeover !== state.wallpaperTakeover
   };
 }
 function maybeAutoCare(dir, event, now = Date.now()) {
@@ -2826,6 +2830,7 @@ function sanitizePatch(raw) {
   const out = {};
   if (raw.themeMode === "system" || raw.themeMode === "light" || raw.themeMode === "dark") out.themeMode = raw.themeMode;
   if (typeof raw.wallpaperEnabled === "boolean") out.wallpaperEnabled = raw.wallpaperEnabled;
+  if (typeof raw.wallpaperTakeover === "boolean") out.wallpaperTakeover = raw.wallpaperTakeover;
   if (raw.wallpaperId === null) out.wallpaperId = null;
   else if (typeof raw.wallpaperId === "string" && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(raw.wallpaperId) && raw.wallpaperId.length <= 64) out.wallpaperId = raw.wallpaperId;
   if (typeof raw.wallpaperOpacity === "number" && Number.isFinite(raw.wallpaperOpacity)) out.wallpaperOpacity = raw.wallpaperOpacity;

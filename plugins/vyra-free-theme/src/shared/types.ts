@@ -199,6 +199,11 @@ export interface VyraState {
   active: string
   themeMode: ThemeMode
   wallpaperEnabled: boolean
+  /**
+   * 壁纸接管总开关（默认 true）。false = 本插件不接管壁纸：不建壁纸层、不接管弹窗背景
+   * 与界面透明底色（宿主表面回到不透明主题色），把壁纸让给其他插件；已选壁纸与透明度保留。
+   */
+  wallpaperTakeover: boolean
   /** `null` = follow the active theme's recommended wallpaper; otherwise a pinned wallpaper id. */
   wallpaperId: string | null
   /** Wallpaper image opacity, 0–100 (percent). Higher = clearer wallpaper; 0 = theme colour only. */

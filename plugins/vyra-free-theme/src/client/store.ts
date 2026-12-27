@@ -181,8 +181,17 @@ export function currentWallpaper(): WallpaperMeta | undefined {
   return wallpaperForTheme(st.active, snap.wallpapers)
 }
 
-/** What is actually painted right now: 官方原版 never paints the wallpaper layer. */
+/** True when this plugin is allowed to take over the wallpaper (layer + dialog bg + translucent shell). */
+export function isWallpaperTakeoverOn(state: Pick<VyraState, 'wallpaperTakeover'> = snap.state): boolean {
+  return state.wallpaperTakeover !== false
+}
+
+/**
+ * What is actually painted right now: 官方原版 never paints the wallpaper layer, and
+ * 壁纸接管关闭 (wallpaperTakeover=false) leaves the wallpaper entirely to other plugins.
+ */
 export function effectiveWallpaper(): WallpaperMeta | undefined {
+  if (!isWallpaperTakeoverOn()) return undefined
   if (snap.state.active === NATIVE_PACK_ID) return undefined
   return currentWallpaper()
 }
@@ -324,7 +333,7 @@ function pushHostTokens(): void {
       hostTokenSig = ''
       return
     }
-    const translucent = snap.state.wallpaperEnabled && Boolean(effectiveWallpaper())
+    const translucent = isWallpaperTakeoverOn() && snap.state.wallpaperEnabled && Boolean(effectiveWallpaper())
     const sig = `${pack.id}@${pack.version}:${pack.tokens.accentL}:${pack.tokens.bgL}:${translucent ? 'wp' : 'opaque'}`
     if (sig === hostTokenSig) return
     hostTokenSig = sig
@@ -530,7 +539,7 @@ let lastSig = ''
 
 function signature(state: VyraState = snap.state, packs: Map<string, PackManifest> = snap.packs, wallpapers: WallpaperMeta[] = snap.wallpapers): string {
   return JSON.stringify([
-    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers, state.moodCareEnabled,
+    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperTakeover, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers, state.moodCareEnabled,
     [...packs.entries()].map(([id, p]) => `${id}@${p.version}`).sort(),
     wallpapers.map(w => `${w.id}@${w.version}:${w.kind}:${w.file}`).sort(),
   ])
@@ -680,6 +689,7 @@ export async function patch(patchBody: StatePatchBody): Promise<void> {
     ...snap.state,
     ...(patchBody.themeMode !== undefined ? { themeMode: patchBody.themeMode } : {}),
     ...(patchBody.wallpaperEnabled !== undefined ? { wallpaperEnabled: patchBody.wallpaperEnabled } : {}),
+    ...(patchBody.wallpaperTakeover !== undefined ? { wallpaperTakeover: patchBody.wallpaperTakeover } : {}),
     ...(patchBody.wallpaperId !== undefined ? { wallpaperId: patchBody.wallpaperId } : {}),
     ...(patchBody.wallpaperOpacity !== undefined ? { wallpaperOpacity: patchBody.wallpaperOpacity } : {}),
     ...(patchBody.moodCareEnabled !== undefined ? { moodCareEnabled: patchBody.moodCareEnabled } : {}),
@@ -700,13 +710,14 @@ export async function applyWallpaper(id: string): Promise<void> {
     notify('err', L(`壁纸不存在：${id}`, `Unknown wallpaper: ${id}`))
     return
   }
-  await patch({ wallpaperId: id, wallpaperEnabled: true })
+  await patch({ wallpaperId: id, wallpaperEnabled: true, wallpaperTakeover: true })
   notify('ok', L(`已切换壁纸：${wp.name}`, `Wallpaper applied: ${wp.name}`))
 }
 
 /** True when this card is the wallpaper currently in effect (pinned or follow-theme recommendation). */
 export function isWallpaperSelected(id: string): boolean {
   const st = snap.state
+  if (!isWallpaperTakeoverOn(st)) return false
   if (!st.wallpaperEnabled) return false
   if (st.wallpaperId !== null) return st.wallpaperId === id
   return effectiveWallpaper()?.id === id
@@ -732,7 +743,7 @@ export async function toggleWallpaperSelection(id: string): Promise<void> {
 }
 
 export async function followThemeWallpaper(): Promise<void> {
-  await patch({ wallpaperId: null, wallpaperEnabled: true })
+  await patch({ wallpaperId: null, wallpaperEnabled: true, wallpaperTakeover: true })
   const wp = currentWallpaper()
   notify('ok', wp ? L(`已改为跟随主题：${wp.name}`, `Following theme: ${wp.name}`) : L('已改为跟随主题', 'Following theme'))
 }
