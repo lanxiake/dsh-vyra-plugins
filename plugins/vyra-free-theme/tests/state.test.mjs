@@ -17,7 +17,7 @@ test('defaultState: sane defaults (4 curated themes, default video wallpaper)', 
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
   assert.equal(s.wallpaperTakeover, true)
-  assert.equal(s.wallpaperId, 'wp.flow')
+  assert.equal(s.wallpaperId, 'wp.rain-window-video')
   assert.equal(s.wallpaperOpacity, 80)
   assert.deepEqual(s.auto.triggers, ['time', 'season', 'interval'])
   assert.equal(s.auto.mood, null)
@@ -60,7 +60,7 @@ test('normalizeState: repairs every field instead of trusting it', () => {
   assert.equal(s.themeMode, 'system')
   assert.equal(s.wallpaperEnabled, true)
   assert.equal(s.wallpaperTakeover, true)
-  assert.equal(s.wallpaperId, 'wp.flow')
+  assert.equal(s.wallpaperId, 'wp.rain-window-video')
   assert.equal(s.wallpaperOpacity, 100) // clamped to MAX_WALLPAPER_OPACITY
   assert.equal(s.lockUntil, 0)
   assert.equal(s.lastSlotKey, '')
@@ -106,14 +106,14 @@ test('normalizeState: v2 → v3 migration drops the legacy scrim knob and keeps 
     schemaVersion: 2,
     active: 'official.ripple',
     wallpaperEnabled: true,
-    wallpaperId: 'wp.sage',
+    wallpaperId: 'wp.ink-bamboo',
     wallpaperDim: 48,
     wallpaperOpacity: 12,
     installedWallpapers: { 'market.petal': '1.0.0' },
   })
   assert.equal(migrated.schemaVersion, 3)
   assert.equal(migrated.active, 'official.ripple')
-  assert.equal(migrated.wallpaperId, 'wp.sage')
+  assert.equal(migrated.wallpaperId, 'wp.ink-bamboo')
   assert.equal(migrated.wallpaperOpacity, 80)
   assert.equal('wallpaperDim' in migrated, false)
   assert.deepEqual(migrated.installedWallpapers, { 'market.petal': '1.0.0' })

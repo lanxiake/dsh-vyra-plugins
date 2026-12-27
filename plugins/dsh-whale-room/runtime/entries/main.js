@@ -8,7 +8,18 @@
  *     只有隐去工作界面后才转发 WASD / 点击场景 / 固定机位鼠标旋转缩放；
  *     DSH 原生侧栏默认收起，可通过 Dock「历史会话」或原生按钮再打开。
  */
-import { DEFAULT_PREFS, DOCK_ITEMS, SCENE_IDS, SCENE_OPTIONS } from '../constants.js'
+import {
+  ACTION_IDS,
+  ACTION_OPTIONS,
+  DEFAULT_PREFS,
+  DOCK_ITEMS,
+  DOCK_PLACEMENTS,
+  DOCK_PLACEMENT_LABELS,
+  SCENE_IDS,
+  SCENE_OPTIONS,
+  TIME_OPTIONS,
+  TIME_PHASES,
+} from '../constants.js'
 import { createStore, effectiveCameraMode, prefsToStatus } from '../state.js'
 import { createBridge } from '../bridge.js'
 import { createBackdrop } from '../backdrop.js'
@@ -334,11 +345,40 @@ async function start() {
     toast.show(`已切换到：${label}`)
   }
 
+  /** 场景时段光景：'auto' 跟随本地时间；其余固定在该时段（晴海小岛生效）。 */
+  const setTimePhase = (phase) => {
+    if (!TIME_PHASES.has(phase)) return
+    const label = TIME_OPTIONS.find((t) => t.id === phase)?.label ?? phase
+    if (store.get().timePhase === phase) {
+      toast.show(`时段光景：${label}`)
+      return
+    }
+    store.patch({ timePhase: phase })
+    toast.show(phase === 'auto' ? '时段光景：跟随本地时间' : `时段光景：${label}`)
+  }
+
+  /** 触发大肥鱼的一项生活动作（原型 LIFE_ACTIONS）：暂停动画时先恢复，再让角色表演。 */
+  const triggerCharacterAction = (kind) => {
+    if (!ACTION_IDS.has(kind)) return
+    if (store.get().paused) store.patch({ paused: false }, { persist: false })
+    backdrop?.action(kind)
+    const label = ACTION_OPTIONS.find((a) => a.id === kind)?.label ?? kind
+    toast.show(`大肥鱼：${label}`, 1400)
+  }
+
   const setMode = (mode) => {
     if (mode !== 'immersive' && mode !== 'skin') return
     if (store.get().mode === mode) return
     if (mode === 'skin' && store.get().sceneOnly) setSceneOnly(false, { silent: true })
     store.patch({ mode })
+  }
+
+  /** Dock 菜单弹出位置：底部 / 左侧 / 右侧。 */
+  const setDockPlacement = (placement) => {
+    if (!DOCK_PLACEMENTS.includes(placement)) return
+    if (store.get().dockPlacement === placement) return
+    store.patch({ dockPlacement: placement })
+    toast.show(`菜单弹出位置：${DOCK_PLACEMENT_LABELS[placement] ?? placement}`)
   }
 
   const handleDockSelect = (item) => {
@@ -372,20 +412,55 @@ async function start() {
       const next = typeof expanded === 'boolean' ? expanded : !store.get().dockExpanded
       if (store.get().dockExpanded !== next) store.patch({ dockExpanded: next })
     },
+    onPlacementChange: ({ placement, offset }) => {
+      store.patch({ dockPlacement: placement, dockOffset: offset })
+    },
   })
 
   /* ---------- 右下角小浮钮 + 房间设置 ---------- */
 
+  // The map only dispatches existing Dock descriptors. Load art on demand.
+  let atlas = null
+  async function openAtlas() {
+    try {
+      const { createAtlas } = await import('../../prototype/archipelago/map.js')
+      if (destroyed || atlas?.active) return
+      atlas ??= createAtlas({
+        items: DOCK_ITEMS,
+        onClose: () => backdrop?.syncPause(store.get()),
+        onSelect(item) {
+          if (item.id === 'island') {
+            setMode('immersive')
+            if (store.get().scene !== 'island') setScene('island')
+            setSceneOnly(true, { silent: true })
+          } else {
+            handleDockSelect(item)
+          }
+        },
+      })
+      knob.close()
+      atlas.open()
+      backdrop.syncPause({ ...store.get(), paused: true })
+    } catch (error) {
+      console.warn('[whale-room] atlas unavailable', error)
+      toast.show('群岛地图加载失败，请使用底部菜单')
+    }
+  }
+
   knob = createKnob({
     prefs: store.get(),
     handlers: {
+      onAtlas: openAtlas,
       onMode: setMode,
       onScene: setScene,
+      onTime: setTimePhase,
+      onAction: triggerCharacterAction,
       onAlpha: (value) => store.patch({ surfaceAlpha: value }),
       onVeil: (value) => store.patch({ veil: value }),
       onPause: (paused) => store.patch({ paused }),
       onOffice: (open) => store.patch({ officeOpen: open }),
       onCamera: setCameraMode,
+      onDockPlacement: setDockPlacement,
       onHudVisible: (visible) => store.patch({ hudVisible: !!visible }),
       onSceneOnly: (enabled) => setSceneOnly(enabled),
     },
@@ -437,7 +512,7 @@ async function start() {
   /* ---------- 交互转发（只有隐去工作界面后才操作游戏） ---------- */
 
   interactions = setupInteractions({
-    isActive: () => store.get().mode === 'immersive' && store.get().sceneOnly,
+    isActive: () => !atlas?.active && store.get().mode === 'immersive' && store.get().sceneOnly,
     isFixedCamera: () => effectiveCameraMode(store.get()) === 'fixed',
     backdrop,
     onResetCameraView: () => resetCameraView(),
@@ -447,7 +522,7 @@ async function start() {
     },
   })
 
-  const onVisibilityChange = () => backdrop.syncPause(store.get())
+  const onVisibilityChange = () => backdrop.syncPause(atlas?.active ? { ...store.get(), paused: true } : store.get())
   document.addEventListener('visibilitychange', onVisibilityChange)
 
   const onPageHide = () => store.flushOnPageHide()
@@ -485,6 +560,7 @@ async function start() {
       backdrop.clearKeys()
     }
     if (next.scene !== prev.scene) backdrop.syncScene(next.scene)
+    if (next.timePhase !== prev.timePhase) backdrop.syncTime(next)
     if (next.cameraMode !== prev.cameraMode || next.cameraAutoFollow !== prev.cameraAutoFollow) {
       backdrop.syncCamera(next)
     }
@@ -519,6 +595,7 @@ async function start() {
       pushBadges(prefs)
       backdrop.syncMode(prefs)
       backdrop.syncScene(prefs.scene)
+      backdrop.syncTime(prefs)
       backdrop.syncOffice(prefs)
       backdrop.syncPause(prefs)
       backdrop.syncCamera(prefs)
@@ -539,17 +616,23 @@ async function start() {
     toast,
     setMode,
     setScene,
+    setTimePhase,
+    triggerCharacterAction,
     setSceneOnly,
     setCameraMode,
+    setDockPlacement,
     resetCameraView,
     handleDockSelect,
     SCENE_OPTIONS,
+    TIME_OPTIONS,
+    ACTION_OPTIONS,
     DOCK_ITEMS: DOCK_ITEMS.map((item) => item.id),
     /** 测试 / 调试：在当前模式里立即分配好侧栏协同。 */
     syncSidebar: scheduleSidebarSync,
     destroy() {
       if (destroyed) return
       destroyed = true
+      atlas?.destroy()
       sidebarEpoch++
       sidebarObserver?.disconnect()
       themeBridge?.dispose()

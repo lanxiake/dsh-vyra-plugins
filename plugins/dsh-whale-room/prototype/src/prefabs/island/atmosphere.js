@@ -712,7 +712,7 @@ function makeTwinkleStars() {
         vColor = aColor;
         vBig = step(3.9, aSize);
         vTint = horizon * 0.5 + 0.5 * sin(uTime * aSpeed * 0.9 + aPhase * 2.3);
-        gl_PointSize = aSize * uPixelRatio * (0.9 + 0.16 * tw + 0.08 * horizon * flicker);
+        gl_PointSize = aSize * (1.0 + vBig * 1.7) * uPixelRatio * (0.9 + 0.16 * tw + 0.08 * horizon * flicker);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -724,10 +724,10 @@ function makeTwinkleStars() {
         vec2 p = gl_PointCoord - 0.5;
         float d = length(p);
         if (d > 0.5) discard;
-        float core = smoothstep(0.26, 0.02, d);
+        float core = 1.0 - smoothstep(.035, mix(.33,.15,vBig), d);
         float halo = exp(-d * d * 22.0) * 0.27;
         float cross = exp(-abs(p.x) * 42.0) * exp(-abs(p.y) * 9.0) + exp(-abs(p.y) * 42.0) * exp(-abs(p.x) * 9.0);
-        float spike = cross * 0.3 * vBig;
+        float spike = cross * 0.74 * vBig;
         float a = (core + halo * (1.0 - vBig) + spike) * vAlpha;
         // 低空星的轻微色散：边缘略带冷暖色边
         vec3 col = vColor * (1.0 + core * 0.28);
@@ -737,6 +737,7 @@ function makeTwinkleStars() {
     `,
   });
   const points = new THREE.Points(geo, mat);
+  points.renderOrder = -8;
   points.frustumCulled = false;
   points.visible = false;
   points.userData.noCast = true;
@@ -754,22 +755,33 @@ function makeCloudSpriteTexture(seed = 1) {
   c.height = H;
   const ctx = c.getContext('2d');
   const r = makeRand(seed * 7919 + 13);
-  // 60 多个柔边云团堆成一条横向云带（低不透明度叠加，边缘更柔、不糊成实心白块）
-  for (let i = 0; i < 64; i++) {
-    const x = 50 + r() * (W - 100);
-    const y = 152 - Math.sin((x / W) * Math.PI) * 20 + gauss(r) * 20;
-    const rad = 24 + r() * 54;
-    const rg = ctx.createRadialGradient(x, y - rad * 0.2, rad * 0.08, x, y, rad);
-    const a = 0.085 + r() * 0.12;
-    rg.addColorStop(0, `rgba(255,255,255,${a})`);
-    rg.addColorStop(0.42, `rgba(255,255,255,${a * 0.5})`);
-    rg.addColorStop(0.78, `rgba(255,255,255,${a * 0.14})`);
-    rg.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = rg;
+  // Layered gouache silhouettes. Build once, then drift and tint on the GPU.
+  const dab = (x,y,w,h,color) => {
+    ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(x, y, rad, 0, TAU);
+    ctx.ellipse(x,y,w,h,0,0,TAU);
     ctx.fill();
+  };
+  const summit = 155 + r()*175;
+  const lobes = [];
+  for (let i=0; i<32; i++) {
+    const x = 45 + i*13.5;
+    const height = Math.sin(i/31*Math.PI) * (43 + 95*Math.exp(-((x-summit)**2)/6500)) * (.71+r()*.34);
+    lobes.push([x,181-height*.56,19+r()*25,7+height*.56]);
   }
+  for (const [x,y,w,h] of lobes) dab(x,y,w,h,'#fffee8');
+  ctx.globalCompositeOperation = 'source-atop';
+  for (const [x,y,w,h] of lobes) {
+    dab(x+3,y+6,w,h,'#fff8df');
+    dab(x+9,y+h*.46,w*1.18,h*.86,'#e5eff4');
+    dab(x+14,y+h*.85,w*1.23,h*.58,'#b2cde2');
+  }
+  for (let i=0;i<115;i++) {
+    const x=20+r()*470, y=143+r()*50;
+    dab(x,y,4+r()*45,1+r()*5,y<165?'#edf6fc55':'#93aed844');
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  for (let i=0;i<16;i++) dab(65+r()*370,187+r()*18,8+r()*54,1+r()*2,'#c2d6e5b0');
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -804,7 +816,7 @@ function makeDriftClouds() {
       });
       const sp = new THREE.Sprite(mat);
       sp.position.set(it.x, it.y, it.z);
-      sp.scale.set(it.sx, it.sy, 1);
+      sp.scale.set(it.sx, it.sy * (it.sy > 18 ? 1.92 : 1.45), 1);
       sp.renderOrder = -7;
       sp.userData = { ...it, phase: r() * TAU };
       sp.visible = false;
@@ -1317,8 +1329,9 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMoonN = normalize(normalMatrix * normal);\nvMoonV = normalize(-(modelViewMatrix * vec4(position, 1.0)).xyz);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMoonN;\nvarying vec3 vMoonV;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\ndiffuseColor.rgb *= 0.96 + 0.04 * pow(moonMu, 0.6);');
+      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat moonMu = clamp(dot(normalize(vMoonN), normalize(vMoonV)), 0.0, 1.0);\nfloat lit = smoothstep(-0.05, 0.06, dot(normalize(vMoonN), normalize(vec3(-0.85,0.42,-0.32)))); diffuseColor.rgb = mix(vec3(.023,.046,.115),diffuseColor.rgb * vec3(2.15,1.95,1.65),lit);');
   };
+  moon.renderOrder = -6;
   moon.position.set(-25, 11.6, -55);
   moon.rotation.y = -Math.PI / 2; // 让月面贴图 u≈0.5 的月海正面朝向岛南侧默认机位
   moon.visible = false;
@@ -1370,7 +1383,16 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   moonHalo.userData.noReceive = true;
   g.add(moonHalo); // children[7]
 
+  const sun = new THREE.Mesh(new THREE.SphereGeometry(6.3,48,32),
+    new THREE.MeshBasicMaterial({ transparent:true, fog:false, depthWrite:false }));
+  sun.renderOrder = -6;
+  sun.userData.noCast = sun.userData.noReceive = true;
+  sunHalo.renderOrder = -7;
+  sunHalo.scale.set(76,76,1);
+  moonHalo.scale.set(19,19,1);
+  let elevation = 1;
   const driftClouds = makeDriftClouds();
+  for (const sp of driftClouds.sprites) sp.renderOrder = -5;
   g.add(driftClouds.group); // children[8]
 
   const meteors = createMeteorField();
@@ -1380,6 +1402,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   g.add(planets.group); // children[10]（v0.13：金 / 木 / 火三颗行星）
 
   const stormClouds = makeStormClouds();
+  g.add(sun);
   g.add(stormClouds.group); // children[11]（v0.13：阴云 / 雷雨云层）
 
   /* ---------- 状态 ---------- */
@@ -1391,7 +1414,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   let moonVis = 1;
   let fireflyVis = 1;
   const cloudColorDay = new THREE.Color(0xffffff);
-  const cloudColorNight = new THREE.Color(0x56709f);
+  const cloudColorNight = new THREE.Color(0x52699a);
   const cloudColorGolden = new THREE.Color(0xffd7b4);
   const cloudColorDawn = new THREE.Color(0xffe2e6);
   const stormSkyDay = new THREE.Color(0x7b8591);
@@ -1432,24 +1455,31 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     daySky.visible = n < 0.985;
     daySky.material.opacity = 1 - n * 0.96;
     daySky.material.color.copy(tmpCol);
+    daySky.material.color.g *= .97;
+    daySky.material.color.r *= .53 + .47*(1-elevation);
+    daySky.material.color.b *= 1.13;
 
-    sunHalo.material.opacity =
-      (1 - n) * (skyTexture ? 0.16 : 0.34) * 1.2 * (1 - smoothstep(0.18, 0.85, cover) * 0.92) * (1 - dark * 0.5 + flash * 0.2);
-    sunHalo.material.color.copy(tmpCol);
-    sunHalo.visible = n < 0.95 && sunHalo.material.opacity > 0.004;
-
+    const daylight = 1 - smoothstep(.16,.5,n);
+    const moonlight = smoothstep(.5,.87,n);
+    sun.visible = daylight > .001 && moonVis > .02;
+    sun.material.opacity = daylight * moonVis;
+    sun.material.color.setRGB(4.8,1.45+elevation*2.6,.46+elevation*1.82);
+    sunHalo.material.color.setRGB(1,.55+elevation*.32,.23+elevation*.32);
+    sunHalo.visible = sun.visible;
+    sunHalo.material.opacity = .74 * daylight * moonVis;
+    moon.scale.setScalar(1.03);
     // 夜晚：云 / 雨 / 雾按比例遮住银河、星点、月亮与行星
     nightSky.visible = n > 0.01 && starVis > 0.01;
     nightSky.material.opacity = clamp01(n * starVis * (0.985 + flash * 0.015));
     nightSky.material.color.setScalar(1 + flash * 0.22);
     twinkleStars.visible = n > 0.02 && starVis > 0.02;
     starMat.uniforms.uOpacity.value = n * starVis;
-    moon.visible = n > 0.02 && moonVis > 0.02;
-    moon.material.opacity = n * moonVis;
+    moon.visible = moonlight > .001 && moonVis > 0.02;
+    moon.material.opacity = moonlight * moonVis;
     moonHalo.visible = moon.visible;
-    moonHaloMat.opacity = n * moonVis * 0.7;
+    moonHaloMat.opacity = moonlight * moonVis * 0.7;
     moonReflection.visible = moon.visible;
-    moonReflectionMat.opacity = n * moonVis * 0.36;
+    moonReflectionMat.opacity = moonlight * moonVis * 0.36;
     for (const p of planets.items) {
       p.mat.color.set(p.def.color);
       p.mat.opacity = n > 0.02 ? n * starVis * p.def.opacity : 0;
@@ -1464,10 +1494,8 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     // 云色：白天柔软白云，黄昏 / 清晨染暖，夜晚蓝灰；阴雨时压成铅灰，闪电瞬间照亮
     let cloudCol;
     let cloudVis;
-    if (n > 0.55) { cloudCol = cloudColorNight; cloudVis = 0.9; }
-    else if (phase === 'golden') { cloudCol = cloudColorGolden; cloudVis = 0.95; }
-    else if (phase === 'dawn') { cloudCol = cloudColorDawn; cloudVis = 0.9; }
-    else { cloudCol = cloudColorDay; cloudVis = 0.85; }
+    cloudCol = tmpCol.copy(cloudColorDay).lerp(cloudColorGolden, (1-elevation)*.86).lerp(cloudColorNight,n);
+    cloudVis = 1 - .25*n;
     const stormMix = clamp01(gray * 0.8 + dark * 0.22);
     const stormCol = n > 0.55 ? stormCloudNight : phase === 'golden' || phase === 'dawn' ? stormCloudGolden : stormCloudDay;
     tmpCol2.copy(cloudCol).lerp(stormCol, stormMix);
@@ -1476,11 +1504,11 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
 
     for (const sp of driftClouds.sprites) {
       const u = sp.userData;
-      const nightFade = n > 0.55 ? 0.52 + 0.28 * Math.sin(u.phase) : 1;
+      const nightFade = 1 - .35*n;
       sp.material.color.copy(tmpCol2);
       sp.material.opacity = Math.min(
         0.95,
-        u.base * cloudVis * (n > 0.55 ? 0.72 : 1) * nightFade * (0.86 + cover * 0.55 + dark * 0.3),
+        u.base * 1.68 * cloudVis * nightFade * (0.86 + cover * 0.55 + dark * 0.3),
       );
       sp.visible = sp.material.opacity > 0.02;
     }
@@ -1497,6 +1525,12 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
   const setTime = (state = {}) => {
     if (typeof state.night === 'number') night = state.night;
     if (typeof state.phase === 'string') phase = state.phase;
+    elevation = state.sunHeight ?? 1;
+    sun.position.set(9 + (state.sunX ?? -.12)*250, 5 + 21*elevation, -215);
+    sunHalo.position.copy(sun.position);
+    moon.position.set(9 + (state.moonX ?? -.3)*111, 5 + 8.1*(state.moonHeight ?? 1), -76);
+    moonHalo.position.copy(moon.position);
+    moonReflection.position.x = 9 + (state.moonX ?? -.3)*59;
     const tint = state.palette?.skyTint;
     if (tint !== undefined) skyTint.set(tint);
     apply();
@@ -1513,15 +1547,16 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     starMat.uniforms.uTime.value = t;
     const n = clamp(night, 0, 1);
     const w = islandWind.sample(t);
+    const moonlight = smoothstep(.5,.87,n);
     const cloudSpeedK = 0.55 + w.speed * 1.35;
 
     if (n > 0.02) {
       // 周日视运动：星点极慢旋转；月亮与行星保持常亮（行星几乎不闪）
       twinkleStars.rotation.y = Math.sin(t * 0.012) * 0.05 + t * 0.0016;
       if (moon.visible) {
-        moon.material.opacity = n * moonVis * (0.97 + Math.sin(t * 0.7) * 0.03);
-        moonHaloMat.opacity = n * moonVis * (0.78 + Math.sin(t * 0.55) * 0.1);
-        moonReflectionMat.opacity = n * moonVis * (0.32 + Math.sin(t * 1.3) * 0.07);
+        moon.material.opacity = moonlight * moonVis * (0.97 + Math.sin(t * 0.7) * 0.03);
+        moonHaloMat.opacity = moonlight * moonVis * (0.78 + Math.sin(t * 0.55) * 0.1);
+        moonReflectionMat.opacity = moonlight * moonVis * (0.32 + Math.sin(t * 1.3) * 0.07);
         moonReflection.rotation.y = 0.5 + Math.sin(t * 0.35) * 0.06;
         moonReflection.scale.x = 1 + Math.sin(t * 0.9) * 0.08;
       }
@@ -1543,9 +1578,9 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
     // 流云飘动：风越大飘得越快，出界后从另一侧循环回来
     for (const sp of driftClouds.sprites) {
       const u = sp.userData;
-      const span = 360;
-      let x = u.x + t * u.speed * cloudSpeedK;
-      x = ((((x + 180) % span) + span) % span) - 180;
+      const span = 480;
+      let x = u.x + (u.travel = (u.travel ?? 0) + dt * u.speed * cloudSpeedK * .47);
+      x = ((((x + 240) % span) + span) % span) - 240;
       sp.position.x = x;
       sp.position.y = u.y + Math.sin(t * 0.12 + u.phase) * 0.5;
     }
@@ -1585,6 +1620,7 @@ export function createAtmosphere(kit, { skyTexture = null } = {}) {
       return night;
     },
     parts: {
+      sun,
       daySky,
       nightSky,
       moon,

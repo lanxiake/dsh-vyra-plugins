@@ -81,6 +81,8 @@ test('validateMarketIndex accepts a clean index and rejects malformed entries', 
   assert.equal(validateMarketIndex({ ...good, schemaVersion: 2, wallpapers: [{ ...wallpaperEntry(), id: 'wp.mist' }] }).ok, false)
   assert.equal(validateMarketIndex({ ...good, schemaVersion: 2, wallpapers: [wallpaperEntry(), wallpaperEntry()] }).ok, false)
   assert.equal(validateMarketIndex({ ...good, schemaVersion: 2, wallpapers: [{ ...wallpaperEntry(), sha256: 'zz' }] }).ok, false)
+  assert.equal(validateMarketIndex({ ...good, schemaVersion: 2, wallpapers: [{ ...wallpaperEntry(), official: true }] }).ok, true)
+  assert.equal(validateMarketIndex({ ...good, schemaVersion: 2, wallpapers: [{ ...wallpaperEntry(), official: 'yes' }] }).ok, false)
   assert.equal(validateMarketIndex({ ...good, packs: [{ ...good.packs[0], sha256: 'zz' }] }).ok, false)
   assert.equal(validateMarketIndex({ ...good, packs: [{ ...good.packs[0], url: '../evil' }] }).ok, false)
   assert.equal(validateMarketIndex({ ...good, packs: [{ ...good.packs[0], size: -1 }] }).ok, false)
@@ -148,6 +150,7 @@ test('fetchMarketIndex: tries the domestic mirror first, falls through to the ne
   assert.equal(fresh.fromCache, false)
   assert.equal(fresh.url, cands[1])
   assert.equal(fresh.index.packs.length, 1)
+  assert.equal(fresh.index.wallpapers.filter(w => w.official).length, 19, 'official click-to-download videos are merged into the index')
   assert.deepEqual(calls, [cands[0], cands[1]], 'candidate order must be domestic mirror first')
   assert.ok(readMarketCache(dir))
   assert.deepEqual(readdirSync(dir).filter(f => f.includes('.tmp-')), [], 'cache write must not leave a .tmp-* file behind')
@@ -155,6 +158,7 @@ test('fetchMarketIndex: tries the domestic mirror first, falls through to the ne
   // second call within TTL: no network at all
   const cached = await fetchMarketIndex(dir, state, { fetchImpl })
   assert.equal(cached.fromCache, true)
+  assert.equal(cached.index.wallpapers.filter(w => w.official).length, 19)
   assert.equal(calls.length, 2)
 
   // force bypasses the TTL
@@ -178,6 +182,22 @@ test('fetchMarketIndex: invalid index is skipped; all failures → cached copy; 
   const fallback = await fetchMarketIndex(dir, state, { fetchImpl: offline.fetchImpl, force: true })
   assert.equal(fallback.fromCache, true)
   assert.equal(fallback.index.packs[0].id, 'official.petal')
+  assert.equal(fallback.index.wallpapers.filter(w => w.official).length, 19, 'cached fallback still exposes the official download list')
+})
+
+test('fetchMarketIndex: a cache recorded for another marketUrl is bypassed so overrides fetch fresh entries', async () => {
+  const dir = mkTmpDir()
+  const state = patchState(dir, { marketUrl: null })
+  const zip = packZip(petal)
+  const first = fakeFetch({ [MARKET_URL]: indexOf([entryFor(petal, zip)]) })
+  await fetchMarketIndex(dir, state, { fetchImpl: first.fetchImpl })
+  const override = patchState(dir, { marketUrl: INDEX_URL })
+  const second = fakeFetch({ [INDEX_URL]: indexOf([entryFor(petal, zip)]) })
+  const fresh = await fetchMarketIndex(dir, override, { fetchImpl: second.fetchImpl })
+  assert.equal(fresh.fromCache, false)
+  assert.equal(fresh.url, INDEX_URL)
+  assert.equal(fresh.index.wallpapers.filter(w => w.official).length, 19)
+  assert.deepEqual(second.calls, [INDEX_URL])
 })
 
 test('installFromMarket: index → download → sha256 → install → pack is usable', async () => {

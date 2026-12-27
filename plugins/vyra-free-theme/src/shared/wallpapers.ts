@@ -1,19 +1,25 @@
 /**
- * Built-in wallpapers — original artwork produced for Vyra Theme Studio
+ * Bundled built-in wallpapers — original artwork produced for Vyra Theme Studio
  * (CC0-1.0, no third-party images). Files live in `assets/wallpapers/`:
  *   <key>.jpg        1600×1000 JPEG, served by the asset route
- *   <key>.mp4        5s seamless loop video wallpaper (H.264, 1280×800)
+ *   <key>.mp4        bundle-only default loop video (rain-window-video)
  *   thumbs/<key>.jpg 320×200 JPEG for cards
- * The 4 curated themes each keep one recommended pairing (`theme`); the other
- * images and the default video `wp.flow` are standalone.
+ *
+ * v0.4.8 slimmed the plugin package from ~116 MB to ~9 MB:
+ *   · 21 wallpapers ship offline: 20 static background/still images + the
+ *     default rain-window-video loop;
+ *   · the other 19 large dynamic videos (9 background loops + 10 neon startup
+ *     loops) live in the official wallpaper market and are downloaded on click
+ *     (`MARKET_WALLPAPERS` with `official: true`, ids `market.<key>-video`).
+ * The 4 curated themes each keep one recommended pairing (`theme`).
  */
 import type { PackTags, WallpaperMeta } from './types.js'
 
 const CREDIT = 'Vyra 画室 · 原创 AI 绘作'
 const LICENSE = 'CC0-1.0'
 
-/** Fresh installs pin this built-in 5s video wallpaper by default. */
-export const DEFAULT_WALLPAPER_ID = 'wp.flow'
+/** Fresh installs pin this bundled built-in video wallpaper by default. */
+export const DEFAULT_WALLPAPER_ID = 'wp.rain-window-video'
 
 interface Seed {
   id: string
@@ -30,82 +36,134 @@ interface Seed {
 }
 
 const SEEDS: Seed[] = [
+  // ── 背景壁纸（10 组静态图；动态版按需从官方市场下载） ──
   {
-    id: 'wp.flow', key: 'flow', name: '茶山少女', poem: '茶烟轻扬，岁月生香',
-    kind: 'video', duration: 5, size: 415208,
-    tags: { mood: ['calm', 'warm'], time: ['morning', 'day'], season: ['spring', 'summer'] },
-    preview: { top: '#f5e6d8', bottom: '#e8efe4' },
+    id: 'wp.rain-window', key: 'rain-window', name: '雨夜窗台', poem: '雨落窗沿，灯火未眠',
+    size: 207768,
+    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer', 'autumn'] },
+    preview: { top: '#495dad', bottom: '#ad4997' },
   },
   {
-    id: 'wp.mist', key: 'mist', name: '远山黛', poem: '山色有无中',
-    tags: { mood: ['calm', 'focus'], time: ['morning', 'night'], season: ['winter'] },
-    preview: { top: '#dfe8f0', bottom: '#f4f6f8' },
+    id: 'wp.rain-window-video', key: 'rain-window-video', name: '雨夜窗台 · 动态', poem: '雨声未歇，灯还亮着',
+    kind: 'video', duration: 5.1, size: 3267906,
+    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer', 'autumn'] },
+    preview: { top: '#495dad', bottom: '#ad4997' },
   },
   {
-    id: 'wp.cinnabar', key: 'cinnabar', name: '江花日出', poem: '日出江花红胜火', theme: 'official.cinnabar',
-    tags: { mood: ['energetic', 'festive'], time: ['morning', 'dusk'], season: ['winter'] },
-    preview: { top: '#f2c9b6', bottom: '#f9e6d8' },
+    id: 'wp.star-whale', key: 'star-whale', name: '星河鲸梦', poem: '云海有鲸，载星而行',
+    size: 172312,
+    tags: { mood: ['calm', 'warm'], time: ['night', 'morning'], season: ['summer'] },
+    preview: { top: '#64b3ef', bottom: '#5b89d9' },
   },
   {
-    id: 'wp.ripple', key: 'ripple', name: '天青烟雨', poem: '雨过天青云破处', theme: 'official.ripple',
-    tags: { mood: ['calm', 'focus'], time: ['morning', 'day'], season: ['summer'] },
-    preview: { top: '#cfe4ec', bottom: '#e9f2f4' },
+    id: 'wp.aurora-cabin', key: 'aurora-cabin', name: '极光木屋', poem: '极光为幕，雪夜有灯',
+    size: 243787,
+    tags: { mood: ['calm', 'warm'], time: ['night'], season: ['winter'] },
+    preview: { top: '#0947ad', bottom: '#376ead' },
   },
   {
-    id: 'wp.sage', key: 'sage', name: '竹影清风', poem: '绿竹猗猗',
-    tags: { mood: ['focus', 'calm'], time: ['day'], season: ['spring', 'summer'] },
-    preview: { top: '#dbe6d2', bottom: '#f0f4ea' },
-  },
-  {
-    id: 'wp.amber', key: 'amber', name: '琥珀光阴', poem: '玉碗盛来琥珀光', theme: 'official.amber',
-    tags: { mood: ['warm'], time: ['dusk', 'night'], season: ['autumn'] },
-    preview: { top: '#e7bf8f', bottom: '#f6e6cf' },
-  },
-  {
-    id: 'wp.afterglow', key: 'afterglow', name: '落霞孤鹜', poem: '落霞与孤鹜齐飞',
+    id: 'wp.seaside-train', key: 'seaside-train', name: '海边列车', poem: '晚风与海，载一程霞光',
+    theme: 'official.cinnabar', size: 276544,
     tags: { mood: ['warm', 'energetic'], time: ['dusk'], season: ['summer', 'autumn'] },
-    preview: { top: '#e6a892', bottom: '#f5e0d5' },
+    preview: { top: '#fe8b6b', bottom: '#4c7cb5' },
   },
   {
-    id: 'wp.lavender', key: 'lavender', name: '青莲月雾', poem: '清水出芙蓉', theme: 'official.lavender',
-    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer'] },
-    preview: { top: '#d9d0e6', bottom: '#efe9f3' },
-  },
-  {
-    id: 'wp.mint', key: 'mint', name: '草色烟光', poem: '草色遥看近却无',
-    tags: { mood: ['focus', 'energetic'], time: ['morning'], season: ['spring', 'summer'] },
-    preview: { top: '#dbe7d7', bottom: '#f0f5ed' },
-  },
-  // ── 治愈系画作（v0.4.3 新增 6 张，不绑定固定主题，壁纸页 / 快捷切换 / vft 均可直接选） ──
-  {
-    id: 'wp.tea', key: 'tea', name: '云栖茶山', poem: '一山云雾一山茶',
-    tags: { mood: ['calm', 'focus'], time: ['morning'], season: ['spring', 'summer'] },
-    preview: { top: '#dcebe4', bottom: '#f0f6f1' },
-  },
-  {
-    id: 'wp.lighthouse', key: 'lighthouse', name: '海风灯塔', poem: '向海借一盏灯',
-    tags: { mood: ['warm', 'energetic'], time: ['dusk'], season: ['summer'] },
-    preview: { top: '#f1c7c0', bottom: '#fbeadf' },
-  },
-  {
-    id: 'wp.sakura', key: 'sakura', name: '春溪樱雪', poem: '落花逐水到桥西',
+    id: 'wp.sakura-stream', key: 'sakura-stream', name: '樱溪春晓', poem: '一溪春水，两岸樱雪',
+    size: 216644,
     tags: { mood: ['warm', 'calm'], time: ['morning', 'day'], season: ['spring'] },
-    preview: { top: '#f2d3dc', bottom: '#eff3ee' },
+    preview: { top: '#6bfe6b', bottom: '#6bfe73' },
   },
   {
-    id: 'wp.firefly', key: 'firefly', name: '星野萤火', poem: '一湖星子入梦来',
-    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer'] },
-    preview: { top: '#3d4a78', bottom: '#9aa8ce' },
+    id: 'wp.moonlit-rooftop', key: 'moonlit-rooftop', name: '月夜天台', poem: '人间灯火，头顶明月',
+    theme: 'official.lavender', size: 155466,
+    tags: { mood: ['calm', 'melancholy'], time: ['night'], season: ['summer', 'autumn'] },
+    preview: { top: '#1626ad', bottom: '#1229ad' },
   },
   {
-    id: 'wp.harvest', key: 'harvest', name: '秋日稻浪', poem: '稻花香里说丰年',
+    id: 'wp.ink-bamboo', key: 'ink-bamboo', name: '墨竹云门', poem: '竹影扫阶，云深不知处',
+    size: 228881,
+    tags: { mood: ['focus', 'calm'], time: ['morning', 'day'], season: ['spring', 'summer'] },
+    preview: { top: '#49ad6e', bottom: '#61c051' },
+  },
+  {
+    id: 'wp.deepsea-library', key: 'deepsea-library', name: '深海书房', poem: '深蓝之下，一灯如豆',
+    theme: 'official.ripple', size: 266025,
+    tags: { mood: ['focus', 'calm'], time: ['day', 'night'], season: ['summer'] },
+    preview: { top: '#0172b7', bottom: '#015ead' },
+  },
+  {
+    id: 'wp.autumn-glasshouse', key: 'autumn-glasshouse', name: '秋日暖房', poem: '霜叶满窗，暖灯一盏',
+    theme: 'official.amber', size: 280477,
     tags: { mood: ['warm', 'calm'], time: ['day', 'dusk'], season: ['autumn'] },
-    preview: { top: '#f0cf95', bottom: '#f8ecd0' },
+    preview: { top: '#be834d', bottom: '#ad632c' },
   },
   {
-    id: 'wp.snowlamp', key: 'snowlamp', name: '雪屋暖灯', poem: '晚来天欲雪',
-    tags: { mood: ['warm', 'calm'], time: ['dusk', 'night'], season: ['winter'] },
-    preview: { top: '#c9d9ec', bottom: '#eef2f8' },
+    id: 'wp.cyber-rain-cafe', key: 'cyber-rain-cafe', name: '雨夜咖啡屋', poem: '雨声作伴，灯火可亲',
+    size: 351630,
+    tags: { mood: ['warm', 'calm'], time: ['night'], season: ['autumn', 'winter'] },
+    preview: { top: '#1b6dad', bottom: '#2c6fad' },
+  },
+
+  // ── 霓虹开机系列（10 组纯黑底线稿点亮上色终帧；动态版按需从官方市场下载） ──
+  {
+    id: 'wp.whale-girl', key: 'whale-girl', name: '鲸尾少女', poem: '霓虹初醒，鲸尾摇曳',
+    size: 251840,
+    tags: { mood: ['energetic', 'calm'], time: ['night'], season: ['winter'] },
+    preview: { top: '#5a79d6', bottom: '#0e30ad' },
+  },
+  {
+    id: 'wp.star-whale-neon', key: 'star-whale-neon', name: '星河巨鲸', poem: '星河之上，巨鲸睁眼',
+    size: 224179,
+    tags: { mood: ['energetic', 'calm'], time: ['night'], season: ['winter'] },
+    preview: { top: '#5b8ee8', bottom: '#1f46ad' },
+  },
+  {
+    id: 'wp.mecha-koi', key: 'mecha-koi', name: '机械锦鲤', poem: '鳞光电路，好运开场',
+    size: 267309,
+    tags: { mood: ['energetic', 'festive'], time: ['night'], season: ['spring'] },
+    preview: { top: '#77ad49', bottom: '#49ad49' },
+  },
+  {
+    id: 'wp.cyber-swordgirl', key: 'cyber-swordgirl', name: '赛博剑客', poem: '剑气青蓝，夜雨无声',
+    size: 190118,
+    tags: { mood: ['energetic', 'focus'], time: ['night'], season: ['winter'] },
+    preview: { top: '#4981ad', bottom: '#3a8dad' },
+  },
+  {
+    id: 'wp.astral-phoenix', key: 'astral-phoenix', name: '星火凤凰', poem: '星火燃翼，涅槃而生',
+    size: 249685,
+    tags: { mood: ['energetic', 'festive'], time: ['night'], season: ['summer'] },
+    preview: { top: '#43c1bb', bottom: '#4db867' },
+  },
+  {
+    id: 'wp.astro-cat', key: 'astro-cat', name: '宇航猫', poem: '戴好星环，去摘星星',
+    size: 181258,
+    tags: { mood: ['warm', 'energetic'], time: ['night'], season: ['autumn'] },
+    preview: { top: '#dbb55c', bottom: '#d57659' },
+  },
+  {
+    id: 'wp.sky-train', key: 'sky-train', name: '星际列车', poem: '沿星轨驶来，载一程银河',
+    size: 326216,
+    tags: { mood: ['energetic', 'calm'], time: ['night'], season: ['winter'] },
+    preview: { top: '#2345ad', bottom: '#49a8ad' },
+  },
+  {
+    id: 'wp.cyber-samurai', key: 'cyber-samurai', name: '机械武士', poem: '刀映霓虹，狐面无声',
+    size: 284504,
+    tags: { mood: ['focus', 'energetic'], time: ['night'], season: ['autumn'] },
+    preview: { top: '#49ad8a', bottom: '#49ad79' },
+  },
+  {
+    id: 'wp.jellyfish-girl', key: 'jellyfish-girl', name: '水母少女', poem: '微光如水，浮游星海',
+    size: 255955,
+    tags: { mood: ['calm', 'warm'], time: ['night'], season: ['summer'] },
+    preview: { top: '#68aef7', bottom: '#3158ad' },
+  },
+  {
+    id: 'wp.starlight-gate', key: 'starlight-gate', name: '东方星门', poem: '星门洞开，巨鲸游出',
+    size: 399380,
+    tags: { mood: ['festive', 'energetic'], time: ['night'], season: ['winter'] },
+    preview: { top: '#49a3ad', bottom: '#2784ad' },
   },
 ]
 

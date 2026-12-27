@@ -6,9 +6,10 @@
  *   · 场景：晴海小岛 / 云上书房 / 玻璃海
  *   · 界面不透明度（默认 15%）与背景蒙版（默认 6%）
  *   · 镜头：固定机位（默认）/ 跟随人物（操作人物后自动跟随，直到手动切回）
+ *   · 菜单弹出位置：底部 / 左侧 / 右侧（也可直接拖动 Dock 吸附到边缘）
  *   · 开关：暂停动画 / 收起沙滩工位 / 显示右上角 HUD / 隐去工作界面
  */
-import { MODES, SCENE_OPTIONS } from './constants.js'
+import { ACTION_OPTIONS, DOCK_PLACEMENTS, DOCK_PLACEMENT_LABELS, MODES, SCENE_OPTIONS, TIME_OPTIONS } from './constants.js'
 import { el } from './ui.js'
 
 const MODE_LABELS = { immersive: '沉浸模式', skin: '背景模式' }
@@ -69,6 +70,48 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     }),
   )
 
+  /* ---------- 时段光景 ---------- */
+  const timeButtons = new Map()
+  const timeSeg = el(
+    'div',
+    { class: 'whale-seg', role: 'group', 'aria-label': '时段光景' },
+    TIME_OPTIONS.map((time) => {
+      const btn = el('button', {
+        type: 'button',
+        'data-time': time.id,
+        'aria-pressed': 'false',
+        text: time.label,
+        onClick: () => handlers.onTime?.(time.id),
+      })
+      timeButtons.set(time.id, btn)
+      return btn
+    }),
+  )
+
+  /* ---------- 伙伴动作（大肥鱼生活动作，点击即触发，宿主界面随时可用） ---------- */
+  const actionButtons = new Map()
+  const actionSeg = el(
+    'div',
+    { class: 'whale-seg whale-seg-wrap', role: 'group', 'aria-label': '伙伴动作' },
+    ACTION_OPTIONS.map((action) => {
+      const btn = el('button', {
+        type: 'button',
+        'data-action': action.id,
+        text: action.label,
+        onClick: () => {
+          handlers.onAction?.(action.id)
+          btn.classList.remove('is-firing')
+          // 强制重排以便连点同一个动作时也有反馈动画
+          void btn.offsetWidth
+          btn.classList.add('is-firing')
+          window.setTimeout(() => btn.classList.remove('is-firing'), 420)
+        },
+      })
+      actionButtons.set(action.id, btn)
+      return btn
+    }),
+  )
+
   /* ---------- 镜头 ---------- */
   const CAMERA_LABELS = { fixed: '固定机位', follow: '跟随人物' }
   const cameraButtons = new Map()
@@ -91,6 +134,24 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     class: 'whale-row-hint',
     text: '隐去窗口后：固定机位 / 跟随人物都可拖动旋转、滚轮缩放（跟随最近 1m）',
   })
+
+  /* ---------- 菜单弹出位置 ---------- */
+  const dockPlacementButtons = new Map()
+  const dockPlacementSeg = el(
+    'div',
+    { class: 'whale-seg', role: 'group', 'aria-label': '菜单弹出位置' },
+    DOCK_PLACEMENTS.map((placement) => {
+      const btn = el('button', {
+        type: 'button',
+        'data-dock-placement': placement,
+        'aria-pressed': 'false',
+        text: DOCK_PLACEMENT_LABELS[placement] ?? placement,
+        onClick: () => handlers.onDockPlacement?.(placement),
+      })
+      dockPlacementButtons.set(placement, btn)
+      return btn
+    }),
+  )
 
   /* ---------- 滑块 ---------- */
   const alphaOut = el('output', { text: '15%' })
@@ -165,11 +226,31 @@ export function createKnob({ prefs, handlers = {} } = {}) {
     [
       el('div', { class: 'whale-panel-head' }, [el('b', { text: '房间设置' }), closeBtn]),
       el('div', { class: 'whale-row' }, [el('div', { class: 'whale-row-label' }, [el('span', { text: '界面模式' })]), modeSeg]),
-      el('div', { class: 'whale-row' }, [el('div', { class: 'whale-row-label' }, [el('span', { text: '场景' })]), sceneSeg]),
+      el('div', { class: 'whale-row' }, [
+        el('div', { class: 'whale-row-label' }, [
+          el('span', { text: '场景' }),
+          el('button', { type: 'button', id: 'whale-open-atlas', text: '云潮群岛 ↗',
+            onClick: () => handlers.onAtlas?.() }),
+        ]), sceneSeg,
+      ]),
+      el('div', { class: 'whale-row' }, [
+        el('div', { class: 'whale-row-label' }, [el('span', { text: '时段光景' })]),
+        timeSeg,
+        el('span', { class: 'whale-row-hint', text: '「自动」跟随本地时间；手动选择后晴海小岛固定在该时段' }),
+      ]),
+      el('div', { class: 'whale-row' }, [
+        el('div', { class: 'whale-row-label' }, [el('span', { text: '伙伴动作' })]),
+        actionSeg,
+        el('span', { class: 'whale-row-hint', text: '点一下大肥鱼就做动作；隐去工作界面时也会在背景里表演' }),
+      ]),
       el('div', { class: 'whale-row' }, [
         el('div', { class: 'whale-row-label' }, [el('span', { text: '镜头' })]),
         cameraSeg,
         cameraHint,
+      ]),
+      el('div', { class: 'whale-row' }, [
+        el('div', { class: 'whale-row-label' }, [el('span', { text: '菜单弹出位置' })]),
+        dockPlacementSeg,
       ]),
       el('div', { class: 'whale-row' }, [
         el('div', { class: 'whale-row-label' }, [el('span', { text: '界面不透明度' }), alphaOut]),
@@ -226,8 +307,12 @@ export function createKnob({ prefs, handlers = {} } = {}) {
   function refresh(next) {
     for (const [mode, btn] of modeButtons) btn.setAttribute('aria-pressed', String(next.mode === mode))
     for (const [id, btn] of sceneButtons) btn.setAttribute('aria-pressed', String(next.scene === id))
+    const timePhase = timeButtons.has(next.timePhase) ? next.timePhase : 'auto'
+    for (const [id, btn] of timeButtons) btn.setAttribute('aria-pressed', String(timePhase === id))
     const effectiveCamera = next.cameraAutoFollow ? 'follow' : next.cameraMode
     for (const [id, btn] of cameraButtons) btn.setAttribute('aria-pressed', String(effectiveCamera === id))
+    const dockPlacement = DOCK_PLACEMENTS.includes(next.dockPlacement) ? next.dockPlacement : 'bottom'
+    for (const [id, btn] of dockPlacementButtons) btn.setAttribute('aria-pressed', String(dockPlacement === id))
     cameraHint.textContent = next.cameraAutoFollow
       ? '自动跟随中 · 可拖动旋转 / 滚轮缩放（最近 1m） · 点「固定机位」切回默认视角'
       : '隐去窗口后：固定机位 / 跟随人物都可拖动旋转、滚轮缩放（跟随最近 1m）'

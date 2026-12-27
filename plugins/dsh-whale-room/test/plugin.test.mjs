@@ -258,6 +258,8 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       paused: true, // 瞬态字段：Host 不落盘
       officeOpen: false,
       dockExpanded: true,
+      dockPlacement: 'left',
+      dockOffset: 0.12345,
       hudVisible: false,
       hudPosition: { x: 200.4, y: 120.6 },
       cameraMode: 'follow',
@@ -280,6 +282,8 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
       veil: 0.06,
       officeOpen: false,
       dockExpanded: true,
+      dockPlacement: 'left',
+      dockOffset: 0.1235,
       hudVisible: false,
       hudPosition: { x: 200, y: 121 },
       cameraMode: 'follow',
@@ -290,11 +294,13 @@ test('host: prefs route GET / POST merge+sanitize / DELETE (DSH_HOME temp dir)',
     })
 
     // 合并写：只提交一个字段不会抹掉其他字段；越界数值被夹紧；非法镜头值被忽略
-    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope', cameraMode: 'nope', hudPosition: { x: -20, y: 99999 } })
+    res = await callPrefs('POST', { surfaceAlpha: 99, veil: -3, mode: 'nope', cameraMode: 'nope', dockPlacement: 'nope', dockOffset: 99, hudPosition: { x: -20, y: 99999 } })
     assert.equal(res.status, 200)
     const merged = JSON.parse(res.body.toString()).prefs
     assert.equal(merged.mode, 'skin')
     assert.equal(merged.cameraMode, 'follow')
+    assert.equal(merged.dockPlacement, 'left')
+    assert.equal(merged.dockOffset, 1)
     assert.equal(merged.hudVisible, false)
     assert.equal(merged.surfaceAlpha, 1)
     assert.equal(merged.veil, 0)
@@ -344,8 +350,12 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
   assert.equal(defaults.hudPosition, null)
   assert.deepEqual(defaults.fixedCameraViews, {})
   assert.equal(defaults.cameraMode, 'fixed')
+  assert.equal(defaults.dockPlacement, 'bottom')
+  assert.equal(defaults.dockOffset, 0.5)
 
   const next = stateMod.normalizePrefs({
+    dockPlacement: 'right',
+    dockOffset: 2.5,
     hudPosition: { x: 860.2, y: 44 },
     fixedCameraViews: {
       island: { yaw: 10, pitch: -10, zoom: 0.01 },
@@ -358,6 +368,8 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
     paused: true,
   })
   assert.deepEqual(next.hudPosition, { x: 860, y: 44 })
+  assert.equal(next.dockPlacement, 'right')
+  assert.equal(next.dockOffset, 1)
   assert.deepEqual(next.fixedCameraViews, {
     island: { yaw: 3.1416, pitch: -1.5708, zoom: 0.5 },
     'glass-water': { yaw: 0, pitch: 0, zoom: 1 },
@@ -368,15 +380,20 @@ test('runtime: normalizePrefs keeps hudPosition/fixedCameraViews valid, drops ba
   assert.equal(next.paused, true)
   const serialized = stateMod.serializePrefs(next)
   assert.deepEqual(serialized.hudPosition, { x: 860, y: 44 })
+  assert.equal(serialized.dockPlacement, 'right')
+  assert.equal(serialized.dockOffset, 1)
   assert.equal(serialized.fixedCameraViews.island.zoom, 0.5)
   assert.equal(serialized.fixedCameraViews.sky, undefined)
   assert.equal(Object.hasOwn(serialized, 'cameraAutoFollow'), false)
   assert.equal(Object.hasOwn(serialized, 'sceneOnly'), false)
   assert.equal(Object.hasOwn(serialized, 'paused'), false)
 
-  // 非法 hudPosition / 视角字段被安全回退
-  const bad = stateMod.normalizePrefs({ hudPosition: { x: 'nope', y: 1 }, fixedCameraViews: { island: { yaw: NaN, pitch: 0, zoom: 1 }, sky: 'bad' } })
+  // 非法 hudPosition / 视角 / Dock 位置字段被安全回退
+  assert.equal(stateMod.normalizePrefs({ dockPlacement: 'top' }).dockPlacement, 'top')
+  const bad = stateMod.normalizePrefs({ hudPosition: { x: 'nope', y: 1 }, dockPlacement: 'diagonal', dockOffset: 'bad', fixedCameraViews: { island: { yaw: NaN, pitch: 0, zoom: 1 }, sky: 'bad' } })
   assert.equal(bad.hudPosition, null)
+  assert.equal(bad.dockPlacement, 'bottom')
+  assert.equal(bad.dockOffset, 0.5)
   assert.deepEqual(bad.fixedCameraViews, {})
 })
 

@@ -326,7 +326,9 @@ async function main(): Promise<void> {
       out('壁纸市场：')
       for (const row of wpRows) {
         const status = labels[row.status] ?? row.status
-        out(`  ${row.id}  ${row.name}${row.kind === 'video' ? ' [视频]' : ''}  ${status}  ${(row.size / 1024).toFixed(1)} KB`)
+        const kind = row.official ? '[官方动态]' : row.kind === 'video' ? '[视频]' : ''
+        const size = row.size >= 1024 * 1024 ? `${(row.size / 1024 / 1024).toFixed(1)} MB` : `${(row.size / 1024).toFixed(1)} KB`
+        out(`  ${row.id}  ${row.name}${kind ? ` ${kind}` : ''}  ${status}  ${size}`)
       }
     }
     return

@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { part, rnd } from '../kit.js';
+import { getIslandTexture } from './assets.js';
 import { heightAt } from './terrain.js';
 
 const PATHS = [
@@ -18,6 +19,31 @@ const PATHS = [
   [[6.95, 26.6], [6.2, 27.2], [5.63, 27.9]],
 ];
 
+// Share arc-length samples between the mesh and the walkable surface. The
+// narrow seams are bridged so feet do not bob on every plank.
+const paths = PATHS.map(path => {
+  const curve = new THREE.CatmullRomCurve3(path.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  const count = Math.max(2, Math.round(curve.getLength() / .34));
+  const boards = Array.from({ length: count + 1 }, (_, i) => {
+    const p = curve.getPointAt(i / count), tan = curve.getTangentAt(i / count);
+    return { p, tan, y: heightAt(p.x, p.z) + .022 };
+  });
+  return { curve, boards };
+});
+
+export function boardwalkY(x, z, sand) {
+  if (x < 4.8 || x > 11.4 || z < 19.8 || z > 28.7) return sand;
+  let top = sand;
+  for (const { boards } of paths) for (const { p, tan, y } of boards) {
+    const dx = x - p.x, dz = z - p.z;
+    const across = Math.abs(dx * tan.z - dz * tan.x);
+    if (across > .75 || Math.abs(dx * tan.x + dz * tan.z) > .25) continue;
+    const edge = THREE.MathUtils.smoothstep(across, .55, .75);
+    top = Math.max(top, THREE.MathUtils.lerp(y + .0325, sand, edge));
+  }
+  return top;
+}
+
 const WOOD_A = 0xe6c89a;
 const WOOD_B = 0xd9b883;
 const WOOD_EDGE = 0xc7a06c;
@@ -25,20 +51,13 @@ const WOOD_EDGE = 0xc7a06c;
 export function createBoardwalk(kit) {
   const g = new THREE.Group();
   g.name = 'boardwalk';
-  const matA = kit.mat(WOOD_A, { roughness: 0.88 });
-  const matB = kit.mat(WOOD_B, { roughness: 0.9 });
+  const map = getIslandTexture('wood');
+  const matA = new THREE.MeshStandardMaterial({ color: map ? 0xfff3dc : WOOD_A, map, roughness: .8 });
+  const matB = new THREE.MeshStandardMaterial({ color: map ? 0xf2debd : WOOD_B, map, roughness: .86 });
   const matEdge = kit.mat(WOOD_EDGE, { roughness: 0.9 });
 
-  for (const path of PATHS) {
-    const curve = new THREE.CatmullRomCurve3(path.map(([x, z]) => new THREE.Vector3(x, 0, z)));
-    const length = curve.getLength();
-    const spacing = 0.34;
-    const count = Math.max(2, Math.round(length / spacing));
-    for (let i = 0; i <= count; i++) {
-      const u = i / count;
-      const p = curve.getPoint(u);
-      const tan = curve.getTangent(u);
-      const y = heightAt(p.x, p.z) + 0.022;
+  for (const { curve, boards } of paths) {
+    for (const [i, { p, tan, y }] of boards.entries()) {
       const plank = part(
         g,
         new THREE.BoxGeometry(1.26 + rnd() * 0.06, 0.065, 0.27 + rnd() * 0.02),

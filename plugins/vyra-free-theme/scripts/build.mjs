@@ -6,7 +6,7 @@
  * Guards baked in:
  *   · PLUGIN_ID === package.json name and PLUGIN_VERSION === package.json version
  *     (a mismatch is what makes DSH report "loaded without registering")
- *   · client bundle ≤ 128 KB (v0.4.5: quick wallpaper switcher + mood-care toast)
+ *   · client bundle ≤ 128 KB (v0.4.8: 21 bundled wallpapers; 19 optional dynamic videos live in the market)
  */
 import { build } from 'esbuild'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'

@@ -4,12 +4,12 @@
  * 模型与装配的唯一来源：prototype/shared/character/（manifest + 装配层，玻璃海胖墩船长用同一份）
  *   · 换模型只改 shared/character/manifest.js（modelPath/height/clips/…）+ 替换 GLB 文件
  *   · 模型装配（卡通材质/量高贴地/弹簧骨/表情）见 shared/character/chibi-rig.js
- *   · 模型：prototype/assets/character/whale_chibi_anim.glb（详见同目录 NOTICE.md）
+ *   · 模型：prototype/assets/character/whale_v2.glb（详见同目录 NOTICE.md）
  *
  * 动画映射（state.mode）：
- *   idle → Chibi_Idle（每隔 10~20s 随机穿插 Chibi_Shy / Chibi_Clap / Chibi_Happy_Bounce / Chibi_Twirl / Chibi_Bow 小动作）
- *   walk → Chibi_Walk（原地小碎步循环；位移由本模块按 walkSpeed 推进，播放倍率与移动速度成正比）
- *   wave → Chibi_Wave（举手挥手循环；时长由 wave(duration) 控制，结束回 idle）
+ *   idle → V2_Observe（穿插呼吸、点头、笑、鞠躬）
+ *   walk → V2_Walk（原地小碎步循环；位移由本模块按 walkSpeed 推进，播放倍率与移动速度成正比）
+ *   wave → V2_Greet（举手挥手循环；时长由 wave(duration) 控制，结束回 idle）
  *
  * 对外接口与原程序化角色保持一致：
  *   createCharacter() -> { root, inner, update, walkTo, wave, stop, reset, setLookPoint, mode, state, ready, animations, model }
@@ -129,6 +129,7 @@ export function createCharacter() {
     idleT: 0, // 连续 idle 的累计时长（秒，切换场景 reset 归零）
     nextIdleAt: 8,
     lookPoint: null,
+    pace: 1, // 转身与贴边时按实际位移同步步频
     phase: 0, // 走路累计相位（保留字段，兼容旧接口）
     time: 0,
     clip: '', // 当前动作名（与 model 层当前动作一致）
@@ -174,7 +175,10 @@ export function createCharacter() {
   function syncMoveAnimation(dt) {
     if (!rig) return;
     // walk 为原地小碎步循环；按实际移动速度换算播放倍率，速度变了只更新 timeScale 不重启动作
-    if (state.mode === 'walk') play(WALK_CLIP, { fade: 0.16, speed: walkClipSpeed() });
+    if (state.mode === 'walk') {
+      if (state.blocked) play(DEFAULT_CLIP, { fade: .18 });
+      else play(WALK_CLIP, { fade: .16, speed: walkClipSpeed() * state.pace });
+    }
     if (state.mode === 'idle') {
       state.idleT += dt;
       if (state.fidget) {
@@ -258,11 +262,27 @@ export function createCharacter() {
   /* ---------- 移动 / 状态切换 ---------- */
 
   function faceTowards(angle, dt) {
-    let d = angle - root.rotation.y;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
+    const delta = angle - root.rotation.y;
+    const d = Math.atan2(Math.sin(delta), Math.cos(delta));
     const limit = Math.min(0.19, 4.6 * dt);
     root.rotation.y += clamp(d * (1 - Math.exp(-10 * dt)), -limit, limit);
+  }
+
+  // 转身时先收步。保留小幅碎步，避免低帧率下按键失去响应。
+  function advance(nx, nz, dt, bounds, remaining = Infinity) {
+    const angle = Math.atan2(nx, nz);
+    faceTowards(angle, dt);
+    const alignment = clamp((Math.cos(angle - root.rotation.y) + .25) / 1.12, 0, 1);
+    const stride = state.walkSpeed * state.speedScale * dt;
+    const step = Math.min(remaining, stride * (.24 + .76 * alignment * alignment * (3 - 2 * alignment)));
+    const pos = root.position;
+    const x = pos.x, z = pos.z;
+    slideMove(pos, nx * step, nz * step, bounds);
+    const distance = Math.hypot(pos.x - x, pos.z - z);
+    state.blocked = distance < .00001;
+    state.phase += distance;
+    state.pace = clamp(distance / Math.max(stride, .00001), .36, 1);
+    return !state.blocked;
   }
 
   function walkTo(target, onArrive) {
@@ -372,6 +392,7 @@ export function createCharacter() {
     state.idleT = 0;
     state.nextIdleAt = 8;
     state.time = 0;
+    state.pace = 1;
     state.phase = 0;
     inner.position.y = 0;
     state.lookPoint = null;
@@ -387,6 +408,7 @@ export function createCharacter() {
 
   function update(dt, time, bounds) {
     state.time = time;
+    state.blocked = false;
 
     /* ---- 移动：WASD 手动移动优先，其次才是点击地面的 walkTo 寻路 ---- */
     const inp = state.moveInput;
@@ -411,12 +433,7 @@ export function createCharacter() {
         document.body.dataset.walking = 'true';
         play(WALK_CLIP, { fade: 0.16, speed: walkClipSpeed() });
       }
-      faceTowards(Math.atan2(nx, nz), dt);
-      const pos = root.position;
-      // 被挡住时沿障碍切向滑动（不再只试 x/z 两轴，任意朝向的物件碰撞面都能贴边滑）
-      const speed = state.walkSpeed * state.speedScale;
-      slideMove(pos, nx * speed * dt, nz * speed * dt, bounds);
-      state.phase += dt * speed;
+      advance(nx, nz, dt, bounds);
     } else if (state.mode === 'walk' && state.manual) {
       // 松开 WASD：停在原地回待机
       state.manual = false;
@@ -430,7 +447,9 @@ export function createCharacter() {
       const dx = state.walkTarget.x - pos.x;
       const dz = state.walkTarget.z - pos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 0.008 && (!bounds?.constrain || bounds.constrain(state.walkTarget.x, state.walkTarget.z))) {
+      if (dist < .008 && bounds?.constrain && !bounds.constrain(state.walkTarget.x, state.walkTarget.z)) {
+        stop();
+      } else if (dist < .008) {
         pos.x = state.walkTarget.x;
         pos.z = state.walkTarget.z;
         state.mode = 'idle';
@@ -443,9 +462,7 @@ export function createCharacter() {
         play(DEFAULT_CLIP, { fade: 0.22 });
         if (cb) cb();
       } else {
-        faceTowards(Math.atan2(dx, dz), dt);
-        const step = Math.min(dist, state.walkSpeed * state.speedScale * dt);
-        const moved = slideMove(pos, (dx / dist) * step, (dz / dist) * step, bounds);
+        const moved = advance(dx / dist, dz / dist, dt, bounds, dist);
         if (!moved) {
           // 完全被障碍挡住（无滑动空间）：停下回待机
           state.mode = 'idle';
@@ -455,8 +472,6 @@ export function createCharacter() {
           state.nextIdleAt = 8 + Math.random() * 8;
           document.body.dataset.walking = 'false';
           play(DEFAULT_CLIP, { fade: 0.22 });
-        } else {
-          state.phase += dt * state.walkSpeed;
         }
       }
     }
@@ -478,8 +493,10 @@ export function createCharacter() {
     /* ---- 模型层驱动：动画 → 弹簧骨 → 表情 ---- */
     if (rig) {
       root.updateMatrixWorld(true); // 先应用本帧位移/转向，弹簧骨惯性才能跟随
-      if (state.mode === 'idle' && state.lookPoint) {
-        const p = root.worldToLocal(lookLocal.copy(state.lookPoint));
+      const gaze = state.mode === 'idle' ? state.lookPoint : state.action?.kind === 'wave' ? state.action.facePoint : null;
+      if (gaze) {
+        // 道具的站位和朝向是 XZ 点，不能直接当 Vector3 使用。
+        const p = root.worldToLocal(lookLocal.set(gaze.x, gaze.y ?? root.position.y + 1.04, gaze.z));
         const distance = Math.hypot(p.x, p.z);
         const visible = clamp(1 + p.z / Math.max(.01, distance), 0, 1);
         rig.setGaze(visible * clamp(Math.atan2(p.x, p.z), -1, 1),
@@ -488,12 +505,13 @@ export function createCharacter() {
       rig.update(dt);
     }
 
-    return { walking: state.mode === 'walk', waving: state.action?.kind === 'wave' || state.mode === 'wave', acting: state.mode === 'action', action: state.action?.kind ?? null };
+    return { walking: state.mode === 'walk' && !state.blocked, waving: state.action?.kind === 'wave' || state.mode === 'wave', acting: state.mode === 'action', action: state.action?.kind ?? null };
   }
 
   return {
     root,
     inner,
+    hitProxy,
     update,
     walkTo,
     setMoveInput,
@@ -503,7 +521,7 @@ export function createCharacter() {
     stop,
     reset,
     setLookPoint(point) {
-      // 骨骼动画由动作驱动，lookPoint 仅保留为语义状态（悬停标签等仍可读取）
+      // 空闲时只改变视线，悬停不会带动身体旋转。
       state.lookPoint = point ? new THREE.Vector3(point.x, point.y ?? 1.4, point.z) : null;
     },
     get mode() { return state.mode; },

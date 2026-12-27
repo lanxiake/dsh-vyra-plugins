@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.6";
+var PLUGIN_VERSION = "0.4.8";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -48,7 +48,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u6668\u96FE\u91CC\u7684\u8FDC\u5C71\u84DD\u7070\uFF0C\u5B89\u9759\u8010\u770B\uFF0C\u9002\u5408\u6574\u65E5\u957F\u65F6\u95F4\u4E66\u5199\u3002",
-    "defaultWallpaper": "wp.mist",
+    "defaultWallpaper": "wp.rain-window",
     "tags": {
       "mood": [
         "calm",
@@ -103,7 +103,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u6731\u7802\u7EA2\uFF0C\u9192\u76EE\u800C\u4E0D\u523A\u773C\uFF0C\u9002\u5408\u6E05\u6668\u4E0E\u8282\u5E86\u6C14\u6C1B\u3002",
-    "defaultWallpaper": "wp.cinnabar",
+    "defaultWallpaper": "wp.seaside-train",
     "tags": {
       "mood": [
         "energetic",
@@ -212,7 +212,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u96E8\u8FC7\u5929\u9752\u7684\u6C5D\u7A91\u8272\uFF0C\u6E05\u900F\u4E13\u6CE8\uFF0C\u9002\u5408\u767D\u5929\u5DE5\u4F5C\u3002",
-    "defaultWallpaper": "wp.ripple",
+    "defaultWallpaper": "wp.deepsea-library",
     "tags": {
       "mood": [
         "calm",
@@ -268,7 +268,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u7AF9\u9752\u7070\u7EFF\uFF0C\u514B\u5236\u62A4\u773C\uFF0C\u662F\u957F\u65F6\u95F4\u4E13\u6CE8\u7684\u9ED8\u8BA4\u4E4B\u9009\u3002",
-    "defaultWallpaper": "wp.sage",
+    "defaultWallpaper": "wp.ink-bamboo",
     "tags": {
       "mood": [
         "focus",
@@ -430,7 +430,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u7425\u73C0\u6696\u91D1\uFF0C\u9EC4\u660F\u5230\u591C\u665A\u7684\u6696\u8C03\u966A\u4F34\u3002",
-    "defaultWallpaper": "wp.amber",
+    "defaultWallpaper": "wp.autumn-glasshouse",
     "tags": {
       "mood": [
         "warm",
@@ -486,7 +486,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u843D\u971E\u91D1\u6A59\uFF0C\u665A\u971E\u505C\u7559\u5728\u5C4F\u5E55\u4E0A\u7684\u989C\u8272\u3002",
-    "defaultWallpaper": "wp.afterglow",
+    "defaultWallpaper": "wp.aurora-cabin",
     "tags": {
       "mood": [
         "warm",
@@ -541,7 +541,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u9752\u83B2\u7070\u7D2B\uFF0C\u5B89\u9759\u3001\u5E26\u4E00\u70B9\u521B\u4F5C\u6B32\u3002",
-    "defaultWallpaper": "wp.lavender",
+    "defaultWallpaper": "wp.moonlit-rooftop",
     "tags": {
       "mood": [
         "calm",
@@ -596,7 +596,7 @@ var OFFICIAL_PACKS = [
     },
     "minApp": "0.3.0",
     "description": "\u8349\u8272\u5AE9\u7EFF\uFF0C\u6E05\u6668\u63D0\u795E\u3001\u6625\u590F\u7686\u5B9C\u3002",
-    "defaultWallpaper": "wp.mint",
+    "defaultWallpaper": "wp.sakura-stream",
     "tags": {
       "mood": [
         "focus",
@@ -1062,6 +1062,7 @@ function validateWallpaperMeta(raw) {
   if (raw.thumb !== void 0 && !isSafePackPath(raw.thumb)) errors.push("thumb: unsafe path");
   checkWallpaperTags(raw.tags, errors, "tags");
   if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.official !== void 0 && typeof raw.official !== "boolean") errors.push("official: must be boolean");
   if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
   if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
   checkPreview(raw.preview, errors, "preview");
@@ -1082,6 +1083,7 @@ function validateMarketWallpaperEntry(raw) {
   if (raw.thumbSha256 !== void 0 && (typeof raw.thumbSha256 !== "string" || !SHA256_RE.test(raw.thumbSha256))) errors.push("thumbSha256: invalid");
   checkWallpaperTags(raw.tags, errors, "tags");
   if (raw.theme !== void 0 && (!isStr(raw.theme, LIMITS.idLength) || !ID_RE.test(raw.theme))) errors.push("theme: invalid");
+  if (raw.official !== void 0 && typeof raw.official !== "boolean") errors.push("official: must be boolean");
   if (raw.credit !== void 0 && !isStr(raw.credit, 160)) errors.push("credit: invalid");
   if (raw.license !== void 0 && !isStr(raw.license, 60)) errors.push("license: invalid");
   if (raw.duration !== void 0 && (typeof raw.duration !== "number" || !Number.isFinite(raw.duration) || raw.duration <= 0 || raw.duration > 3600)) errors.push("duration: invalid");
@@ -1305,135 +1307,204 @@ var CRC_TABLE = (() => {
 // src/shared/wallpapers.ts
 var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
 var LICENSE = "CC0-1.0";
-var DEFAULT_WALLPAPER_ID = "wp.flow";
+var DEFAULT_WALLPAPER_ID = "wp.rain-window-video";
 var SEEDS = [
+  // ── 背景壁纸（10 组静态图；动态版按需从官方市场下载） ──
   {
-    id: "wp.flow",
-    key: "flow",
-    name: "\u8336\u5C71\u5C11\u5973",
-    poem: "\u8336\u70DF\u8F7B\u626C\uFF0C\u5C81\u6708\u751F\u9999",
+    id: "wp.rain-window",
+    key: "rain-window",
+    name: "\u96E8\u591C\u7A97\u53F0",
+    poem: "\u96E8\u843D\u7A97\u6CBF\uFF0C\u706F\u706B\u672A\u7720",
+    size: 207768,
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer", "autumn"] },
+    preview: { top: "#495dad", bottom: "#ad4997" }
+  },
+  {
+    id: "wp.rain-window-video",
+    key: "rain-window-video",
+    name: "\u96E8\u591C\u7A97\u53F0 \xB7 \u52A8\u6001",
+    poem: "\u96E8\u58F0\u672A\u6B47\uFF0C\u706F\u8FD8\u4EAE\u7740",
     kind: "video",
-    duration: 5,
-    size: 415208,
-    tags: { mood: ["calm", "warm"], time: ["morning", "day"], season: ["spring", "summer"] },
-    preview: { top: "#f5e6d8", bottom: "#e8efe4" }
+    duration: 5.1,
+    size: 3267906,
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer", "autumn"] },
+    preview: { top: "#495dad", bottom: "#ad4997" }
   },
   {
-    id: "wp.mist",
-    key: "mist",
-    name: "\u8FDC\u5C71\u9EDB",
-    poem: "\u5C71\u8272\u6709\u65E0\u4E2D",
-    tags: { mood: ["calm", "focus"], time: ["morning", "night"], season: ["winter"] },
-    preview: { top: "#dfe8f0", bottom: "#f4f6f8" }
+    id: "wp.star-whale",
+    key: "star-whale",
+    name: "\u661F\u6CB3\u9CB8\u68A6",
+    poem: "\u4E91\u6D77\u6709\u9CB8\uFF0C\u8F7D\u661F\u800C\u884C",
+    size: 172312,
+    tags: { mood: ["calm", "warm"], time: ["night", "morning"], season: ["summer"] },
+    preview: { top: "#64b3ef", bottom: "#5b89d9" }
   },
   {
-    id: "wp.cinnabar",
-    key: "cinnabar",
-    name: "\u6C5F\u82B1\u65E5\u51FA",
-    poem: "\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B",
+    id: "wp.aurora-cabin",
+    key: "aurora-cabin",
+    name: "\u6781\u5149\u6728\u5C4B",
+    poem: "\u6781\u5149\u4E3A\u5E55\uFF0C\u96EA\u591C\u6709\u706F",
+    size: 243787,
+    tags: { mood: ["calm", "warm"], time: ["night"], season: ["winter"] },
+    preview: { top: "#0947ad", bottom: "#376ead" }
+  },
+  {
+    id: "wp.seaside-train",
+    key: "seaside-train",
+    name: "\u6D77\u8FB9\u5217\u8F66",
+    poem: "\u665A\u98CE\u4E0E\u6D77\uFF0C\u8F7D\u4E00\u7A0B\u971E\u5149",
     theme: "official.cinnabar",
-    tags: { mood: ["energetic", "festive"], time: ["morning", "dusk"], season: ["winter"] },
-    preview: { top: "#f2c9b6", bottom: "#f9e6d8" }
-  },
-  {
-    id: "wp.ripple",
-    key: "ripple",
-    name: "\u5929\u9752\u70DF\u96E8",
-    poem: "\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904",
-    theme: "official.ripple",
-    tags: { mood: ["calm", "focus"], time: ["morning", "day"], season: ["summer"] },
-    preview: { top: "#cfe4ec", bottom: "#e9f2f4" }
-  },
-  {
-    id: "wp.sage",
-    key: "sage",
-    name: "\u7AF9\u5F71\u6E05\u98CE",
-    poem: "\u7EFF\u7AF9\u7317\u7317",
-    tags: { mood: ["focus", "calm"], time: ["day"], season: ["spring", "summer"] },
-    preview: { top: "#dbe6d2", bottom: "#f0f4ea" }
-  },
-  {
-    id: "wp.amber",
-    key: "amber",
-    name: "\u7425\u73C0\u5149\u9634",
-    poem: "\u7389\u7897\u76DB\u6765\u7425\u73C0\u5149",
-    theme: "official.amber",
-    tags: { mood: ["warm"], time: ["dusk", "night"], season: ["autumn"] },
-    preview: { top: "#e7bf8f", bottom: "#f6e6cf" }
-  },
-  {
-    id: "wp.afterglow",
-    key: "afterglow",
-    name: "\u843D\u971E\u5B64\u9E5C",
-    poem: "\u843D\u971E\u4E0E\u5B64\u9E5C\u9F50\u98DE",
+    size: 276544,
     tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer", "autumn"] },
-    preview: { top: "#e6a892", bottom: "#f5e0d5" }
+    preview: { top: "#fe8b6b", bottom: "#4c7cb5" }
   },
   {
-    id: "wp.lavender",
-    key: "lavender",
-    name: "\u9752\u83B2\u6708\u96FE",
-    poem: "\u6E05\u6C34\u51FA\u8299\u84C9",
-    theme: "official.lavender",
-    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
-    preview: { top: "#d9d0e6", bottom: "#efe9f3" }
-  },
-  {
-    id: "wp.mint",
-    key: "mint",
-    name: "\u8349\u8272\u70DF\u5149",
-    poem: "\u8349\u8272\u9065\u770B\u8FD1\u5374\u65E0",
-    tags: { mood: ["focus", "energetic"], time: ["morning"], season: ["spring", "summer"] },
-    preview: { top: "#dbe7d7", bottom: "#f0f5ed" }
-  },
-  // ── 治愈系画作（v0.4.3 新增 6 张，不绑定固定主题，壁纸页 / 快捷切换 / vft 均可直接选） ──
-  {
-    id: "wp.tea",
-    key: "tea",
-    name: "\u4E91\u6816\u8336\u5C71",
-    poem: "\u4E00\u5C71\u4E91\u96FE\u4E00\u5C71\u8336",
-    tags: { mood: ["calm", "focus"], time: ["morning"], season: ["spring", "summer"] },
-    preview: { top: "#dcebe4", bottom: "#f0f6f1" }
-  },
-  {
-    id: "wp.lighthouse",
-    key: "lighthouse",
-    name: "\u6D77\u98CE\u706F\u5854",
-    poem: "\u5411\u6D77\u501F\u4E00\u76CF\u706F",
-    tags: { mood: ["warm", "energetic"], time: ["dusk"], season: ["summer"] },
-    preview: { top: "#f1c7c0", bottom: "#fbeadf" }
-  },
-  {
-    id: "wp.sakura",
-    key: "sakura",
-    name: "\u6625\u6EAA\u6A31\u96EA",
-    poem: "\u843D\u82B1\u9010\u6C34\u5230\u6865\u897F",
+    id: "wp.sakura-stream",
+    key: "sakura-stream",
+    name: "\u6A31\u6EAA\u6625\u6653",
+    poem: "\u4E00\u6EAA\u6625\u6C34\uFF0C\u4E24\u5CB8\u6A31\u96EA",
+    size: 216644,
     tags: { mood: ["warm", "calm"], time: ["morning", "day"], season: ["spring"] },
-    preview: { top: "#f2d3dc", bottom: "#eff3ee" }
+    preview: { top: "#6bfe6b", bottom: "#6bfe73" }
   },
   {
-    id: "wp.firefly",
-    key: "firefly",
-    name: "\u661F\u91CE\u8424\u706B",
-    poem: "\u4E00\u6E56\u661F\u5B50\u5165\u68A6\u6765",
-    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer"] },
-    preview: { top: "#3d4a78", bottom: "#9aa8ce" }
+    id: "wp.moonlit-rooftop",
+    key: "moonlit-rooftop",
+    name: "\u6708\u591C\u5929\u53F0",
+    poem: "\u4EBA\u95F4\u706F\u706B\uFF0C\u5934\u9876\u660E\u6708",
+    theme: "official.lavender",
+    size: 155466,
+    tags: { mood: ["calm", "melancholy"], time: ["night"], season: ["summer", "autumn"] },
+    preview: { top: "#1626ad", bottom: "#1229ad" }
   },
   {
-    id: "wp.harvest",
-    key: "harvest",
-    name: "\u79CB\u65E5\u7A3B\u6D6A",
-    poem: "\u7A3B\u82B1\u9999\u91CC\u8BF4\u4E30\u5E74",
+    id: "wp.ink-bamboo",
+    key: "ink-bamboo",
+    name: "\u58A8\u7AF9\u4E91\u95E8",
+    poem: "\u7AF9\u5F71\u626B\u9636\uFF0C\u4E91\u6DF1\u4E0D\u77E5\u5904",
+    size: 228881,
+    tags: { mood: ["focus", "calm"], time: ["morning", "day"], season: ["spring", "summer"] },
+    preview: { top: "#49ad6e", bottom: "#61c051" }
+  },
+  {
+    id: "wp.deepsea-library",
+    key: "deepsea-library",
+    name: "\u6DF1\u6D77\u4E66\u623F",
+    poem: "\u6DF1\u84DD\u4E4B\u4E0B\uFF0C\u4E00\u706F\u5982\u8C46",
+    theme: "official.ripple",
+    size: 266025,
+    tags: { mood: ["focus", "calm"], time: ["day", "night"], season: ["summer"] },
+    preview: { top: "#0172b7", bottom: "#015ead" }
+  },
+  {
+    id: "wp.autumn-glasshouse",
+    key: "autumn-glasshouse",
+    name: "\u79CB\u65E5\u6696\u623F",
+    poem: "\u971C\u53F6\u6EE1\u7A97\uFF0C\u6696\u706F\u4E00\u76CF",
+    theme: "official.amber",
+    size: 280477,
     tags: { mood: ["warm", "calm"], time: ["day", "dusk"], season: ["autumn"] },
-    preview: { top: "#f0cf95", bottom: "#f8ecd0" }
+    preview: { top: "#be834d", bottom: "#ad632c" }
   },
   {
-    id: "wp.snowlamp",
-    key: "snowlamp",
-    name: "\u96EA\u5C4B\u6696\u706F",
-    poem: "\u665A\u6765\u5929\u6B32\u96EA",
-    tags: { mood: ["warm", "calm"], time: ["dusk", "night"], season: ["winter"] },
-    preview: { top: "#c9d9ec", bottom: "#eef2f8" }
+    id: "wp.cyber-rain-cafe",
+    key: "cyber-rain-cafe",
+    name: "\u96E8\u591C\u5496\u5561\u5C4B",
+    poem: "\u96E8\u58F0\u4F5C\u4F34\uFF0C\u706F\u706B\u53EF\u4EB2",
+    size: 351630,
+    tags: { mood: ["warm", "calm"], time: ["night"], season: ["autumn", "winter"] },
+    preview: { top: "#1b6dad", bottom: "#2c6fad" }
+  },
+  // ── 霓虹开机系列（10 组纯黑底线稿点亮上色终帧；动态版按需从官方市场下载） ──
+  {
+    id: "wp.whale-girl",
+    key: "whale-girl",
+    name: "\u9CB8\u5C3E\u5C11\u5973",
+    poem: "\u9713\u8679\u521D\u9192\uFF0C\u9CB8\u5C3E\u6447\u66F3",
+    size: 251840,
+    tags: { mood: ["energetic", "calm"], time: ["night"], season: ["winter"] },
+    preview: { top: "#5a79d6", bottom: "#0e30ad" }
+  },
+  {
+    id: "wp.star-whale-neon",
+    key: "star-whale-neon",
+    name: "\u661F\u6CB3\u5DE8\u9CB8",
+    poem: "\u661F\u6CB3\u4E4B\u4E0A\uFF0C\u5DE8\u9CB8\u7741\u773C",
+    size: 224179,
+    tags: { mood: ["energetic", "calm"], time: ["night"], season: ["winter"] },
+    preview: { top: "#5b8ee8", bottom: "#1f46ad" }
+  },
+  {
+    id: "wp.mecha-koi",
+    key: "mecha-koi",
+    name: "\u673A\u68B0\u9526\u9CA4",
+    poem: "\u9CDE\u5149\u7535\u8DEF\uFF0C\u597D\u8FD0\u5F00\u573A",
+    size: 267309,
+    tags: { mood: ["energetic", "festive"], time: ["night"], season: ["spring"] },
+    preview: { top: "#77ad49", bottom: "#49ad49" }
+  },
+  {
+    id: "wp.cyber-swordgirl",
+    key: "cyber-swordgirl",
+    name: "\u8D5B\u535A\u5251\u5BA2",
+    poem: "\u5251\u6C14\u9752\u84DD\uFF0C\u591C\u96E8\u65E0\u58F0",
+    size: 190118,
+    tags: { mood: ["energetic", "focus"], time: ["night"], season: ["winter"] },
+    preview: { top: "#4981ad", bottom: "#3a8dad" }
+  },
+  {
+    id: "wp.astral-phoenix",
+    key: "astral-phoenix",
+    name: "\u661F\u706B\u51E4\u51F0",
+    poem: "\u661F\u706B\u71C3\u7FFC\uFF0C\u6D85\u69C3\u800C\u751F",
+    size: 249685,
+    tags: { mood: ["energetic", "festive"], time: ["night"], season: ["summer"] },
+    preview: { top: "#43c1bb", bottom: "#4db867" }
+  },
+  {
+    id: "wp.astro-cat",
+    key: "astro-cat",
+    name: "\u5B87\u822A\u732B",
+    poem: "\u6234\u597D\u661F\u73AF\uFF0C\u53BB\u6458\u661F\u661F",
+    size: 181258,
+    tags: { mood: ["warm", "energetic"], time: ["night"], season: ["autumn"] },
+    preview: { top: "#dbb55c", bottom: "#d57659" }
+  },
+  {
+    id: "wp.sky-train",
+    key: "sky-train",
+    name: "\u661F\u9645\u5217\u8F66",
+    poem: "\u6CBF\u661F\u8F68\u9A76\u6765\uFF0C\u8F7D\u4E00\u7A0B\u94F6\u6CB3",
+    size: 326216,
+    tags: { mood: ["energetic", "calm"], time: ["night"], season: ["winter"] },
+    preview: { top: "#2345ad", bottom: "#49a8ad" }
+  },
+  {
+    id: "wp.cyber-samurai",
+    key: "cyber-samurai",
+    name: "\u673A\u68B0\u6B66\u58EB",
+    poem: "\u5200\u6620\u9713\u8679\uFF0C\u72D0\u9762\u65E0\u58F0",
+    size: 284504,
+    tags: { mood: ["focus", "energetic"], time: ["night"], season: ["autumn"] },
+    preview: { top: "#49ad8a", bottom: "#49ad79" }
+  },
+  {
+    id: "wp.jellyfish-girl",
+    key: "jellyfish-girl",
+    name: "\u6C34\u6BCD\u5C11\u5973",
+    poem: "\u5FAE\u5149\u5982\u6C34\uFF0C\u6D6E\u6E38\u661F\u6D77",
+    size: 255955,
+    tags: { mood: ["calm", "warm"], time: ["night"], season: ["summer"] },
+    preview: { top: "#68aef7", bottom: "#3158ad" }
+  },
+  {
+    id: "wp.starlight-gate",
+    key: "starlight-gate",
+    name: "\u4E1C\u65B9\u661F\u95E8",
+    poem: "\u661F\u95E8\u6D1E\u5F00\uFF0C\u5DE8\u9CB8\u6E38\u51FA",
+    size: 399380,
+    tags: { mood: ["festive", "energetic"], time: ["night"], season: ["winter"] },
+    preview: { top: "#49a3ad", bottom: "#2784ad" }
   }
 ];
 var BUILTIN_WALLPAPERS = SEEDS.map((s) => {
@@ -2029,6 +2100,7 @@ function installMarketWallpaper(dir, pack) {
     ...thumbFile ? { thumb: thumbFile } : {},
     tags: entry.tags,
     ...entry.theme ? { theme: entry.theme } : {},
+    ...entry.official ? { official: true } : {},
     ...entry.credit ? { credit: entry.credit } : {},
     ...entry.license ? { license: entry.license } : {},
     size: media.length,
@@ -2154,6 +2226,646 @@ function marketUrlCandidates(state) {
   return url === MARKET_URL ? [MARKET_URL, ...MARKET_FALLBACK_URLS] : [url];
 }
 
+// src/shared/market-official.generated.ts
+var OFFICIAL_MARKET_WALLPAPERS = [
+  {
+    "id": "market.star-whale-video",
+    "name": "\u661F\u6CB3\u9CB8\u68A6 \xB7 \u52A8\u6001",
+    "poem": "\u661F\u6CB3\u4E4B\u4E0A\uFF0C\u5DE8\u9CB8\u6E38\u8FC7",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "calm",
+        "warm"
+      ],
+      "time": [
+        "night",
+        "morning"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "official": true,
+    "size": 2985317,
+    "sha256": "5051164d5566fa8ce7f8b902cf9978636d88e3f4b2aac75725ff1890f0110190",
+    "url": "wallpapers/star-whale-video.mp4",
+    "thumb": "wallpapers/thumbs/star-whale-video.jpg",
+    "thumbSha256": "6b768bf50ce52f356fbaaa113d13058d05d42b3e45e658c7e15827592ca86a7d",
+    "thumbSize": 8717,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#64b3ef",
+      "bottom": "#5b89d9"
+    }
+  },
+  {
+    "id": "market.aurora-cabin-video",
+    "name": "\u6781\u5149\u6728\u5C4B \xB7 \u52A8\u6001",
+    "poem": "\u6781\u5149\u6D41\u8F6C\uFF0C\u6696\u706F\u957F\u660E",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "calm",
+        "warm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 4043798,
+    "sha256": "82b265200a0e9498b192936e296021d93fdf4c354f2c850812d69b55246f216c",
+    "url": "wallpapers/aurora-cabin-video.mp4",
+    "thumb": "wallpapers/thumbs/aurora-cabin-video.jpg",
+    "thumbSha256": "73eed0ecea385687a52052e17749c4166d002e11416cc6d1d462621a2ea933c3",
+    "thumbSize": 12203,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#0947ad",
+      "bottom": "#376ead"
+    }
+  },
+  {
+    "id": "market.seaside-train-video",
+    "name": "\u6D77\u8FB9\u5217\u8F66 \xB7 \u52A8\u6001",
+    "poem": "\u6D77\u98CE\u8F7B\u62C2\uFF0C\u665A\u971E\u6B63\u597D",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "dusk"
+      ],
+      "season": [
+        "summer",
+        "autumn"
+      ]
+    },
+    "official": true,
+    "size": 4492161,
+    "sha256": "d9fda36c6b3162bddfa3933ea8d70b2bef304055de95eb5d1a18702c01f58471",
+    "url": "wallpapers/seaside-train-video.mp4",
+    "thumb": "wallpapers/thumbs/seaside-train-video.jpg",
+    "thumbSha256": "161ec16f870bf642fff3dcf50fd4eab7fd7d2562b4740a88c790c31577e19fde",
+    "thumbSize": 13950,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#fe8b6b",
+      "bottom": "#4c7cb5"
+    }
+  },
+  {
+    "id": "market.sakura-stream-video",
+    "name": "\u6A31\u6EAA\u6625\u6653 \xB7 \u52A8\u6001",
+    "poem": "\u843D\u82B1\u9010\u6C34\uFF0C\u6625\u610F\u7F13\u7F13",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "warm",
+        "calm"
+      ],
+      "time": [
+        "morning",
+        "day"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "official": true,
+    "size": 4103404,
+    "sha256": "5dd382ac3790956a12e0028ddd4f6b30543b5fbcde3aa114b4495f911339be96",
+    "url": "wallpapers/sakura-stream-video.mp4",
+    "thumb": "wallpapers/thumbs/sakura-stream-video.jpg",
+    "thumbSha256": "b42269543e59770343cf241ec889289890fbd0729314a865b9270d8234614b2d",
+    "thumbSize": 10193,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#6bfe6b",
+      "bottom": "#6bfe73"
+    }
+  },
+  {
+    "id": "market.moonlit-rooftop-video",
+    "name": "\u6708\u591C\u5929\u53F0 \xB7 \u52A8\u6001",
+    "poem": "\u6708\u8272\u5982\u6C34\uFF0C\u665A\u98CE\u4F5C\u4F34",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "calm",
+        "melancholy"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "summer",
+        "autumn"
+      ]
+    },
+    "official": true,
+    "size": 2654169,
+    "sha256": "fe6ea7c0471e88f66bc2085520401cd6297ba3678f8e3683ce320a5ef6ca3b9b",
+    "url": "wallpapers/moonlit-rooftop-video.mp4",
+    "thumb": "wallpapers/thumbs/moonlit-rooftop-video.jpg",
+    "thumbSha256": "41ab9272ffd0857b89f37d21497b905537ef930dea8247d40c7e8f2f01482413",
+    "thumbSize": 9115,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#1626ad",
+      "bottom": "#1229ad"
+    }
+  },
+  {
+    "id": "market.ink-bamboo-video",
+    "name": "\u58A8\u7AF9\u4E91\u95E8 \xB7 \u52A8\u6001",
+    "poem": "\u4E91\u7A7F\u6708\u6D1E\uFF0C\u7AF9\u5F71\u8F7B\u6447",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "focus",
+        "calm"
+      ],
+      "time": [
+        "morning",
+        "day"
+      ],
+      "season": [
+        "spring",
+        "summer"
+      ]
+    },
+    "official": true,
+    "size": 3949545,
+    "sha256": "df7a1d3fd43796ef8a472f9a4c45687cf4dec61c784bd24ebcf0e6237ba467fb",
+    "url": "wallpapers/ink-bamboo-video.mp4",
+    "thumb": "wallpapers/thumbs/ink-bamboo-video.jpg",
+    "thumbSha256": "4dc0b73e0e61eed9d0eff34d011403099fe883f748a76ec569ed1603d8fb629a",
+    "thumbSize": 9875,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#49ad6e",
+      "bottom": "#61c051"
+    }
+  },
+  {
+    "id": "market.deepsea-library-video",
+    "name": "\u6DF1\u6D77\u4E66\u623F \xB7 \u52A8\u6001",
+    "poem": "\u6C34\u6BCD\u6D6E\u6E38\uFF0C\u4E66\u9875\u751F\u5149",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "focus",
+        "calm"
+      ],
+      "time": [
+        "day",
+        "night"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "official": true,
+    "size": 3806791,
+    "sha256": "b2b6279c464d275afbfe914f6e6cdd8dcc02c842a42c756d0e2905c71d7e3ad9",
+    "url": "wallpapers/deepsea-library-video.mp4",
+    "thumb": "wallpapers/thumbs/deepsea-library-video.jpg",
+    "thumbSha256": "3d6512e5e3dfd918ea338c88d035d5bc0643a100cd0a73d209b042e07fdc06e6",
+    "thumbSize": 15076,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#0172b7",
+      "bottom": "#015ead"
+    }
+  },
+  {
+    "id": "market.autumn-glasshouse-video",
+    "name": "\u79CB\u65E5\u6696\u623F \xB7 \u52A8\u6001",
+    "poem": "\u79CB\u5149\u843D\u5728\u65E7\u4E66\u9875\u4E0A",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "warm",
+        "calm"
+      ],
+      "time": [
+        "day",
+        "dusk"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "official": true,
+    "size": 4562899,
+    "sha256": "81a2a7d953d15dbd48d5e278695e9e99e28392f7408104182808c2c1c2432330",
+    "url": "wallpapers/autumn-glasshouse-video.mp4",
+    "thumb": "wallpapers/thumbs/autumn-glasshouse-video.jpg",
+    "thumbSha256": "6f30b017779cfff47182ca4c870b71c2836fda5b991487ede28849906c1e8c65",
+    "thumbSize": 13286,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#be834d",
+      "bottom": "#ad632c"
+    }
+  },
+  {
+    "id": "market.cyber-rain-cafe-video",
+    "name": "\u96E8\u591C\u5496\u5561\u5C4B \xB7 \u52A8\u6001",
+    "poem": "\u9713\u8679\u6620\u96E8\uFF0C\u5496\u5561\u6B63\u6696",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "warm",
+        "calm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "autumn",
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 5134309,
+    "sha256": "4dc176dc7c4bc1ee2d6e4d8d6e31114062b80da4cbdb4b3dd14b58fa5ce586c6",
+    "url": "wallpapers/cyber-rain-cafe-video.mp4",
+    "thumb": "wallpapers/thumbs/cyber-rain-cafe-video.jpg",
+    "thumbSha256": "38ab388d65f187d0c9b3ef6350a3a334d893b246a6f0c8e86383c3aad4657f8c",
+    "thumbSize": 22685,
+    "duration": 5.1,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#1b6dad",
+      "bottom": "#2c6fad"
+    }
+  },
+  {
+    "id": "market.whale-girl-video",
+    "name": "\u9CB8\u5C3E\u5C11\u5973 \xB7 \u52A8\u6001",
+    "poem": "\u661F\u5149\u70B9\u4EAE\uFF0C\u7741\u773C\u82CF\u9192",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "calm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 6689834,
+    "sha256": "450ea786284f23b13718d54e4951539016ab1549b06b6c4ed077d10f5ec0f74b",
+    "url": "wallpapers/whale-girl-video.mp4",
+    "thumb": "wallpapers/thumbs/whale-girl-video.jpg",
+    "thumbSha256": "2beb69409937c1b85f079afb29822df455f0a70aa4c896f2aeaaa16713d31e5c",
+    "thumbSize": 21805,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#5a79d6",
+      "bottom": "#0e30ad"
+    }
+  },
+  {
+    "id": "market.star-whale-neon-video",
+    "name": "\u661F\u6CB3\u5DE8\u9CB8 \xB7 \u52A8\u6001",
+    "poem": "\u661F\u4E91\u65CB\u8F6C\uFF0C\u5DE8\u9CB8\u82CF\u9192",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "calm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 6997035,
+    "sha256": "8d0943565ea76766b1ae934a4dae17e28be5af939cca29f7c67eecb5ee3b7816",
+    "url": "wallpapers/star-whale-neon-video.mp4",
+    "thumb": "wallpapers/thumbs/star-whale-neon-video.jpg",
+    "thumbSha256": "439ca50ef4fdf8e133ec8c9b4e02580f0289299ee818971667aedae516c4093c",
+    "thumbSize": 13598,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#5b8ee8",
+      "bottom": "#1f46ad"
+    }
+  },
+  {
+    "id": "market.mecha-koi-video",
+    "name": "\u673A\u68B0\u9526\u9CA4 \xB7 \u52A8\u6001",
+    "poem": "\u7535\u8DEF\u9CDE\u7247\uFF0C\u73AF\u7ED5\u6E38\u52A8",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "festive"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "spring"
+      ]
+    },
+    "official": true,
+    "size": 8496703,
+    "sha256": "3503d3f8e350057cb248539249c1d8b95fa7e2dc4f67e93b2e4f9622267b4149",
+    "url": "wallpapers/mecha-koi-video.mp4",
+    "thumb": "wallpapers/thumbs/mecha-koi-video.jpg",
+    "thumbSha256": "c77059c27c2840b9af1e3d7e89110953b1c397c282d6f77fb0b5a15776a69798",
+    "thumbSize": 10954,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#77ad49",
+      "bottom": "#49ad49"
+    }
+  },
+  {
+    "id": "market.cyber-swordgirl-video",
+    "name": "\u8D5B\u535A\u5251\u5BA2 \xB7 \u52A8\u6001",
+    "poem": "\u957F\u5251\u71C3\u5149\uFF0C\u4E00\u65A9\u591C\u8272",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "focus"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 6720557,
+    "sha256": "4f3eb33748cd3205d96aef2082aa972df25785dd581080f518a26d469a0e5eb9",
+    "url": "wallpapers/cyber-swordgirl-video.mp4",
+    "thumb": "wallpapers/thumbs/cyber-swordgirl-video.jpg",
+    "thumbSha256": "55c52b0f7d15f3124957e21e2859cfd631cda1db39d4fd2f9badd1e5d4e8d769",
+    "thumbSize": 13764,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#4981ad",
+      "bottom": "#3a8dad"
+    }
+  },
+  {
+    "id": "market.astral-phoenix-video",
+    "name": "\u661F\u706B\u51E4\u51F0 \xB7 \u52A8\u6001",
+    "poem": "\u5C55\u5F00\u53CC\u7FFC\uFF0C\u661F\u5C18\u6F2B\u5929",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "festive"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "official": true,
+    "size": 7985110,
+    "sha256": "38e4ac31577072a446b623b083fffad77bc0a2413c0987d54423e8b40b113d8e",
+    "url": "wallpapers/astral-phoenix-video.mp4",
+    "thumb": "wallpapers/thumbs/astral-phoenix-video.jpg",
+    "thumbSha256": "b8dd5c09899ec3435eabe096a4259c6b2a51542d8f4c928c1eb012cf1b23bf6a",
+    "thumbSize": 17524,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#43c1bb",
+      "bottom": "#4db867"
+    }
+  },
+  {
+    "id": "market.astro-cat-video",
+    "name": "\u5B87\u822A\u732B \xB7 \u52A8\u6001",
+    "poem": "\u661F\u73AF\u65CB\u8F6C\uFF0C\u767D\u732B\u7741\u773C",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "warm",
+        "energetic"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "official": true,
+    "size": 3906440,
+    "sha256": "dc6e426e5930cab8d26de783e664186b6397d2edc4bbd75456718f66829930c8",
+    "url": "wallpapers/astro-cat-video.mp4",
+    "thumb": "wallpapers/thumbs/astro-cat-video.jpg",
+    "thumbSha256": "f01c62ab742b2c5e6c1f5e6f86fec0ae8d444ca6cec3df144f975eff059b3189",
+    "thumbSize": 9197,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#dbb55c",
+      "bottom": "#d57659"
+    }
+  },
+  {
+    "id": "market.sky-train-video",
+    "name": "\u661F\u9645\u5217\u8F66 \xB7 \u52A8\u6001",
+    "poem": "\u8F66\u706F\u4EAE\u8D77\uFF0C\u661F\u8F68\u5EF6\u4F38",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "energetic",
+        "calm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 4964177,
+    "sha256": "0eeff1ecb2ba2f7f90c596db65fcbcf09f2bd5ca9d8cea91f8c4e9ae1af1c7ea",
+    "url": "wallpapers/sky-train-video.mp4",
+    "thumb": "wallpapers/thumbs/sky-train-video.jpg",
+    "thumbSha256": "b5e98fe21325f8146e545074c1a58ed4e3e5bba84c1224355937f5aeb4aea0ef",
+    "thumbSize": 14672,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#2345ad",
+      "bottom": "#49a8ad"
+    }
+  },
+  {
+    "id": "market.cyber-samurai-video",
+    "name": "\u673A\u68B0\u6B66\u58EB \xB7 \u52A8\u6001",
+    "poem": "\u592A\u5200\u51FA\u9798\uFF0C\u9752\u8292\u4E4D\u73B0",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "focus",
+        "energetic"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "autumn"
+      ]
+    },
+    "official": true,
+    "size": 9659780,
+    "sha256": "d23a0fa1a1ab27f0ba5e2b08a303364ab9016a449a866c4844a05b1cef6acee8",
+    "url": "wallpapers/cyber-samurai-video.mp4",
+    "thumb": "wallpapers/thumbs/cyber-samurai-video.jpg",
+    "thumbSha256": "5314a06a0f5e8f24a1534f8bd39bb1ee50c3c41b454f12f078420f3f1786a647",
+    "thumbSize": 24505,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#49ad8a",
+      "bottom": "#49ad79"
+    }
+  },
+  {
+    "id": "market.jellyfish-girl-video",
+    "name": "\u6C34\u6BCD\u5C11\u5973 \xB7 \u52A8\u6001",
+    "poem": "\u8367\u5149\u6D41\u52A8\uFF0C\u5C11\u5973\u7741\u773C",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "calm",
+        "warm"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "summer"
+      ]
+    },
+    "official": true,
+    "size": 7537935,
+    "sha256": "8ae45000768fa80eea33800a427e4f781a6895894730b239c40d7dd2ce4c8983",
+    "url": "wallpapers/jellyfish-girl-video.mp4",
+    "thumb": "wallpapers/thumbs/jellyfish-girl-video.jpg",
+    "thumbSha256": "b395cf9026ded69e2e58f00a37852ad76b7786fe491d6bb2c29766aac69bcd00",
+    "thumbSize": 13626,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#68aef7",
+      "bottom": "#3158ad"
+    }
+  },
+  {
+    "id": "market.starlight-gate-video",
+    "name": "\u4E1C\u65B9\u661F\u95E8 \xB7 \u52A8\u6001",
+    "poem": "\u94F6\u6CB3\u6F29\u6DA1\uFF0C\u661F\u95E8\u7F13\u7F13\u6253\u5F00",
+    "kind": "video",
+    "version": "1.0.0",
+    "tags": {
+      "mood": [
+        "festive",
+        "energetic"
+      ],
+      "time": [
+        "night"
+      ],
+      "season": [
+        "winter"
+      ]
+    },
+    "official": true,
+    "size": 10303875,
+    "sha256": "a48da273358ea120f85640d2149181c8ed2929b67c81aa536ed417ab1bfae48c",
+    "url": "wallpapers/starlight-gate-video.mp4",
+    "thumb": "wallpapers/thumbs/starlight-gate-video.jpg",
+    "thumbSha256": "9e4563b258ffddc8de7e1c203d84741786590816ee2c1975901204f52927a9a9",
+    "thumbSize": 22143,
+    "duration": 6.6,
+    "license": "CC0-1.0",
+    "credit": "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C",
+    "preview": {
+      "top": "#49a3ad",
+      "bottom": "#2784ad"
+    }
+  }
+];
+
 // src/host/market.ts
 var MarketError = class extends Error {
   constructor(code, message) {
@@ -2166,6 +2878,11 @@ var MarketError = class extends Error {
 var defaultFetch = (url, init) => globalThis.fetch(url, init);
 var CACHE_TTL_MS = 5 * 6e4;
 var MAX_INDEX_BYTES = 2 * 1024 * 1024;
+function withOfficialWallpapers(index) {
+  const officialIds = new Set(OFFICIAL_MARKET_WALLPAPERS.map((w) => w.id));
+  const legacy = (index.wallpapers ?? []).filter((w) => !officialIds.has(w.id));
+  return { ...index, schemaVersion: 2, wallpapers: [...legacy, ...OFFICIAL_MARKET_WALLPAPERS] };
+}
 function readMarketCache(dir) {
   try {
     const raw = JSON.parse(readFileSync2(marketCachePath(dir), "utf8"));
@@ -2199,12 +2916,13 @@ function writeMarketCache(dir, cache) {
 async function fetchMarketIndex(dir, state, opts = {}) {
   const now = opts.now ?? Date.now();
   const cached = readMarketCache(dir);
-  if (!opts.force && cached && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
-    return { index: cached.index, url: cached.url, fromCache: true };
+  const candidates = marketUrlCandidates(state);
+  if (!opts.force && cached && candidates.includes(cached.url) && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
+    return { index: withOfficialWallpapers(cached.index), url: cached.url, fromCache: true };
   }
   const fetchImpl = opts.fetchImpl ?? defaultFetch;
   const failures = [];
-  for (const url of marketUrlCandidates(state)) {
+  for (const url of candidates) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8e3);
     try {
@@ -2219,7 +2937,7 @@ async function fetchMarketIndex(dir, state, opts = {}) {
         failures.push(`${url} \u2192 invalid index (${validated.errors[0]})`);
         continue;
       }
-      const fresh = { url, fetchedAt: new Date(now).toISOString(), index: validated.value };
+      const fresh = { url, fetchedAt: new Date(now).toISOString(), index: withOfficialWallpapers(validated.value) };
       writeMarketCache(dir, fresh);
       return { index: fresh.index, url, fromCache: false };
     } catch (err) {
@@ -2228,7 +2946,7 @@ async function fetchMarketIndex(dir, state, opts = {}) {
       clearTimeout(timer);
     }
   }
-  if (cached) return { index: cached.index, url: cached.url, fromCache: true };
+  if (cached) return { index: withOfficialWallpapers(cached.index), url: cached.url, fromCache: true };
   throw new MarketError("unreachable", failures.join(" | ") || "market index unreachable");
 }
 async function downloadEntry(index, entry, indexUrl, opts = {}) {
@@ -2308,80 +3026,80 @@ var CARE_MAP = [
     label: "\u96BE\u8FC7\u4F4E\u843D",
     keywords: ["\u96BE\u8FC7", "\u4F24\u5FC3", "\u4F4E\u843D", "\u59D4\u5C48", "\u6CAE\u4E27", "\u5931\u843D", "\u60F3\u54ED", "\u54ED\u4E86", "\u5FC3\u788E", "\u90C1\u95F7", "\u4E0D\u5F00\u5FC3", "\u597D\u4E27", "\u60B2\u4F24", "\u5FC3\u7D2F", "\u5D29\u6E83", "\u5931\u604B", "\u96BE\u53D7", "\u5FC3\u60C5\u4E0D\u597D", "\u5FC3\u60C5\u5F88\u5DEE", "\u5FC3\u60C5\u5DEE", "emo", "sad"],
     theme: "official.ripple",
-    wallpaper: "wp.tea",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u4E91\u6816\u8336\u5C71\u300D\u2014\u2014\u5C71\u96FE\u6162\u6162\u6563\u5F00\uFF0C\u98CE\u96E8\u91CC\u4E5F\u81EA\u6709\u97E7\u6027\u3002\u62B1\u62B1\u4F60\uFF0C\u613F\u610F\u7684\u8BDD\u53EF\u4EE5\u6162\u6162\u8DDF\u6211\u8BF4\u8BF4\u3002"
+    wallpaper: "wp.rain-window",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u96E8\u591C\u7A97\u53F0\u300D\u2014\u2014\u96E8\u843D\u7A97\u6CBF\uFF0C\u57CE\u91CC\u8FD8\u4EAE\u7740\u706F\u3002\u96BE\u8FC7\u7684\u65F6\u5019\u4E0D\u7528\u6025\u7740\u597D\u8D77\u6765\uFF0C\u6211\u966A\u4F60\u5750\u4E00\u4F1A\u513F\u3002"
   },
   {
     emotion: "anxious",
     label: "\u7126\u8651\u7D27\u5F20",
     keywords: ["\u7126\u8651", "\u7D27\u5F20", "\u538B\u529B", "\u62C5\u5FC3", "\u5BB3\u6015", "\u4E0D\u5B89", "\u5FC3\u614C", "\u7740\u6025", "\u622A\u6B62", "\u7126\u8651\u75C7", "\u538B\u529B\u5927", "\u538B\u529B\u597D\u5927", "\u6765\u4E0D\u53CA", "\u5931\u7720", "anxious", "anxiety"],
     theme: "official.ripple",
-    wallpaper: "wp.ripple",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u5929\u9752\u70DF\u96E8\u300D\u2014\u2014\u96E8\u8FC7\u5929\u9752\u4E91\u7834\u5904\uFF0C\u5929\u5927\u7684\u4E8B\u4E5F\u7B49\u96E8\u505C\u518D\u8BF4\uFF0C\u5148\u628A\u547C\u5438\u653E\u6162\u4E00\u70B9\u3002"
+    wallpaper: "wp.ink-bamboo",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u58A8\u7AF9\u4E91\u95E8\u300D\u2014\u2014\u7AF9\u5F71\u4E0E\u4E91\u96FE\u6162\u6162\u6563\u5F00\uFF0C\u5929\u5927\u7684\u4E8B\u4E5F\u7B49\u5598\u53E3\u6C14\u518D\u8BF4\uFF0C\u5148\u628A\u547C\u5438\u653E\u6162\u4E00\u70B9\u3002"
   },
   {
     emotion: "tired",
     label: "\u75B2\u60EB\u52B3\u7D2F",
     keywords: ["\u7D2F", "\u75B2\u60EB", "\u597D\u56F0", "\u56F0", "\u6CA1\u529B\u6C14", "\u6491\u4E0D\u4F4F", "\u52A0\u73ED", "\u71AC\u591C", "\u4E0D\u60F3\u52A8", "\u5026\u4E86", "tired", "exhausted"],
     theme: "official.amber",
-    wallpaper: "wp.harvest",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u79CB\u65E5\u7A3B\u6D6A\u300D\u2014\u2014\u7A3B\u9999\u6DF7\u7740\u6696\u5149\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
+    wallpaper: "wp.autumn-glasshouse",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u79CB\u65E5\u6696\u623F\u300D\u2014\u2014\u79CB\u53F6\u843D\u5728\u6696\u623F\u5916\uFF0C\u4E00\u76CF\u706F\u4EAE\u7740\uFF0C\u4ECA\u5929\u8F9B\u82E6\u4E86\uFF0C\u5148\u6B47\u4E00\u4F1A\u513F\u3002"
   },
   {
     emotion: "angry",
     label: "\u751F\u6C14\u70E6\u8E81",
     keywords: ["\u751F\u6C14", "\u6C14\u6B7B", "\u597D\u6C14", "\u6124\u6012", "\u70E6\u8E81", "\u70E6\u6B7B", "\u597D\u70E6", "\u607C\u706B", "\u706B\u5927", "\u8BA8\u538C", "\u53D7\u591F", "\u5D29\u6E83", "angry", "annoyed"],
     theme: "official.lavender",
-    wallpaper: "wp.firefly",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u661F\u91CE\u8424\u706B\u300D\u2014\u2014\u8BA9\u591C\u98CE\u548C\u6D41\u8424\u628A\u8FD9\u53E3\u6C14\u5E26\u8D70\uFF0C\u5148\u628A\u60C5\u7EEA\u653E\u8FDC\u4E00\u70B9\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
+    wallpaper: "wp.moonlit-rooftop",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u6708\u591C\u5929\u53F0\u300D\u2014\u2014\u665A\u98CE\u3001\u6708\u4EAE\u548C\u4E00\u53EA\u732B\uFF0C\u628A\u8FD9\u53E3\u6C14\u4EA4\u7ED9\u591C\u8272\u5E26\u8D70\uFF0C\u6211\u7AD9\u4F60\u8FD9\u8FB9\u3002"
   },
   {
     emotion: "happy",
     label: "\u5F00\u5FC3\u5174\u594B",
     keywords: ["\u5F00\u5FC3", "\u9AD8\u5174", "\u5FEB\u4E50", "\u5174\u594B", "\u6FC0\u52A8", "\u592A\u68D2", "\u597D\u8036", "\u723D", "\u5E78\u798F", "\u54C8\u54C8", "\u9633\u5149\u4E00\u70B9", "\u9633\u5149\u70B9", "\u9633\u5173\u4E00\u70B9", "\u9633\u5173\u70B9", "\u660E\u5A9A", "\u660E\u6717", "\u597D\u6D88\u606F", "happy", "excited", "great"],
     theme: "official.cinnabar",
-    wallpaper: "wp.lighthouse",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6D77\u98CE\u706F\u5854\u300D\u2014\u2014\u665A\u971E\u843D\u5728\u6D77\u9762\u4E0A\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u76CF\u4EAE\u7740\u7684\u706F\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
+    wallpaper: "wp.seaside-train",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6D77\u8FB9\u5217\u8F66\u300D\u2014\u2014\u665A\u971E\u94FA\u6EE1\u6D77\u9762\uFF0C\u597D\u5FC3\u60C5\u5C31\u8BE5\u914D\u4E00\u73ED\u5F00\u5F80\u8FDC\u65B9\u7684\u8F66\uFF0C\u66FF\u4F60\u9AD8\u5174\uFF01"
   },
   {
     emotion: "calm",
     label: "\u5E73\u9759\u653E\u677E",
     keywords: ["\u5E73\u9759", "\u653E\u677E", "\u5B89\u9759", "\u8212\u670D", "\u60EC\u610F", "\u60A0\u95F2", "\u677E\u5F1B", "calm", "relaxed"],
     theme: "official.lavender",
-    wallpaper: "wp.lavender",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u9752\u83B2\u6708\u96FE\u300D\u2014\u2014\u6708\u5149\u843D\u5728\u8584\u96FE\u4E0A\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
+    wallpaper: "wp.sakura-stream",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u9752\u83B2 \xB7 \u6A31\u6EAA\u6625\u6653\u300D\u2014\u2014\u82B1\u74E3\u968F\u7740\u6EAA\u6C34\u6162\u6162\u6D41\uFF0C\u613F\u4F60\u6B64\u523B\u7684\u5B89\u7A33\u518D\u4E45\u4E00\u70B9\u3002"
   },
   {
     emotion: "lonely",
     label: "\u5B64\u72EC\u60F3\u5FF5",
     keywords: ["\u5B64\u72EC", "\u5BC2\u5BDE", "\u60F3\u5BB6", "\u60F3\u5FF5", "\u4E00\u4E2A\u4EBA", "\u6CA1\u4EBA\u966A", "\u5B64\u72EC\u611F", "lonely"],
     theme: "official.amber",
-    wallpaper: "wp.snowlamp",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u96EA\u5C4B\u6696\u706F\u300D\u2014\u2014\u96EA\u591C\u91CC\u7559\u7740\u4E00\u76CF\u6696\u706F\u7B49\u4F60\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
+    wallpaper: "wp.cyber-rain-cafe",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u7425\u73C0 \xB7 \u96E8\u591C\u5496\u5561\u5C4B\u300D\u2014\u2014\u96E8\u591C\u8857\u89D2\u603B\u6709\u4E00\u76CF\u706F\u66FF\u4F60\u7559\u7740\uFF0C\u6211\u5728\u8FD9\u91CC\u966A\u4F60\u3002"
   },
   {
     emotion: "festive",
     label: "\u5E86\u795D\u597D\u6D88\u606F",
     keywords: ["\u8FC7\u8282", "\u8282\u65E5", "\u5E86\u795D", "\u606D\u559C", "\u6210\u529F\u4E86", "\u4E0A\u5CB8", "offer", "\u901A\u8FC7", "\u4E2D\u5956", "\u751F\u65E5", "\u597D\u6D88\u606F", "festive", "celebrate"],
     theme: "official.cinnabar",
-    wallpaper: "wp.cinnabar",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u6C5F\u82B1\u65E5\u51FA\u300D\u2014\u2014\u65E5\u51FA\u6C5F\u82B1\u7EA2\u80DC\u706B\uFF0C\u503C\u5F97\u5E86\u795D\uFF01"
+    wallpaper: "wp.starlight-gate",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u6731\u7802 \xB7 \u4E1C\u65B9\u661F\u95E8\u300D\u2014\u2014\u661F\u95E8\u4E3A\u4F60\u4EAE\u8D77\u6574\u7247\u94F6\u6CB3\uFF0C\u503C\u5F97\u5E86\u795D\uFF01"
   },
   {
     emotion: "focused",
     label: "\u9700\u8981\u4E13\u6CE8",
     keywords: ["\u4E13\u6CE8", "\u4E13\u5FC3", "\u5B66\u4E60", "\u5DE5\u4F5C", "\u5199\u4EE3\u7801", "\u8D76\u7A3F", "\u5907\u8003", "\u4E13\u6CE8\u529B", "focused", "focus"],
     theme: "official.ripple",
-    wallpaper: "wp.sage",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u7AF9\u5F71\u6E05\u98CE\u300D\u2014\u2014\u98CE\u8FC7\u7AF9\u6797\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
+    wallpaper: "wp.deepsea-library",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u6DF1\u6D77\u4E66\u623F\u300D\u2014\u2014\u6DF1\u84DD\u91CC\u706F\u706B\u5B89\u9759\uFF0C\u966A\u4F60\u6C89\u4E0B\u5FC3\u6765\u505A\u624B\u5934\u7684\u4E8B\u3002"
   },
   {
     emotion: "morning",
     label: "\u6E05\u6668\u5143\u6C14",
     keywords: ["\u65E9\u4E0A", "\u6E05\u6668", "\u8D77\u5E8A", "\u5143\u6C14", "\u65B0\u7684\u4E00\u5929", "\u65E9\u5B89", "morning"],
     theme: "official.ripple",
-    wallpaper: "wp.flow",
-    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u8336\u5C71\u5C11\u5973\u300D\u2014\u2014\u4E00\u7A97\u6674\u65E5\uFF0C\u534A\u76CF\u6E05\u8336\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
+    wallpaper: "wp.star-whale",
+    message: "\u7ED9\u4F60\u6362\u4E0A\u300C\u5929\u9752 \xB7 \u661F\u6CB3\u9CB8\u68A6\u300D\u2014\u2014\u4E91\u6D77\u4E4B\u4E0A\uFF0C\u5DE8\u9CB8\u8F7D\u7740\u661F\u5149\u542F\u7A0B\uFF0C\u65B0\u7684\u4E00\u5929\uFF0C\u5143\u6C14\u6EE1\u6EE1\u3002"
   }
 ];
 var AUTO_PATTERNS = {

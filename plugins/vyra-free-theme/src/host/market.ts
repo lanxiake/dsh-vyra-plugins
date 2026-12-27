@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { marketCachePath } from './store.js'
 import { installMarketWallpaper, installPackBuffer, readState, sha256, StoreError, type InstallResult } from './store.js'
 import { isRevoked, marketUrlCandidates, resolveEntryUrl } from '../shared/market.js'
+import { OFFICIAL_MARKET_WALLPAPERS } from '../shared/market-official.generated.js'
 import { validateMarketIndex } from '../shared/schema.js'
 import type { MarketEntry, MarketIndex, MarketWallpaperEntry, VyraState, WallpaperMeta } from '../shared/types.js'
 
@@ -40,6 +41,18 @@ export interface MarketCache {
 
 const CACHE_TTL_MS = 5 * 60_000
 const MAX_INDEX_BYTES = 2 * 1024 * 1024
+
+/**
+ * Overlay the official click-to-download videos onto a market index. Old
+ * on-disk caches (0.4.7 and earlier) list only the 9 legacy wallpapers; without
+ * this merge the new "官方动态壁纸" list would look empty until the cache expires.
+ */
+function withOfficialWallpapers(index: MarketIndex): MarketIndex {
+  const officialIds = new Set(OFFICIAL_MARKET_WALLPAPERS.map(w => w.id))
+  const legacy = (index.wallpapers ?? []).filter(w => !officialIds.has(w.id))
+  // wallpapers only exist in schema v2; upgrading a legacy v1 index keeps it valid.
+  return { ...index, schemaVersion: 2, wallpapers: [...legacy, ...OFFICIAL_MARKET_WALLPAPERS] }
+}
 
 export function readMarketCache(dir: string): MarketCache | null {
   try {
@@ -88,12 +101,15 @@ export interface FetchedMarket {
 export async function fetchMarketIndex(dir: string, state: Pick<VyraState, 'marketUrl'>, opts: FetchMarketOptions = {}): Promise<FetchedMarket> {
   const now = opts.now ?? Date.now()
   const cached = readMarketCache(dir)
-  if (!opts.force && cached && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
-    return { index: cached.index, url: cached.url, fromCache: true }
+  const candidates = marketUrlCandidates(state)
+  // A cache recorded for another market URL (e.g. after switching to a mirror
+  // or local test server) must not short-circuit the override.
+  if (!opts.force && cached && candidates.includes(cached.url) && now - Date.parse(cached.fetchedAt) < CACHE_TTL_MS) {
+    return { index: withOfficialWallpapers(cached.index), url: cached.url, fromCache: true }
   }
   const fetchImpl = opts.fetchImpl ?? defaultFetch
   const failures: string[] = []
-  for (const url of marketUrlCandidates(state)) {
+  for (const url of candidates) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 8000)
     try {
@@ -108,7 +124,7 @@ export async function fetchMarketIndex(dir: string, state: Pick<VyraState, 'mark
         failures.push(`${url} → invalid index (${validated.errors[0]})`)
         continue
       }
-      const fresh: MarketCache = { url, fetchedAt: new Date(now).toISOString(), index: validated.value! }
+      const fresh: MarketCache = { url, fetchedAt: new Date(now).toISOString(), index: withOfficialWallpapers(validated.value!) }
       writeMarketCache(dir, fresh)
       return { index: fresh.index, url, fromCache: false }
     } catch (err) {
@@ -117,7 +133,7 @@ export async function fetchMarketIndex(dir: string, state: Pick<VyraState, 'mark
       clearTimeout(timer)
     }
   }
-  if (cached) return { index: cached.index, url: cached.url, fromCache: true }
+  if (cached) return { index: withOfficialWallpapers(cached.index), url: cached.url, fromCache: true }
   throw new MarketError('unreachable', failures.join(' | ') || 'market index unreachable')
 }
 

@@ -1,9 +1,9 @@
 ---
 name: dsh-vyra-free-theme
-description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + 官方原版 + 跟随壁纸取色、15 张壁纸含默认 5 秒视频与 6 张治愈系、壁纸市场、本地上传、顶部快捷切换器壁纸缩略图条、自动换肤、对话情绪自动关怀与顶部提示）。用户说“换个主题 / 换成 XX 心情的配色 / 回到官方原版 / 主题跟着壁纸颜色走 / 换个壁纸 / 壁纸关掉 / 上传壁纸 / 开自动换肤 / 心情不好换个壁纸 / 关掉情绪关怀”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
+description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + 官方原版 + 跟随壁纸取色、21 张随包内置壁纸 = 10 组现代唯美背景静图 + 10 组霓虹点亮终帧 + 默认雨夜窗台动态、19 段官方动态视频在壁纸市场点击下载、旧版壁纸市场、本地上传、顶部快捷切换器壁纸缩略图条、自动换肤、对话情绪自动关怀与顶部提示）。用户说“换个主题 / 换成 XX 心情的配色 / 回到官方原版 / 主题跟着壁纸颜色走 / 换个壁纸 / 换动态壁纸 / 壁纸关掉 / 上传壁纸 / 开自动换肤 / 心情不好换个壁纸 / 关掉情绪关怀”时使用。通过 `vft` 命令读写状态，不要手改 state.json；情绪关怀场景同时参考 `dsh-vyra-mood-care` 技能。
 ---
 
-# Vyra 主题壁纸（vft 0.4.5）
+# Vyra 主题壁纸（vft 0.4.8）
 
 `vft` 是 `dsh-vyra-free-theme` 的命令行入口，装在 `<DSH_HOME>/dsh-vyra-free-theme/bin/vft`
 （Windows 为 `vft.cmd`；桌面端即 `C:\Users\<你>\.dsh\dsh-vyra-free-theme\bin\vft.cmd`）。PATH 里没有就直接用完整路径。
@@ -22,9 +22,9 @@ description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + �
 | 主题跟着壁纸配色自动变 | `vft apply auto.wallpaper --json` |
 | 按心情换主题（算法从 4 套里挑一套） | `vft apply mood:calm --json` |
 | 情绪关怀：按具体情绪换主题 + 壁纸 + 安慰话 | `vft care 难过 --json`（见 `dsh-vyra-mood-care` 技能） |
-| 换指定壁纸 / 跟随主题 / 关闭壁纸 | `vft wallpaper apply wp.sage --json` / `auto` / `off` |
+| 换指定壁纸 / 跟随主题 / 关闭壁纸 | `vft wallpaper apply wp.ink-bamboo --json` / `auto` / `off` |
 | 上传本地图片或视频当壁纸 | `vft wallpaper upload D:\pics\sea.jpg --json`（同时应用） |
-| 从壁纸市场下载并应用 | `vft wallpaper install market.petal --json` |
+| 从壁纸市场下载并应用 | `vft wallpaper install market.petal --json`；官方动态视频如 `vft wallpaper install market.star-whale-video --json`（不随插件包分发，点击/按需下载） |
 | 删除已上传 / 已下载的壁纸 | `vft wallpaper remove upload.xxx --json`（内置不可删） |
 | 调整壁纸透明度（越大越清晰，0 只剩主题底色） | `vft wallpaper opacity 60 --json`（0–100） |
 | 这几天先别自动换掉 | `vft apply official.ripple --lock 720 --json`（分钟） |
@@ -41,8 +41,13 @@ description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + �
 - 心情：`mood:calm | focus | energetic | warm | melancholy | festive`（只会在 4 套精选主题里挑）。
 
 壁纸 id 前缀：
-- `wp.*` 内置 15 张：4 张精选主题推荐（`wp.ripple` 青蓝 / `wp.lavender` 青莲 / `wp.amber` 琥珀 / `wp.cinnabar` 朱砂）、默认 5 秒视频壁纸 `wp.flow`「茶山少女」（固定镜头治愈系少女插画）、以及 `wp.mist`、`wp.sage` 竹影清风、`wp.afterglow` 落霞孤鹜、`wp.mint` 草色烟光、`wp.tea` 云栖茶山、`wp.lighthouse` 海风灯塔、`wp.sakura` 春溪樱雪、`wp.firefly` 星野萤火、`wp.harvest` 秋日稻浪、`wp.snowlamp` 雪屋暖灯；
-- `market.*` 壁纸市场（7 图 + 2 视频，`vft wallpaper install <id>` 下载后可用）；
+- `wp.*` 随包内置 21 张（20 张现代唯美背景/霓虹静态图 + 默认动态，离线可用）：
+  - 4 张精选主题配对：`wp.deepsea-library` 深海书房（天青）/ `wp.moonlit-rooftop` 月夜天台（青莲）/ `wp.autumn-glasshouse` 秋日暖房（琥珀）/ `wp.seaside-train` 海边列车（朱砂）；
+  - 默认动态壁纸：`wp.rain-window-video`「雨夜窗台 · 动态」（5.1 秒固定机位无缝循环，配套静态图 `wp.rain-window`）；
+  - 其余背景静态图：`wp.star-whale`、`wp.aurora-cabin`、`wp.sakura-stream`、`wp.ink-bamboo`、`wp.cyber-rain-cafe`；
+  - 霓虹开机系列静态终帧：`wp.whale-girl`、`wp.star-whale-neon`、`wp.mecha-koi`、`wp.cyber-swordgirl`、`wp.astral-phoenix`、`wp.astro-cat`、`wp.sky-train`、`wp.cyber-samurai`、`wp.jellyfish-girl`、`wp.starlight-gate`；
+  - 完整名称、诗句与标签以 `vft wallpaper list --json` 为准；
+- `market.*` 壁纸市场（共 28 条：9 条旧市场壁纸 + 19 段官方动态视频 `market.<key>-video`）；官方动态视频包含其余 9 段背景循环与 10 段霓虹动态，不随插件包分发，必须由用户点击下载（设置页「官方动态壁纸 › 下载并应用」或 `vft wallpaper install <id>`）后才到本机；
 - `upload.*` 用户上传（图片 jpg/png/webp 或视频 mp4/webm，≤64MB）。
 
 心情 / 时段 / 季节的中文对应：
@@ -51,8 +56,8 @@ morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=�
 
 ## 规则（回答前先看）
 
-- 全新安装默认：主题 `official.ripple` 天青 + 壁纸固定为内置 5 秒视频 `wp.flow`「茶山少女」（透明度 80%）。
-- **快捷换壁纸**：用户可在会话页头 Vyra 切换器的「壁纸」缩略图条点选即换（15 张内置 + 已下载市场 + 上传，面板保持打开），右上角「跟随主题」可切回跟随当前主题推荐；也可以让用户直接告诉你换哪张。
+- 全新安装默认：主题 `official.ripple` 天青 + 壁纸固定为内置视频 `wp.rain-window-video`「雨夜窗台 · 动态」（透明度 80%）。
+- **快捷换壁纸**：用户可在会话页头 Vyra 切换器的「壁纸」缩略图条点选即换（21 张随包内置 + 已下载市场 + 上传，面板保持打开），右上角「跟随主题」可切回跟随当前主题推荐；也可以让用户直接告诉你换哪张。19 段官方动态视频体积较大，不要替用户直接 `wallpaper install`，先说明需在设置 › 主题与壁纸 › 壁纸 › 官方动态壁纸里点击下载（或用户明确同意下载后再执行对应 `vft wallpaper install market.<key>-video`）。
 - **对话情绪自动关怀**：宿主会监听真实用户消息（`session/event` 且 `source.kind === 'user'`），命中「今天好累 / 有点伤心 / 心情不好 / 换个阳光一点的」等情绪信号时自动切到对应主题 + 壁纸，并在页面顶部弹出关怀 toast；同一情绪 30 分钟内不重复、不同情绪立即触发。自动关怀默认开启（`state.moodCareEnabled=true`），可在设置 › 主题与壁纸 › 自动切换里关闭，或 `official.native` 官方原版下不打扰。宿主已自动换肤时不用重复调 `vft care`；如果被关闭或未命中，仍可手动 `vft care <情绪词> --json`。开关可通过 `vft current --json` 看 `moodCareEnabled`，或让用户到设置页切换。
 - 手动 `apply`（包括 `mood:`、`care`）会锁住自动换肤一段时间，默认 60 分钟（`care` 默认 90）；`--lock 0` 表示不锁。
 - `apply mood:xxx` 会同时把 `auto.mood` 记为 `xxx`，之后自动换肤按这个心情来。
@@ -62,6 +67,7 @@ morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=�
 - 自动换肤（`auto`）只在「自动换肤已开启」且「当前时段/季节/周期槽位和上次不同」时才动作，
   规则引擎优先找心情 ∩ 时段 ∩ 季节都匹配的包，没有再退回并集；候选只来自 4 套精选主题。
 - 内置 4 套精选主题不能卸载（`uninstall` 会报 `builtin`）；卸载当前正在用的已安装主题包会回落到 `official.ripple`；内置壁纸不能删。
+- 本插件只负责壁纸；霓虹开机系列在本插件里以图片 / 动态壁纸形式提供，开机动画本身仍由支持开机动画的插件管控。
 - 市场索引默认走国内镜像（`https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`），
   失败会依次回落 jsDelivr（fastly / cdn / gcore）、GitHub Pages、raw.githubusercontent，再回落本地缓存（`market-cache.json`）。
 - 不要直接编辑 `state.json`、`packs/`、`wallpapers.json` 或 `uploads/`：绕过校验会让宿主读不到状态。
@@ -77,5 +83,5 @@ $ vft apply mood:calm --json
 
 ```json
 $ vft care sad --json
-{"emotion":"sad","label":"难过低落","message":"给你换上「天青 · 云栖茶山」——…","theme":{"id":"official.ripple","name":"天青","poem":"…"},"wallpaper":{"id":"wp.tea","name":"云栖茶山"},"state":{...}}
+{"emotion":"sad","label":"难过低落","message":"给你换上「天青 · 雨夜窗台」——…","theme":{"id":"official.ripple","name":"天青","poem":"…"},"wallpaper":{"id":"wp.rain-window","name":"雨夜窗台"},"state":{...}}
 ```

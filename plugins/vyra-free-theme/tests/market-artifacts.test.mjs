@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BUILTIN_BY_ID, OFFICIAL_PACKS } from '../src/shared/packs.ts'
+import { OFFICIAL_MARKET_WALLPAPERS } from '../src/shared/market-official.generated.ts'
 import { validateMarketIndex } from '../src/shared/schema.ts'
 import { installPackBuffer, knownPacks, readState, sha256 } from './store-bridge.mjs'
 import { mkTmpDir } from './helpers.mjs'
@@ -38,9 +39,11 @@ test('published market artifacts (docs/vyra-theme-market) exist and validate', {
 
   // v2: the wallpaper market ships real, checksummed media + thumbnails
   const wallpapers = index.wallpapers ?? []
-  assert.equal(wallpapers.length, 9)
-  assert.equal(wallpapers.filter(w => w.kind === 'video').length, 2)
+  assert.equal(wallpapers.length, 28)
+  assert.equal(wallpapers.filter(w => w.kind === 'video').length, 21)
   assert.equal(wallpapers.filter(w => w.kind === 'image').length, 7)
+  assert.equal(wallpapers.filter(w => w.official).length, 19, '19 official aurora-dream dynamic videos are click-to-download')
+  assert.deepEqual(OFFICIAL_MARKET_WALLPAPERS, wallpapers.filter(w => w.official), 'host overlay snapshot must match docs market index; rerun npm run build:market')
   for (const wp of wallpapers) {
     assert.match(wp.id, /^market\.[a-z0-9-]+$/)
     assert.match(wp.url, /^wallpapers\/[a-z0-9-]+\.(jpg|mp4)$/)
@@ -51,7 +54,12 @@ test('published market artifacts (docs/vyra-theme-market) exist and validate', {
     const thumb = readFileSync(resolve(marketDir, wp.thumb))
     assert.equal(thumb.length, wp.thumbSize, `thumb size mismatch for ${wp.id}`)
     assert.equal(sha256(thumb), wp.thumbSha256, `thumb sha mismatch for ${wp.id}`)
-    assert.ok(ids.has(wp.theme), `${wp.id}: unknown theme ${wp.theme}`)
+    if (wp.official) {
+      assert.equal(wp.kind, 'video')
+      assert.equal(wp.theme, undefined, 'official dynamic videos stay standalone; bundled stills are theme-paired')
+    } else {
+      assert.ok(ids.has(wp.theme), `${wp.id}: unknown theme ${wp.theme}`)
+    }
   }
 })
 

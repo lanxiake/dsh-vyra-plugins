@@ -37,7 +37,7 @@ import {
 } from './store.js'
 
 type SettingsTab = 'theme' | 'wall' | 'auto'
-type WallFilter = 'all' | 'builtin' | 'user' | 'market'
+type WallFilter = 'all' | 'builtin' | 'dynamic' | 'user' | 'market'
 
 // Module-level UI state: survives re-renders (settings page is a singleton).
 let activeTab: SettingsTab = 'theme'
@@ -60,6 +60,10 @@ function shortTime(iso: string): string {
 
 function cssUrl(url: string): string {
   return `url(&quot;${esc(url)}&quot;)`
+}
+
+function formatSize(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024).toFixed(1)} KB`
 }
 
 function swatch(light: string, dark: string): string {
@@ -243,18 +247,17 @@ function marketWallCard(row: WallpaperMarketRow): string {
     </span>
     <span class="vyra-grow">
       <span class="vyra-pack-name" style="display:block">${esc(row.name)} <span class="vyra-sub">${esc(row.poem ?? '')}</span></span>
-      <span class="vyra-pack-meta" style="display:block">${esc(themeName(row.theme))} · ${(row.size / 1024).toFixed(1)} KB${installed ? ` · v${esc(row.installedVersion ?? row.version)}` : ''}</span>
+      <span class="vyra-pack-meta" style="display:block">${row.official ? '官方动态 · 点击下载' : esc(themeName(row.theme))} · ${formatSize(row.size)}${installed ? ` · v${esc(row.installedVersion ?? row.version)}` : ''}</span>
     </span>
     ${control}
   </div>`
 }
 
-function wallMarketBody(): string {
+function wallMarketBody(rows: WallpaperMarketRow[], emptyText = '壁纸市场暂无内容。点「刷新」获取。'): string {
   if (!snap.online) return `<div class="vyra-note">离线模式：壁纸市场需要连接宿主后才能下载。</div>`
   if (snap.marketLoading && !snap.marketWallpapers) return `<div class="vyra-note">正在获取壁纸市场…</div>`
   if (snap.marketError && !snap.marketWallpapers) return `<div class="vyra-note vyra-err">${esc(marketErrorText())}</div>`
-  const rows = snap.marketWallpapers ?? []
-  if (rows.length === 0) return `<div class="vyra-note">壁纸市场暂无内容。点「刷新」获取。</div>`
+  if (rows.length === 0) return `<div class="vyra-note">${esc(emptyText)}</div>`
   return `<div class="vyra-market-wall-list">${rows.map(marketWallCard).join('')}</div>${snap.marketError ? `<div class="vyra-note vyra-err" style="margin-top:6px">${esc(marketErrorText())}</div>` : ''}`
 }
 
@@ -271,7 +274,9 @@ function wallTab(): string {
   const follow = st.wallpaperId === null
   const builtins = snap.wallpapers.filter(w => w.source === 'builtin')
   const users = snap.wallpapers.filter(w => w.source === 'user')
-  const marketCount = snap.marketWallpapers?.length ?? snap.marketIndex?.wallpapers?.length ?? 0
+  const allMarketRows = snap.marketWallpapers ?? []
+  const officialVideos = allMarketRows.filter(w => w.official)
+  const legacyMarket = allMarketRows.filter(w => !w.official)
   const uploadBusy = Boolean(snap.busy && snap.busy.startsWith('upload:'))
 
   const nativeMode = st.active === NATIVE_PACK_ID
@@ -286,8 +291,13 @@ function wallTab(): string {
           : `固定壁纸：${cur?.name ?? st.wallpaperId ?? ''}`
 
   const showBuiltin = wallFilter === 'all' || wallFilter === 'builtin'
+  const showDynamic = wallFilter === 'all' || wallFilter === 'dynamic'
   const showUser = wallFilter === 'all' || wallFilter === 'user'
   const showMarket = wallFilter === 'all' || wallFilter === 'market'
+  const refreshBtn = `<div style="display:flex;gap:8px;align-items:center">
+          ${snap.marketFromCache ? `<span class="vyra-note">缓存</span>` : ''}
+          <button type="button" class="vyra-btn" data-action="market-refresh"${snap.marketLoading ? ' disabled' : ''}>${snap.marketLoading ? '加载中…' : '刷新'}</button>
+        </div>`
 
   return `<div class="vyra-card">
       <div class="vyra-current">
@@ -327,13 +337,22 @@ function wallTab(): string {
     <div class="vyra-filter-row">
       ${wallFilterChip('all', '全部')}
       ${wallFilterChip('builtin', '内置壁纸', builtins.length)}
+      ${wallFilterChip('dynamic', '动态视频', snap.marketWallpapers ? officialVideos.length : undefined)}
       ${wallFilterChip('user', '我的上传', users.length)}
-      ${wallFilterChip('market', '壁纸市场', marketCount)}
+      ${wallFilterChip('market', '壁纸市场', snap.marketWallpapers ? legacyMarket.length : undefined)}
     </div>
 
     ${showBuiltin ? `<div>
-      <div class="vyra-h">内置壁纸 <span class="vyra-sub">Vyra 画室原创 · CC0-1.0 · 离线可用</span></div>
+      <div class="vyra-h">内置壁纸 <span class="vyra-sub">${builtins.length} 张 · 随插件离线可用 · Vyra 画室原创 CC0-1.0</span></div>
       <div class="vyra-wall-grid">${builtins.map(wallCard).join('')}</div>
+    </div>` : ''}
+
+    ${showDynamic ? `<div class="vyra-card">
+      <div class="vyra-head">
+        <div class="vyra-h" style="margin:0">官方动态壁纸 <span class="vyra-sub">大体积视频按需点击下载，保存到本机后可随时删除${officialVideos.length ? ` · ${officialVideos.length} 段` : ''}</span></div>
+        ${refreshBtn}
+      </div>
+      <div style="margin-top:10px">${wallMarketBody(officialVideos, '暂无官方动态壁纸。点「刷新」获取。')}</div>
     </div>` : ''}
 
     ${showUser ? `<div>
@@ -345,13 +364,10 @@ function wallTab(): string {
 
     ${showMarket ? `<div class="vyra-card">
       <div class="vyra-head">
-        <div class="vyra-h" style="margin:0">壁纸市场 <span class="vyra-sub">下载后保存到本机，可随时删除</span></div>
-        <div style="display:flex;gap:8px;align-items:center">
-          ${snap.marketFromCache ? `<span class="vyra-note">缓存</span>` : ''}
-          <button type="button" class="vyra-btn" data-action="market-refresh"${snap.marketLoading ? ' disabled' : ''}>${snap.marketLoading ? '加载中…' : '刷新'}</button>
-        </div>
+        <div class="vyra-h" style="margin:0">壁纸市场 <span class="vyra-sub">旧版市场壁纸与主题配套壁纸 · 下载后保存到本机，可随时删除</span></div>
+        ${showDynamic ? '' : refreshBtn}
       </div>
-      <div style="margin-top:10px">${wallMarketBody()}</div>
+      <div style="margin-top:10px">${wallMarketBody(legacyMarket)}</div>
     </div>` : ''}`
 }
 
@@ -399,7 +415,7 @@ function autoTab(): string {
 
     <div class="vyra-card vyra-care-card">
       <div class="vyra-h">情绪关怀 · 自动觉察 + 内置技能 dsh-vyra-mood-care</div>
-      <div class="vyra-note" style="line-height:1.7">在对话里说说今天的心情（比如「今天好累」「有点伤心」「我面试过了！」「换个阳光一点的」），宿主会直接识别情绪并自动切换主题 + 壁纸，页面顶部弹出关怀提示；也可以让 Agent 用内置技能再关照一句。对应关系：<br/>难过低落 → 天青 · 云栖茶山　｜　焦虑压力 → 天青 · 天青烟雨　｜　疲惫 → 琥珀 · 秋日稻浪　｜　生气 → 青莲 · 星野萤火　｜　开心 → 朱砂 · 海风灯塔　｜　平静 → 青莲 · 青莲月雾　｜　孤独 → 琥珀 · 雪屋暖灯　｜　庆祝 → 朱砂 · 江花日出　｜　专注 → 天青 · 竹影清风　｜　清晨 → 天青 · 茶山少女（5s 视频）</div>
+      <div class="vyra-note" style="line-height:1.7">在对话里说说今天的心情（比如「今天好累」「有点伤心」「我面试过了！」「换个阳光一点的」），宿主会直接识别情绪并自动切换主题 + 壁纸，页面顶部弹出关怀提示；也可以让 Agent 用内置技能再关照一句。对应关系：<br/>难过低落 → 天青 · 雨夜窗台　｜　焦虑压力 → 天青 · 墨竹云门　｜　疲惫 → 琥珀 · 秋日暖房　｜　生气 → 青莲 · 月夜天台　｜　开心 → 朱砂 · 海边列车　｜　平静 → 青莲 · 樱溪春晓　｜　孤独 → 琥珀 · 雨夜咖啡屋　｜　庆祝 → 朱砂 · 东方星门　｜　专注 → 天青 · 深海书房　｜　清晨 → 天青 · 星河鲸梦</div>
     </div>`
 }
 
@@ -429,7 +445,7 @@ export function renderSettings(el: HTMLElement): void {
     ${notice}
     <div class="vyra-tabs" role="tablist">${tabButton('theme', '主题', String(packs.length))}${tabButton('wall', '壁纸', String(wpCount))}${tabButton('auto', '自动切换')}</div>
     ${body}
-    <div class="vyra-note">4 套精选主题各有专属配色与按钮 / 菜单 / 弹窗交互，另有「官方原版」和「跟随壁纸」两种模式；壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0），含 5 秒循环视频壁纸，不含第三方图片。</div>
+    <div class="vyra-note">4 套精选主题各有专属配色与按钮 / 菜单 / 弹窗交互，另有「官方原版」和「跟随壁纸」两种模式；壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0），20 张静态图与默认动态随包离线可用，另 19 段官方动态视频可在壁纸页点击下载；不含第三方图片。</div>
   </div>`
 }
 

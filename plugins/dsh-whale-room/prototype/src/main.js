@@ -13,6 +13,7 @@
  */
 
 import * as THREE from 'three';
+import { DOCK_NATIVE_ITEMS, DOCK_OWN_ITEMS } from './dock-items.js';
 import { OrbitControls } from '../vendor/OrbitControls.js';
 import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '../vendor/addons/postprocessing/RenderPass.js';
@@ -32,7 +33,7 @@ import { createHud } from './ui/hud.js';
 import { createEmbedBridge } from './embed.js';
 import { preloadIslandAssets } from './prefabs/island/assets.js';
 import { POOL, poolDist, islandDist } from './prefabs/island/terrain.js';
-import { TIME_PRESETS, TIME_PHASE_LABELS, resolveTimePhase, timeSummary } from './time-of-day.js';
+import { TIME_PRESETS, TIME_PHASE_LABELS, resolveTimePhase, skyAt, timeSummary } from './time-of-day.js';
 
 /** 最终调色 pass：轻微暖调 + 饱和/对比 + 暗角。 */
 const GradeShader = {
@@ -59,12 +60,21 @@ const GradeShader = {
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      vec3 col = c.rgb * uTint;
+      // Resolve high-contrast subpixel geometry after bloom, in display space.
+      vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
+      vec3 h = texture2D(tDiffuse, vUv + vec2(px.x, 0.)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.)).rgb;
+      vec3 vpair = texture2D(tDiffuse, vUv + vec2(0., px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0., px.y)).rgb;
+      vec3 avg = (h + vpair) * .25;
+      float edge = smoothstep(.06, .42, length(avg - c.rgb));
+      vec3 col = mix(c.rgb, avg, .32 * edge) * uTint;
       col = (col - 0.5) * uContrast + 0.5;
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(vec3(l), col, uSaturation);
       float d = distance(vUv, vec2(0.5));
-      float v = smoothstep(0.82, 0.32, d);
+      float v = 1.0 - smoothstep(.24, .75, d);
+      float mid = 4. * l * (1. - l);
+      col += mid * mix(vec3(-.018, .006, .018), vec3(.025, .009, -.016), smoothstep(.23, .8, l));
+      col = mix(col, vec3(.98), .22 * smoothstep(.88, 1.15, l));
       col *= mix(1.0 - uVignette, 1.0, v);
       gl_FragColor = vec4(col, c.a);
     }
@@ -108,12 +118,19 @@ const CAMERA_MAX_FOV = 72;
 const camera = new THREE.PerspectiveCamera(CAMERA_BASE_FOV, 1, 0.1, 900);
 
 // 后期：Bloom（只让太阳/传送门等亮部发光）→ 色调映射 → 调色/暗角
-const composer = new EffectComposer(renderer);
+// The canvas antialias flag alone does not multisample composer targets.
+const sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
+  type: THREE.HalfFloatType,
+  samples: renderer.getPixelRatio() <= 1.25 && window.innerWidth * window.innerHeight <= 1000000
+    ? Math.min(2, renderer.capabilities.maxSamples) : 0,
+});
+const composer = new EffectComposer(renderer, sceneTarget);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.26, 0.55, 0.9);
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
-composer.addPass(new ShaderPass(GradeShader));
+const gradePass = new ShaderPass(GradeShader);
+composer.addPass(gradePass);
 
 const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
@@ -134,6 +151,18 @@ character.root.traverse((o) => {
   }
 });
 scene.add(character.root);
+// Low, soft occlusion anchored to the ground while the skeleton jumps.
+const contact = new THREE.Mesh(new THREE.PlaneGeometry(1.23, .82), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { opacity: { value: .26 } },
+  vertexShader: `varying vec2 st;
+    void main(){st=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader: `varying vec2 st; uniform float opacity;
+    void main(){float r=dot(st,st); gl_FragColor=vec4(.065,.032,.023,opacity*pow(max(0.,1.-r),3.));}`,
+}));
+contact.rotation.x = -Math.PI / 2;
+contact.raycast = () => {};
+character.root.add(contact);
 
 /* ============================================================ 生活动作 / 涉水 / 情绪气泡 */
 
@@ -141,7 +170,7 @@ scene.add(character.root);
 const CHARACTER_HEIGHT = 1.56;
 const LIFE_ACTIONS = [
   { kind: 'jump', label: '跳跃', icon: '⤴', key: 'Space', line: ['happy', '嘿咻！跳一下～'] },
-  { kind: 'eat', label: '吃饭', icon: '🍚', key: 'Digit1', line: ['happy', '开饭啦～啊呜一口🍚'] },
+  { kind: 'eat', label: '吃饭', icon: '🍚', key: 'Digit1', line: ['happy', '开饭啦，白饭要趁热吃！'] },
   { kind: 'type', label: '打字', icon: '⌨️', key: 'Digit2', line: ['thought', '认真工作中…⌨️'] },
   { kind: 'sleep', label: '睡觉', icon: '💤', key: 'Digit3', line: ['sleepy', '好困呀…眯一会儿💤'] },
   { kind: 'talk', label: '说话', icon: '💬', key: 'Digit4', line: ['talk', '跟你说哦…今天海风好舒服～'] },
@@ -160,17 +189,21 @@ const ACTION_BY_PROP = {
 
 /** 本地情绪文案库：想法 / 牢骚 / 抱怨 / 开心 / 伤心 / 犯困 / 涉水 */
 const BUBBLE_LIBRARY = {
-  happy: ['今天也超棒！✨', '嘿嘿～心情好好', '晒太阳真舒服☀️', '好喜欢这里呀💙', '尾巴都开心得摇起来了～'],
-  thought: ['等会儿做什么呢？🤔', '好像忘了什么…', '今晚吃什么呢🍣', '要不要去池塘踩水？💧', '海的那边有什么呢…'],
-  complain: ['好累呀…😮‍💨', '不想动啦…', '怎么又忙起来了…', '让我歇一会儿嘛～'],
-  grumble: ['哼，又要加班…', '这海浪声吵得我睡不着…', '明明是女仆也要休息的！', '谁把我的零食藏起来了…'],
-  sad: ['有点想家了…🥺', '呜…好委屈', '没人陪我玩…', '今天有点小失落…'],
-  sleepy: ['哈欠…好困💤', '眼皮在打架…', '再睡五分钟…😴'],
-  water: ['水凉凉的～好舒服💧', '踩水花啦！', '裙子湿了一点点…', '池塘里有小鱼吗？🐟'],
-  talk: ['跟你说哦…', '你听我讲嘛～', '今天的云像鲸鱼一样🐋'],
-  greet: ['你来啦～👋', '今天也一起玩吧！', '欢迎回来～'],
+  happy: ['刚才那朵云，像不像我的尾巴？','你看，海鸥在跟船赛跑。','最喜欢一起把事做完的那一刻了。','嘿，今天配合得真好。'],
+  thought: ['要不要把最费脑子的那件先做了？','刚才想到个点子……让我捋一下。','换个角度想想呢？','要是给海鸥起名字，叫它什么好？'],
+  complain: ['等一下，脑袋里还有个小结没解开。','哎，刚坐下就想起还有件事。','再忙下去，我的茶都要凉了。','这一步绕得我尾巴都打结了。'],
+  grumble: ['说好只看一眼的，怎么又忙上了。','谁把最后一块饼干吃了？','唔，又是一个「顺手改一下」。','风把我的便签吹跑了，第三次了！'],
+  sad: ['有点没精神，陪我看会儿海吧。','今天好像有点不顺。慢慢来。','刚才那个点子……我还挺喜欢的。'],
+  sleepy: ['哈……我就眯一小会儿。','浪声一下一下的，好催眠。','再靠一会儿，就一会儿。'],
+  water: ['哇，水比我想的凉！','轻一点，别吓跑小鱼。','呀，裙摆又湿了一点。','我踩一下，你看水花！'],
+  talk: ['我在听，你接着说。','这件事，你最想先解决哪一步？','海风这么好，边走边聊吧。','要我陪你一起想想吗？'],
+  greet: ['你来啦，今天从哪儿开始？','嗯？我在这儿。','回来啦，接着刚才的事吗？'],
+  work: ['我来理一理，先从最要紧的开始。','键盘借我一下。','这段有点长，我分开来写。'],
+  rain: ['雨点打在屋顶上，像在敲键盘。','下雨了，往花架里挪一点吧。'],
+  evening: ['灯塔亮了，今天过得真快。','夜里海边凉，记得披件衣服。','要不要先收个尾，明天再接着做？'],
 };
 const BUBBLE_MOOD = {
+  work: '#b4edff', rain: '#ced9ff', evening: '#ffe0bd',
   happy: '#ffe9a8', thought: '#cfe8ff', complain: '#ffe0c2', grumble: '#f3d0ff', sad: '#c9d7ff',
   sleepy: '#d9d0ff', water: '#c2f2ff', talk: '#ffe6f2', greet: '#ffe9a8',
 };
@@ -178,6 +211,7 @@ const BUBBLE_MOOD = {
 let bubbleSprite = null;
 let bubbleState = { until: 0, fade: 0, mood: 'thought', text: '', lastShownAt: 0 };
 let nextBubbleAt = 0;
+const lastLines = new Map();
 
 function drawBubbleTexture(text, mood) {
   const W = 640; const H = 320;
@@ -260,10 +294,12 @@ function drawBubbleTexture(text, mood) {
 
 /** 头顶情绪气泡：同一时间只保留 1 条，自动替换旧气泡并做淡入/淡出 */
 function sayBubble(category = 'thought', textOverride = null) {
-  const cat = BUBBLE_LIBRARY[category] ? category : 'thought';
+  const cat = Object.hasOwn(BUBBLE_LIBRARY, category) ? category : 'thought';
   const pool = BUBBLE_LIBRARY[cat];
-  let text = textOverride || pool[Math.floor(Math.random() * pool.length)];
-  if (text === bubbleState.text && pool.length > 1) text = pool[(pool.indexOf(text) + 1) % pool.length];
+  const options = pool.filter(line => line !== lastLines.get(cat));
+  const text = String(textOverride || options[Math.floor(Math.random()*options.length)] || pool[0]);
+  if (!textOverride) lastLines.set(cat, text);
+  character.rig?.face.speak?.(character.state.action?.kind === 'sleep' ? null : text, cat);
   if (bubbleSprite) {
     scene.remove(bubbleSprite);
     bubbleSprite.material.map?.dispose();
@@ -287,6 +323,7 @@ function sayBubble(category = 'thought', textOverride = null) {
   return text;
 }
 function hideBubble() {
+  character.rig?.face.speak?.(null);
   if (bubbleSprite) {
     scene.remove(bubbleSprite);
     bubbleSprite.material.map?.dispose();
@@ -321,11 +358,16 @@ function updateEmotionBubble(dt, time) {
     return;
   }
   if (state.sceneId !== 'island' || activeAdapter()) return;
-  if (time >= nextBubbleAt && time - lastUserActionAt > 5) {
+  if (time >= nextBubbleAt && time - lastUserActionAt > 5 && !state.panelOpen && !napState.homePos && !character.state.action) {
     nextBubbleAt = time + 9 + Math.random() * 8; // 频控：每 9~17 秒最多一条
     const wadeInfo = wadingState.inWater;
-    const pool = wadeInfo ? ['water', 'water', 'happy', 'thought'] : ['happy', 'thought', 'thought', 'complain', 'grumble', 'sad', 'sleepy', 'happy'];
-    const cat = pool[Math.floor(Math.random() * pool.length)];
+    const pool = wadeInfo ? ['water','water','happy']
+      : world.weather?.state?.rain > .35 ? ['rain','rain','thought']
+      : state.status.busy ? ['work','thought','work','complain','grumble']
+      : timeState.phase === 'night' ? ['evening','evening','sleepy','thought','talk']
+      : ['happy','thought','talk','happy','thought','complain','grumble','sad'];
+    const choices = pool.filter(mood => mood !== bubbleState.mood);
+    const cat = choices[Math.floor(Math.random()*choices.length)];
     sayBubble(cat);
   }
 }
@@ -508,24 +550,46 @@ function triggerAction(kind, opts = {}) {
   lastUserActionAt = clock.elapsedTime;
   if (opts.say !== false) {
     const line = opts.line ? [opts.category || def?.line?.[0] || 'happy', opts.line] : def?.line;
-    if (line) sayBubble(line[0], line[1]);
+    if (line) {
+      const mood = kind === 'type' ? 'work' : kind === 'wave' ? 'greet' : line[0];
+      const vary = ['type','think','wave','talk'].includes(kind);
+      sayBubble(opts.category || mood, opts.line || (vary ? null : line[1]));
+    }
   }
   embed.send('action', { action: kind });
   return true;
 }
 
 /** E 键上下文交互：靠近哪个生活锚点就做对应动作，否则说话 */
-function nearestAnchorAction(maxDist = 4.2) {
+function nearestAnchor(maxDist = 4.2) {
   const cp = character.root.position;
   let best = null; let bestD = maxDist;
   for (const [, entry] of world?.byId ?? []) {
     const kind = ACTION_BY_PROP[entry.def.id];
-    if (!kind) continue;
-    const st = entry.def.stand ?? { x: entry.def.position[0], z: entry.def.position[2] };
+    if (!kind || !entry.group.visible || (entry.def.group === 'office' && !state.officeOpen)) continue;
+    const st = standFor(entry.def);
     const d = Math.hypot(cp.x - st.x, cp.z - st.z);
-    if (d < bestD) { bestD = d; best = kind; }
+    if (d < bestD) { bestD = d; best = entry.def; }
   }
-  return best || 'talk';
+  return best;
+}
+
+function nearestAnchorAction(maxDist) {
+  return ACTION_BY_PROP[nearestAnchor(maxDist)?.id] || 'talk';
+}
+
+function standFor(def) {
+  return def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+}
+
+function useNearby() {
+  if (state.switching || napState.homePos) return;
+  const def = nearestAnchor();
+  if (!def) return triggerAction('talk');
+  const stand = standFor(def);
+  const pos = character.root.position;
+  if (Math.hypot(stand.x - pos.x, stand.z - pos.z) < .22) return interactAt(def);
+  if (!navWalk(stand, () => interactAt(def))) sayBubble('thought', '这里绕不过去，换个位置试试吧。');
 }
 
 // 生活动作面板（独立打开时显示；嵌入 iframe 由宿主按钮 / DSH 消息桥驱动）
@@ -552,7 +616,7 @@ window.addEventListener('keydown', (e) => {
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
   if (e.ctrlKey || e.metaKey || e.altKey || state.panelOpen || layoutEdit.on) return;
   if (e.code === 'Space') { e.preventDefault(); triggerAction('jump'); return; }
-  if (e.code === 'KeyE') { e.preventDefault(); triggerAction(nearestAnchorAction()); return; }
+  if (e.code === 'KeyE') { e.preventDefault(); if (!e.repeat) useNearby(); return; }
   const a = LIFE_ACTIONS.find((it) => it.key === e.code);
   if (a) { e.preventDefault(); triggerAction(a.kind); }
 });
@@ -620,14 +684,14 @@ const chatMessages = [GREETING];
 /* ============================================================ 界面主题（DSH 原生 + 宿主 token 跟随） */
 
 // 界面交互统一走 DSH 原生语言（不再提供「沉浸玻璃」切换），这里只负责把宿主主题 token 写进 CSS 变量；
-// 同时监听 dark 状态驱动小岛时间系统（深色主题强制进入夜晚）。
+// 记录宿主主题，自动昼夜始终跟随本地时钟。
 const timeState = {
   dark: false,
   override: null,
   phase: 'day',
   current: null,
   target: null,
-  lastHourCheck: -999,
+  lastClockCheck: -999,
 };
 let timeSystemReady = false;
 const theme = createThemeController({
@@ -677,12 +741,12 @@ function disposeWorld() {
 
 /* ============================================================ 时间系统（本地时段 + DSH 深色主题） */
 
-const TIME_NUM_FIELDS = ['night', 'fogDensity', 'hemiIntensity', 'dirIntensity', 'fillIntensity', 'exposure', 'bloomStrength', 'bloomThreshold', 'saturation', 'contrast', 'vignette'];
+const TIME_NUM_FIELDS = ['sunX', 'sunHeight', 'moonX', 'moonHeight', 'night', 'fogDensity', 'hemiIntensity', 'dirIntensity', 'fillIntensity', 'exposure', 'bloomStrength', 'bloomThreshold', 'saturation', 'contrast', 'vignette'];
 const TIME_COLOR_FIELDS = ['skyTint', 'bg', 'fog', 'hemiSky', 'hemiGround', 'dirColor', 'fillColor'];
 
 function makeTimeRuntime(preset) {
   const rt = { tint: new THREE.Color(preset.tint[0], preset.tint[1], preset.tint[2]) };
-  for (const f of TIME_NUM_FIELDS) rt[f] = preset[f];
+  for (const f of TIME_NUM_FIELDS) rt[f] = preset[f] ?? 0;
   for (const f of TIME_COLOR_FIELDS) rt[f] = new THREE.Color(preset[f]);
   return rt;
 }
@@ -693,26 +757,19 @@ function lerpTimeRuntime(cur, target, k) {
   cur.tint.lerp(target.tint, k);
 }
 
-function resolvePhaseNow() {
-  return resolveTimePhase({ dark: timeState.dark, override: timeState.override });
-}
-
 function refreshTimePhase(instant = false) {
-  const phase = resolvePhaseNow();
-  const next = makeTimeRuntime(TIME_PRESETS[phase]);
-  if (!timeState.current) {
-    timeState.phase = phase;
-    timeState.current = next;
-    timeState.target = makeTimeRuntime(TIME_PRESETS[phase]);
+  const date = new Date();
+  const override = timeState.override;
+  const sky = skyAt(date, override);
+  timeState.phase = resolveTimePhase({ date, override });
+  const target = makeTimeRuntime(TIME_PRESETS[sky.from]);
+  lerpTimeRuntime(target, makeTimeRuntime(TIME_PRESETS[sky.to]), sky.mix);
+  for (const key of ['sunX', 'sunHeight', 'moonX', 'moonHeight']) target[key] = sky[key];
+  timeState.target = target;
+  if (instant || !timeState.current) {
+    timeState.current = { ...target, tint: target.tint.clone() };
+    for (const key of TIME_COLOR_FIELDS) timeState.current[key] = target[key].clone();
     applyTimeRuntime();
-    return;
-  }
-  if (phase !== timeState.phase) {
-    timeState.phase = phase;
-    timeState.target = next;
-    if (instant) {
-      timeState.current = makeTimeRuntime(TIME_PRESETS[phase]);
-    }
   }
 }
 
@@ -755,7 +812,7 @@ function applyTimeRuntime() {
   renderer.toneMappingExposure = Math.max(0.25, rt.exposure * wLum);
   bloomPass.strength = rt.bloomStrength * (1 + wFlash * 0.35);
   bloomPass.threshold = rt.bloomThreshold * Math.max(0.62, 1 - wFlash * 0.3);
-  const gu = GradeShader.uniforms;
+  const gu = gradePass.uniforms;
   gu.uSaturation.value = rt.saturation * (1 - wGray * 0.32 - wDark * 0.1);
   gu.uContrast.value = rt.contrast * (1 + wGray * 0.06);
   gu.uVignette.value = Math.min(0.92, rt.vignette + wGray * 0.07);
@@ -779,14 +836,14 @@ function applyTimeRuntime() {
         rt.dirIntensity *
         (0.955 + 0.045 * Math.sin(tLight * 0.11) + 0.022 * Math.sin(tLight * 0.37 + 1.3)) *
         (1 - wGray * 0.55 - wDark * 0.35 + wFlash * 0.65);
-      const bp = l.dir.userData.basePos;
-      if (bp) {
-        l.dir.position.set(
-          bp.x + Math.sin(tLight * 0.055) * 1.7 * dayAmp,
-          bp.y + Math.sin(tLight * 0.043 + 0.9) * 0.6 * dayAmp,
-          bp.z + Math.cos(tLight * 0.048 + 0.4) * 1.1 * dayAmp,
-        );
-      }
+      // Compress the apparent arc into the framed sky, but keep a higher
+      // lighting angle at noon so the pavilion casts a short shadow.
+      const x = THREE.MathUtils.lerp(rt.sunX, rt.moonX, rt.night);
+      const altitude = THREE.MathUtils.lerp(rt.sunHeight, rt.moonHeight, rt.night);
+      l.dir.position.copy(l.dir.target.position);
+      l.dir.position.x += x * 32;
+      l.dir.position.y += 6 + 16 * Math.max(0, altitude);
+      l.dir.position.z -= 12;
     }
     if (l.fill) {
       l.fill.color.copy(rt.fillColor);
@@ -807,24 +864,20 @@ function applyTimeRuntime() {
     }
   }
   const palette = { ...targetPreset, skyTint: rt.skyTint.getHex() };
-  for (const fn of world.timeHandlers ?? []) fn({ night: rt.night, phase: timeState.phase, palette });
+  for (const fn of world.timeHandlers ?? []) fn({ sunX: rt.sunX, sunHeight: rt.sunHeight, moonX: rt.moonX, moonHeight: rt.moonHeight, night: rt.night, phase: timeState.phase, palette });
 }
 
 /** 切换场景后立即按当前主题 / 本地时间定格对应氛围 */
 function initTimeForScene() {
   timeSystemReady = true;
-  const phase = resolvePhaseNow();
-  timeState.phase = phase;
-  timeState.current = makeTimeRuntime(TIME_PRESETS[phase]);
-  timeState.target = makeTimeRuntime(TIME_PRESETS[phase]);
-  applyTimeRuntime();
+  refreshTimePhase(true);
 }
 
-/** 逐帧插值并应用时间氛围；每 30 秒检查一次本地时段变化（未手动覆盖时） */
+/** 逐帧插值并应用时间氛围；每秒检查一次本地时段变化（未手动覆盖时） */
 function updateTime(dt, t) {
   if (!world) return;
-  if (timeState.override == null && t - timeState.lastHourCheck > 30) {
-    timeState.lastHourCheck = t;
+  if (timeState.override == null && t - timeState.lastClockCheck > 1) {
+    timeState.lastClockCheck = t;
     refreshTimePhase(false);
   }
   if (!timeState.current || !timeState.target) return;
@@ -837,11 +890,7 @@ function updateTime(dt, t) {
 function setTimeOfDay(phase) {
   if (phase != null && !Object.prototype.hasOwnProperty.call(TIME_PRESETS, phase)) return timeState.phase;
   timeState.override = phase || null;
-  const p = resolvePhaseNow();
-  timeState.phase = p;
-  timeState.current = makeTimeRuntime(TIME_PRESETS[p]);
-  timeState.target = makeTimeRuntime(TIME_PRESETS[p]);
-  applyTimeRuntime();
+  refreshTimePhase(true);
   return timeState.phase;
 }
 
@@ -875,7 +924,10 @@ function buildLabels() {
 }
 
 function setHover(id) {
-  if (state.hoverId === id) return;
+  if (state.hoverId === id) {
+    if (!id && character.state.lookPoint) character.setLookPoint(null);
+    return;
+  }
   state.hoverId = id;
   for (const [key, el] of labelEls) el.classList.toggle('active', key === id);
   for (const [key, el] of dockEls) el.classList.toggle('active', key === id);
@@ -885,24 +937,6 @@ function setHover(id) {
 }
 
 /* ============================================================ 底部 Dock（8 个 DSH 原生项 +「更多」浮层 4 个鲸屋自有项） */
-
-const DOCK_NATIVE_ITEMS = [
-  { id: 'desk', label: '对话', icon: 'chat', capability: 'chat', propId: 'desk' },
-  { id: 'bottle', label: '新会话', icon: 'sessions.new', capability: 'sessions.new', propId: 'bottle' },
-  { id: 'bookshelf', label: '历史会话', icon: 'sessions.list', capability: 'sessions.list', propId: 'tide' },
-  { id: 'memo', label: '任务便签', icon: 'tasks.list', capability: 'tasks.list', propId: 'memo' },
-  { id: 'fishtank', label: '子 Agent', icon: 'agents.list', capability: 'agents.list', propId: 'hologram' },
-  { id: 'pegboard', label: '已装插件', icon: 'plugins.list', capability: 'plugins.list', propId: 'tide' },
-  { id: 'cart', label: '插件市场', icon: 'plugins.market', capability: 'plugins.market', propId: 'cart' },
-  { id: 'toolbox', label: '设置', icon: 'settings.open', capability: 'settings.open', propId: 'toolbox' },
-];
-
-const DOCK_OWN_ITEMS = [
-  { id: 'lamp', label: '房间设置', icon: 'room.settings', capability: 'room.settings', propId: 'lamp' },
-  { id: 'hammock', label: '休息角', icon: 'room.rest', capability: 'room.rest', propId: 'hammock' },
-  { id: 'portal-sea', label: '玻璃海', icon: 'scene:glass-water', scene: 'glass-water', propId: 'portal-sea' },
-  { id: 'focus', label: '隐去界面', icon: 'room.focus', action: 'focus', propId: null },
-];
 
 const capOf = (def) => def?.cap ?? def?.capability;
 
@@ -960,7 +994,7 @@ function handleDockItem(item) {
   openPanel({ id: item.id, label: item.label, capability: item.capability, icon: item.icon });
   if (entry) {
     const def = entry.def;
-    const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+    const stand = standFor(def);
     navWalk(stand, () => interactAt(def));
   }
   setDockExpanded(false);
@@ -1127,6 +1161,7 @@ setDockExpanded(false);
 document.body.dataset.office = state.officeOpen ? 'open' : 'folded';
 
 async function mountScene(id) {
+  hideBubble();
   const def = SCENES[id];
   if (!def) return;
   state.sceneId = id;
@@ -1161,7 +1196,7 @@ async function mountScene(id) {
   world = buildScene(def, { status: state.status });
   scene.add(world.group);
   initLayoutForScene(); // 套用手动摆放（localStorage）并记录原始位置，供复位/导出
-  timeState.lastHourCheck = 0;
+  timeState.lastClockCheck = 0;
   initTimeForScene();
 
   // 工位折叠：按当前设置初始化（切换场景后重建也保持一致）
@@ -1189,7 +1224,7 @@ async function mountScene(id) {
       const dx = camera.position.x - controls.target.x;
       const dy = camera.position.y - controls.target.y;
       const dz = camera.position.z - controls.target.z;
-      controls.target.set(character.root.position.x, 1.15, character.root.position.z);
+      controls.target.set(character.root.position.x, .93, character.root.position.z);
       camera.position.set(controls.target.x + dx, controls.target.y + dy, controls.target.z + dz);
     }
     state.mode = embedCameraMode === 'follow' ? 'follow' : 'orbit';
@@ -1296,7 +1331,16 @@ function pickInteractable() {
 
 function pickCharacter() {
   raycaster.setFromCamera(pointer, camera);
-  return raycaster.intersectObject(character.root, true).length > 0;
+  return raycaster.intersectObject(character.hitProxy, false).length > 0;
+}
+
+function greetUser() {
+  // 锁定点击瞬间的相机方向，避免跟随镜头移动时追着镜头转圈。
+  const facePoint = camera.position.clone();
+  const pos = character.root.position;
+  const delta = Math.atan2(facePoint.x-pos.x, facePoint.z-pos.z) - character.root.rotation.y;
+  const duration = .95 + .5 * Math.max(0, -Math.cos(delta));
+  triggerAction('wave', { duration, facePoint, say: true });
 }
 
 function pickGround() {
@@ -1320,7 +1364,7 @@ function navWalk(target, done) {
     legs = world.collision.route({ x: pos.x, z: pos.z }, target, bounds);
     if (!legs || !legs.length) return false;
   } else {
-    const route = bounds?.route?.({ x: pos.x, z: pos.z }, target) ?? [];
+    const route = bounds?.route ? bounds.route({ x: pos.x, z: pos.z }, target) : [];
     if (route === null) return false;
     legs = [...route, target];
   }
@@ -1333,23 +1377,23 @@ function navWalk(target, done) {
   return true;
 }
 
-/**
- * 点击物件 / Dock 菜单项。
- * 立即响应（默认）：先打开面板（或切换场景），人物再走过去挥手，不让用户等。
- * options.instant === false 时退化为旧行为（先走到再打开）。
- */
 function interactAt(def) {
   const kind = ACTION_BY_PROP[def.id] || 'wave';
   const facePoint = kind === 'wave' || def.id === 'hammock' ? null : { x: def.position[0], z: def.position[2] };
   triggerAction(kind, { say: false, facePoint, hammock: def.id === 'hammock' });
 }
 
+/**
+ * 点击物件 / Dock 菜单项。
+ * 立即响应（默认）：先打开面板（或切换场景），人物再走过去互动，不让用户等。
+ * options.instant === false 时退化为旧行为（先走到再打开）。
+ */
 function handleObjectClick(id, options = {}) {
   const entry = world?.byId.get(id);
   if (!entry) return;
   lastUserActionAt = clock.elapsedTime;
   const def = entry.def;
-  const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+  const stand = standFor(def);
   if (options.instant === false) {
     closePanel();
     navWalk(stand, () => {
@@ -1380,7 +1424,7 @@ function handleClickAt() {
   if (pickCharacter()) {
     // 点大肥鱼：面板立即打开，不等挥手动作播完
     openPanel({ id: 'character', label: '大肥鱼 · 对话', capability: 'chat', accent: world.def.theme.accent });
-    character.wave(0.95);
+    greetUser();
     return;
   }
   const hit = pickInteractable();
@@ -1665,7 +1709,7 @@ function embedUserInteract() {
   embed.send('camera', { mode: 'follow', auto: true });
 }
 
-/** 角色走向道具并挥手（不开原型面板；真实功能由宿主 Dock 调用 DSH 原生界面） */
+/** 角色走向道具并执行对应动作（不开原型面板；真实功能由宿主 Dock 调用 DSH 原生界面） */
 function embedFocusProp(id, options = {}) {
   const entry = world?.byId.get(id);
   if (!entry) return;
@@ -1675,7 +1719,7 @@ function embedFocusProp(id, options = {}) {
     if (options.allowScene) switchScene(def.action.scene);
     return;
   }
-  const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+  const stand = standFor(def);
   navWalk(stand, () => interactAt(def));
 }
 
@@ -1692,7 +1736,7 @@ function embedClick(x, y) {
   pointer.x = (nx / w) * 2 - 1;
   pointer.y = -(ny / h) * 2 + 1;
   if (pickCharacter()) {
-    character.wave(0.95);
+    greetUser();
     return;
   }
   const hit = pickInteractable();
@@ -1733,7 +1777,7 @@ function embedRest() {
     return;
   }
   const def = entry.def;
-  const stand = def.stand ?? { x: def.position[0], z: def.position[2] + 1.2 };
+  const stand = standFor(def);
   navWalk(stand, () => interactAt(def));
 }
 
@@ -1748,6 +1792,11 @@ function setupEmbedBridge() {
   embed.on('pause', (msg) => {
     embedPaused = !!msg.paused;
     if (embedPaused) pausedNeedRender = true;
+  });
+  // 宿主选择场景时段光景：'auto' / null 跟随本地时间，其余固定为 dawn/day/golden/night
+  embed.on('time', (msg) => {
+    const phase = msg && typeof msg.phase === 'string' && msg.phase !== 'auto' ? msg.phase : null;
+    if (phase === null || Object.prototype.hasOwnProperty.call(TIME_PRESETS, phase)) setTimeOfDay(phase);
   });
   embed.on('office', (msg) => setOffice(msg.open !== false));
   embed.on('click', (msg) => embedClick(msg.x, msg.y));
@@ -2211,11 +2260,11 @@ window.addEventListener('pointermove', (e) => {
     return;
   }
   updatePointer(e);
-  const hit = pickInteractable();
-  setHover(hit?.id ?? (pickCharacter() ? null : null));
-  if (hit) character.setLookPoint(world?.byId.get(hit.id)?.anchor ?? null);
-  else character.setLookPoint(null);
-  if (!drag) canvas.style.cursor = (hit || pickCharacter()) ? 'pointer' : 'grab';
+  const companion = pickCharacter();
+  const hit = companion ? null : pickInteractable();
+  setHover(hit?.id ?? null);
+  if (companion) character.setLookPoint(camera.position);
+  if (!drag) canvas.style.cursor = (hit || companion) ? 'pointer' : 'grab';
 });
 
 window.addEventListener('pointerup', (e) => {
@@ -2279,7 +2328,7 @@ function resetCamera() {
     clearEmbedViewReport();
   }
   if (state.mode === 'follow') {
-    controls.target.set(character.root.position.x, 1.15, character.root.position.z);
+    controls.target.set(character.root.position.x, .93, character.root.position.z);
   }
 }
 
@@ -2497,6 +2546,7 @@ function eligibleActivities() {
   const list = [];
   for (const entry of world.objects) {
     const a = entry.def.activity;
+    if (!entry.group.visible || (entry.def.group === 'office' && !state.officeOpen)) continue;
     if (!a || typeof a.x !== 'number' || typeof a.z !== 'number') continue;
     if (a.x < b.minX || a.x > b.maxX || a.z < b.minZ || a.z > b.maxZ) continue;
     if (b.constrain && !b.constrain(a.x, a.z)) continue;
@@ -2607,7 +2657,7 @@ function stepEmbedCamera(dt) {
     camera.lookAt(controls.target);
   } else if (state.mode === 'follow') {
     _prevTarget.copy(controls.target);
-    _desired.set(character.root.position.x, 1.15, character.root.position.z);
+    _desired.set(character.root.position.x, .93, character.root.position.z);
     const k = 1 - Math.exp(-dt * 4.5);
     controls.target.lerp(_desired, k);
     if (embed.active && embedCameraMode === 'follow') {
@@ -2643,8 +2693,10 @@ function renderPausedFrame(dt) {
 }
 
 let lastFrameWall = performance.now();
+let atlasOpen = false;
 function animate() {
   requestAnimationFrame(animate);
+  if (atlasOpen) { pausedResumeGuard = true; return; }
   const nowWall = performance.now();
   const wallDt = Math.min(0.05, Math.max(0, (nowWall - lastFrameWall) / 1000));
   lastFrameWall = nowWall;
@@ -2659,7 +2711,8 @@ function animate() {
     pausedResumeGuard = false;
     clock.oldTime = performance.now();
   }
-  const dt = Math.min(0.05, clock.getDelta());
+  const frameDelta = clock.getDelta();
+  const dt = Math.min(0.05, frameDelta);
   const time = clock.elapsedTime;
 
   // 适配器场景（如玻璃海 iframe）自己驱动渲染，鲸屋引擎让位
@@ -2667,7 +2720,8 @@ function animate() {
 
   if (world) {
     updateTime(dt, time);
-    updateFolds(dt);
+    // UI transitions track elapsed time even when the simulation caps its step.
+    updateFolds(Math.min(.3, frameDelta));
     for (const fn of world.animatables) fn(time, dt);
     updateKeyboardMove();
     // 吊床小睡打断：开始走动 / 被挥手或其它动作替换 / 人物不在睡觉动作里，立即回站姿
@@ -2678,7 +2732,10 @@ function animate() {
       if (hasMove || (napState.active && !a) || (a && a.kind !== 'sleep')) clearNapInstant();
     }
     const liveBounds = world.bounds ?? world.def.bounds;
+    const wasActing = character.mode === 'action';
     lastMoveInfo = character.update(dt, time, liveBounds);
+    // 低帧率下生活动作按仿真步长播放，空闲计时从动作真正结束后开始。
+    if (wasActing && character.mode === 'idle') lastUserActionAt = time;
     // 人物卡在物件碰撞体里（工位展开 / 摆放编辑把物件拖到脚边）→ 自动挪到最近的空位
     if (!napState.homePos && world.collision) {
       const cp = character.root.position;
@@ -2702,6 +2759,10 @@ function animate() {
 
     if (state.sceneId !== 'island' && napState.homePos) clearNapInstant();
     applyNapPose(dt, time);
+    contact.visible = !!character.rig && !napState.homePos;
+    const jump = character.state.action;
+    contact.material.uniforms.opacity.value = jump?.kind === 'jump'
+      ? .28 - .20 * Math.sin(Math.PI * Math.min(1, jump.t / jump.dur)) : .28;
 
     // 浅水涉水（速度倍率 + 涟漪）与头顶情绪气泡
     updateWading(dt, time);
@@ -2798,6 +2859,9 @@ window.__whale = {
   switchScene,
   tryIdleLife,
   navWalk,
+  // 群岛独立评审页和原型 Dock 共享入口，宿主始终走 runtime 的原生动作。
+  setAtlasOpen(open) { atlasOpen = open; clearMoveKeys(); },
+  handleDockClick,
   // 生活动作 / 情绪气泡 / 浅水涉水（独立 UI、键盘、宿主消息桥与自动化测试共用）
   playAction: triggerAction,
   say: sayBubble,

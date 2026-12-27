@@ -45,7 +45,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "晨雾里的远山蓝灰，安静耐看，适合整日长时间书写。",
-    "defaultWallpaper": "wp.mist",
+    "defaultWallpaper": "wp.rain-window",
     "tags": {
       "mood": [
         "calm",
@@ -100,7 +100,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "朱砂红，醒目而不刺眼，适合清晨与节庆气氛。",
-    "defaultWallpaper": "wp.cinnabar",
+    "defaultWallpaper": "wp.seaside-train",
     "tags": {
       "mood": [
         "energetic",
@@ -209,7 +209,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "雨过天青的汝窑色，清透专注，适合白天工作。",
-    "defaultWallpaper": "wp.ripple",
+    "defaultWallpaper": "wp.deepsea-library",
     "tags": {
       "mood": [
         "calm",
@@ -265,7 +265,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "竹青灰绿，克制护眼，是长时间专注的默认之选。",
-    "defaultWallpaper": "wp.sage",
+    "defaultWallpaper": "wp.ink-bamboo",
     "tags": {
       "mood": [
         "focus",
@@ -427,7 +427,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "琥珀暖金，黄昏到夜晚的暖调陪伴。",
-    "defaultWallpaper": "wp.amber",
+    "defaultWallpaper": "wp.autumn-glasshouse",
     "tags": {
       "mood": [
         "warm",
@@ -483,7 +483,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "落霞金橙，晚霞停留在屏幕上的颜色。",
-    "defaultWallpaper": "wp.afterglow",
+    "defaultWallpaper": "wp.aurora-cabin",
     "tags": {
       "mood": [
         "warm",
@@ -538,7 +538,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "青莲灰紫，安静、带一点创作欲。",
-    "defaultWallpaper": "wp.lavender",
+    "defaultWallpaper": "wp.moonlit-rooftop",
     "tags": {
       "mood": [
         "calm",
@@ -593,7 +593,7 @@ export const OFFICIAL_PACKS: PackManifest[] = [
     },
     "minApp": "0.3.0",
     "description": "草色嫩绿，清晨提神、春夏皆宜。",
-    "defaultWallpaper": "wp.mint",
+    "defaultWallpaper": "wp.sakura-stream",
     "tags": {
       "mood": [
         "focus",

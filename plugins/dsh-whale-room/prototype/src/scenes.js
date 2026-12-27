@@ -17,6 +17,7 @@
  * v0.8：机位与物件坐标按 v6 原型图（docs/island-redesign/prototype-island-life-v6.webp）反解对齐。
  */
 
+import { boardwalkY } from './prefabs/island/boardwalk.js';
 import { heightAt, islandDist, POOL, poolDist, poolPoint } from './prefabs/island/terrain.js';
 
 const at = (x, z, lift = 0.02) => [x, heightAt(x, z) + lift, z];
@@ -97,7 +98,7 @@ function inDeck(x, z, d) {
 
 /** 人物脚下的地面高度：沙面；站上平台 / 栈桥时是木板面 */
 export function groundY(x, z) {
-  let y = heightAt(x, z);
+  let y = boardwalkY(x, z, heightAt(x, z));
   for (const d of DECKS) if (inDeck(x, z, d)) y = Math.max(y, d.y);
   // 泻湖浅水可涉水：池底最深只下探到水面以下 0.22m（小腿深），不让人物整个人沉进池底
   if (poolDist(x, z) < 1.26 && !inDeck(x, z, DECKS[1])) y = Math.max(y, POOL.waterY - 0.22);
@@ -181,9 +182,9 @@ export const SCENES = {
       accent: '#2fa9cf',
       hemi: [0xeaf7ff, 0xf3e2c6, 1.2],
       // 光从左后方（太阳方向）打来，影子落向画面右下
-      dir: [0xfff3da, 1.75, [-4.5, 13.5, 5.0]],
+      dir: [0xfff3da, 1.75, [-3.5, 16.8, 9.5]],
       dirTarget: [9.0, 0, 19.5],
-      shadowSpan: 20,
+      shadowSpan: 14,
       shadowFar: 95,
       fill: 0xbfe4ff,
       fillIntensity: 0.5,
@@ -197,7 +198,7 @@ export const SCENES = {
     ],
     spawn: { x: 8.84, z: 20.42 },
     // 机位：南侧、头顶高度正对北俯看（海平线约 23%）；跟随模式的目标点 = spawn
-    camera: { position: [9, 3.4, 33], target: [9, -0.66, 13.4] },
+    camera: { position: [9, 4.54, 34.94], target: [9, .93, 20.42] },
     lifeSpots: [
       { x: 8.84, z: 20.42 },
       { x: 9.0, z: 22.9 },

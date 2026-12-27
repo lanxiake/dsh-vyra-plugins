@@ -7,12 +7,14 @@ import { BUILTIN_BY_ID, BUILTIN_PACKS, CURATED_PACK_IDS, DEFAULT_PACK_ID, OFFICI
 import { validatePackManifest } from '../src/shared/schema.ts'
 import { buildThemeCss, buildThemeTokenOverrides, packBlock } from '../src/shared/tokens.ts'
 import { BUILTIN_WALLPAPERS, BUILTIN_WALLPAPER_IDS, DEFAULT_WALLPAPER_ID } from '../src/shared/wallpapers.ts'
+import { MARKET_WALLPAPERS } from '../src/shared/market-wallpapers.ts'
 import { buildInteractionCss, buildNativeCss } from '../src/shared/interactions.ts'
 import { makeWallpaperPack, contrastRatio, samplePreview } from '../src/shared/palette.ts'
 import { MOODS, SEASONS, TIMES } from '../src/shared/types.ts'
 import { contrast } from './helpers.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const REPO_ROOT = resolve(ROOT, '..', '..')
 
 test('15 official packs, valid manifests, unique ids', () => {
   assert.equal(OFFICIAL_PACKS.length, 15)
@@ -67,7 +69,7 @@ test('every mood / time / season has at least two packs (rules never starve)', (
   for (const s of SEASONS) assert.ok(OFFICIAL_PACKS.filter(p => p.tags.season.includes(s)).length >= 2, `season ${s}`)
 })
 
-test('every curated theme pairs with a built-in wallpaper; bundled wallpapers include the default 5s video', () => {
+test('every curated theme pairs with a built-in wallpaper; bundled wallpapers include the default video', () => {
   const legacyBuiltin = new Set(['official.mist', 'official.sage', 'official.aurora', 'official.mint'])
   for (const pack of BUILTIN_PACKS) {
     const wpId = pack.defaultWallpaper
@@ -78,7 +80,7 @@ test('every curated theme pairs with a built-in wallpaper; bundled wallpapers in
   }
   for (const pack of OFFICIAL_PACKS.filter(p => !BUILTIN_BY_ID.has(p.id))) {
     if (legacyBuiltin.has(pack.id)) {
-      // Retired built-in themes remain in the legacy catalog and keep recommending their original image.
+      // Retired built-in themes remain in the legacy catalog and keep recommending a bundled wallpaper.
       assert.ok(pack.defaultWallpaper && BUILTIN_WALLPAPER_IDS.includes(pack.defaultWallpaper), `${pack.id} legacy wallpaper`)
     } else {
       assert.equal(pack.defaultWallpaper, undefined, `${pack.id} keeps its wallpaper in the market catalog`)
@@ -86,35 +88,60 @@ test('every curated theme pairs with a built-in wallpaper; bundled wallpapers in
   }
   // every wallpaper paired to a theme is paired to one of the 4 curated themes
   assert.equal(BUILTIN_WALLPAPER_IDS.includes(DEFAULT_WALLPAPER_ID), true)
-  assert.equal(BUILTIN_WALLPAPERS.length, 15)
-  assert.equal(new Set(BUILTIN_WALLPAPER_IDS).size, 15)
-  const healingIds = ['wp.flow', 'wp.tea', 'wp.lighthouse', 'wp.sakura', 'wp.firefly', 'wp.harvest', 'wp.snowlamp']
-  for (const healingId of healingIds) {
-    const wp = BUILTIN_WALLPAPERS.find(w => w.id === healingId)
-    assert.ok(wp, `standalone wallpaper missing: ${healingId}`)
-    assert.equal(wp.theme, undefined, `${healingId} is a standalone wallpaper`)
-    assert.ok(wp.tags.mood.length >= 1 && wp.tags.time.length >= 1 && wp.tags.season.length >= 1, `${healingId} needs tags`)
+  assert.equal(BUILTIN_WALLPAPERS.length, 21)
+  assert.equal(new Set(BUILTIN_WALLPAPER_IDS).size, 21)
+  assert.equal(BUILTIN_WALLPAPERS.filter(w => w.kind === 'video').length, 1, 'only the default rain-window-video ships in the package')
+  assert.equal(BUILTIN_WALLPAPERS.filter(w => w.kind === 'image').length, 20)
+  const pairedIds = BUILTIN_WALLPAPERS.filter(w => w.theme).map(w => w.id).sort()
+  assert.deepEqual(pairedIds, ['wp.autumn-glasshouse', 'wp.deepsea-library', 'wp.moonlit-rooftop', 'wp.seaside-train'])
+  for (const wp of BUILTIN_WALLPAPERS) {
+    assert.ok(wp.tags.mood.length >= 1 && wp.tags.time.length >= 1 && wp.tags.season.length >= 1, `${wp.id} needs tags`)
   }
-  const flow = BUILTIN_WALLPAPERS.find(w => w.id === DEFAULT_WALLPAPER_ID)
-  assert.equal(flow.kind, 'video')
-  assert.equal(flow.duration, 5)
-  assert.equal(flow.file, 'flow.mp4')
+  const defaultWp = BUILTIN_WALLPAPERS.find(w => w.id === DEFAULT_WALLPAPER_ID)
+  assert.equal(defaultWp.kind, 'video')
+  assert.equal(defaultWp.duration, 5.1)
+  assert.equal(defaultWp.file, 'rain-window-video.mp4')
   for (const wp of BUILTIN_WALLPAPERS) {
     assert.equal(wp.source, 'builtin')
     const full = join(ROOT, 'assets', 'wallpapers', wp.file)
     const thumb = join(ROOT, 'assets', 'wallpapers', wp.thumb)
     assert.ok(existsSync(full), `${wp.id} asset missing: ${full}`)
     assert.ok(existsSync(thumb) && statSync(thumb).size > 1_000, `${wp.id} thumb missing: ${thumb}`)
-    if (wp.id === 'wp.flow') {
+    if (wp.kind === 'video') {
       assert.match(wp.file, /\.mp4$/)
       assert.ok(statSync(full).size > 200_000, 'video asset too small')
       assert.equal(wp.size, statSync(full).size)
+      assert.ok(wp.duration >= 5 && wp.duration <= 7, `${wp.id} duration`)
     } else {
       assert.equal(wp.kind, 'image')
       assert.match(wp.file, /^[a-z0-9-]+\.jpg$/)
       assert.ok(statSync(full).size > 10_000, `${wp.id} image tiny`)
+      assert.equal(wp.size, statSync(full).size)
     }
     if (wp.theme !== undefined) assert.equal(BUILTIN_BY_ID.has(wp.theme), true)
+  }
+})
+
+test('19 official dynamic videos stay in the market (click-to-download), not in the plugin package', () => {
+  const official = MARKET_WALLPAPERS.filter(w => w.official)
+  assert.equal(official.length, 19)
+  assert.equal(new Set(official.map(w => w.id)).size, 19)
+  const marketDir = join(REPO_ROOT, 'docs', 'vyra-theme-market')
+  for (const wp of official) {
+    assert.match(wp.id, /^market\.[a-z0-9-]+-video$/)
+    assert.equal(wp.kind, 'video')
+    assert.equal(wp.source, 'market')
+    assert.equal(wp.official, true)
+    assert.equal(wp.theme, undefined, 'official videos are not auto-paired; the 4 curated themes pair bundled stills')
+    assert.ok(existsSync(join(marketDir, wp.url)), `market media missing: ${wp.url}`)
+    assert.ok(existsSync(join(marketDir, wp.thumbUrl)), `market thumb missing: ${wp.thumbUrl}`)
+    assert.ok(statSync(join(marketDir, wp.url)).size > 500_000, `market video too small: ${wp.url}`)
+    assert.ok(!existsSync(join(ROOT, 'assets', 'wallpapers', wp.file)), `official video must not ship in package: ${wp.file}`)
+  }
+  // every bundled still has a downloadable dynamic counterpart (rain-window's dynamic is bundled by default).
+  for (const wp of BUILTIN_WALLPAPERS.filter(w => w.kind === 'image')) {
+    const key = wp.id.slice(3)
+    assert.ok(BUILTIN_WALLPAPER_IDS.includes(`${wp.id}-video`) || official.some(v => v.id === `market.${key}-video`), `missing video counterpart for ${wp.id}`)
   }
 })
 

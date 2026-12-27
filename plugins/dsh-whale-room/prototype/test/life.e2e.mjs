@@ -19,7 +19,7 @@ import { chromium } from '../../../vyra-free-theme/node_modules/playwright-core/
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PROTO = resolve(here, '..');
-const SHOTS = resolve(PROTO, 'shots');
+const SHOTS = process.env.WHALE_SHOTS || resolve(PROTO, 'shots');
 const BASE = 'http://127.0.0.1:5190/';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
@@ -63,6 +63,80 @@ const barInfo = await page.evaluate(() => ({
 }));
 check('动作面板：7 个生活动作按钮齐全', barInfo.exists && ['jump', 'eat', 'type', 'sleep', 'talk', 'think', 'wave'].every((k) => barInfo.buttons.includes(k)), JSON.stringify(barInfo.buttons));
 
+const nearby = await page.evaluate(() => {
+  const w = window.__whale, c = w.character;
+  const start = c.root.position.clone(), rotation = c.root.quaternion.clone();
+  const kitchen = w.world.byId.get('beach-kitchen').def;
+  const st = kitchen.stand;
+  c.root.position.set(st.x, 0, st.z + .55);
+  window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}));
+  const approach = c.mode;
+  for (let i = 0; i < 180 && c.mode === 'walk'; i++) c.update(1/30, i/30, w.world.bounds);
+  const result = { approach, action:c.state.action?.kind, facing:!!c.state.action?.facePoint,
+    distance:Math.hypot(st.x-c.root.position.x,st.z-c.root.position.z) };
+  c.reset();
+  c.root.position.copy(start);
+  c.root.quaternion.copy(rotation);
+  return result;
+});
+check('E 键走近厨房后才面向厨房用餐', nearby.approach === 'walk' && nearby.action === 'eat' && nearby.facing && nearby.distance < .25, JSON.stringify(nearby));
+
+// A prop facing target has XZ only. A missing Y used to poison the
+// head quaternion and every subsequent frame, including the walk cycle.
+const performanceInfo = await page.evaluate(() => {
+  const w = window.__whale, c = w.character, head = c.model.getObjectByName('Head');
+  const pos = c.root.position.clone(), q = c.root.quaternion.clone();
+  const valid = () => head.matrixWorld.elements.every(Number.isFinite) &&
+    Math.abs(head.quaternion.length()-1)<.001 && c.model.getObjectByName('head').visible;
+  c.playAction('wave',{facePoint:{x:pos.x+1,z:pos.z+1}});
+  let healthy = true;
+  for (let i=0;i<150;i++) {
+    if (i===22) c.setMoveInput(1,0);
+    c.update(1/30,i/30);
+    healthy &&= valid();
+  }
+  c.reset();
+  c.root.position.copy(pos);
+  c.root.quaternion.copy(q);
+  const keyboard = c.root.getObjectByName('whale-keyboard'), rice = c.root.getObjectByName('rice-meal');
+  const index = c.model.getObjectByName('L_Index'), finger = index.quaternion.clone();
+  let pressed = 0, flex = 0, hasRice = false;
+  const key = keyboard.children.find(o=>o.isInstancedMesh);
+  c.playAction('type');
+  for (let i=0;i<64;i++) {
+    c.update(1/30,i/30);
+    flex = Math.max(flex,index.quaternion.angleTo(finger));
+    if (keyboard.visible && key.instanceMatrix.array.some((v,j)=>j%16===13 && v<.017)) pressed++;
+  }
+  c.playAction('eat');
+  let bites = 0, wasOpen = false, dipped = false;
+  const bowl = rice.getObjectByName('rice-bowl'), a = rice.getObjectByName('chopstick-a'), b = rice.getObjectByName('chopstick-b');
+  const load = rice.getObjectByName('mouthful'), lipMesh = c.model.getObjectByName('mouth');
+  for (let i=0;i<99;i++) {
+    c.update(1/30,i/30);
+    const open = lipMesh.morphTargetInfluences[lipMesh.morphTargetDictionary.SoftSmile] < .1;
+    if (open && !wasOpen && load.visible && load.scale.x>.65) bites++;
+    if (rice.visible && a.position.y < bowl.position.y+.13 && a.position.distanceTo(b.position)>.015) dipped = true;
+    wasOpen = open;
+  }
+  hasRice = rice.visible && !keyboard.visible;
+  c.reset();
+  const hidden = !rice.visible && !keyboard.visible;
+  const mouth = c.model.getObjectByName('mouth'), slot = mouth.morphTargetDictionary.SoftSmile;
+  const mouthAt = () => mouth.morphTargetInfluences[slot];
+  w.say('grumble','哼，哼！');
+  const lips = [];
+  for (let i=0;i<36;i++) { c.update(1/60,i/60); lips.push(mouthAt()); }
+  const emotion = c.rig.face.state.brow_angry;
+  w.hideBubble();
+  for(let i=0;i<45;i++) c.update(1/60,i/60);
+  return {healthy,bites,dipped,flex,pressed,hasRice,hidden,emotion,open:Math.min(...lips),pause:lips[22],closed:mouthAt()};
+});
+check('平面物件问候切换到行走，150 帧头部矩阵有效', performanceInfo.healthy, JSON.stringify(performanceInfo));
+check('打字有指骨动作与键程，切换进食及复位清理道具',performanceInfo.flex>.12 && performanceInfo.pressed>6 && performanceInfo.hasRice && performanceInfo.hidden);
+check('筷尖入碗并完成两次张口送饭',performanceInfo.bites===2 && performanceInfo.dipped);
+check('吐槽驱动眉毛、嘴型、标点停顿与收口',performanceInfo.emotion>.45 && performanceInfo.open<.68 && performanceInfo.pause>.87 && performanceInfo.closed>.95);
+
 /* 2. 空格跳跃 + 气泡 */
 await page.keyboard.press('Space');
 await sleep(150);
@@ -70,18 +144,18 @@ const jumpInfo = await page.evaluate(() => {
   const w = window.__whale;
   return { kind: w.character.state.action?.kind, clip: w.character.state.clip, mode: w.character.state.mode, bubble: w.getBubbleState(), dataset: document.body.dataset.action };
 });
-check('空格触发跳跃（Chibi_Jump）并冒气泡', jumpInfo.kind === 'jump' && jumpInfo.clip === 'Chibi_Jump' && jumpInfo.mode === 'action' && jumpInfo.bubble.visible && jumpInfo.bubble.mood === 'happy', JSON.stringify(jumpInfo));
+check('空格触发跳跃（V2_Jump）并冒气泡', jumpInfo.kind === 'jump' && jumpInfo.clip === 'V2_Jump' && jumpInfo.mode === 'action' && jumpInfo.bubble.visible && jumpInfo.bubble.mood === 'happy', JSON.stringify(jumpInfo));
 
 /* 3. 点按钮触发打字 */
 await page.click('#action-bar button[data-action="type"]');
 await sleep(120);
 const typeInfo = await page.evaluate(() => ({ kind: window.__whale.character.state.action?.kind, clip: window.__whale.character.state.clip }));
-check('点击动作面板按钮触发打字（Chibi_Type）', typeInfo.kind === 'type' && typeInfo.clip === 'Chibi_Type', JSON.stringify(typeInfo));
+check('点击动作面板按钮触发打字（Type）', typeInfo.kind === 'type' && typeInfo.clip === 'Type', JSON.stringify(typeInfo));
 
 /* 4. 全部动作均绑定到可用 clip，且能按时收尾回待机 */
 const actionCheck = await page.evaluate(() => {
   const w = window.__whale; const c = w.character; const b = w.world.bounds; const out = {};
-  const expected = { jump: 'Chibi_Jump', eat: 'Chibi_Eat', type: 'Chibi_Type', sleep: 'Chibi_Sleep', talk: 'Chibi_Talk', think: 'Chibi_Think2', wave: 'Chibi_Wave' };
+  const expected = { jump: 'V2_Jump', eat: 'Eat', type: 'Type', sleep: 'Sleep', talk: 'Talk', think: 'Think', wave: 'V2_Greet' };
   for (const [kind, clip] of Object.entries(expected)) {
     const ok = w.playAction(kind, { say: false });
     const started = { ok, clip: c.state.clip, mode: c.state.mode };
@@ -91,8 +165,50 @@ const actionCheck = await page.evaluate(() => {
   }
   return out;
 });
-const actionsOk = Object.entries(actionCheck).every(([, v]) => v.ok && v.clip === v.match && v.mode === 'action' && v.steps > 5 && v.endClip === 'Chibi_Idle' && v.endMode === 'idle');
+const actionsOk = Object.entries(actionCheck).every(([, v]) => v.ok && v.clip === v.match && v.mode === 'action' && v.steps > 5 && v.endClip === 'V2_Observe' && v.endMode === 'idle');
 check('7 个生活动作均绑定正确 clip 并自动收尾回待机', actionsOk, JSON.stringify(Object.fromEntries(Object.entries(actionCheck).map(([k, v]) => [k, { clip: v.clip, steps: v.steps, end: v.endClip }]))));
+
+const motion = await page.evaluate(() => {
+  const { character: c, THREE: T } = window.__whale;
+  const q = new T.Quaternion(), l = new T.Vector3(), r = new T.Vector3();
+  const left = c.model.getObjectByName('L_Hand'), right = c.model.getObjectByName('R_Hand');
+  const head = c.model.getObjectByName('head');
+  const p = c.root.position.clone(), initial = c.root.quaternion.clone();
+  let maxTurn = 0, minGap = Infinity, lookClosed = 0;
+  c.stop();
+  c.root.rotation.y = 0;
+  let early = 0;
+  c.setMoveInput(0, -1);
+  for (let i = 0; i < 22; i++) {
+    q.copy(c.root.quaternion);
+    c.update(.05, i * .05);
+    maxTurn = Math.max(maxTurn, q.angleTo(c.root.quaternion));
+    if (i === 3) early = p.z - c.root.position.z;
+  }
+  const late = p.z - c.root.position.z;
+  const speed = c.state.walkSpeed * c.state.speedScale;
+  c.setMoveInput(0, 0);
+  c.stop();
+  c.root.position.copy(p);
+  c.root.quaternion.copy(initial);
+  for (const name of ['Type', 'Sleep', 'Bow', 'Eat', 'Laugh', 'Talk', 'Nod']) {
+    c.rig.play(name, { fade: .18 });
+    for (let i = 0; i < 96; i++) {
+      c.rig.update(1 / 24);
+      if (i < 5) continue;
+      c.root.worldToLocal(left.getWorldPosition(l));
+      c.root.worldToLocal(right.getWorldPosition(r));
+      minGap = Math.min(minGap, l.x - r.x);
+      const m = head.morphTargetInfluences, d = head.morphTargetDictionary;
+      if (m[d.Blink] > .99) lookClosed = Math.max(lookClosed, Math.abs(m[d.LookX]), Math.abs(m[d.LookY]));
+    }
+  }
+  c.reset();
+  return { maxTurn, minGap, lookClosed, early, late, speed };
+});
+check('掉头先收步再恢复正常步速', motion.early < motion.speed * .08 && motion.late > motion.speed * .5, JSON.stringify(motion));
+check('反向行走单帧转角受限，生活动作双腕分离，闭眼时视线归中',
+  motion.maxTurn > 0 && motion.maxTurn <= .191 && motion.minGap > .16 && motion.lookClosed < .011, JSON.stringify(motion));
 
 /* 5. 泻湖浅水涉水 */
 await page.evaluate(() => { const w = window.__whale; w.character.stop(); const g = w.world.bounds.ground(16.2, 20.6) + 0.02; w.character.root.position.set(16.2, g, 20.6); });
@@ -121,6 +237,8 @@ check('吊床小睡：进入卧姿状态并播放睡觉动作', nap0.ok && nap0.
 await page.waitForFunction(() => window.__whale.getNapState().blend >= 1, { timeout: 40000 }).catch(() => {});
 const nap1 = await page.evaluate(() => window.__whale.getNapState());
 const napDist = nap1.hammock ? Math.hypot(nap1.root[0] - nap1.hammock[0], nap1.root[2] - nap1.hammock[2]) : 99;
+const faceUp = await page.evaluate(() => new window.__whale.THREE.Vector3(0, 0, 1).applyQuaternion(window.__whale.character.root.quaternion).y);
+check("吊床卧姿面朝上", faceUp > .999, String(faceUp));
 const napTilt = Math.abs(nap1.quat[0]) + Math.abs(nap1.quat[2]);
 check('吊床小睡：角色平滑移到吊床布面并躺平', nap1.active && nap1.blend >= 0.99 && napDist < 0.95 && Math.abs(nap1.root[1] - nap1.hammock[1]) < 0.15 && napTilt > 0.6, JSON.stringify({ ...nap1, napDist: +napDist.toFixed(3), napTilt: +napTilt.toFixed(3) }));
 await page.keyboard.down('KeyW');

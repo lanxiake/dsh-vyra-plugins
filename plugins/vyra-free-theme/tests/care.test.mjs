@@ -80,17 +80,17 @@ test('applyCare: switches theme + wallpaper and records a care:<emotion> history
     let st = readState(dir)
     assert.equal(sad.mapping.emotion, 'sad')
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.tea')
+    assert.equal(st.wallpaperId, 'wp.rain-window')
     assert.equal(st.wallpaperEnabled, true)
     assert.equal(st.history.at(-1).trigger, 'care:sad')
     assert.equal(st.lockUntil, Date.parse('2026-12-25T10:00:00Z') + 90 * 60_000)
 
-    // wallpaper-only care: theme ripple stays, wallpaper changes to wp.ripple, history still gains an entry
+    // wallpaper-only care: theme ripple stays, wallpaper changes to wp.ink-bamboo, history still gains an entry
     const lenBefore = st.history.length
     applyCare(dir, pickCare('焦虑'), { now: Date.parse('2026-12-25T10:01:00Z') })
     st = readState(dir)
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.ripple')
+    assert.equal(st.wallpaperId, 'wp.ink-bamboo')
     assert.equal(st.history.length, lenBefore + 1)
     assert.equal(st.history.at(-1).trigger, 'care:anxious')
   } finally {
@@ -105,7 +105,7 @@ test('applyCare: preserveDisabledWallpaper keeps the wallpaper layer off but upd
     applyCare(dir, pickCare('累'), { preserveDisabledWallpaper: true, now: Date.parse('2026-12-25T10:00:00Z') })
     const st = readState(dir)
     assert.equal(st.active, 'official.amber')
-    assert.equal(st.wallpaperId, 'wp.harvest')
+    assert.equal(st.wallpaperId, 'wp.autumn-glasshouse')
     assert.equal(st.wallpaperEnabled, false)
     assert.equal(st.history.at(-1).trigger, 'care:tired')
   } finally {
@@ -120,7 +120,7 @@ test('applyCare: wallpaperTakeover=false is preserved even when the care rule sw
     applyCare(dir, pickCare('累'), { preserveDisabledWallpaper: true, now: Date.parse('2026-12-25T10:00:00Z') })
     const st = readState(dir)
     assert.equal(st.active, 'official.amber')
-    assert.equal(st.wallpaperId, 'wp.harvest')
+    assert.equal(st.wallpaperId, 'wp.autumn-glasshouse')
     assert.equal(st.wallpaperTakeover, false)
     assert.equal(st.history.at(-1).trigger, 'care:tired')
   } finally {
@@ -136,7 +136,7 @@ test('maybeAutoCare: reacts to a real user message, honors cooldown, ignores sys
     assert.equal(first?.mapping.emotion, 'tired')
     let st = readState(dir)
     assert.equal(st.active, 'official.amber')
-    assert.equal(st.wallpaperId, 'wp.harvest')
+    assert.equal(st.wallpaperId, 'wp.autumn-glasshouse')
     assert.equal(st.history.at(-1).trigger, 'care:tired')
 
     // same emotion inside 30 min → skipped
@@ -146,7 +146,7 @@ test('maybeAutoCare: reacts to a real user message, honors cooldown, ignores sys
     assert.equal(second?.mapping.emotion, 'sad')
     st = readState(dir)
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.tea')
+    assert.equal(st.wallpaperId, 'wp.rain-window')
     assert.equal(st.history.at(-1).trigger, 'care:sad')
 
     // runtime-context / skill catalog injections are ignored
@@ -158,7 +158,7 @@ test('maybeAutoCare: reacts to a real user message, honors cooldown, ignores sys
     const third = maybeAutoCare(dir, userEvent('换个阳关一点的'), t0 + 180_000)
     assert.equal(third?.mapping.emotion, 'happy')
     assert.equal(readState(dir).active, 'official.cinnabar')
-    assert.equal(readState(dir).wallpaperId, 'wp.lighthouse')
+    assert.equal(readState(dir).wallpaperId, 'wp.seaside-train')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -174,7 +174,7 @@ test('maybeAutoCare: can be disabled; 官方原版 is treated as opt-out', () =>
 
     patchState(dir, { moodCareEnabled: true })
     patchState(dir, { wallpaperId: null })
-    writeState(dir, { ...readState(dir), active: 'official.native', wallpaperId: 'wp.flow' })
+    writeState(dir, { ...readState(dir), active: 'official.native', wallpaperId: 'wp.rain-window-video' })
     assert.equal(maybeAutoCare(dir, userEvent('有点伤心'), t0), null)
     assert.equal(readState(dir).active, 'official.native')
   } finally {
@@ -203,7 +203,7 @@ test('apply(ctx): registers session/event and auto-switches on a real user messa
     handler(null, userEvent('有点伤心'))
     const st = readState(join(dir, 'data'))
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.tea')
+    assert.equal(st.wallpaperId, 'wp.rain-window')
     assert.equal(st.history.at(-1).trigger, 'care:sad')
 
     // non-user events must not throw or change state

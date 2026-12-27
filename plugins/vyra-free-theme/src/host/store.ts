@@ -580,6 +580,7 @@ export function installMarketWallpaper(dir: string, pack: MarketWallpaperInstall
     ...(thumbFile ? { thumb: thumbFile } : {}),
     tags: entry.tags,
     ...(entry.theme ? { theme: entry.theme } : {}),
+    ...(entry.official ? { official: true } : {}),
     ...(entry.credit ? { credit: entry.credit } : {}),
     ...(entry.license ? { license: entry.license } : {}),
     size: media.length,

@@ -40,22 +40,22 @@ export const TIME_PRESETS = Object.freeze({
     night: 0,
     skyTint: 0xffffff,
     bg: 0xbfe8f7,
-    fog: 0xdff2f6,
-    fogDensity: 0.0011,
+    fog: 0x95c7cc,
+    fogDensity: 0.0023,
     hemiSky: 0xeaf7ff,
     hemiGround: 0xf3e2c6,
-    hemiIntensity: 0.9,
+    hemiIntensity: 0.77,
     dirColor: 0xfff3da,
-    dirIntensity: 2.05,
+    dirIntensity: 2.32,
     fillColor: 0xbfe4ff,
-    fillIntensity: 0.5,
+    fillIntensity: 0.32,
     exposure: 1.06,
-    bloomStrength: 0.26,
+    bloomStrength: 0.17,
     bloomThreshold: 0.9,
-    saturation: 1.02,
-    contrast: 1.02,
-    vignette: 0.12,
-    tint: [1.01, 1.0, 0.985],
+    saturation: 0.96,
+    contrast: 1.045,
+    vignette: 0.16,
+    tint: [1.012, 1.0, 0.98],
   },
   golden: {
     night: 0,
@@ -92,7 +92,7 @@ export const TIME_PRESETS = Object.freeze({
     fillColor: 0x2b4a7a,
     fillIntensity: 0.34,
     exposure: 1.0,
-    bloomStrength: 0.56,
+    bloomStrength: 0.38,
     bloomThreshold: 0.62,
     saturation: 1.03,
     contrast: 1.04,
@@ -113,12 +113,11 @@ export function phaseForHour(hour) {
 /**
  * 解析当前应该呈现的时段。
  *   · override 显式指定时优先（测试 / 调试用）
- *   · DSH 深色主题强制进入夜晚
+ *   · 宿主主题只控制界面颜色
  *   · 其余按本地时间
  */
-export function resolveTimePhase({ dark = false, date = new Date(), override = null } = {}) {
+export function resolveTimePhase({ date = new Date(), override = null } = {}) {
   if (override && Object.prototype.hasOwnProperty.call(TIME_PRESETS, override)) return override
-  if (dark) return 'night'
   const hour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600
   return phaseForHour(hour)
 }
@@ -129,5 +128,23 @@ export function timeSummary(phase) {
     phase,
     label: TIME_PHASE_LABELS[phase] ?? phase,
     night: TIME_PRESETS[phase]?.night ?? 0,
+  }
+}
+// Stylised local solar clock. Keep the endpoints flat where the palette changes.
+const skyKeys = [[0,'night'],[4.5,'night'],[5.5,'dawn'],[6.3,'dawn'],
+  [9.7,'day'],[15,'day'],[18.1,'golden'],[18.83,'golden'],[19.83,'night'],[24,'night']]
+const previewHours = { dawn: 6, day: 12, golden: 18.3, night: 23 }
+
+export function skyAt(date = new Date(), override = null) {
+  const h = previewHours[override] ?? (date.getHours() + date.getMinutes()/60 + date.getSeconds()/3600)
+  const i = skyKeys.findIndex(([hour]) => hour > h)
+  const [start, from] = skyKeys[i-1], [end, to] = skyKeys[i]
+  const t = (h-start)/(end-start)
+  const arc = Math.min(1, Math.max(0, (h-5)/14.33))
+  const moonArc = Math.max(0, Math.min(1, (h < 12 ? h + 4.67 : h - 19.33) / 9.67))
+  return {
+    from, to, mix: t*t*(3-2*t),
+    sunX: -.53 + .91*arc, sunHeight: Math.sin(Math.PI*arc),
+    moonX: -.49 + .84*moonArc, moonHeight: Math.sin(Math.PI*moonArc),
   }
 }

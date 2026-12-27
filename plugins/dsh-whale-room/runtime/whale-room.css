@@ -233,12 +233,199 @@ body[data-ds-dark-theme] .whale-glass {
   opacity: 1;
 }
 
+/* 左侧 / 右侧弹出：贴边竖向展开，沿边位置由 JS 写入 inline top */
+#whale-dock[data-placement="left"] {
+  left: 12px;
+  right: auto;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%) translateX(calc(-100% - 28px));
+}
+
+#whale-dock[data-placement="left"][data-show="true"] {
+  transform: translateY(-50%) translateX(0);
+}
+
+#whale-dock[data-placement="right"] {
+  left: auto;
+  right: 12px;
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%) translateX(calc(100% + 28px));
+}
+
+#whale-dock[data-placement="right"][data-show="true"] {
+  transform: translateY(-50%) translateX(0);
+}
+
+/* 顶部弹出：贴屏幕顶边横向展开，隐藏时向上滑出 */
+#whale-dock[data-placement="top"] {
+  bottom: auto;
+  top: 12px;
+  transform: translateX(-50%) translateY(calc(-100% - 28px));
+}
+
+#whale-dock[data-placement="top"][data-show="true"] {
+  transform: translateX(-50%) translateY(0);
+}
+
+#whale-dock[data-placement="top"] .whale-dock-grip {
+  top: auto;
+  bottom: 3px;
+}
+
+#whale-dock[data-placement="top"] .whale-dock-extra {
+  bottom: auto;
+  top: calc(100% + 10px);
+  transform: translate(-50%, -10px) scale(0.92);
+  transform-origin: top center;
+}
+
+#whale-dock[data-placement="top"][data-expanded="true"] .whale-dock-extra {
+  transform: translate(-50%, 0) scale(1);
+}
+
+#whale-dock[data-placement="top"] .whale-dock-extra::after {
+  top: -14px;
+  bottom: auto;
+  height: 16px;
+}
+
+/* 输入框弹层打开时让位：立即禁用指针事件，点击直接落到下面的选项上 */
+#whale-dock[data-yield="true"],
+#whale-dock[data-yield="true"] .whale-dock-panel,
+#whale-dock[data-yield="true"] .whale-dock-extra,
+#whale-dock[data-yield="true"] .whale-dock-item,
+#whale-dock[data-yield="true"] .whale-dock-more {
+  pointer-events: none !important;
+}
+
+#whale-dock[data-dragging="true"] {
+  transition: none !important;
+}
+
+html[data-whale-dock-dragging="on"],
+html[data-whale-dock-dragging="on"] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 .whale-dock-panel {
+  position: relative;
   display: flex;
   align-items: stretch;
   gap: 6px;
   padding: 8px 10px 7px;
   border-radius: 24px;
+}
+
+/* 拖动柄：底部时在面板顶边，侧边时在贴屏幕那一侧 */
+.whale-dock-grip {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--whale-track);
+  opacity: 0.75;
+  cursor: grab;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-grip {
+  top: 50%;
+  left: 3px;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 28px;
+}
+
+#whale-dock[data-placement="right"] .whale-dock-grip {
+  top: 50%;
+  right: 3px;
+  left: auto;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 28px;
+}
+
+/* 侧边布局：纵向一条，工具区改到最下方 */
+#whale-dock[data-placement="left"] .whale-dock-panel,
+#whale-dock[data-placement="right"] .whale-dock-panel {
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 8px 9px;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-items,
+#whale-dock[data-placement="right"] .whale-dock-items {
+  flex-direction: column;
+  align-items: center;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-tools,
+#whale-dock[data-placement="right"] .whale-dock-tools {
+  padding-left: 0;
+  margin-left: 0;
+  padding-top: 4px;
+  margin-top: 2px;
+  border-left: 0;
+  border-top: 1px solid var(--whale-glass-hairline);
+}
+
+#whale-dock[data-placement="left"] .whale-dock-extra,
+#whale-dock[data-placement="right"] .whale-dock-extra {
+  bottom: auto;
+  top: 50%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-extra {
+  left: calc(100% + 10px);
+  transform: translate(-10px, -50%) scale(0.92);
+  transform-origin: left center;
+}
+
+#whale-dock[data-placement="left"][data-expanded="true"] .whale-dock-extra {
+  transform: translate(0, -50%) scale(1);
+}
+
+#whale-dock[data-placement="right"] .whale-dock-extra {
+  left: auto;
+  right: calc(100% + 10px);
+  transform: translate(10px, -50%) scale(0.92);
+  transform-origin: right center;
+}
+
+#whale-dock[data-placement="right"][data-expanded="true"] .whale-dock-extra {
+  transform: translate(0, -50%) scale(1);
+}
+
+#whale-dock[data-placement="left"] .whale-dock-extra::after,
+#whale-dock[data-placement="right"] .whale-dock-extra::after {
+  left: auto;
+  right: auto;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  height: auto;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-extra::after {
+  left: -14px;
+}
+
+#whale-dock[data-placement="right"] .whale-dock-extra::after {
+  right: -14px;
+}
+
+#whale-dock[data-placement="left"] .whale-dock-extra-items,
+#whale-dock[data-placement="right"] .whale-dock-extra-items {
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 #whale-dock[data-show="true"] .whale-dock-panel,
@@ -920,6 +1107,21 @@ body[data-ds-dark-theme] .whale-dock-more-ico {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
 }
 
+/* 伙伴动作：7 个按钮排成 4 列两行（自动换行），点击有短暂高亮反馈 */
+.whale-seg-wrap {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.whale-seg-wrap button {
+  padding: 6px 2px;
+}
+
+.whale-seg-wrap button.is-firing {
+  background: var(--whale-accent);
+  color: #fff;
+}
+
 .whale-range {
   -webkit-appearance: none;
   appearance: none;
@@ -1042,3 +1244,13 @@ body[data-ds-dark-theme] .whale-dock-more-ico {
     animation: none !important;
   }
 }
+#whale-room-ui #whale-open-atlas {
+  color: inherit;
+  font: inherit;
+  padding: 3px 10px;
+  border-radius: 14px;
+  background: rgba(92, 175, 172, .16);
+  border: 1px solid rgba(92, 175, 172, .36);
+  cursor: pointer;
+}
+#whale-room-ui #whale-open-atlas:hover { background: rgba(92, 175, 172, .32); }

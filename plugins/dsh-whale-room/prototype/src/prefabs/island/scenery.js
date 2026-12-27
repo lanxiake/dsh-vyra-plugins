@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { part, clamp } from '../kit.js';
 import { ISLAND, heightAt, islandDist, poolDist } from './terrain.js';
 import { getIslandTexture } from './assets.js';
+import { createHeadlands } from './headlands.js';
 import { islandWind } from './wind.js';
 
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -503,6 +504,8 @@ function makeJumper(kit, color) {
 export function createScenery(kit, status = {}) {
   const g = new THREE.Group();
   const { waterY } = ISLAND;
+  const shores = createHeadlands(waterY);
+  g.add(shores.group);
   const hasSkyPanorama = !!getIslandTexture('sky');
 
   /* ---------- 云（B″：远处全是开阔大海。天空全景已自带云层，只有回退渐变天穹时才摆 3D 云团） ---------- */
@@ -712,6 +715,7 @@ export function createScenery(kit, status = {}) {
   };
 
   const animate = (t, dt = 0) => {
+    shores.update(t, night);
     const w = islandWind.sample(t);
     const waveK = clamp(0.72 + wx.waves * 0.38 + w.speed * 0.2, 0.7, 1.85);
     const rainAmt = clamp(wx.rain ?? 0, 0, 1);

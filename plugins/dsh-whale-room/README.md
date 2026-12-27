@@ -10,6 +10,14 @@ DSH 原生菜单、历史会话、对话面板、设置弹窗、文件预览**�
 ![鲸屋功能截图 1](./assets/screenshots/01-island-day.jpg)
 ![鲸屋功能截图 2](./assets/screenshots/02-island-night.jpg)
 
+## 2026-12-27 更新：V2 嘴角修复 + 房间设置接入「伙伴动作 / 时段光景」+ 模型素材包
+
+- **V2 嘴角折面修复（P1-11）**：`assets-src/blender/character-v2/mouth_corner.py` 在保留原闭唇目标曲线的前提下，只对嘴角外侧旧位移翻面的外皮做局部平滑；已重新导出 `prototype/assets/character/whale_v2.glb`（56 骨 / 16 动作 / 3 张贴图不变）。
+- **伙伴动作接入宿主界面**：房间设置新增「伙伴动作」7 个按钮（挥手 / 跳跃 / 说话 / 思考 / 打字 / 吃饭 / 睡觉），点一下即经 embed 桥 `action` 消息驱动背景里的大肥鱼，隐去工作界面时也能表演；暂停动画时会先自动恢复。
+- **时段光景接入宿主界面**：房间设置新增「时段光景」5 项（自动 / 清晨 / 白天 / 黄昏 / 夜晚），自动跟随本地时间，手动选择后固定该时段（晴海小岛生效），经 embed 桥 `time` 消息下发，偏好字段 `timePhase` 随 Host `/prefs` 落盘。
+- **模型素材包**：`model-store/dafeiyu-v2/` 把高模白模、低模展开、骨骼绑定、贴图成品、动作、脚本整理成 5 档独立素材目录（¥5–¥25），含 `catalog.json` 与一键分档打包脚本；授权沿用 CC BY-NC-SA 4.0（仅非商业）。
+- 验证：`npm test` 15/15；`node test/mock-dsh.e2e.mjs` 113/113。
+
 ## v0.18「服装补洞 + 扭腰内衬 + 动作重做 + 自由活动录屏」更新
 
 - **补洞与扭腰**：`skirt` 左右肘下/裙侧边界环与 `arm_L/R` 边洞、`chest` 肩洞/底环补上同材质补片（独立节点 `cloth_patch_arm_L/R / skirt / belt / chest`，随 `WhaleRig` 蒙皮）；`skirt` 腰部顶点权重重做（y≥0.365 跟 Spine01 0.93 / Spine02 0.07，y0.325~0.365 过渡），并新增椭圆筒内衬 `waist_core`，扭腰不再露空腔。GLB 现 30 meshes / 20 animations。

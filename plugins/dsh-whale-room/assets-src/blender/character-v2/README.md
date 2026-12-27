@@ -186,3 +186,18 @@ if ($LASTEXITCODE) { throw '角色回归未通过，检查日志及 qa.json' }
 - P0-04 眼睑场 `LidZ/LidTop/LidBottom/LidMask/Lash` 复制为下划线属性并开启 `export_attributes`；运行时 `toon-materials.installV2Eyelid` 用它复现眼睑混合着色器。缺了这一步，Blink=1 时眼睛仍画在脸上。
 
 运行时接入见 `prototype/shared/character/manifest.js` 的 `CHARACTER_MANIFEST_V2` 与 `face-v2.js`；预览页 `prototype/viewer/v2-preview.html` 使用与游戏完全相同的角色套件与海岛白天光照。
+
+## P1-11 嘴角折面修复
+
+从 P1-10d 静姿工程接续，输出到新目录（必须不存在）：
+
+```powershell
+$blender = 'E:\my-project\.tools\blender-4.2.9-windows-x64\blender.exe'
+$tools = "assets-src/blender/character-v2"
+& $blender -b --factory-startup --disable-autoexec ".anim-build/v2-p1-10d/Whale_V2.blend" --python-exit-code 1 -P "$tools/mouth_corner.py" -- ".anim-build/v2-p1-11"
+if ($LASTEXITCODE) { throw '嘴角修复或回读验收失败' }
+& $blender -b --factory-startup --disable-autoexec ".anim-build/v2-p1-11/Whale_V2.blend" --python-exit-code 1 -P "$tools/export_glb.py" -- ".anim-build/v2-export-07"
+Copy-Item ".anim-build/v2-export-07/whale_v2.glb" "prototype/assets/character/whale_v2.glb" -Force
+```
+
+只重写 `head` 的 `SoftSmile` 形态键：嘴缘（rim）与 `mouth` 网格保持原闭唇目标，唇带（环距 < 3）保持旧压缩，仅对嘴角外侧旧位移翻面的外皮做局部 screened-Poisson 平滑（β=.02 / 外扩 4 环）。`qa.json` 记录外皮折面 12 → 1、rim 目标偏差 1.5e-8、嘴高 .03305 → .01936 → .00823、56 骨 / 124 动作 / 3 张贴图不变。`mouth_before.png` 为修复前对照，`mouth_after*.png`、`mouth_half.png`、`face_after.png` 为修复后近景。该阶段不改动作、贴图或其它形态键。

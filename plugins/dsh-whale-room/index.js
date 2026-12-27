@@ -56,7 +56,9 @@ const BOOTSTRAP_GLOBAL = '__DSH_WHALE_ROOM_BOOT__'
 const DEFAULT_MODE = 'immersive'
 const PREF_MODES = new Set(['immersive', 'skin'])
 const PREF_SCENES = new Set(['island', 'glass-water'])
+const PREF_TIME_PHASES = new Set(['auto', 'dawn', 'day', 'golden', 'night'])
 const PREF_CAMERA_MODES = new Set(['fixed', 'follow'])
+const PREF_DOCK_PLACEMENTS = new Set(['bottom', 'left', 'right', 'top'])
 const PREF_TODO_STATES = new Set(['doing', 'todo', 'done'])
 const PREF_HUD_POSITION_MAX = 10000
 const PREF_CAMERA_VIEW = { yaw: Math.PI, pitch: Math.PI / 2, zoomMin: 0.5, zoomMax: 1.7 }
@@ -223,6 +225,7 @@ export function sanitizePrefs(raw) {
   const out = {}
   if (PREF_MODES.has(input.mode)) out.mode = input.mode
   if (PREF_SCENES.has(input.scene)) out.scene = input.scene
+  if (PREF_TIME_PHASES.has(input.timePhase)) out.timePhase = input.timePhase
   if (typeof input.surfaceAlpha === 'number' && Number.isFinite(input.surfaceAlpha)) {
     out.surfaceAlpha = Math.round(Math.min(1, Math.max(0.05, input.surfaceAlpha)) * 100) / 100
   }
@@ -230,6 +233,10 @@ export function sanitizePrefs(raw) {
     out.veil = Math.round(Math.min(0.6, Math.max(0, input.veil)) * 100) / 100
   }
   if (PREF_CAMERA_MODES.has(input.cameraMode)) out.cameraMode = input.cameraMode
+  if (PREF_DOCK_PLACEMENTS.has(input.dockPlacement)) out.dockPlacement = input.dockPlacement
+  if (typeof input.dockOffset === 'number' && Number.isFinite(input.dockOffset)) {
+    out.dockOffset = Math.round(Math.min(1, Math.max(0, input.dockOffset)) * 10000) / 10000
+  }
   // paused 是瞬态（不落盘）：旧文件/旧客户端带来的 paused:true 一律忽略，避免重启后场景冻住、WASD 与固定视角失灵
   for (const key of ['officeOpen', 'dockExpanded', 'hudVisible']) {
     if (typeof input[key] === 'boolean') out[key] = input[key]

@@ -7,8 +7,8 @@
  * - hair_main：HairLag、skirt：HemLag（只由动作驱动，本控制器不写）
  *
  * 与旧控制器的区别：V2 动作里已烘焙眨眼/视线/跟随曲线，所以每帧先在 mixer 之前把受控形态键复位到
- * 模型默认值（beforeMix），mixer 写入动作值后，再把语义表情「叠加」到动作值上，而不是覆盖：
- *   Blink = 1-(1-动作)(1-表情)，LookX/Y = 动作+表情，其余 = 动作 + (表情-中性)。
+ * 上次混合器的原始输出（beforeMix），mixer 写入动作值后，再把语义表情「叠加」到动作值上，而不是覆盖：
+ *   Blink = 1-(1-动作)(1-表情)，LookX/Y = (动作+表情) × 睁眼程度，其余 = 动作 + (表情-中性)。
  * 语义表情键与旧控制器一致（EXPRESSION_KEYS），另支持 look_x / look_y，手动预设 MANUAL_PRESETS 可直接复用。
  */
 
@@ -118,7 +118,7 @@ export function createV2FaceController(model, opts = {}) {
   const transition = opts.transition ?? 0.14;
   const blinkMin = opts.blinkMin ?? 2.4;
   const blinkMax = opts.blinkMax ?? 5.5;
-  /** 每个带受控形态键的网格：{ mesh, slots: [{ key, index, rest }] } */
+  /** 每个带受控形态键的网格：{ mesh, slots: [{ key, index, base }] } */
   const targets = [];
   model.traverse((o) => {
     if (!o.isMesh || !o.morphTargetDictionary || !o.morphTargetInfluences) return;
@@ -144,8 +144,36 @@ export function createV2FaceController(model, opts = {}) {
   const lookNow = { x: 0, y: 0 };
   let lookHold = v2RandRange(0.8, 1.8);
   let talkPhase = 0;
+  let speech = null, mouth = 0, speaking = 0;
+  // 一个可发音字符一个包络，标点只占时间。停顿结束再起音。
+  function speak(text, mood) {
+    if (!text) { speech = null; return; }
+    const beats = [];
+    let end = .08;
+    for (const ch of [...text].slice(0,64)) {
+      const voiced = /[\p{L}\p{N}]/u.test(ch);
+      const code = ch.codePointAt(0);
+      const length = voiced ? .16 + (code%7)*.012 : /[，、, ]/.test(ch) ? .16 : .32;
+      if (voiced) beats.push({start:end, length, strength:.57+(code%6)*.074});
+      end += length;
+    }
+    const scale = Math.min(1, 4.45/end);
+    speech = {beats, scale, end, age:0, mood};
+  }
+  function articulation(dt) {
+    let target = 0;
+    if (speech) {
+      speech.age += dt / speech.scale;
+      const {age,beats,end} = speech;
+      const beat = beats.find(b => age>=b.start && age<b.start+b.length);
+      if (beat) target = beat.strength * Math.sin(Math.PI*(age-beat.start)/beat.length);
+      if (age>end+.12) speech = null;
+    }
+    mouth += (target-mouth)*(1-Math.exp(-dt/.031));
+    speaking += ((speech ? 1 : 0)-speaking)*(1-Math.exp(-dt/.065));
+  }
 
-  /** mixer.update 之前调用：受控形态键复位到模型默认值，未被动作覆盖的键不会残留上一帧的叠加结果。 */
+  /** mixer.update 之前调用：受控形态键还原到过程表情叠加前的值，未被动作覆盖的键不会残留上一帧的叠加结果。 */
   function beforeMix() {
     for (const { mesh, slots } of targets) {
       for (const s of slots) mesh.morphTargetInfluences[s.index] = s.base;
@@ -210,6 +238,7 @@ export function createV2FaceController(model, opts = {}) {
     const blink = Math.max(current.blink, stepBlink(dt));
     const expr = { ...current, blink, look_x: current.look_x + lookNow.x, look_y: current.look_y + lookNow.y };
     const talkWave = 0.5 + 0.5 * Math.sin(talkPhase * 11.5) * Math.sin(talkPhase * 3.1 + 0.6);
+    articulation(dt);
     const ctrl = v2ControlsFromExpression(expr, talkWave);
     const lid = targets.find(t => t.mesh.name === 'head')?.mesh;
     const closure = lid ? lid.morphTargetInfluences[lid.morphTargetDictionary.Blink] ?? 0 : 0;
@@ -219,7 +248,10 @@ export function createV2FaceController(model, opts = {}) {
       for (const s of slots) {
         const clipValue = inf[s.index];
         s.base = clipValue;
-        if (s.key === 'Blink') inf[s.index] = 1 - (1 - v2Clamp01(clipValue)) * (1 - ctrl.Blink);
+        if (s.key === 'SoftSmile' && speaking > .001) {
+          const base = v2Clamp01(clipValue + ctrl.SoftSmile - NEUTRAL.SoftSmile);
+          inf[s.index] = base + (1 - mouth - base)*speaking;
+        } else if (s.key === 'Blink') inf[s.index] = 1 - (1 - v2Clamp01(clipValue)) * (1 - ctrl.Blink);
         else if (s.key === 'LookX' || s.key === 'LookY') inf[s.index] = open * v2ClampSigned(clipValue + ctrl[s.key]);
         else {
           const value = clipValue + ctrl[s.key] - NEUTRAL[s.key];
@@ -231,6 +263,17 @@ export function createV2FaceController(model, opts = {}) {
 
   return {
     beforeMix,
+    speak,
+    bite(closed, weight) {
+      for (const {mesh} of targets) {
+        const index = mesh.morphTargetDictionary.SoftSmile;
+        if (index === undefined) continue;
+        const inf = mesh.morphTargetInfluences;
+        inf[index] += (closed-inf[index])*weight;
+      }
+    },
+    get speech() { return speech; },
+    get mouthOpen() { return mouth; },
     setExpression,
     update,
     /** 当前动作是否已烘焙眨眼/视线（由装配层在切动作时按 analyzeBakedFace 结果设置） */

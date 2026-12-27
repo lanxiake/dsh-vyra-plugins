@@ -12,20 +12,25 @@ import {
   DEFAULT_PREFS,
   DEFAULT_TASKS,
   DEFAULT_TODOS,
+  DOCK_PLACEMENTS,
   HUD_POSITION_MAX,
   MODES,
   PREFS_STORAGE_KEY,
   SCENE_IDS,
+  TIME_PHASES,
 } from './constants.js'
 
 /** 落盘字段白名单：瞬态字段不入库（cameraAutoFollow / sceneOnly / paused）。 */
 const PERSIST_KEYS = [
   'mode',
   'scene',
+  'timePhase',
   'surfaceAlpha',
   'veil',
   'officeOpen',
   'dockExpanded',
+  'dockPlacement',
+  'dockOffset',
   'hudVisible',
   'hudPosition',
   'cameraMode',
@@ -97,14 +102,26 @@ export function normalizePrefs(raw, base = DEFAULT_PREFS) {
   const alpha = pick('surfaceAlpha')
   const veil = pick('veil')
   const cameraMode = pick('cameraMode')
+  const dockPlacement = pick('dockPlacement')
+  const dockOffset = pick('dockOffset')
+  const timePhase = pick('timePhase')
   return {
     mode: MODES.includes(mode) ? mode : base.mode,
     scene: SCENE_IDS.has(scene) ? scene : base.scene,
+    timePhase: TIME_PHASES.has(timePhase) ? timePhase : (base.timePhase ?? 'auto'),
     surfaceAlpha: round2(clamp(typeof alpha === 'number' && Number.isFinite(alpha) ? alpha : base.surfaceAlpha, 0.05, 1)),
     veil: round2(clamp(typeof veil === 'number' && Number.isFinite(veil) ? veil : base.veil, 0, 0.6)),
     paused: typeof pick('paused') === 'boolean' ? pick('paused') : base.paused,
     officeOpen: typeof pick('officeOpen') === 'boolean' ? pick('officeOpen') : base.officeOpen,
     dockExpanded: typeof pick('dockExpanded') === 'boolean' ? pick('dockExpanded') : base.dockExpanded,
+    dockPlacement: DOCK_PLACEMENTS.includes(dockPlacement) ? dockPlacement : (base.dockPlacement ?? 'bottom'),
+    dockOffset: round4(
+      clamp(
+        typeof dockOffset === 'number' && Number.isFinite(dockOffset) ? dockOffset : Number(base.dockOffset ?? 0.5),
+        0,
+        1,
+      ),
+    ),
     hudVisible: typeof pick('hudVisible') === 'boolean' ? pick('hudVisible') : (base.hudVisible ?? true),
     hudPosition: normalizeHudPosition(Object.hasOwn(input, 'hudPosition') ? input.hudPosition : base.hudPosition),
     cameraMode: CAMERA_MODES.includes(cameraMode) ? cameraMode : (base.cameraMode ?? 'fixed'),

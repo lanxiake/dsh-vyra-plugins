@@ -8,7 +8,7 @@
  *
  * 验证点：
  *   1. 首屏 island：底部 Dock 单排展示 12 个道具入口；8 个工位物件 + 7 个海岛生活道具都在（v0.15 共 15 个物件）
- *   1b. 真实 GLB 角色（大肥鱼 Chibi 骨骼模型，11 段动画 + 弹簧骨 + 表情）就位、待机姿势正确；悬停/点击角色立即开面板并挥手
+ *   1b. 真实 GLB 角色（大肥鱼 Chibi 骨骼模型，16 段动画 + 烘焙跟随 + 表情）就位、待机姿势正确；悬停/点击角色立即开面板并挥手
  *   1c. 右上角透明浮窗 HUD：时间（HH:MM + 秒 + 日期星期 + 今日进度）实时走动；今日待办列表可勾选联动；默认 35% 透明底；
  *       3 块 3D 状态立牌（clock / calendar / todos）已移除
  *   2. 点「展开 ▴」→ Dock 变成多排卡片（副标题出现）；再点「收起 ▾」回到单排
@@ -31,7 +31,7 @@ import { chromium } from '../../../vyra-free-theme/node_modules/playwright-core/
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PROTO = resolve(here, '..');
-const SHOTS = resolve(PROTO, 'shots');
+const SHOTS = process.env.WHALE_SHOTS || resolve(PROTO, 'shots');
 const BASE = 'http://127.0.0.1:5190/';
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
@@ -150,17 +150,17 @@ try {
     };
   });
   check(
-    '真实 GLB 角色就位（Chibi 骨骼模型 + 20 段动画 + 补洞/内衬 6 节点 + 弹簧骨/表情）',
-    charInfo.state === 'ready' && charInfo.hasModel && charInfo.meshes === 30
-      && charInfo.animations.length >= 20
-      && ['Chibi_Walk3', 'Chibi_Jump', 'Chibi_Eat', 'Chibi_Type', 'Chibi_Sleep', 'Chibi_Talk', 'Chibi_Think'].every((a) => charInfo.animations.includes(a))
-      && charInfo.stats?.springJoints > 30 && charInfo.stats?.faceTargets >= 6 && charInfo.inScene,
+    '真实 GLB 角色就位（Chibi 骨骼模型 + 16 段动画 + 56 骨 + 烘焙跟随/表情）',
+    charInfo.state === 'ready' && charInfo.hasModel && charInfo.meshes === 22
+      && charInfo.animations.length === 16
+      && ['V2_Walk', 'V2_Jump', 'Eat', 'Type', 'Sleep', 'Talk', 'Think'].every((a) => charInfo.animations.includes(a))
+      && charInfo.stats?.bones === 56 && charInfo.stats?.springJoints === 0 && charInfo.stats?.faceTargets >= 6 && charInfo.inScene,
     `meshes=${charInfo.meshes} anim=${charInfo.animations.length} spring=${charInfo.stats?.springJoints} face=${charInfo.stats?.faceTargets}`,
   );
-  const idleClips = ['Chibi_Idle', 'Chibi_Shy', 'Chibi_Clap', 'Chibi_Happy_Bounce', 'Chibi_Twirl', 'Chibi_Bow'];
-  check('角色默认待机姿势（Chibi_Idle / 待机小动作）', charInfo.mode === 'idle' && idleClips.includes(charInfo.clip), `clip=${charInfo.clip}`);
+  const idleClips = ['V2_Observe', 'V2_Breathe', 'Nod', 'Laugh', 'Bow'];
+  check('角色默认待机姿势（V2_Observe / 待机小动作）', charInfo.mode === 'idle' && idleClips.includes(charInfo.clip), `clip=${charInfo.clip}`);
 
-  // 点角色：立即打开「大肥鱼 · 对话」面板，同时切到挥手动画（Chibi_Wave），不等动作播完
+  // 点角色：立即打开「大肥鱼 · 对话」面板，同时切到挥手动画（V2_Greet），不等动作播完
   const charScreen = await page.evaluate(() => {
     const { character, camera, THREE } = window.__whale;
     character.stop();
@@ -180,11 +180,11 @@ try {
     clip: window.__whale.character.state.clip,
   }));
   check('悬停角色光标变 pointer（拾取代理命中）', cursorHover === 'pointer', cursorHover);
-  check('点角色立即打开对话面板并挥手（Chibi_Wave）', charClick.title.includes('大肥鱼') && (charClick.mode === 'wave' || charClick.clip === 'Chibi_Wave'), JSON.stringify(charClick));
+  check('点角色立即打开对话面板并挥手（V2_Greet）', charClick.title.includes('大肥鱼') && (charClick.mode === 'wave' || charClick.clip === 'V2_Greet'), JSON.stringify(charClick));
   await shot('island-character.png');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => document.body.dataset.panel !== 'open', null, { timeout: 5000 });
-  await page.waitForFunction(() => window.__whale.character.mode === 'idle', null, { timeout: 6000 });
+  await page.waitForFunction(() => window.__whale.character.mode === 'idle', null, { timeout: process.argv.includes('--swiftshader') ? 20000 : 6000 });
   await page.evaluate(() => window.__whale.character.stop());
   await page.waitForTimeout(250);
 
@@ -374,10 +374,10 @@ try {
   await page.waitForFunction(
     () => {
       const e = window.__whale.world?.byId.get('desk');
-      return e && e.group.visible === false;
+      return e?.fold === 0 && !e.group.visible;
     },
     null,
-    { timeout: 5000 },
+    { polling: 80, timeout: 12000 },
   );
   await page.waitForTimeout(500);
   const snapFold = await officeSnapshot();
@@ -634,7 +634,7 @@ try {
     try {
       window.__whale.setTimeOfDay(null);
       window.postMessage({ source: 'whale-host', type: 'theme', theme: { dark: true, tokens: { accent: '#ff5500' } } }, '*');
-      await new Promise((r) => setTimeout(r, 1500)); // 等昼夜氛围平滑过渡到全夜
+      await new Promise((r) => setTimeout(r, 1500)); // 确认主题切换不会改变昼夜
       const dark = {
         dark: document.body.dataset.nativeDark,
         native: document.body.dataset.native,
@@ -654,8 +654,8 @@ try {
   });
   check('宿主 postMessage 下发主题：深色 token + 强调色跟随', themeDark.dark === 'on' && themeDark.bgBase === '#151517' && themeDark.accent === '#ff5500', JSON.stringify(themeDark));
   check(
-    'DSH 深色主题 → 晴海小岛进入夜晚；切回浅色 → 回到本地时段白天',
-    themeDark.timeDark === true && themeDark.phase === 'night' && themeDark.night >= 0.95 && themeDark.lightPhase === 'day' && themeDark.lightDark === 'off' && themeDark.lightTimeDark === false,
+    '本地正午切换深浅主题，晴海小岛始终保持白天',
+    themeDark.timeDark === true && themeDark.phase === 'day' && themeDark.night === 0 && themeDark.lightPhase === 'day' && themeDark.lightDark === 'off' && themeDark.lightTimeDark === false,
     JSON.stringify({ phase: themeDark.phase, night: themeDark.night, lightPhase: themeDark.lightPhase, lightDark: themeDark.lightDark }),
   );
   await page.evaluate(() => window.__whale.setNativeTheme(null));
@@ -677,6 +677,7 @@ try {
       skyTint: atmo.children[0].material.color.getHex(),
       nightSky: atmo.children[2].visible && atmo.children[2].material.opacity > 0.9,
       stars: atmo.children[3].visible,
+      sun: w.world.sky.parts.sun.visible,
       moon: atmo.children[4].visible,
       fireflies: atmo.children[6].visible,
     });
@@ -697,12 +698,12 @@ try {
   );
   check(
     '白天：日光全景、无银河/月亮/萤火',
-    timeCheck.day.state.phase === 'day' && timeCheck.day.state.night === 0 && timeCheck.day.daySky && !timeCheck.day.nightSky && !timeCheck.day.stars && !timeCheck.day.moon && !timeCheck.day.fireflies,
+    timeCheck.day.state.phase === 'day' && timeCheck.day.state.night === 0 && timeCheck.day.sun && timeCheck.day.daySky && !timeCheck.day.nightSky && !timeCheck.day.stars && !timeCheck.day.moon && !timeCheck.day.fireflies,
     JSON.stringify(timeCheck.day),
   );
   check(
     '夜晚：银河夜空 + 闪烁星 + 月亮 + 萤火，曝光/雾色/海面整体变暗变冷',
-    timeCheck.night.state.phase === 'night' && timeCheck.night.state.night >= 0.99 && !timeCheck.night.daySky && timeCheck.night.nightSky && timeCheck.night.stars && timeCheck.night.moon && timeCheck.night.fireflies
+    timeCheck.night.state.phase === 'night' && timeCheck.night.state.night >= 0.99 && !timeCheck.night.sun && !timeCheck.night.daySky && timeCheck.night.nightSky && timeCheck.night.stars && timeCheck.night.moon && timeCheck.night.fireflies
       && timeCheck.night.exposure < timeCheck.day.exposure && timeCheck.night.fog !== timeCheck.day.fog && timeCheck.night.fogDensity !== timeCheck.day.fogDensity,
     JSON.stringify({ exposure: [timeCheck.day.exposure, timeCheck.night.exposure], fog: [timeCheck.day.fog, timeCheck.night.fog], lights: timeCheck.night }),
   );
@@ -905,7 +906,10 @@ try {
 
   const w0 = await camDir();
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(650);
+  await page.waitForFunction(({ x, z }) => {
+    const p = window.__whale.character.root.position;
+    return Math.hypot(p.x - x, p.z - z) > .42;
+  }, w0, { timeout: 15000 });
   const wMid = await readChar();
   await page.keyboard.up('KeyW');
   await page.waitForTimeout(320);
@@ -915,11 +919,11 @@ try {
   const wFwd = wDx * w0.fx + wDz * w0.fz;
   const wSide = Math.abs(wDx * w0.rx + wDz * w0.rz);
   check(
-    '按住 W：人物朝镜头前方行走（自然走路 Chibi_Walk3 + walking=true）',
-    Math.hypot(wDx, wDz) > 0.4 && wFwd > 0.3 && wSide < 0.25 && wMid.mode === 'walk' && wMid.clip === 'Chibi_Walk3' && wMid.walking === 'true' && wMid.manual === true,
+    '按住 W：人物朝镜头前方行走（自然走路 V2_Walk + walking=true）',
+    Math.hypot(wDx, wDz) > 0.4 && wFwd > 0.3 && wSide < 0.25 && wMid.mode === 'walk' && wMid.clip === 'V2_Walk' && wMid.walking === 'true' && wMid.manual === true,
     `Δ=(${wDx.toFixed(2)}, ${wDz.toFixed(2)}) fwd=${wFwd.toFixed(2)} side=${wSide.toFixed(2)} clip=${wMid.clip}`,
   );
-  check('松开 W：人物停下回待机（idle + Chibi_Idle）', wEnd.mode === 'idle' && wEnd.walking === 'false' && wEnd.clip === 'Chibi_Idle', JSON.stringify(wEnd));
+  check('松开 W：人物停下回待机（idle + V2_Observe）', wEnd.mode === 'idle' && wEnd.walking === 'false' && wEnd.clip === 'V2_Observe', JSON.stringify(wEnd));
 
   // D = 屏幕右侧（相机相对）
   const d0 = await camDir();
@@ -1434,7 +1438,10 @@ try {
   /* 6. 控制台错误 */
   check('全程无控制台错误', errors.length === 0, errors.join(' | '));
 } catch (err) {
-  console.error('E2E aborted:', err);
+  console.error('E2E aborted:', err, errors.slice(0, 3), await page.evaluate(() => {
+    const w = window.__whale, desk = w?.world?.byId.get('desk');
+    return { mode:w?.character.mode, action:w?.character.state.action, officeOpen: w?.state.officeOpen, fold: desk?.fold, visible: desk?.group.visible, frame: w?.renderer.info.render.frame };
+  }).catch(() => null));
   results.push({ name: 'e2e aborted', ok: false });
 } finally {
   await browser.close();

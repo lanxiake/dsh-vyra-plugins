@@ -123,10 +123,10 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   assert.equal(payload.official.length, 4)
   assert.equal(payload.defaultPack, 'official.ripple')
   assert.equal(payload.state.active, 'official.ripple')
-  assert.equal(payload.wallpapers.length, 15)
+  assert.equal(payload.wallpapers.length, 21)
   assert.equal(payload.wallpapers[0].source, 'builtin')
   assert.equal(payload.state.schemaVersion, 3)
-  assert.equal(payload.state.wallpaperId, 'wp.flow')
+  assert.equal(payload.state.wallpaperId, 'wp.rain-window-video')
   assert.equal(payload.state.wallpaperOpacity, 80)
 
   const posted = await call(routes, ROUTES.state, {
@@ -151,9 +151,9 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   const stillOff = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperTakeover: 'nope' } })
   assert.equal(stillOff.json().state.wallpaperTakeover, false)
 
-  const pinned = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperId: 'wp.sage' } })
+  const pinned = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperId: 'wp.ink-bamboo' } })
   assert.equal(pinned.statusCode, 200)
-  assert.equal(pinned.json().state.wallpaperId, 'wp.sage')
+  assert.equal(pinned.json().state.wallpaperId, 'wp.ink-bamboo')
   assert.equal(pinned.json().state.wallpaperEnabled, true)
   assert.equal(pinned.json().state.wallpaperTakeover, true)
 
@@ -240,7 +240,7 @@ test('install / uninstall / market / asset: errors are structured, not crashes',
   assert.equal(wpInstall.json().ok, false)
 
   // wp-remove on a built-in id is refused by the store
-  const wpRemoveBuiltin = await call(routes, ROUTES.wpRemove, { method: 'POST', headers: LOCAL, body: { id: 'wp.mist' } })
+  const wpRemoveBuiltin = await call(routes, ROUTES.wpRemove, { method: 'POST', headers: LOCAL, body: { id: 'wp.rain-window' } })
   assert.equal(wpRemoveBuiltin.statusCode, 400)
   assert.equal(wpRemoveBuiltin.json().ok, false)
 })
@@ -251,13 +251,13 @@ test('wallpaper routes: built-in asset, upload (magic sniffed) → asset → rem
   mountRoutes(ctx, dir, PACKAGE_ROOT)
 
   // built-in wallpaper + thumbnail are served from the package assets
-  const builtin = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.mist&version=1.0.0&file=mist.jpg`, headers: LOCAL })
+  const builtin = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.rain-window&version=1.0.0&file=rain-window.jpg`, headers: LOCAL })
   assert.equal(builtin.statusCode, 200)
   assert.equal(builtin.headers['content-type'], 'image/jpeg')
   assert.ok(Number(builtin.headers['content-length']) > 10_000)
-  const thumb = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.mist&version=1.0.0&file=${encodeURIComponent('thumbs/mist.jpg')}`, headers: LOCAL })
+  const thumb = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.rain-window&version=1.0.0&file=${encodeURIComponent('thumbs/rain-window.jpg')}`, headers: LOCAL })
   assert.equal(thumb.statusCode, 200)
-  const undeclared = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.mist&version=1.0.0&file=..%2F..%2Fpackage.json`, headers: LOCAL })
+  const undeclared = await call(routes, ROUTES.asset, { url: `${ROUTES.asset}?id=wp.rain-window&version=1.0.0&file=..%2F..%2Fpackage.json`, headers: LOCAL })
   assert.equal(undeclared.statusCode, 404)
 
   // upload a JPEG (magic bytes + padding) → registered, applied, served back

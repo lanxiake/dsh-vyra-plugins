@@ -1,8 +1,8 @@
 /**
  * 「情绪关怀」映射：把用户流露的情绪翻译成一套主题 + 一张壁纸 + 一句安慰。
  *
- * 全部落在 4 套精选内置主题（天青 / 青莲 / 琥珀 / 朱砂）与内置壁纸（15 张，含 5s 视频
- * 壁纸「茶山少女」与 6 张治愈系画作）上，离线可用、不会因为市场下载失败而卡住。
+ * 全部落在 4 套精选内置主题（天青 / 青莲 / 琥珀 / 朱砂）与随包内置的 21 张壁纸（10 组背景静态图、
+ * 10 组霓虹终帧与默认「雨夜窗台 · 动态」）上，离线可用、不会因为市场下载失败而卡住。
  * `vft care <情绪词>` 与 `dsh-vyra-mood-care` 技能共用这张表。
  */
 export type CareEmotion =
@@ -35,62 +35,62 @@ export const CARE_MAP: CareMapping[] = [
   {
     emotion: 'sad', label: '难过低落',
     keywords: ['难过', '伤心', '低落', '委屈', '沮丧', '失落', '想哭', '哭了', '心碎', '郁闷', '不开心', '好丧', '悲伤', '心累', '崩溃', '失恋', '难受', '心情不好', '心情很差', '心情差', 'emo', 'sad'],
-    theme: 'official.ripple', wallpaper: 'wp.tea',
-    message: '给你换上「天青 · 云栖茶山」——山雾慢慢散开，风雨里也自有韧性。抱抱你，愿意的话可以慢慢跟我说说。',
+    theme: 'official.ripple', wallpaper: 'wp.rain-window',
+    message: '给你换上「天青 · 雨夜窗台」——雨落窗沿，城里还亮着灯。难过的时候不用急着好起来，我陪你坐一会儿。',
   },
   {
     emotion: 'anxious', label: '焦虑紧张',
     keywords: ['焦虑', '紧张', '压力', '担心', '害怕', '不安', '心慌', '着急', '截止', '焦虑症', '压力大', '压力好大', '来不及', '失眠', 'anxious', 'anxiety'],
-    theme: 'official.ripple', wallpaper: 'wp.ripple',
-    message: '给你换上「天青 · 天青烟雨」——雨过天青云破处，天大的事也等雨停再说，先把呼吸放慢一点。',
+    theme: 'official.ripple', wallpaper: 'wp.ink-bamboo',
+    message: '给你换上「天青 · 墨竹云门」——竹影与云雾慢慢散开，天大的事也等喘口气再说，先把呼吸放慢一点。',
   },
   {
     emotion: 'tired', label: '疲惫劳累',
     keywords: ['累', '疲惫', '好困', '困', '没力气', '撑不住', '加班', '熬夜', '不想动', '倦了', 'tired', 'exhausted'],
-    theme: 'official.amber', wallpaper: 'wp.harvest',
-    message: '给你换上「琥珀 · 秋日稻浪」——稻香混着暖光，今天辛苦了，先歇一会儿。',
+    theme: 'official.amber', wallpaper: 'wp.autumn-glasshouse',
+    message: '给你换上「琥珀 · 秋日暖房」——秋叶落在暖房外，一盏灯亮着，今天辛苦了，先歇一会儿。',
   },
   {
     emotion: 'angry', label: '生气烦躁',
     keywords: ['生气', '气死', '好气', '愤怒', '烦躁', '烦死', '好烦', '恼火', '火大', '讨厌', '受够', '崩溃', 'angry', 'annoyed'],
-    theme: 'official.lavender', wallpaper: 'wp.firefly',
-    message: '给你换上「青莲 · 星野萤火」——让夜风和流萤把这口气带走，先把情绪放远一点，我站你这边。',
+    theme: 'official.lavender', wallpaper: 'wp.moonlit-rooftop',
+    message: '给你换上「青莲 · 月夜天台」——晚风、月亮和一只猫，把这口气交给夜色带走，我站你这边。',
   },
   {
     emotion: 'happy', label: '开心兴奋',
     keywords: ['开心', '高兴', '快乐', '兴奋', '激动', '太棒', '好耶', '爽', '幸福', '哈哈', '阳光一点', '阳光点', '阳关一点', '阳关点', '明媚', '明朗', '好消息', 'happy', 'excited', 'great'],
-    theme: 'official.cinnabar', wallpaper: 'wp.lighthouse',
-    message: '给你换上「朱砂 · 海风灯塔」——晚霞落在海面上，好心情就该配一盏亮着的灯，替你高兴！',
+    theme: 'official.cinnabar', wallpaper: 'wp.seaside-train',
+    message: '给你换上「朱砂 · 海边列车」——晚霞铺满海面，好心情就该配一班开往远方的车，替你高兴！',
   },
   {
     emotion: 'calm', label: '平静放松',
     keywords: ['平静', '放松', '安静', '舒服', '惬意', '悠闲', '松弛', 'calm', 'relaxed'],
-    theme: 'official.lavender', wallpaper: 'wp.lavender',
-    message: '给你换上「青莲 · 青莲月雾」——月光落在薄雾上，愿你此刻的安稳再久一点。',
+    theme: 'official.lavender', wallpaper: 'wp.sakura-stream',
+    message: '给你换上「青莲 · 樱溪春晓」——花瓣随着溪水慢慢流，愿你此刻的安稳再久一点。',
   },
   {
     emotion: 'lonely', label: '孤独想念',
     keywords: ['孤独', '寂寞', '想家', '想念', '一个人', '没人陪', '孤独感', 'lonely'],
-    theme: 'official.amber', wallpaper: 'wp.snowlamp',
-    message: '给你换上「琥珀 · 雪屋暖灯」——雪夜里留着一盏暖灯等你，我在这里陪你。',
+    theme: 'official.amber', wallpaper: 'wp.cyber-rain-cafe',
+    message: '给你换上「琥珀 · 雨夜咖啡屋」——雨夜街角总有一盏灯替你留着，我在这里陪你。',
   },
   {
     emotion: 'festive', label: '庆祝好消息',
     keywords: ['过节', '节日', '庆祝', '恭喜', '成功了', '上岸', 'offer', '通过', '中奖', '生日', '好消息', 'festive', 'celebrate'],
-    theme: 'official.cinnabar', wallpaper: 'wp.cinnabar',
-    message: '给你换上「朱砂 · 江花日出」——日出江花红胜火，值得庆祝！',
+    theme: 'official.cinnabar', wallpaper: 'wp.starlight-gate',
+    message: '给你换上「朱砂 · 东方星门」——星门为你亮起整片银河，值得庆祝！',
   },
   {
     emotion: 'focused', label: '需要专注',
     keywords: ['专注', '专心', '学习', '工作', '写代码', '赶稿', '备考', '专注力', 'focused', 'focus'],
-    theme: 'official.ripple', wallpaper: 'wp.sage',
-    message: '给你换上「天青 · 竹影清风」——风过竹林，陪你沉下心来做手头的事。',
+    theme: 'official.ripple', wallpaper: 'wp.deepsea-library',
+    message: '给你换上「天青 · 深海书房」——深蓝里灯火安静，陪你沉下心来做手头的事。',
   },
   {
     emotion: 'morning', label: '清晨元气',
     keywords: ['早上', '清晨', '起床', '元气', '新的一天', '早安', 'morning'],
-    theme: 'official.ripple', wallpaper: 'wp.flow',
-    message: '给你换上「天青 · 茶山少女」——一窗晴日，半盏清茶，新的一天，元气满满。',
+    theme: 'official.ripple', wallpaper: 'wp.star-whale',
+    message: '给你换上「天青 · 星河鲸梦」——云海之上，巨鲸载着星光启程，新的一天，元气满满。',
   },
 ]
 

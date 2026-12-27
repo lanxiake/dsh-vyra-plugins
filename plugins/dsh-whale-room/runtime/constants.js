@@ -11,6 +11,9 @@ export const FRAME_SOURCE = 'whale-frame'
 
 export const MODES = Object.freeze(['immersive', 'skin'])
 export const CAMERA_MODES = Object.freeze(['fixed', 'follow'])
+/** Dock 菜单的弹出边：底部 / 左侧 / 右侧 / 顶部 */
+export const DOCK_PLACEMENTS = Object.freeze(['bottom', 'left', 'right', 'top'])
+export const DOCK_PLACEMENT_LABELS = Object.freeze({ bottom: '底部', left: '左侧', right: '右侧', top: '顶部' })
 
 /** 固定机位自定义视角（相对场景默认构图）的合法范围：yaw/pitch 弧度偏移，zoom 为默认距离倍率。 */
 export const CAMERA_VIEW_LIMITS = Object.freeze({
@@ -29,6 +32,30 @@ export const SCENE_OPTIONS = Object.freeze([
 ])
 
 export const SCENE_IDS = new Set(SCENE_OPTIONS.map((s) => s.id))
+
+/** 时段光景（对应原型 time-of-day 的 TIME_PRESETS；auto = 跟随本地时间） */
+export const TIME_OPTIONS = Object.freeze([
+  { id: 'auto', label: '自动' },
+  { id: 'dawn', label: '清晨' },
+  { id: 'day', label: '白天' },
+  { id: 'golden', label: '黄昏' },
+  { id: 'night', label: '夜晚' },
+])
+
+export const TIME_PHASES = new Set(TIME_OPTIONS.map((t) => t.id))
+
+/** 大肥鱼生活动作（与原型 LIFE_ACTIONS 的 kind 一一对应，经 embed 消息 action 触发） */
+export const ACTION_OPTIONS = Object.freeze([
+  { id: 'wave', label: '挥手' },
+  { id: 'jump', label: '跳跃' },
+  { id: 'talk', label: '说话' },
+  { id: 'think', label: '思考' },
+  { id: 'type', label: '打字' },
+  { id: 'eat', label: '吃饭' },
+  { id: 'sleep', label: '睡觉' },
+])
+
+export const ACTION_IDS = new Set(ACTION_OPTIONS.map((a) => a.id))
 
 /** 默认待办（与旧原型 state.status.todos 一致；之后可在 HUD 里勾选并落盘） */
 export const DEFAULT_TODOS = Object.freeze([
@@ -54,6 +81,10 @@ export const DEFAULT_PREFS = Object.freeze({
   paused: false,
   officeOpen: true,
   dockExpanded: false,
+  /** Dock 弹出位置：bottom / left / right / top */
+  dockPlacement: 'bottom',
+  /** Dock 沿边位置比例（0..1，0.5 = 该边居中） */
+  dockOffset: 0.5,
   hudVisible: true,
   /** HUD 胶囊自定义位置 {x, y}（视口 px）；null = 默认右上角 */
   hudPosition: null,
@@ -64,6 +95,8 @@ export const DEFAULT_PREFS = Object.freeze({
   cameraAutoFollow: false,
   /** 瞬态（不落盘）：隐去工作界面，只留 3D 场景 + Dock + HUD + 浮钮 */
   sceneOnly: false,
+  /** 场景时段光景：auto（跟随本地时间）/ dawn / day / golden / night */
+  timePhase: 'auto',
   todos: DEFAULT_TODOS,
 })
 

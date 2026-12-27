@@ -25,7 +25,7 @@ const petal = () => OFFICIAL_PACKS.find(p => p.id === 'official.petal')
 test('state: missing file → default; write → state.json; second write keeps .bak; corrupt file recovers from .bak', () => {
   const dir = mkTmpDir()
   assert.equal(readState(dir).active, 'official.ripple')
-  assert.equal(readState(dir).wallpaperId, 'wp.flow')
+  assert.equal(readState(dir).wallpaperId, 'wp.rain-window-video')
 
   writeState(dir, readState(dir))
   assert.ok(existsSync(join(dir, 'state.json')))
@@ -205,14 +205,14 @@ test('patchState: wallpaperTakeover can be switched off/on; applying a wallpaper
   assert.equal(s.wallpaperEnabled, true, 'taking over off does not change the wallpaper on/off choice')
 
   // explicit apply turns takeover back on
-  s = patchState(dir, { wallpaperId: 'wp.sage', wallpaperEnabled: true })
+  s = patchState(dir, { wallpaperId: 'wp.ink-bamboo', wallpaperEnabled: true })
   assert.equal(s.wallpaperTakeover, true)
-  assert.equal(s.wallpaperId, 'wp.sage')
+  assert.equal(s.wallpaperId, 'wp.ink-bamboo')
 
   // explicit wallpaperTakeover:false in the same patch wins (used by mood care to respect the off choice)
   patchState(dir, { wallpaperTakeover: false })
-  s = patchState(dir, { wallpaperId: 'wp.ripple', wallpaperEnabled: true, wallpaperTakeover: false })
-  assert.equal(s.wallpaperId, 'wp.ripple')
+  s = patchState(dir, { wallpaperId: 'wp.sakura-stream', wallpaperEnabled: true, wallpaperTakeover: false })
+  assert.equal(s.wallpaperId, 'wp.sakura-stream')
   assert.equal(s.wallpaperTakeover, false)
 
   s = patchState(dir, { wallpaperTakeover: true })

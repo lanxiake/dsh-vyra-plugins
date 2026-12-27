@@ -44,9 +44,9 @@ function islandRingGeo(r0, r1, segs = 192) {
 }
 
 const cShallow = new THREE.Color(0xcdf6ee);
-const cMid = new THREE.Color(0x8ae6de);
-const cDeep = new THREE.Color(0x55d0d8);
-const cFar = new THREE.Color(0x46b4cd);
+const cMid = new THREE.Color(0x63c9c1);
+const cDeep = new THREE.Color(0x329eb1);
+const cFar = new THREE.Color(0x347c9c);
 
 /** 远海平滑底色（两层共用，保证边界处颜色一致） */
 function farColor(x, z, out) {
@@ -61,7 +61,7 @@ function farColor(x, z, out) {
 
 /** 碎面色板：由浅到深（离岸水深越大越靠后） */
 const FACET_PALETTE = [0xf0fbf6, 0xbff2e4, 0x86e6db, 0x54d6d4, 0x35bfd0, 0x279fc6].map((h) => new THREE.Color(h));
-const C_LAGOON = new THREE.Color(0x8fe6dd);
+const C_LAGOON = new THREE.Color(0x5bc4bb);
 const C_LAGOON_LIGHT = new THREE.Color(0xcdf5ec);
 const C_FOAM = new THREE.Color(0xf6fdfb);
 
@@ -196,7 +196,7 @@ export function createOcean(kit) {
   /* ---------- 天际线外延层：把海面推到相机远裁面，地平线落在真实无穷远处 ---------- */
   const skirt = new THREE.Mesh(
     new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2),
-    kit.mat(cFar, { roughness: 0.22, metalness: 0.1, fog: false }),
+    kit.mat(cFar, { roughness: 0.22, metalness: 0.1, fog: true }),
   );
   skirt.position.set(0, waterY - 0.03, 0);
   skirt.userData.noCast = true;
@@ -314,7 +314,32 @@ export function createOcean(kit) {
     const amp = 0.014 + rf * 0.03;
     return amp * (Math.sin(x * 0.42 + t * 0.8) + Math.sin(z * 0.36 + t * 0.62) + 0.5 * Math.sin((x + z) * 0.23 + t * 0.45));
   };
+  // Both water meshes share world-space wave phase and the same horizon haze.
+  const clock = { value: 0 }, sparkle = { value: 1 };
+  for (const mesh of [near, ocean, skirt]) {
+    mesh.material.onBeforeCompile = shader => {
+      shader.uniforms.seaTime = clock;
+      shader.uniforms.seaLight = sparkle;
+      shader.vertexShader = 'varying vec3 seaPos;\n' + shader.vertexShader.replace(
+        '#include <project_vertex>', '#include <project_vertex>\nseaPos = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      shader.fragmentShader = 'varying vec3 seaPos; uniform float seaTime, seaLight;\n' +
+        shader.fragmentShader.replace('#include <opaque_fragment>', `
+          vec3 eye = cameraPosition - seaPos;
+          float rangeXZ = length(eye.xz);
+          vec2 p = seaPos.xz;
+          float wave = sin(dot(p,vec2(2.1,8.7)) + seaTime*1.13 + sin(p.x*1.4))
+                     + sin(dot(p,vec2(-1.3,14.1)) - seaTime*1.62 + sin(p.y*3.));
+          float fade = 1. - smoothstep(12.,48.,rangeXZ);
+          float slope = 1. - clamp(normalize(eye).y,0.,1.);
+          float ridge = smoothstep(1.63,2.,wave) * fade;
+          outgoingLight *= 1. + .048 * wave * fade;
+          outgoingLight += seaLight * (vec3(.13,.22,.25) * pow(slope,5.) +
+                            vec3(1.,.94,.76) * ridge * (.16 + .95 * pow(slope,3.)));
+          #include <opaque_fragment>`);
+    };
+  }
   const animate = (t) => {
+    clock.value = t;
     // v0.12：涌浪有一阵一阵的强弱变化（像远处涌来的长浪），不是恒定振幅
     // v0.13：叠加共享风场与天气 waves —— 起风 / 暴雨时浪更高更碎，无风晴天更平缓
     const swell = 1 + Math.sin(t * 0.17) * 0.2 + Math.sin(t * 0.061 + 1.4) * 0.1;
@@ -372,6 +397,7 @@ export function createOcean(kit) {
   const applyTint = () => {
     const dark = clamp(wx.dark ?? 0, 0, 1);
     const gray = clamp(wx.gray ?? 0, 0, 1);
+    sparkle.value = (1 - night * .94) * (1 - gray * .8);
     const flash = clamp(wx.flash ?? 0, 0, 1);
     const storm = 1 - dark * 0.3 + flash * 0.12;
     const k = (1 - night * 0.42) * storm;

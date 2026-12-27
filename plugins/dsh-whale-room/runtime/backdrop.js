@@ -46,6 +46,7 @@ export function createBackdrop({
   let lastSentScene = scene
   let lastSentPaused = null
   let lastSentCamera = null
+  let lastSentTime = null
   let lastStatusKey = ''
   let lastThemeKey = ''
   const queue = []
@@ -133,6 +134,20 @@ export function createBackdrop({
       post('scene', { scene: sceneId })
     },
 
+    /** 场景时段光景：'auto'（跟随本地时间）或 dawn/day/golden/night。 */
+    syncTime(prefs, { force = false } = {}) {
+      const phase = prefs?.timePhase && prefs.timePhase !== 'auto' ? prefs.timePhase : null
+      const key = phase ?? 'auto'
+      if (!force && key === lastSentTime) return
+      lastSentTime = key
+      post('time', { phase: key })
+    },
+
+    /** 触发大肥鱼的一项生活动作（prototype LIFE_ACTIONS 的 kind）。 */
+    action(kind) {
+      post('action', { action: kind })
+    },
+
     syncOffice(prefs) {
       post('office', { open: prefs.officeOpen !== false })
     },
@@ -216,6 +231,7 @@ export function createBackdrop({
       lastSentPaused = null
       this.syncPause(prefs)
       this.syncCamera(prefs, { force: true })
+      this.syncTime(prefs, { force: true })
       sendStatus(prefs)
       lastSentScene = prefs.scene
       post('scene', { scene: prefs.scene })

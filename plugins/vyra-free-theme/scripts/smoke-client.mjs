@@ -19,7 +19,7 @@
  */
 import http from 'node:http'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,8 +31,8 @@ import { maybeAutoCare } from '../src/host/care.ts'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoRoot = resolve(root, '..', '..')
 const marketDir = resolve(repoRoot, 'docs', 'vyra-theme-market')
-const uploadPhoto = resolve(root, 'assets', 'wallpapers', 'sage.jpg')
-const uploadVideo = resolve(root, 'assets', 'wallpapers', 'flow.mp4')
+const uploadPhoto = resolve(root, 'assets', 'wallpapers', 'ink-bamboo.jpg')
+const uploadVideo = resolve(root, 'assets', 'wallpapers', 'rain-window-video.mp4')
 const headed = process.argv.includes('--headed')
 
 // ── fixtures ────────────────────────────────────────────────────────────────
@@ -158,7 +158,7 @@ const page = await context.newPage()
 const pageErrors = []
 const consoleErrors = []
 page.on('pageerror', err => pageErrors.push(String(err)))
-page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()) })
+page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text() + ' @ ' + (msg.location()?.url ?? '')) })
 let st = null
 
 let failed = false
@@ -233,11 +233,11 @@ try {
   check('boot: first paint sets default pack official.ripple', true)
   await until(() => page.evaluate(async () => {
     const r = await (await fetch('/api/vyra-theme/state')).json()
-    return r.ok === true && r.state.active === 'official.ripple' && r.state.wallpaperId === 'wp.flow' && r.state.wallpaperEnabled === true && Array.isArray(r.wallpapers) && r.wallpapers.length === 15 && r.official.length === 4
-  }), { label: 'host truth = ripple + 15 wallpapers + default wp.flow' })
+    return r.ok === true && r.state.active === 'official.ripple' && r.state.wallpaperId === 'wp.rain-window-video' && r.state.wallpaperEnabled === true && Array.isArray(r.wallpapers) && r.wallpapers.length === 21 && r.official.length === 4
+  }), { label: 'host truth = ripple + 21 bundled wallpapers + default wp.rain-window-video' })
   await until(() => page.evaluate(() => {
     const wl = document.getElementById('vyra-theme-wallpaper')
-    return wl?.classList.contains('is-on') && wl.dataset.wallpaper === 'wp.flow' && Boolean(wl.querySelector('video.vyra-wp-video'))
+    return wl?.classList.contains('is-on') && wl.dataset.wallpaper === 'wp.rain-window-video' && Boolean(wl.querySelector('video.vyra-wp-video'))
   }), { label: 'default 5s video wallpaper layer visible' })
 
   // ── 2. engine: css blocks, default video wallpaper, host tokens, interactions ──
@@ -272,7 +272,7 @@ try {
   check('engine: no --bloom-* token leaks into the stylesheet', engine.noBloomLeak)
   check('engine: interaction skins exist for 4 curated themes + auto, official.native has only local --vyra-* fallback', engine.hasInteraction && engine.hasNativeFallback)
   check('engine: follow-wallpaper block carries dynamic palette variables', engine.autoBlockHasDynamicVars)
-  check('engine: bundled wp.flow plays as a muted looping <video> wallpaper (anchored first, opacity 0.8, scrim present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.flow' && engine.videoSrc.includes('id=wp.flow') && engine.videoSrc.includes('flow.mp4') && engine.videoOk && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
+  check('engine: bundled wp.rain-window-video plays as a muted looping <video> wallpaper (anchored first, opacity 0.8, scrim present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.rain-window-video' && engine.videoSrc.includes('id=wp.rain-window-video') && engine.videoSrc.includes('rain-window-video.mp4') && engine.videoOk && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
   check('engine: default video keeps DSH dialog surface opaque (no vyra-wp-on / no dialog image vars)', engine.wpOnClass === false && engine.dialogVarLight === '', JSON.stringify({ on: engine.wpOnClass, light: engine.dialogVarLight.slice(0, 80) }))
   check('engine: host theme service received 4 surface tokens — transparent base, 20% sidebar, 84% layer-1, opaque layer-2 dialog surface (wallpaper on)', engine.tokenCalls > 0 && engine.lastTokens.source === 'dsh-vyra-free-theme' && Object.keys(engine.lastTokens.tokens).length === 4 && engine.lastTokens.tokens['--dsw-alias-bg-base'].light === 'transparent' && engine.lastTokens.tokens['--dsw-alias-bg-base'].dark === 'transparent' && engine.lastTokens.tokens['--dsw-specific-sidebar-fill'].light.includes(' 20%, transparent') && engine.lastTokens.tokens['--dsw-alias-bg-layer-1'].light.includes(' 84%, transparent') && !JSON.stringify(engine.lastTokens.tokens['--dsw-alias-bg-layer-2']).includes('color-mix'), JSON.stringify(engine.lastTokens))
 
@@ -341,7 +341,7 @@ try {
   }
   check('themes: each of the 4 curated themes applies its own interaction skin (button radius 6/8/14/10px, dialog radius 12/16/24/20px)',
     skins.every(s => s.rBtn === s.expectedRadius) && skins.map(s => s.rDialog).join(',') === '12px,16px,24px,20px' && diskState().active === 'official.ripple', JSON.stringify(skins))
-  check('themes: switching themes keeps the pinned default video wallpaper wp.flow (theme = colour + interaction only)', diskState().wallpaperId === 'wp.flow' && diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.flow'))
+  check('themes: switching themes keeps the pinned default video wallpaper wp.rain-window-video (theme = colour + interaction only)', diskState().wallpaperId === 'wp.rain-window-video' && diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window-video'))
 
   // ── 4b. 官方原版 (official.native): releases host tokens, hides wallpaper, native fallback only ──
   const beforeNative = await page.evaluate(() => ({ calls: window.__tokenCalls.length, released: window.__tokensReleased || 0 }))
@@ -355,56 +355,66 @@ try {
     stillNativeClass: window.__themePreference,
     wpOn: document.body.classList.contains('vyra-wp-on'),
   }))
-  check('官方原版: body=official.native, wallpaper layer hidden, host overrideTokens layer disposed (DSH original appearance restored)', nativeInfo.active === 'official.native' && nativeInfo.layerOn === false && nativeInfo.released > beforeNative.released && diskState().active === 'official.native' && diskState().wallpaperId === 'wp.flow', JSON.stringify({ nativeInfo, beforeNative }))
+  check('官方原版: body=official.native, wallpaper layer hidden, host overrideTokens layer disposed (DSH original appearance restored)', nativeInfo.active === 'official.native' && nativeInfo.layerOn === false && nativeInfo.released > beforeNative.released && diskState().active === 'official.native' && diskState().wallpaperId === 'wp.rain-window-video', JSON.stringify({ nativeInfo, beforeNative }))
   await page.click('#settings .vyra-grid-tiles .vyra-pack-tile[data-id="official.ripple"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on'))), { label: 'back from native to ripple + wallpaper visible' })
   check('官方原版: switching back to a curated theme re-applies host tokens and brings the wallpaper back',
-    await page.evaluate(() => window.__tokenCalls.length > 0) && diskState().active === 'official.ripple' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.flow'))
+    await page.evaluate(() => window.__tokenCalls.length > 0) && diskState().active === 'official.ripple' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window-video'))
 
-  // ── 5. wallpaper tab: 15 built-ins (incl. default 5s video), un-check card, apply, follow, opacity, toggle ──
+  // ── 5. wallpaper tab: 21 bundled wallpapers (incl. default video) + 19 official download videos + 9 legacy market, un-check card, apply, follow, opacity, toggle ──
   await page.click('#settings [data-action="tab"][data-tab="wall"]')
-  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 15 && document.querySelectorAll('#settings .vyra-market-wall').length === 9), { label: 'wallpaper tab: 15 built-in cards + 9 market wallpapers' })
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 21 && document.querySelectorAll('#settings .vyra-market-wall').length === 28), { label: 'wallpaper tab: 21 bundled cards + 19 official download videos + 9 legacy market wallpapers' })
   const wallTabInfo = await page.evaluate(() => ({
     activeCard: document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id,
     filters: [...document.querySelectorAll('#settings .vyra-filter-row .vyra-chip-btn')].map(b => b.textContent.trim()),
     emptyUpload: Boolean(document.querySelector('#settings .vyra-empty')),
     builtinVideos: document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-badge').length,
-    flowBadge: document.querySelector('#settings .vyra-wall-card[data-id="wp.flow"] .vyra-wall-badge')?.textContent ?? '',
+    flowBadge: document.querySelector('#settings .vyra-wall-card[data-id="wp.rain-window-video"] .vyra-wall-badge')?.textContent ?? '',
+    officialRows: document.querySelectorAll('#settings .vyra-market-wall[data-id$="-video"]').length,
+    officialLabels: [...document.querySelectorAll('#settings .vyra-market-wall')].filter(r => r.textContent.includes('官方动态 · 点击下载')).length,
     marketVideos: document.querySelectorAll('#settings .vyra-market-wall .vyra-wall-badge').length,
     installBtns: document.querySelectorAll('#settings [data-action="wp-install"]').length,
+    officialInstall: document.querySelectorAll('#settings [data-action="wp-install"][data-id="market.star-whale-video"]').length,
+    swhaleBundled: Boolean(document.querySelector('#settings .vyra-wall-card[data-id="wp.star-whale-video"]')),
     scrimLabel: document.querySelector('#settings .vyra-opacity-val')?.textContent,
     topNow: document.querySelector('#settings .vyra-card .vyra-current')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
   }))
-  check('wallpaper tab: wp.flow (5s video) highlighted, filters 全部/内置壁纸/我的上传/壁纸市场, empty upload hint', wallTabInfo.activeCard === 'wp.flow' && wallTabInfo.filters.length === 4 && wallTabInfo.filters[3].startsWith('壁纸市场') && wallTabInfo.emptyUpload, JSON.stringify(wallTabInfo))
-  check('wallpaper tab: 15 built-ins include 1 video (▶ 视频 badge), market lists 9 wallpapers (2 videos) with 下载并应用, opacity label 80%', wallTabInfo.builtinVideos === 1 && wallTabInfo.flowBadge.includes('视频') && wallTabInfo.installBtns === 9 && wallTabInfo.marketVideos === 2 && wallTabInfo.scrimLabel === '80%' && wallTabInfo.topNow.includes('茶山少女'), JSON.stringify(wallTabInfo))
+  check('wallpaper tab: wp.rain-window-video (5s video) highlighted, filters 全部/内置壁纸/动态视频/我的上传/壁纸市场, empty upload hint', wallTabInfo.activeCard === 'wp.rain-window-video' && wallTabInfo.filters.length === 5 && wallTabInfo.filters[1].includes('21') && wallTabInfo.filters[2].includes('19') && wallTabInfo.filters[4].includes('9') && wallTabInfo.emptyUpload, JSON.stringify(wallTabInfo))
+  check('wallpaper tab: 21 bundled wallpapers include only default video; 19 official dynamic videos show 官方动态 · 点击下载; 9 legacy market rows remain; opacity label 80%', wallTabInfo.builtinVideos === 1 && wallTabInfo.flowBadge.includes('视频') && wallTabInfo.installBtns === 28 && wallTabInfo.officialRows === 19 && wallTabInfo.officialLabels === 19 && wallTabInfo.officialInstall === 1 && wallTabInfo.swhaleBundled === false && wallTabInfo.marketVideos === 21 && wallTabInfo.scrimLabel === '80%' && wallTabInfo.topNow.includes('雨夜窗台'), JSON.stringify(wallTabInfo))
+
+  await page.click('#settings [data-action="wfilter"][data-filter="dynamic"]')
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 0 && document.querySelectorAll('#settings .vyra-market-wall').length === 19 && document.querySelectorAll('#settings [data-action="wp-install"]').length === 19), { label: 'dynamic-only filter shows 19 official download videos' })
+  check('wallpaper filter: 动态视频 tab shows only the 19 official videos with 下载并应用 buttons', await page.evaluate(() => document.querySelector('#settings .vyra-filter-row .vyra-chip-btn.is-on')?.dataset.filter === 'dynamic'))
+  await page.click('#settings [data-action="wfilter"][data-filter="all"]')
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-wall-grid .vyra-wall-card').length === 21 && document.querySelectorAll('#settings .vyra-market-wall').length === 28), { label: 'wall filter restored to all' })
 
   // v0.4.4: clicking the ACTIVE wallpaper card un-checks it (cancel), clicking again re-selects it.
-  await page.click('#settings .vyra-wall-card[data-id="wp.flow"]')
+  await page.click('#settings .vyra-wall-card[data-id="wp.rain-window-video"]')
   await until(() => diskState().wallpaperEnabled === false && page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on') && !document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')), { label: 'video wallpaper unchecked from its card' })
-  check('wallpaper card un-check (video): clicking active wp.flow card turns wallpaperEnabled off, hides layer + video, notice says 已取消勾选壁纸', await page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')) && await page.evaluate(() => (document.querySelector('#settings .vyra-note.vyra-ok')?.textContent ?? '').includes('已取消勾选壁纸')) === true && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active') === null), JSON.stringify(diskState().wallpaperEnabled))
-  await page.click('#settings .vyra-wall-card[data-id="wp.flow"]')
+  check('wallpaper card un-check (video): clicking active wp.rain-window-video card turns wallpaperEnabled off, hides layer + video, notice says 已取消勾选壁纸', await page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')) && await page.evaluate(() => (document.querySelector('#settings .vyra-note.vyra-ok')?.textContent ?? '').includes('已取消勾选壁纸')) === true && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active') === null), JSON.stringify(diskState().wallpaperEnabled))
+  await page.click('#settings .vyra-wall-card[data-id="wp.rain-window-video"]')
   await until(() => diskState().wallpaperEnabled === true && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on') && Boolean(document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video'))), { label: 'video wallpaper re-applied from its card' })
-  check('wallpaper card re-select: clicking the unchecked wp.flow card applies it again (state on, wallpaperId=wp.flow, video back)', diskState().wallpaperId === 'wp.flow' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.flow'))
+  check('wallpaper card re-select: clicking the unchecked wp.rain-window-video card applies it again (state on, wallpaperId=wp.rain-window-video, video back)', diskState().wallpaperId === 'wp.rain-window-video' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window-video'))
 
   // Image wallpaper: apply → dialog background uses the picture → un-check → re-apply.
-  await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
-  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('sage.jpg')), { label: 'apply wp.sage' })
-  check('wallpaper apply: wp.sage pinned (state.wallpaperId=wp.sage, asset served), dialog background uses the image (vyra-wp-on + 73%/79% tint at opacity 80)',
-    diskState().wallpaperId === 'wp.sage' && await page.evaluate(() => {
+  await page.click('#settings .vyra-wall-card[data-id="wp.ink-bamboo"]')
+  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ink-bamboo' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('ink-bamboo.jpg')), { label: 'apply wp.ink-bamboo' })
+  check('wallpaper apply: wp.ink-bamboo pinned (state.wallpaperId=wp.ink-bamboo, asset served), dialog background uses the image (vyra-wp-on + 73%/79% tint at opacity 80)',
+    diskState().wallpaperId === 'wp.ink-bamboo' && await page.evaluate(() => {
       const l = document.body.style.getPropertyValue('--vyra-dialog-image-light')
       const d = document.body.style.getPropertyValue('--vyra-dialog-image-dark')
-      return document.body.classList.contains('vyra-wp-on') && l.includes('id=wp.sage') && l.includes('sage.jpg') && l.includes(' 73%, transparent') && d.includes(' 79%, transparent')
+      return document.body.classList.contains('vyra-wp-on') && l.includes('id=wp.ink-bamboo') && l.includes('ink-bamboo.jpg') && l.includes(' 73%, transparent') && d.includes(' 79%, transparent')
     }), JSON.stringify({ st: diskState().wallpaperId }))
-  await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
+  await page.click('#settings .vyra-wall-card[data-id="wp.ink-bamboo"]')
   await until(() => diskState().wallpaperEnabled === false && page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'image wallpaper unchecked from its card' })
-  check('wallpaper card un-check (image): clicking active wp.sage card turns wallpaperEnabled off and clears dialog wallpaper vars',
+  check('wallpaper card un-check (image): clicking active wp.ink-bamboo card turns wallpaperEnabled off and clears dialog wallpaper vars',
     diskState().wallpaperEnabled === false && await page.evaluate(() => !document.body.classList.contains('vyra-wp-on') && document.body.style.getPropertyValue('--vyra-dialog-image-light') === ''))
-  await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
-  await until(async () => diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage'), { label: 'wp.sage re-applied' })
+  await page.click('#settings .vyra-wall-card[data-id="wp.ink-bamboo"]')
+  await until(async () => diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ink-bamboo'), { label: 'wp.ink-bamboo re-applied' })
 
   await page.click('#settings [data-action="wp-follow"]')
-  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'), { label: 'follow theme → wp.ripple' })
-  check('wallpaper follow theme: wallpaperId back to null, resolves to wp.ripple, active card highlights wp.ripple', diskState().wallpaperId === null && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id === 'wp.ripple'))
+  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.deepsea-library'), { label: 'follow theme → wp.deepsea-library' })
+  check('wallpaper follow theme: wallpaperId back to null, resolves to wp.deepsea-library, active card highlights wp.deepsea-library', diskState().wallpaperId === null && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id === 'wp.deepsea-library'))
 
   // opacity slider (input = live preview, change = persist)
   await page.evaluate(() => {
@@ -421,7 +431,7 @@ try {
     scrubbing: Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-scrubbing')),
     dialog: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
   }))
-  check('opacity slider: live preview + persisted 42% → --vyra-wp-opacity 0.42, scrubbing cleared, dialog tint follows opacity', opacity.v === '0.42' && opacity.label === '42%' && opacity.scrubbing === false && opacity.dialog.includes('id=wp.ripple') && !opacity.dialog.includes('sage.jpg'), JSON.stringify(opacity))
+  check('opacity slider: live preview + persisted 42% → --vyra-wp-opacity 0.42, scrubbing cleared, dialog tint follows opacity', opacity.v === '0.42' && opacity.label === '42%' && opacity.scrubbing === false && opacity.dialog.includes('id=wp.deepsea-library') && !opacity.dialog.includes('ink-bamboo.jpg'), JSON.stringify(opacity))
   await page.evaluate(() => {
     const r = document.querySelector('#settings input[data-action="wp-opacity"]')
     r.value = '80'
@@ -435,7 +445,7 @@ try {
   check('wallpaper toggle off: layer hidden, persisted, host tokens back to opaque', diskState().wallpaperEnabled === false && await page.evaluate(() => !JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')))
   await page.click('#settings [data-action="wallpaper-toggle"]')
   await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')), { label: 'wallpaper on again + translucent tokens' })
-  check('wallpaper toggle on: layer visible + translucent host tokens', diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'))
+  check('wallpaper toggle on: layer visible + translucent host tokens', diskState().wallpaperEnabled === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.deepsea-library'))
 
   // 壁纸接管总开关：关闭后不建壁纸层、清掉弹窗背景、透明底色退回不透明主题色；已选壁纸保留；重新开启恢复
   await page.click('#settings [data-action="wallpaper-takeover"]')
@@ -458,16 +468,16 @@ try {
   await page.click('#settings [data-action="wallpaper-takeover"]')
   await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && JSON.stringify(window.__tokenCalls.at(-1)).includes('color-mix')), { label: 'wallpaper takeover back on' })
   await until(() => diskState().wallpaperTakeover === true, { label: 'wallpaperTakeover=true persisted' })
-  check('壁纸接管 on: layer re-created with the kept wallpaper (wp.ripple) + translucent host tokens + active card restored',
-    diskState().wallpaperTakeover === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple' && document.body.classList.contains('vyra-wp-on') && document.querySelectorAll('#settings .vyra-wall-card.is-active').length === 1))
+  check('壁纸接管 on: layer re-created with the kept wallpaper (wp.deepsea-library) + translucent host tokens + active card restored',
+    diskState().wallpaperTakeover === true && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.deepsea-library' && document.body.classList.contains('vyra-wp-on') && document.querySelectorAll('#settings .vyra-wall-card.is-active').length === 1))
 
   // 接管关闭时点壁纸卡片 = 明确要显示这张壁纸 → 自动重新开启接管
   await page.click('#settings [data-action="wallpaper-takeover"]')
   await until(() => diskState().wallpaperTakeover === false && page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')), { label: 'takeover off again' })
-  await page.click('#settings .vyra-wall-card[data-id="wp.sage"]')
-  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.sage' && document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'clicking a wallpaper card re-enables takeover' })
-  check('壁纸接管 off → clicking a wallpaper card takes it back over (state takeover=true, id=wp.sage, layer visible)',
-    diskState().wallpaperTakeover === true && diskState().wallpaperId === 'wp.sage' && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id === 'wp.sage'))
+  await page.click('#settings .vyra-wall-card[data-id="wp.ink-bamboo"]')
+  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ink-bamboo' && document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'clicking a wallpaper card re-enables takeover' })
+  check('壁纸接管 off → clicking a wallpaper card takes it back over (state takeover=true, id=wp.ink-bamboo, layer visible)',
+    diskState().wallpaperTakeover === true && diskState().wallpaperId === 'wp.ink-bamboo' && await page.evaluate(() => document.querySelector('#settings .vyra-wall-card.is-active')?.dataset.id === 'wp.ink-bamboo'))
 
   // ── 6. upload a local image → applied → served → deleted ──────────────────
   await page.setInputFiles('#settings input[data-action="wp-upload"]', uploadPhoto)
@@ -483,13 +493,13 @@ try {
     const res = await fetch(`/api/vyra-theme/asset?id=${encodeURIComponent(id)}&version=${encodeURIComponent(meta.version)}&file=${encodeURIComponent(meta.file)}`)
     return { name: meta.name, kind: meta.kind, status: res.status, type: res.headers.get('content-type'), size: (await res.arrayBuffer()).byteLength, listed: st.wallpapers.some(w => w.id === id && w.source === 'user') }
   }, uploadId)
-  check('upload (image): local JPEG stored as upload.*, applied immediately, served via asset route', /^upload\./.test(uploadId) && uploaded.id === uploadId && uploaded.bg.includes(uploadId) && uploadAsset.status === 200 && uploadAsset.type === 'image/jpeg' && uploadAsset.size > 50_000 && uploadAsset.listed && uploadAsset.name === 'sage', JSON.stringify({ uploadId, uploadAsset }))
+  check('upload (image): local JPEG stored as upload.*, applied immediately, served via asset route', /^upload\./.test(uploadId) && uploaded.id === uploadId && uploaded.bg.includes(uploadId) && uploadAsset.status === 200 && uploadAsset.type === 'image/jpeg' && uploadAsset.size > 50_000 && uploadAsset.listed && uploadAsset.name === 'ink-bamboo', JSON.stringify({ uploadId, uploadAsset }))
   await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-user-card').length === 1), { label: 'upload card in 我的上传' })
   check('upload (image): 我的上传 shows the uploaded card with 删除 button', await page.evaluate(() => Boolean(document.querySelector('#settings .vyra-user-card [data-action="wp-remove"]'))))
 
   await page.click('#settings .vyra-user-card [data-action="wp-remove"]')
   await until(() => diskState().wallpaperId === null && page.evaluate(() => document.querySelectorAll('#settings .vyra-user-card').length === 0), { label: 'upload removed' })
-  check('upload delete: upload.* gone, falls back to follow-the-theme (wp.ripple)', diskState().wallpaperId === null && (await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper)) === 'wp.ripple')
+  check('upload delete: upload.* gone, falls back to follow-the-theme (wp.deepsea-library)', diskState().wallpaperId === null && (await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper)) === 'wp.deepsea-library')
 
   // ── 6b. upload a local VIDEO → click the active video card to un-check it (v0.4.4 bug fix) ──
   await page.setInputFiles('#settings input[data-action="wp-upload"]', uploadVideo)
@@ -501,7 +511,7 @@ try {
     const v = document.querySelector('#vyra-theme-wallpaper video.vyra-wp-video')
     return { kind: meta?.kind, name: meta?.name, src: v?.getAttribute('src') ?? '' }
   }, uploadVideoId)
-  check('upload (video): MP4 stored as upload.* and rendered as <video>', uploadVideoInfo.kind === 'video' && uploadVideoInfo.src.includes(uploadVideoId) && uploadVideoInfo.name === 'flow', JSON.stringify(uploadVideoInfo))
+  check('upload (video): MP4 stored as upload.* and rendered as <video>', uploadVideoInfo.kind === 'video' && uploadVideoInfo.src.includes(uploadVideoId) && uploadVideoInfo.name === 'rain-window-video', JSON.stringify(uploadVideoInfo))
   await page.click('#settings .vyra-user-card .vyra-wall-card')
   await until(() => diskState().wallpaperEnabled === false && page.evaluate(() => !document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on') && !document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video')), { label: 'uploaded video video card un-check' })
   check('upload (video) un-check: clicking the active uploaded-video card turns wallpaperEnabled off, hides the <video> layer, shows 已取消勾选壁纸 notice',
@@ -511,9 +521,28 @@ try {
   check('upload (video) re-select: clicking the card again re-applies the uploaded video', diskState().wallpaperId === uploadVideoId)
   await page.click('#settings .vyra-user-card [data-action="wp-remove"]')
   await until(() => diskState().wallpaperId === null && page.evaluate(() => document.querySelectorAll('#settings .vyra-user-card').length === 0), { label: 'uploaded video removed' })
-  check('upload (video) delete: upload.* video removed, falls back to follow-the-theme (wp.ripple)', diskState().wallpaperId === null && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'))
+  check('upload (video) delete: upload.* video removed, falls back to follow-the-theme (wp.deepsea-library)', diskState().wallpaperId === null && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.deepsea-library'))
 
-  // ── 7. wallpaper market: image download + apply, video download + un-check, delete ───
+  // ── 7. wallpaper market: official dynamic video download on click, then legacy image/video download + un-check + delete ───
+  await page.click('#settings [data-action="wp-install"][data-id="market.star-whale-video"]')
+  await until(() => diskState().wallpaperId === 'market.star-whale-video' && existsSync(join(dataDir, 'wallpapers', 'market.star-whale-video', 'wallpaper.mp4')), { label: 'official market.star-whale-video downloaded + applied' })
+  await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video'))), { label: 'official dynamic video element' })
+  const officialVid = await page.evaluate(() => {
+    const wl = document.getElementById('vyra-theme-wallpaper')
+    const row = document.querySelector('#settings .vyra-market-wall[data-id="market.star-whale-video"]')
+    return {
+      id: wl?.dataset.wallpaper,
+      src: wl?.querySelector('video.vyra-wp-video')?.getAttribute('src') ?? '',
+      rowText: row?.textContent.replace(/\s+/g, ' ').trim() ?? '',
+      thumb: row?.querySelector('.vyra-market-wall-face')?.getAttribute('style') ?? '',
+    }
+  })
+  const officialSize = existsSync(join(dataDir, 'wallpapers', 'market.star-whale-video', 'wallpaper.mp4')) ? statSync(join(dataDir, 'wallpapers', 'market.star-whale-video', 'wallpaper.mp4')).size : 0
+  check('official dynamic video: clicking 下载并应用 downloads market.star-whale-video from market, saves 3MB+ mp4 locally, renders looping <video>, local thumb served', officialVid.id === 'market.star-whale-video' && officialVid.src.includes('market.star-whale-video') && officialVid.src.includes('wallpaper.mp4') && officialSize > 1_000_000 && officialVid.thumb.includes('id=market.star-whale-video') && officialVid.thumb.includes('thumb.jpg') && Boolean(diskState().installedWallpapers['market.star-whale-video']) && officialVid.rowText.includes('使用中'), JSON.stringify({ officialVid, officialSize }))
+  await page.click('#settings [data-action="wp-remove"][data-id="market.star-whale-video"]')
+  await until(() => diskState().installedWallpapers['market.star-whale-video'] === undefined && !existsSync(join(dataDir, 'wallpapers', 'market.star-whale-video')), { label: 'official dynamic video removed' })
+  check('official dynamic video delete: removes cached mp4 + dir and returns to downloadable row', await page.evaluate(() => Boolean(document.querySelector('#settings [data-action="wp-install"][data-id="market.star-whale-video"]'))) && diskState().wallpaperId === null)
+
   await page.click('#settings [data-action="wp-install"][data-id="market.petal"]')
   await until(() => diskState().wallpaperId === 'market.petal' && existsSync(join(dataDir, 'wallpapers', 'market.petal', 'wallpaper.jpg')), { label: 'market.petal installed + applied' })
   const petalInfo = await page.evaluate(() => {
@@ -554,8 +583,8 @@ try {
   await until(() => diskState().installedWallpapers['market.petal'] === undefined && !existsSync(join(dataDir, 'wallpapers', 'market.petal')), { label: 'market.petal removed' })
   await page.click('#settings [data-action="wp-remove"][data-id="market.afterglow-loop"]')
   await until(() => diskState().installedWallpapers['market.afterglow-loop'] === undefined && !existsSync(join(dataDir, 'wallpapers', 'market.afterglow-loop')), { label: 'market.afterglow-loop removed' })
-  await until(() => page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 9), { label: 'market rows re-rendered as 9 下载并应用 buttons' })
-  check('market wallpaper delete: media + dirs removed, installedWallpapers empty, falls back to follow-theme wp.ripple', Object.keys(diskState().installedWallpapers).length === 0 && diskState().wallpaperId === null && await page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 9 && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.ripple'))
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 28), { label: 'market rows re-rendered as 28 下载并应用 buttons' })
+  check('market wallpaper delete: media + dirs removed, installedWallpapers empty, falls back to follow-theme wp.deepsea-library', Object.keys(diskState().installedWallpapers).length === 0 && diskState().wallpaperId === null && await page.evaluate(() => document.querySelectorAll('#settings [data-action="wp-install"]').length === 28 && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.deepsea-library'))
 
   // ── 8. 跟随壁纸 (auto.wallpaper): palette re-derives when the wallpaper changes ──
   await page.click('#settings [data-action="tab"][data-tab="theme"]')
@@ -568,9 +597,9 @@ try {
     wallId: document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper,
   }))
   await page.click('#settings [data-action="tab"][data-tab="wall"]')
-  await until(() => page.evaluate(() => Boolean(document.querySelector('#settings .vyra-wall-card[data-id="wp.cinnabar"]'))), { label: 'wall tab for follow-wallpaper switch' })
-  await page.click('#settings .vyra-wall-card[data-id="wp.cinnabar"]')
-  await until(async () => (await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.cinnabar')) && diskState().wallpaperId === 'wp.cinnabar', { label: 'wallpaper switched to wp.cinnabar in auto mode' })
+  await until(() => page.evaluate(() => Boolean(document.querySelector('#settings .vyra-wall-card[data-id="wp.seaside-train"]'))), { label: 'wall tab for follow-wallpaper switch' })
+  await page.click('#settings .vyra-wall-card[data-id="wp.seaside-train"]')
+  await until(async () => (await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.seaside-train')) && diskState().wallpaperId === 'wp.seaside-train', { label: 'wallpaper switched to wp.seaside-train in auto mode' })
   const followAfter = await page.evaluate(() => {
     const css = document.getElementById('vyra-theme-css')?.textContent ?? ''
     const block = /body\[data-vyra-pack="auto\.wallpaper"\]\s*\{[^}]*\}/.exec(css)?.[0] ?? ''
@@ -581,8 +610,8 @@ try {
       blockHead: block.slice(0, 160),
     }
   })
-  check('跟随壁纸: selecting auto.wallpaper derives a palette from the default video wp.flow (dynamic block present)', diskState().active === 'auto.wallpaper' && followBefore.accent.length > 0 && followBefore.wallId === 'wp.flow' && followBefore.tileText.includes('跟随壁纸'), JSON.stringify({ disk: diskState().active, ...followBefore }))
-  check('跟随壁纸: switching wallpaper to wp.cinnabar re-derives --vyra-accent live while staying in auto.wallpaper mode', followAfter.active === 'auto.wallpaper' && followAfter.accent !== followBefore.accent && followAfter.cssHasRedHue, JSON.stringify({ before: followBefore.accent, ...followAfter }))
+  check('跟随壁纸: selecting auto.wallpaper derives a palette from the default video wp.rain-window-video (dynamic block present)', diskState().active === 'auto.wallpaper' && followBefore.accent.length > 0 && followBefore.wallId === 'wp.rain-window-video' && followBefore.tileText.includes('跟随壁纸'), JSON.stringify({ disk: diskState().active, ...followBefore }))
+  check('跟随壁纸: switching wallpaper to wp.seaside-train re-derives --vyra-accent live while staying in auto.wallpaper mode', followAfter.active === 'auto.wallpaper' && followAfter.accent !== followBefore.accent && followAfter.cssHasRedHue, JSON.stringify({ before: followBefore.accent, ...followAfter }))
   // switch back to official.ripple for the remaining steps
   await page.click('#settings [data-action="tab"][data-tab="theme"]')
   await page.click('#settings .vyra-grid-tiles .vyra-pack-tile[data-id="official.ripple"]')
@@ -593,7 +622,7 @@ try {
   await until(() => page.evaluate(() => Boolean(document.querySelector('#settings [data-action="auto-toggle"]'))), { label: 'auto tab' })
   check('auto tab: mood-care card explains dsh-vyra-mood-care in Chinese with the mapping', await page.evaluate(() => {
     const t = document.querySelector('#settings .vyra-care-card')?.textContent ?? ''
-    return t.includes('dsh-vyra-mood-care') && t.includes('天青 · 云栖茶山') && t.includes('朱砂 · 海风灯塔') && t.includes('5s 视频') && t.includes('自动觉察')
+    return t.includes('dsh-vyra-mood-care') && t.includes('天青 · 雨夜窗台') && t.includes('朱砂 · 海边列车') && t.includes('天青 · 星河鲸梦') && !t.includes('星河鲸梦（动态）') && t.includes('自动觉察')
   }))
   const careToggle = await page.evaluate(() => ({
     text: document.querySelector('#settings [data-action="care-toggle"]')?.textContent.trim(),
@@ -613,7 +642,7 @@ try {
   await page.selectOption('#settings select[data-action="auto-mood"]', 'calm')
   await until(() => { const s2 = diskState(); return s2.auto.mood === 'calm' && s2.active !== prevActive }, { label: 'auto mood calm' })
   st = diskState()
-  check('auto mood: picking 平静 switches to a calm-tagged curated pack, persists auto.mood, locks 60m; pinned wallpaper stays', ['official.ripple', 'official.lavender', 'official.amber'].includes(st.active) && st.auto.mood === 'calm' && st.history.at(-1).trigger === 'mood:calm' && st.lockUntil > Date.now() + 55 * 60_000 && st.wallpaperId === 'wp.cinnabar', JSON.stringify(st.history.at(-1)))
+  check('auto mood: picking 平静 switches to a calm-tagged curated pack, persists auto.mood, locks 60m; pinned wallpaper stays', ['official.ripple', 'official.lavender', 'official.amber'].includes(st.active) && st.auto.mood === 'calm' && st.history.at(-1).trigger === 'mood:calm' && st.lockUntil > Date.now() + 55 * 60_000 && st.wallpaperId === 'wp.seaside-train', JSON.stringify(st.history.at(-1)))
 
   await page.click('#settings input[data-action="auto-trigger"][data-trigger="time"]')
   await until(() => !diskState().auto.triggers.includes('time'), { label: 'trigger time removed' })
@@ -653,23 +682,23 @@ try {
   const swWps = await page.evaluate(() => ({
     ids: [...document.querySelectorAll('#hdr .vyra-switcher-wps .vyra-switcher-wp')].map(b => b.dataset.wp),
     active: [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp),
-    hasVideo: Boolean(document.querySelector('#hdr .vyra-switcher-wp[data-wp="wp.flow"] .vyra-switcher-wp-play')),
+    hasVideo: Boolean(document.querySelector('#hdr .vyra-switcher-wp[data-wp="wp.rain-window-video"] .vyra-switcher-wp-play')),
     follow: Boolean(document.querySelector('#hdr .vyra-switcher-link[data-vyra-action="follow"]')),
     thumbsOk: [...document.querySelectorAll('#hdr .vyra-switcher-wp-thumb')].every(t => (t.getAttribute('style') ?? '').includes('id=wp.')),
     head: document.querySelector('#hdr .vyra-switcher-wps-head')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
   }))
-  check('switcher: 壁纸快捷区列出全部内置壁纸缩略图（含视频徽标），当前 wp.cinnabar 高亮，带跟随主题入口', swWps.ids.length >= 15 && swWps.ids.includes('wp.flow') && swWps.ids.includes('wp.tea') && swWps.active.join() === 'wp.cinnabar' && swWps.hasVideo && swWps.follow && swWps.thumbsOk && swWps.head.includes('跟随主题'), JSON.stringify(swWps))
-  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.tea"]')
-  await until(() => diskState().wallpaperId === 'wp.tea' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.tea'), { label: 'switcher quick wallpaper wp.tea' })
+  check('switcher: 壁纸快捷区只列 21 张随包内置壁纸缩略图（含默认视频徽标），当前 wp.seaside-train 高亮，带跟随主题入口', swWps.ids.length === 21 && swWps.ids.includes('wp.rain-window-video') && swWps.ids.includes('wp.rain-window') && swWps.ids.includes('wp.whale-girl') && !swWps.ids.includes('wp.whale-girl-video') && swWps.active.join() === 'wp.seaside-train' && swWps.hasVideo && swWps.follow && swWps.thumbsOk && swWps.head.includes('跟随主题'), JSON.stringify(swWps))
+  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.rain-window"]')
+  await until(() => diskState().wallpaperId === 'wp.rain-window' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window'), { label: 'switcher quick wallpaper wp.rain-window' })
   const swWpAfter = await page.evaluate(() => ({
     panelOpen: Boolean(document.querySelector('#hdr .vyra-switcher-panel')),
     active: [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp),
     bg: document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '',
   }))
-  check('switcher: 点击壁纸缩略图立即切换 wp.tea，面板保持打开用于连续快速切换，选中态跟随', diskState().wallpaperId === 'wp.tea' && diskState().wallpaperEnabled === true && swWpAfter.panelOpen && swWpAfter.active.join() === 'wp.tea' && swWpAfter.bg.includes('tea.jpg'), JSON.stringify(swWpAfter))
-  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.cinnabar"]')
-  await until(() => diskState().wallpaperId === 'wp.cinnabar' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.cinnabar'), { label: 'switcher quick wallpaper back to wp.cinnabar' })
-  check('switcher: 再点另一张壁纸（wp.cinnabar）立即切回，状态持久化到磁盘', diskState().wallpaperId === 'wp.cinnabar' && await page.evaluate(() => [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp).join() === 'wp.cinnabar'))
+  check('switcher: 点击壁纸缩略图立即切换 wp.rain-window，面板保持打开用于连续快速切换，选中态跟随', diskState().wallpaperId === 'wp.rain-window' && diskState().wallpaperEnabled === true && swWpAfter.panelOpen && swWpAfter.active.join() === 'wp.rain-window' && swWpAfter.bg.includes('rain-window.jpg'), JSON.stringify(swWpAfter))
+  await page.click('#hdr .vyra-switcher-wp[data-wp="wp.seaside-train"]')
+  await until(() => diskState().wallpaperId === 'wp.seaside-train' && page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.seaside-train'), { label: 'switcher quick wallpaper back to wp.seaside-train' })
+  check('switcher: 再点另一张壁纸（wp.seaside-train）立即切回，状态持久化到磁盘', diskState().wallpaperId === 'wp.seaside-train' && await page.evaluate(() => [...document.querySelectorAll('#hdr .vyra-switcher-wp.is-active')].map(b => b.dataset.wp).join() === 'wp.seaside-train'))
 
   const swOp = await page.evaluate(() => {
     const r = document.querySelector('#hdr input[data-vyra-opacity]')
@@ -686,7 +715,7 @@ try {
     label: document.querySelector('#hdr .vyra-switcher-op-val')?.textContent,
     dialog: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
   }))
-  check('switcher: dragging the opacity slider live-previews 0.6, updates the % label and fades the dialog wallpaper tint (80% tint at 60%)', swPreview.v === '0.6' && swPreview.label === '60%' && swPreview.dialog.includes(' 80%, transparent') && swPreview.dialog.includes('id=wp.cinnabar'), JSON.stringify({ v: swPreview.v, label: swPreview.label, dialog: swPreview.dialog.slice(0, 120) }))
+  check('switcher: dragging the opacity slider live-previews 0.6, updates the % label and fades the dialog wallpaper tint (80% tint at 60%)', swPreview.v === '0.6' && swPreview.label === '60%' && swPreview.dialog.includes(' 80%, transparent') && swPreview.dialog.includes('id=wp.seaside-train'), JSON.stringify({ v: swPreview.v, label: swPreview.label, dialog: swPreview.dialog.slice(0, 120) }))
   await page.evaluate(() => {
     const r = document.querySelector('#hdr input[data-vyra-opacity]')
     r.dispatchEvent(new Event('change', { bubbles: true }))
@@ -721,12 +750,12 @@ try {
   await until(() => page.evaluate(() => Boolean(document.querySelector('#hdr .vyra-switcher-modes [data-vyra-action="pick"][data-id="auto.wallpaper"]'))), { label: 'switcher reopen in native' })
   await page.click('#hdr .vyra-switcher-modes [data-vyra-action="pick"][data-id="auto.wallpaper"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'auto.wallpaper' && document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')), { label: 'switcher pick 跟随壁纸' })
-  check('switcher: 模式 › 跟随壁纸 applies auto.wallpaper and brings the wallpaper (wp.cinnabar) back', diskState().active === 'auto.wallpaper' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.cinnabar'))
+  check('switcher: 模式 › 跟随壁纸 applies auto.wallpaper and brings the wallpaper (wp.seaside-train) back', diskState().active === 'auto.wallpaper' && await page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.seaside-train'))
   await page.click('#hdr .vyra-switcher-btn')
   await until(() => page.evaluate(() => Boolean(document.querySelector('#hdr .vyra-switcher-cell[data-id="official.lavender"]'))), { label: 'switcher reopen in auto' })
   await page.click('#hdr .vyra-switcher-cell[data-id="official.lavender"]')
   await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.lavender'), { label: 'switcher pick lavender' })
-  check('switcher: clicking a curated cell applies the pack + closes the panel + keeps the pinned wallpaper', diskState().active === 'official.lavender' && diskState().wallpaperId === 'wp.cinnabar' && await page.evaluate(() => !document.querySelector('#hdr .vyra-switcher-panel') && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.cinnabar'))
+  check('switcher: clicking a curated cell applies the pack + closes the panel + keeps the pinned wallpaper', diskState().active === 'official.lavender' && diskState().wallpaperId === 'wp.seaside-train' && await page.evaluate(() => !document.querySelector('#hdr .vyra-switcher-panel') && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.seaside-train'))
 
   // ── 11. CLI → client live sync: vft care 难过 (mood-care skill path) ───────
   const cli = spawnSync(process.execPath, [resolve(root, 'lib', 'cli.mjs'), 'care', '今天被批评了，好难过', '--json'], {
@@ -736,18 +765,18 @@ try {
     timeout: 30_000,
   })
   const careOut = cli.status === 0 ? JSON.parse(cli.stdout) : null
-  check('cli: vft care 难过 --json exits 0, maps to 天青 + 云栖茶山 (wp.tea), prints a comforting line', careOut && careOut.emotion === 'sad' && careOut.theme.id === 'official.ripple' && careOut.wallpaper.id === 'wp.tea' && /天青|茶山/.test(careOut.message), cli.stderr || cli.stdout.slice(0, 200))
-  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.tea'), { timeout: 7000, label: 'client picks up CLI care via 2s poll' })
-  check('cli → ui: browser half picked up the care switch (theme ripple + wallpaper wp.tea) within one poll', diskState().active === 'official.ripple' && diskState().wallpaperId === 'wp.tea' && await page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && document.body.dataset.vyraPack === 'official.ripple' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('tea.jpg')))
+  check('cli: vft care 难过 --json exits 0, maps to 天青 + 雨夜窗台 (wp.rain-window), prints a comforting line', careOut && careOut.emotion === 'sad' && careOut.theme.id === 'official.ripple' && careOut.wallpaper.id === 'wp.rain-window' && /天青|雨夜窗台/.test(careOut.message), cli.stderr || cli.stdout.slice(0, 200))
+  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window'), { timeout: 7000, label: 'client picks up CLI care via 2s poll' })
+  check('cli → ui: browser half picked up the care switch (theme ripple + wallpaper wp.rain-window) within one poll', diskState().active === 'official.ripple' && diskState().wallpaperId === 'wp.rain-window' && await page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && document.body.dataset.vyraPack === 'official.ripple' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('rain-window.jpg')))
 
   // v0.4.5: floating mood-care toast for CLI care (same path as host auto-detected chat care).
-  await until(() => page.evaluate(() => Boolean(document.querySelector('.vyra-care-toast.is-on')) && (document.querySelector('.vyra-care-toast')?.textContent ?? '').includes('云栖茶山')), { timeout: 4000, label: 'care toast after CLI care' })
+  await until(() => page.evaluate(() => Boolean(document.querySelector('.vyra-care-toast.is-on')) && (document.querySelector('.vyra-care-toast')?.textContent ?? '').includes('雨夜窗台')), { timeout: 4000, label: 'care toast after CLI care' })
   const careToast1 = await page.evaluate(() => ({
     text: document.querySelector('.vyra-care-toast.is-on')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
     hasClose: Boolean(document.querySelector('.vyra-care-toast [data-vyra-care-close]')),
     fixed: getComputedStyle(document.querySelector('.vyra-care-toast')).position,
   }))
-  check('情绪关怀提示: vft care 切换后页面顶部弹出固定 toast（情绪名 + 安慰文案 + 已自动切换主题壁纸），可关闭', careToast1.text.includes('情绪关怀') && careToast1.text.includes('难过低落') && careToast1.text.includes('云栖茶山') && careToast1.text.includes('已自动切换') && careToast1.hasClose && careToast1.fixed === 'fixed', JSON.stringify(careToast1))
+  check('情绪关怀提示: vft care 切换后页面顶部弹出固定 toast（情绪名 + 安慰文案 + 已自动切换主题壁纸），可关闭', careToast1.text.includes('情绪关怀') && careToast1.text.includes('难过低落') && careToast1.text.includes('雨夜窗台') && careToast1.text.includes('已自动切换') && careToast1.hasClose && careToast1.fixed === 'fixed', JSON.stringify(careToast1))
 
   // v0.4.5: automatic mood care from a real user chat message (host session/event path).
   const autoCare = maybeAutoCare(dataDir, {
@@ -755,15 +784,15 @@ try {
     surfaceOp: 'append',
     data: { content: [{ type: 'text', text: '今天好累' }], source: { kind: 'user' }, role: 'user' },
   })
-  check('自动情绪关怀: 用户消息「今天好累」→ tired 映射（琥珀 + wp.harvest），记录 care:tired 历史', autoCare?.mapping.emotion === 'tired' && autoCare.to === 'official.amber' && autoCare.toWallpaper === 'wp.harvest' && readState(dataDir).history.at(-1)?.trigger === 'care:tired', JSON.stringify(autoCare && { emotion: autoCare.mapping.emotion, to: autoCare.to, wp: autoCare.toWallpaper }))
-  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.amber' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.harvest'), { timeout: 7000, label: 'client picks up auto mood care via 2s poll' })
-  await until(() => page.evaluate(() => (document.querySelector('.vyra-care-toast.is-on')?.textContent ?? '').includes('秋日稻浪')), { timeout: 4000, label: 'auto care toast 秋日稻浪' })
+  check('自动情绪关怀: 用户消息「今天好累」→ tired 映射（琥珀 + wp.autumn-glasshouse），记录 care:tired 历史', autoCare?.mapping.emotion === 'tired' && autoCare.to === 'official.amber' && autoCare.toWallpaper === 'wp.autumn-glasshouse' && readState(dataDir).history.at(-1)?.trigger === 'care:tired', JSON.stringify(autoCare && { emotion: autoCare.mapping.emotion, to: autoCare.to, wp: autoCare.toWallpaper }))
+  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.amber' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.autumn-glasshouse'), { timeout: 7000, label: 'client picks up auto mood care via 2s poll' })
+  await until(() => page.evaluate(() => (document.querySelector('.vyra-care-toast.is-on')?.textContent ?? '').includes('秋日暖房')), { timeout: 4000, label: 'auto care toast 秋日暖房' })
   const careToast2 = await page.evaluate(() => ({
     text: document.querySelector('.vyra-care-toast.is-on')?.textContent.replace(/\s+/g, ' ').trim() ?? '',
     pack: document.body.dataset.vyraPack,
     wp: document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper,
   }))
-  check('自动情绪关怀 → 界面: 2 秒内自动切到琥珀 + 秋日稻浪，toast 更新为疲惫关怀文案', careToast2.pack === 'official.amber' && careToast2.wp === 'wp.harvest' && careToast2.text.includes('疲惫劳累') && careToast2.text.includes('秋日稻浪'), JSON.stringify(careToast2))
+  check('自动情绪关怀 → 界面: 2 秒内自动切到琥珀 + 秋日暖房，toast 更新为疲惫关怀文案', careToast2.pack === 'official.amber' && careToast2.wp === 'wp.autumn-glasshouse' && careToast2.text.includes('疲惫劳累') && careToast2.text.includes('秋日暖房'), JSON.stringify(careToast2))
   // Same emotion inside the cooldown is skipped (no second switch).
   const again = maybeAutoCare(dataDir, {
     type: 'user/message',

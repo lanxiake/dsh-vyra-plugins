@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blender 多指与尾巴分叉修复"
+  short_description: "定位并重建静态角色的重叠手掌、多余手指及错误尾部分叉"
+  default_prompt: "使用 $blender-repair-extra-limbs 修复角色的重叠手掌和错误尾巴分叉并回读预览。"

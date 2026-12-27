@@ -49,7 +49,7 @@ test('list --json shows the 4 curated packs + 2 modes with the default active be
   const human = run(['current'], { home })
   assert.equal(human.status, 0)
   assert.match(human.stdout, /当前主题：official\.ripple/)
-  assert.match(human.stdout, /茶山少女/, 'fresh install defaults to the 5s video wallpaper')
+  assert.match(human.stdout, /雨夜窗台/, 'fresh install defaults to the rain-window video wallpaper')
 })
 
 test('apply <id> switches, locks for 60 minutes and writes state under DSH_HOME', () => {
@@ -165,20 +165,20 @@ test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and
   const s = JSON.parse(sad.stdout)
   assert.equal(s.emotion, 'sad')
   assert.equal(s.theme.id, 'official.ripple')
-  assert.equal(s.wallpaper.id, 'wp.tea')
+  assert.equal(s.wallpaper.id, 'wp.rain-window')
   assert.equal(s.state.active, 'official.ripple')
-  assert.equal(s.state.wallpaperId, 'wp.tea')
+  assert.equal(s.state.wallpaperId, 'wp.rain-window')
   assert.equal(s.state.wallpaperEnabled, true)
   assert.equal(s.state.history.at(-1).trigger, 'care:sad')
   assert.ok(s.state.lockUntil > Date.now() + 80 * 60_000, 'care locks auto switching for ~90 minutes by default')
-  assert.match(s.message, /天青|茶山/)
+  assert.match(s.message, /天青|雨夜窗台/)
 
   const happy = run(['care', '面试过了好开心', '--json'], { home })
   assert.equal(happy.status, 0, happy.stderr)
   const h = JSON.parse(happy.stdout)
   assert.equal(h.emotion, 'happy')
   assert.equal(h.theme.id, 'official.cinnabar')
-  assert.equal(h.wallpaper.id, 'wp.lighthouse')
+  assert.equal(h.wallpaper.id, 'wp.seaside-train')
 
   const human = run(['care', '焦虑', '--lock', '0'], { home })
   assert.equal(human.status, 0, human.stderr)
@@ -186,7 +186,7 @@ test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and
 
   const careState = JSON.parse(readFileSync(stateFile(home), 'utf8'))
   assert.equal(careState.active, 'official.ripple')
-  assert.equal(careState.wallpaperId, 'wp.ripple')
+  assert.equal(careState.wallpaperId, 'wp.ink-bamboo')
   assert.equal(careState.lockUntil, 0)
 
   const unknown = run(['care', 'zzz'], { home })
@@ -196,22 +196,23 @@ test('care: maps emotions to a built-in theme + wallpaper, locks auto switch and
 
 test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
   const home = mkTmpDir()
-  const jpg = resolve(here, '..', 'assets', 'wallpapers', 'mist.jpg')
+  const jpg = resolve(here, '..', 'assets', 'wallpapers', 'ink-bamboo.jpg')
 
   const initial = run(['wallpaper', 'list', '--json'], { home })
   assert.equal(initial.status, 0, initial.stderr)
   const init = JSON.parse(initial.stdout)
   assert.equal(init.enabled, true)
   assert.equal(init.mode, 'pinned')
-  assert.equal(init.active, 'wp.flow', 'fresh install defaults to the bundled 5s video wallpaper')
-  assert.equal(init.wallpapers.length, 15)
-  const flow = init.wallpapers.find(w => w.id === 'wp.flow')
-  assert.equal(flow.kind, 'video')
+  assert.equal(init.active, 'wp.rain-window-video', 'fresh install defaults to the bundled rain-window video wallpaper')
+  assert.equal(init.wallpapers.length, 21)
+  assert.equal(init.wallpapers.some(w => w.id === 'wp.whale-girl-video'), false, 'optional dynamic videos are market downloads, not bundled')
+  const defaultWallpaper = init.wallpapers.find(w => w.id === 'wp.rain-window-video')
+  assert.equal(defaultWallpaper.kind, 'video')
 
-  const pinned = run(['wallpaper', 'apply', 'wp.sage', '--json'], { home })
+  const pinned = run(['wallpaper', 'apply', 'wp.ink-bamboo', '--json'], { home })
   assert.equal(pinned.status, 0, pinned.stderr)
-  assert.equal(JSON.parse(pinned.stdout).active, 'wp.sage')
-  assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperId, 'wp.sage')
+  assert.equal(JSON.parse(pinned.stdout).active, 'wp.ink-bamboo')
+  assert.equal(JSON.parse(readFileSync(stateFile(home), 'utf8')).wallpaperId, 'wp.ink-bamboo')
 
   const auto = run(['wallpaper', 'apply', 'auto', '--json'], { home })
   assert.equal(auto.status, 0, auto.stderr)
@@ -246,7 +247,7 @@ test('wallpaper: list / apply / auto / off / dim / upload / remove', () => {
   assert.equal(JSON.parse(removed.stdout).state.wallpaperId, null)
   assert.equal(removed.status, 0)
 
-  const rmBuiltin = run(['wallpaper', 'remove', 'wp.mist', '--json'], { home })
+  const rmBuiltin = run(['wallpaper', 'remove', 'wp.rain-window', '--json'], { home })
   assert.equal(rmBuiltin.status, 1)
   assert.match(rmBuiltin.stderr, /not-installed/)
 })

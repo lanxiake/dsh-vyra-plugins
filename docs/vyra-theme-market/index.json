@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-24T12:54:10.898Z",
+  "generatedAt": "2026-12-27T12:38:16.262Z",
   "packs": [
     {
       "id": "official.mist",
@@ -31,8 +31,8 @@
           "winter"
         ]
       },
-      "size": 1926,
-      "sha256": "1938f363c64bf82421d64bffc17e20c6db6d92c942affb0234563b1124f66c2c",
+      "size": 1936,
+      "sha256": "25c8756ec6308f6bc2adbc2e2595c1d57f232137e6f02be942dc234968d6729e",
       "url": "packs/official.mist-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -75,8 +75,8 @@
           "spring"
         ]
       },
-      "size": 1925,
-      "sha256": "6c66a44609b3a4c4d381641bdef321f33d543a5882eb267594ef1253a82a282e",
+      "size": 1934,
+      "sha256": "255591b4a099a09c00d12e8358b11e1650149a75dec7b6fe59e5a637f608ff19",
       "url": "packs/official.cinnabar-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -161,8 +161,8 @@
           "summer"
         ]
       },
-      "size": 1922,
-      "sha256": "3386f689116ec8cbb60dd8763a4c3f37af545da894946af3b30abf9f74ade3c0",
+      "size": 1933,
+      "sha256": "8c4090e36dac5210b2bac6cf8d2e401e03bf96e632a5dad372f3896b34e35c63",
       "url": "packs/official.ripple-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -204,8 +204,8 @@
           "summer"
         ]
       },
-      "size": 1923,
-      "sha256": "07a05674edf49bda7e3e7d0bde296e45acbb819df847529f4ceae8da4371ca5d",
+      "size": 1933,
+      "sha256": "13860a4b53e12a6f6ad07765c2dec7cb5684335c33ea825f2eb30f8800b3bbc0",
       "url": "packs/official.sage-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -333,8 +333,8 @@
           "winter"
         ]
       },
-      "size": 1905,
-      "sha256": "668d47f12e4788d7c46fde91b28e0d47698418479aa8f06f1e9527ae263e83b0",
+      "size": 1915,
+      "sha256": "a3f6161b5265c3d28d54277ad00afa396ce3f1f38b1a287cb3bd41cf5778fedd",
       "url": "packs/official.amber-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -376,8 +376,8 @@
           "autumn"
         ]
       },
-      "size": 1907,
-      "sha256": "2bf890256c87e859869ce11216a115938a33471846aecb30a45c859e0860cb42",
+      "size": 1911,
+      "sha256": "10d373fd7cba3630bd687377f904d549646f2cb18ccbf2270480aaf7a8b32917",
       "url": "packs/official.aurora-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -419,8 +419,8 @@
           "autumn"
         ]
       },
-      "size": 1898,
-      "sha256": "14b7bad84ceb780d2396a8990f247b5f385e75697e86eb19dd89b309e29a04c1",
+      "size": 1908,
+      "sha256": "8730b99ab884186fe87a08d1eb0346eb71fd291ff6a5f3f9ece54dad3456d0e3",
       "url": "packs/official.lavender-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -462,8 +462,8 @@
           "summer"
         ]
       },
-      "size": 1895,
-      "sha256": "e58a0377ac621156605c87d60114fc1c6a7dfdaca97298fd7d1b6e9651528fb6",
+      "size": 1904,
+      "sha256": "6cc4aa4833c231fdb33f774816c2516a4bdfaa36cfaeccd6c66d2c1a39823682",
       "url": "packs/official.mint-1.1.0.vyratheme",
       "preview": {
         "light": {
@@ -938,6 +938,642 @@
       "preview": {
         "top": "#6f8cad",
         "bottom": "#233b58"
+      }
+    },
+    {
+      "id": "market.star-whale-video",
+      "name": "星河鲸梦 · 动态",
+      "poem": "星河之上，巨鲸游过",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "warm"
+        ],
+        "time": [
+          "night",
+          "morning"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "official": true,
+      "size": 2985317,
+      "sha256": "5051164d5566fa8ce7f8b902cf9978636d88e3f4b2aac75725ff1890f0110190",
+      "url": "wallpapers/star-whale-video.mp4",
+      "thumb": "wallpapers/thumbs/star-whale-video.jpg",
+      "thumbSha256": "6b768bf50ce52f356fbaaa113d13058d05d42b3e45e658c7e15827592ca86a7d",
+      "thumbSize": 8717,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#64b3ef",
+        "bottom": "#5b89d9"
+      }
+    },
+    {
+      "id": "market.aurora-cabin-video",
+      "name": "极光木屋 · 动态",
+      "poem": "极光流转，暖灯长明",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "warm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 4043798,
+      "sha256": "82b265200a0e9498b192936e296021d93fdf4c354f2c850812d69b55246f216c",
+      "url": "wallpapers/aurora-cabin-video.mp4",
+      "thumb": "wallpapers/thumbs/aurora-cabin-video.jpg",
+      "thumbSha256": "73eed0ecea385687a52052e17749c4166d002e11416cc6d1d462621a2ea933c3",
+      "thumbSize": 12203,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#0947ad",
+        "bottom": "#376ead"
+      }
+    },
+    {
+      "id": "market.seaside-train-video",
+      "name": "海边列车 · 动态",
+      "poem": "海风轻拂，晚霞正好",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "dusk"
+        ],
+        "season": [
+          "summer",
+          "autumn"
+        ]
+      },
+      "official": true,
+      "size": 4492161,
+      "sha256": "d9fda36c6b3162bddfa3933ea8d70b2bef304055de95eb5d1a18702c01f58471",
+      "url": "wallpapers/seaside-train-video.mp4",
+      "thumb": "wallpapers/thumbs/seaside-train-video.jpg",
+      "thumbSha256": "161ec16f870bf642fff3dcf50fd4eab7fd7d2562b4740a88c790c31577e19fde",
+      "thumbSize": 13950,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#fe8b6b",
+        "bottom": "#4c7cb5"
+      }
+    },
+    {
+      "id": "market.sakura-stream-video",
+      "name": "樱溪春晓 · 动态",
+      "poem": "落花逐水，春意缓缓",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "calm"
+        ],
+        "time": [
+          "morning",
+          "day"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "official": true,
+      "size": 4103404,
+      "sha256": "5dd382ac3790956a12e0028ddd4f6b30543b5fbcde3aa114b4495f911339be96",
+      "url": "wallpapers/sakura-stream-video.mp4",
+      "thumb": "wallpapers/thumbs/sakura-stream-video.jpg",
+      "thumbSha256": "b42269543e59770343cf241ec889289890fbd0729314a865b9270d8234614b2d",
+      "thumbSize": 10193,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#6bfe6b",
+        "bottom": "#6bfe73"
+      }
+    },
+    {
+      "id": "market.moonlit-rooftop-video",
+      "name": "月夜天台 · 动态",
+      "poem": "月色如水，晚风作伴",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "melancholy"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "summer",
+          "autumn"
+        ]
+      },
+      "official": true,
+      "size": 2654169,
+      "sha256": "fe6ea7c0471e88f66bc2085520401cd6297ba3678f8e3683ce320a5ef6ca3b9b",
+      "url": "wallpapers/moonlit-rooftop-video.mp4",
+      "thumb": "wallpapers/thumbs/moonlit-rooftop-video.jpg",
+      "thumbSha256": "41ab9272ffd0857b89f37d21497b905537ef930dea8247d40c7e8f2f01482413",
+      "thumbSize": 9115,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#1626ad",
+        "bottom": "#1229ad"
+      }
+    },
+    {
+      "id": "market.ink-bamboo-video",
+      "name": "墨竹云门 · 动态",
+      "poem": "云穿月洞，竹影轻摇",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "focus",
+          "calm"
+        ],
+        "time": [
+          "morning",
+          "day"
+        ],
+        "season": [
+          "spring",
+          "summer"
+        ]
+      },
+      "official": true,
+      "size": 3949545,
+      "sha256": "df7a1d3fd43796ef8a472f9a4c45687cf4dec61c784bd24ebcf0e6237ba467fb",
+      "url": "wallpapers/ink-bamboo-video.mp4",
+      "thumb": "wallpapers/thumbs/ink-bamboo-video.jpg",
+      "thumbSha256": "4dc0b73e0e61eed9d0eff34d011403099fe883f748a76ec569ed1603d8fb629a",
+      "thumbSize": 9875,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#49ad6e",
+        "bottom": "#61c051"
+      }
+    },
+    {
+      "id": "market.deepsea-library-video",
+      "name": "深海书房 · 动态",
+      "poem": "水母浮游，书页生光",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "focus",
+          "calm"
+        ],
+        "time": [
+          "day",
+          "night"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "official": true,
+      "size": 3806791,
+      "sha256": "b2b6279c464d275afbfe914f6e6cdd8dcc02c842a42c756d0e2905c71d7e3ad9",
+      "url": "wallpapers/deepsea-library-video.mp4",
+      "thumb": "wallpapers/thumbs/deepsea-library-video.jpg",
+      "thumbSha256": "3d6512e5e3dfd918ea338c88d035d5bc0643a100cd0a73d209b042e07fdc06e6",
+      "thumbSize": 15076,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#0172b7",
+        "bottom": "#015ead"
+      }
+    },
+    {
+      "id": "market.autumn-glasshouse-video",
+      "name": "秋日暖房 · 动态",
+      "poem": "秋光落在旧书页上",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "calm"
+        ],
+        "time": [
+          "day",
+          "dusk"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "official": true,
+      "size": 4562899,
+      "sha256": "81a2a7d953d15dbd48d5e278695e9e99e28392f7408104182808c2c1c2432330",
+      "url": "wallpapers/autumn-glasshouse-video.mp4",
+      "thumb": "wallpapers/thumbs/autumn-glasshouse-video.jpg",
+      "thumbSha256": "6f30b017779cfff47182ca4c870b71c2836fda5b991487ede28849906c1e8c65",
+      "thumbSize": 13286,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#be834d",
+        "bottom": "#ad632c"
+      }
+    },
+    {
+      "id": "market.cyber-rain-cafe-video",
+      "name": "雨夜咖啡屋 · 动态",
+      "poem": "霓虹映雨，咖啡正暖",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "calm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "autumn",
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 5134309,
+      "sha256": "4dc176dc7c4bc1ee2d6e4d8d6e31114062b80da4cbdb4b3dd14b58fa5ce586c6",
+      "url": "wallpapers/cyber-rain-cafe-video.mp4",
+      "thumb": "wallpapers/thumbs/cyber-rain-cafe-video.jpg",
+      "thumbSha256": "38ab388d65f187d0c9b3ef6350a3a334d893b246a6f0c8e86383c3aad4657f8c",
+      "thumbSize": 22685,
+      "duration": 5.1,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#1b6dad",
+        "bottom": "#2c6fad"
+      }
+    },
+    {
+      "id": "market.whale-girl-video",
+      "name": "鲸尾少女 · 动态",
+      "poem": "星光点亮，睁眼苏醒",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "calm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 6689834,
+      "sha256": "450ea786284f23b13718d54e4951539016ab1549b06b6c4ed077d10f5ec0f74b",
+      "url": "wallpapers/whale-girl-video.mp4",
+      "thumb": "wallpapers/thumbs/whale-girl-video.jpg",
+      "thumbSha256": "2beb69409937c1b85f079afb29822df455f0a70aa4c896f2aeaaa16713d31e5c",
+      "thumbSize": 21805,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#5a79d6",
+        "bottom": "#0e30ad"
+      }
+    },
+    {
+      "id": "market.star-whale-neon-video",
+      "name": "星河巨鲸 · 动态",
+      "poem": "星云旋转，巨鲸苏醒",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "calm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 6997035,
+      "sha256": "8d0943565ea76766b1ae934a4dae17e28be5af939cca29f7c67eecb5ee3b7816",
+      "url": "wallpapers/star-whale-neon-video.mp4",
+      "thumb": "wallpapers/thumbs/star-whale-neon-video.jpg",
+      "thumbSha256": "439ca50ef4fdf8e133ec8c9b4e02580f0289299ee818971667aedae516c4093c",
+      "thumbSize": 13598,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#5b8ee8",
+        "bottom": "#1f46ad"
+      }
+    },
+    {
+      "id": "market.mecha-koi-video",
+      "name": "机械锦鲤 · 动态",
+      "poem": "电路鳞片，环绕游动",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "festive"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "spring"
+        ]
+      },
+      "official": true,
+      "size": 8496703,
+      "sha256": "3503d3f8e350057cb248539249c1d8b95fa7e2dc4f67e93b2e4f9622267b4149",
+      "url": "wallpapers/mecha-koi-video.mp4",
+      "thumb": "wallpapers/thumbs/mecha-koi-video.jpg",
+      "thumbSha256": "c77059c27c2840b9af1e3d7e89110953b1c397c282d6f77fb0b5a15776a69798",
+      "thumbSize": 10954,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#77ad49",
+        "bottom": "#49ad49"
+      }
+    },
+    {
+      "id": "market.cyber-swordgirl-video",
+      "name": "赛博剑客 · 动态",
+      "poem": "长剑燃光，一斩夜色",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "focus"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 6720557,
+      "sha256": "4f3eb33748cd3205d96aef2082aa972df25785dd581080f518a26d469a0e5eb9",
+      "url": "wallpapers/cyber-swordgirl-video.mp4",
+      "thumb": "wallpapers/thumbs/cyber-swordgirl-video.jpg",
+      "thumbSha256": "55c52b0f7d15f3124957e21e2859cfd631cda1db39d4fd2f9badd1e5d4e8d769",
+      "thumbSize": 13764,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#4981ad",
+        "bottom": "#3a8dad"
+      }
+    },
+    {
+      "id": "market.astral-phoenix-video",
+      "name": "星火凤凰 · 动态",
+      "poem": "展开双翼，星尘漫天",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "festive"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "official": true,
+      "size": 7985110,
+      "sha256": "38e4ac31577072a446b623b083fffad77bc0a2413c0987d54423e8b40b113d8e",
+      "url": "wallpapers/astral-phoenix-video.mp4",
+      "thumb": "wallpapers/thumbs/astral-phoenix-video.jpg",
+      "thumbSha256": "b8dd5c09899ec3435eabe096a4259c6b2a51542d8f4c928c1eb012cf1b23bf6a",
+      "thumbSize": 17524,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#43c1bb",
+        "bottom": "#4db867"
+      }
+    },
+    {
+      "id": "market.astro-cat-video",
+      "name": "宇航猫 · 动态",
+      "poem": "星环旋转，白猫睁眼",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "warm",
+          "energetic"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "official": true,
+      "size": 3906440,
+      "sha256": "dc6e426e5930cab8d26de783e664186b6397d2edc4bbd75456718f66829930c8",
+      "url": "wallpapers/astro-cat-video.mp4",
+      "thumb": "wallpapers/thumbs/astro-cat-video.jpg",
+      "thumbSha256": "f01c62ab742b2c5e6c1f5e6f86fec0ae8d444ca6cec3df144f975eff059b3189",
+      "thumbSize": 9197,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#dbb55c",
+        "bottom": "#d57659"
+      }
+    },
+    {
+      "id": "market.sky-train-video",
+      "name": "星际列车 · 动态",
+      "poem": "车灯亮起，星轨延伸",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "energetic",
+          "calm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 4964177,
+      "sha256": "0eeff1ecb2ba2f7f90c596db65fcbcf09f2bd5ca9d8cea91f8c4e9ae1af1c7ea",
+      "url": "wallpapers/sky-train-video.mp4",
+      "thumb": "wallpapers/thumbs/sky-train-video.jpg",
+      "thumbSha256": "b5e98fe21325f8146e545074c1a58ed4e3e5bba84c1224355937f5aeb4aea0ef",
+      "thumbSize": 14672,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#2345ad",
+        "bottom": "#49a8ad"
+      }
+    },
+    {
+      "id": "market.cyber-samurai-video",
+      "name": "机械武士 · 动态",
+      "poem": "太刀出鞘，青芒乍现",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "focus",
+          "energetic"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "autumn"
+        ]
+      },
+      "official": true,
+      "size": 9659780,
+      "sha256": "d23a0fa1a1ab27f0ba5e2b08a303364ab9016a449a866c4844a05b1cef6acee8",
+      "url": "wallpapers/cyber-samurai-video.mp4",
+      "thumb": "wallpapers/thumbs/cyber-samurai-video.jpg",
+      "thumbSha256": "5314a06a0f5e8f24a1534f8bd39bb1ee50c3c41b454f12f078420f3f1786a647",
+      "thumbSize": 24505,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#49ad8a",
+        "bottom": "#49ad79"
+      }
+    },
+    {
+      "id": "market.jellyfish-girl-video",
+      "name": "水母少女 · 动态",
+      "poem": "荧光流动，少女睁眼",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "calm",
+          "warm"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "summer"
+        ]
+      },
+      "official": true,
+      "size": 7537935,
+      "sha256": "8ae45000768fa80eea33800a427e4f781a6895894730b239c40d7dd2ce4c8983",
+      "url": "wallpapers/jellyfish-girl-video.mp4",
+      "thumb": "wallpapers/thumbs/jellyfish-girl-video.jpg",
+      "thumbSha256": "b395cf9026ded69e2e58f00a37852ad76b7786fe491d6bb2c29766aac69bcd00",
+      "thumbSize": 13626,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#68aef7",
+        "bottom": "#3158ad"
+      }
+    },
+    {
+      "id": "market.starlight-gate-video",
+      "name": "东方星门 · 动态",
+      "poem": "银河漩涡，星门缓缓打开",
+      "kind": "video",
+      "version": "1.0.0",
+      "tags": {
+        "mood": [
+          "festive",
+          "energetic"
+        ],
+        "time": [
+          "night"
+        ],
+        "season": [
+          "winter"
+        ]
+      },
+      "official": true,
+      "size": 10303875,
+      "sha256": "a48da273358ea120f85640d2149181c8ed2929b67c81aa536ed417ab1bfae48c",
+      "url": "wallpapers/starlight-gate-video.mp4",
+      "thumb": "wallpapers/thumbs/starlight-gate-video.jpg",
+      "thumbSha256": "9e4563b258ffddc8de7e1c203d84741786590816ee2c1975901204f52927a9a9",
+      "thumbSize": 22143,
+      "duration": 6.6,
+      "license": "CC0-1.0",
+      "credit": "Vyra 画室 · 原创 AI 绘作",
+      "preview": {
+        "top": "#49a3ad",
+        "bottom": "#2784ad"
       }
     }
   ]

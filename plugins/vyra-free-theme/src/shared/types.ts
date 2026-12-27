@@ -70,6 +70,8 @@ export interface WallpaperMeta {
   tags: PackTags
   /** Theme this wallpaper is the recommended pairing for. */
   theme?: string
+  /** Official large video kept in the market and downloaded on click (not bundled). */
+  official?: boolean
   credit?: string
   license?: string
   size?: number
@@ -88,6 +90,8 @@ export interface MarketWallpaperEntry {
   version: string
   tags: PackTags
   theme?: string
+  /** True for official aurora-dream dynamic videos that are downloaded on click. */
+  official?: boolean
   size: number
   sha256: string
   /** Relative to the market index URL unless absolute. */
@@ -134,7 +138,7 @@ export interface PackManifest {
   description?: string
   tags: PackTags
   tokens: PackPalette
-  /** Recommended wallpaper id (e.g. `wp.mist`, `market.petal`). */
+  /** Recommended wallpaper id (e.g. `wp.seaside-train`, `market.petal`). */
   defaultWallpaper?: string
   /** @deprecated legacy v1 packs shipped a gradient; kept so old archives still validate. */
   wallpaper?: { light?: WallpaperRef; dark?: WallpaperRef }
