@@ -31,6 +31,7 @@ export interface StatePatchBody {
   marketUrl?: string | null
   auto?: Partial<VyraState['auto']>
   moodCareEnabled?: boolean
+  bootAnimation?: Partial<VyraState['bootAnimation']>
 }
 
 export type PacksPayload = Pick<StatePayload, 'packs'>
@@ -62,6 +63,7 @@ export const bridge = {
   market: (refresh = false) => request<MarketPayload>(refresh ? `${ROUTES.market}?refresh=1` : ROUTES.market),
   wpInstall: (id: string, apply = true) => request<UploadResponse>(ROUTES.wpInstall, { method: 'POST', body: { id, apply } }),
   wpRemove: (id: string) => request<StatePayload & { error?: string }>(ROUTES.wpRemove, { method: 'POST', body: { id } }),
+  wpTags: (id: string, tags: WallpaperMeta['tags']) => request<UploadResponse>(ROUTES.wpTags, { method: 'POST', body: { id, tags } }),
   /** Upload a user wallpaper: raw binary body, file name in `?name=`. */
   upload: async (name: string, data: ArrayBuffer, apply = true): Promise<UploadResponse | null> => {
     try {

@@ -38,7 +38,7 @@ description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委�
 
 | 用户状态 | 情绪词 | 主题 | 壁纸 |
 | --- | --- | --- | --- |
-| 难过、委屈、失落、想哭 | `sad` | 天青 `official.ripple` | 雨夜窗台 `wp.rain-window` |
+| 难过、委屈、失落、想哭 | `sad` | 天青 `official.ripple` | 雨夜窗台 `wp.rain-window`（有动态版时用 `wp.rain-window-video`） |
 | 焦虑、紧张、压力大、慌 | `anxious` | 天青 `official.ripple` | 墨竹云门 `wp.ink-bamboo` |
 | 累、困、加班、撑不住 | `tired` | 琥珀 `official.amber` | 秋日暖房 `wp.autumn-glasshouse` |
 | 生气、烦躁、火大 | `angry` | 青莲 `official.lavender` | 月夜天台 `wp.moonlit-rooftop` |
@@ -49,7 +49,7 @@ description: 情绪关怀与壁纸陪伴。当用户表达情绪（难过、委�
 | 要专注、备考、赶稿 | `focused` | 天青 `official.ripple` | 深海书房 `wp.deepsea-library` |
 | 早安、清晨、新的一天 | `morning` | 天青 `official.ripple` | 星河鲸梦 `wp.star-whale` |
 
-全部落在 4 套精选内置主题（天青 / 青莲 / 琥珀 / 朱砂）与 21 张随包内置壁纸（10 组现代唯美背景静图 + 10 组霓虹点亮终帧 + 默认「雨夜窗台 · 动态」）上，离线可用。想先看看有哪些可选：`vft care --list --json`。
+全部落在 4 套精选内置主题（天青 / 青莲 / 琥珀 / 朱砂）与 21 张随包内置壁纸（10 组现代唯美背景静图 + 10 组霓虹点亮终帧 + 默认「雨夜窗台 · 动态」）上，离线可用。对照场景如果已经下载了同名动态视频，会优先用视频；用户上传的壁纸只要打了心情标签，也会进入自动匹配。想先看看有哪些可选：`vft care --list --json`。
 
 ## 进阶
 

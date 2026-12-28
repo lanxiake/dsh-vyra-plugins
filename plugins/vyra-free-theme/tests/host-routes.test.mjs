@@ -79,7 +79,7 @@ test('mountRoutes registers all endpoints and dispose removes them', () => {
   const dispose = mountRoutes(ctx, dir)
   const expected = Object.values(ROUTES).sort()
   assert.deepEqual([...routes.keys()].sort(), expected)
-  assert.equal(expected.length, 10)
+  assert.equal(expected.length, 11)
   assert.ok(expected.every(p => p.startsWith(API_PREFIX + '/')))
   dispose()
   assert.equal(routes.size, 0)
@@ -161,6 +161,20 @@ test('GET/POST state: returns packs payload, applies whitelisted patches only, r
   const bogusWp = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { wallpaperId: 'wp.nope' } })
   assert.equal(bogusWp.statusCode, 400)
   assert.equal(bogusWp.json().code, 'not-installed')
+
+  // bootAnimation: whitelisted partial patches persist; an unavailable clip id is refused
+  const boot = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { bootAnimation: { enabled: true, id: 'wp.rain-window-video', plays: 2, skippable: false, hacked: true } } })
+  assert.equal(boot.statusCode, 200)
+  assert.deepEqual(boot.json().state.bootAnimation, { enabled: true, id: 'wp.rain-window-video', plays: 2, skippable: false })
+  const bootImage = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { bootAnimation: { id: 'wp.whale-girl' } } })
+  assert.equal(bootImage.statusCode, 400)
+  const bootOff = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { bootAnimation: { enabled: false } } })
+  assert.equal(bootOff.json().state.bootAnimation.enabled, false)
+  assert.equal(bootOff.json().state.bootAnimation.id, 'wp.rain-window-video')
+  const bootMissing = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: { bootAnimation: { id: 'market.video-not-downloaded' } } })
+  assert.equal(bootMissing.statusCode, 400)
+  assert.equal(bootMissing.json().code, 'not-installed')
+  assert.equal((await call(routes, ROUTES.state, { method: 'GET', headers: LOCAL })).json().state.bootAnimation.enabled, false)
 
   const bad = await call(routes, ROUTES.state, { method: 'POST', headers: LOCAL, body: '{not json' })
   assert.equal(bad.statusCode, 400)
@@ -275,6 +289,13 @@ test('wallpaper routes: built-in asset, upload (magic sniffed) → asset → rem
   assert.equal(served.statusCode, 200)
   assert.equal(served.headers['content-type'], 'image/jpeg')
   assert.ok(upJson.wallpapers.some(w => w.id === uploadedId && w.source === 'user'))
+  assert.ok((upJson.wallpaper.tags?.mood ?? []).length > 0, 'filename 海边 should infer mood tags')
+
+  const tagged = await call(routes, ROUTES.wpTags, { method: 'POST', headers: LOCAL, body: { id: uploadedId, tags: { mood: ['festive'], time: [], season: [] } } })
+  assert.equal(tagged.statusCode, 200)
+  assert.deepEqual(tagged.json().wallpaper.tags.mood, ['festive'])
+  const builtinTags = await call(routes, ROUTES.wpTags, { method: 'POST', headers: LOCAL, body: { id: 'wp.rain-window', tags: { mood: ['calm'], time: [], season: [] } } })
+  assert.equal(builtinTags.statusCode, 400)
 
   // upload without a valid media signature → 400 with a readable error
   const bad = await call(routes, ROUTES.upload, { method: 'POST', url: `${ROUTES.upload}?name=x.exe&apply=1`, headers: LOCAL, body: Buffer.alloc(64, 1) })
@@ -340,7 +361,7 @@ test('apply(): seeds state.json, installs the skill + shims, and mounts the rout
     }
     const ctx = { inject(_deps, cb) { cb(host) } }
     apply(ctx)
-    assert.equal(routes.size, 10)
+    assert.equal(routes.size, 11)
     const dir = join(home, 'dsh-vyra-free-theme')
     assert.ok(existsSync(join(dir, 'state.json')))
     assert.ok(existsSync(join(dir, 'bin', 'vft.cmd')))

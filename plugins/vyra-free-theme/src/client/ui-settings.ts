@@ -1,6 +1,6 @@
 /**
- * Settings section ("主题与壁纸"): three Chinese tabs —
- *   主题  ·  壁纸（内置 / 我的上传 / 壁纸市场）  ·  自动切换
+ * Settings section ("主题与壁纸"): four Chinese tabs —
+ *   主题  ·  壁纸（内置 / 我的上传 / 壁纸市场）  ·  开机动画  ·  自动切换
  * Rendered as plain DOM inside a React host element (no JSX, no state library):
  * every store change re-renders the innerHTML and events are handled by
  * delegation on the root node.
@@ -13,6 +13,7 @@ import type { WallpaperMarketRow } from '../shared/market.js'
 import { L } from './lang.js'
 import { modeLabel, moodLabel, seasonLabel, timeLabel, triggerLabel } from './labels.js'
 import {
+  bootAnimationNeedsDownload,
   currentPack,
   currentWallpaper,
   followThemeWallpaper,
@@ -30,13 +31,15 @@ import {
   subscribe,
   switchTo,
   toggleWallpaperSelection,
+  updateWallpaperTags,
   uploadWallpaper,
   wallpaperById,
   wallpaperForPack,
   wallpaperThumbUrl,
 } from './store.js'
+import { previewBootAnimation } from './boot-animation.js'
 
-type SettingsTab = 'theme' | 'wall' | 'auto'
+type SettingsTab = 'theme' | 'wall' | 'boot' | 'auto'
 type WallFilter = 'all' | 'builtin' | 'dynamic' | 'user' | 'market'
 
 // Module-level UI state: survives re-renders (settings page is a singleton).
@@ -214,6 +217,7 @@ function userCard(wp: WallpaperMeta): string {
         <span class="vyra-wall-caption"><b>${esc(wp.name)}</b><span>我的上传</span></span>
       </span>
     </button>
+    <div class="vyra-mood-chips">${MOODS.map(m => `<button type="button" class="vyra-chip-btn${wp.tags.mood.includes(m) ? ' is-on' : ''}" data-action="wp-mood" data-id="${esc(wp.id)}" data-mood="${m}">${esc(moodLabel(m))}</button>`).join('')}</div>
     <button type="button" class="vyra-btn vyra-wall-del" data-action="wp-remove" data-id="${esc(wp.id)}"${busy ? ' disabled' : ''}>删除</button>
   </div>`
 }
@@ -330,7 +334,7 @@ function wallTab(): string {
         <label class="vyra-btn is-on vyra-upload-btn">${uploadBusy ? '上传中…' : '选择图片或视频…'}
           <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" data-action="wp-upload" hidden${uploadBusy ? ' disabled' : ''}/>
         </label>
-        <span class="vyra-note">支持 JPG / PNG / WebP（≤ 24 MB）或 MP4 / WebM（≤ 64 MB），上传后立即应用，只保存在本机</span>
+        <span class="vyra-note">支持 JPG / PNG / WebP（≤ 24 MB）或 MP4 / WebM（≤ 64 MB），上传后立即应用。系统会按文件名和画面颜色自动打心情标签，也可在卡片上改</span>
       </div>
     </div>
 
@@ -388,7 +392,7 @@ function autoTab(): string {
           <option value="">不限</option>
           ${MOODS.map(m => `<option value="${m}"${st.auto.mood === m ? ' selected' : ''}>${esc(moodLabel(m))}</option>`).join('')}
         </select>
-        <span class="vyra-note">选一个心情会立刻切一套匹配的主题，并持续生效；壁纸若为「跟随主题」会一起换成推荐壁纸</span>
+        <span class="vyra-note">选一个心情会立刻换成匹配的主题 + 壁纸（有动态视频时优先用视频）；上传壁纸按心情标签一起参与匹配</span>
       </div>
       <div class="vyra-row">
         <span class="vyra-lab">情绪关怀</span>
@@ -415,8 +419,109 @@ function autoTab(): string {
 
     <div class="vyra-card vyra-care-card">
       <div class="vyra-h">情绪关怀 · 自动觉察 + 内置技能 dsh-vyra-mood-care</div>
-      <div class="vyra-note" style="line-height:1.7">在对话里说说今天的心情（比如「今天好累」「有点伤心」「我面试过了！」「换个阳光一点的」），宿主会直接识别情绪并自动切换主题 + 壁纸，页面顶部弹出关怀提示；也可以让 Agent 用内置技能再关照一句。对应关系：<br/>难过低落 → 天青 · 雨夜窗台　｜　焦虑压力 → 天青 · 墨竹云门　｜　疲惫 → 琥珀 · 秋日暖房　｜　生气 → 青莲 · 月夜天台　｜　开心 → 朱砂 · 海边列车　｜　平静 → 青莲 · 樱溪春晓　｜　孤独 → 琥珀 · 雨夜咖啡屋　｜　庆祝 → 朱砂 · 东方星门　｜　专注 → 天青 · 深海书房　｜　清晨 → 天青 · 星河鲸梦</div>
+      <div class="vyra-note" style="line-height:1.7">在对话里说说今天的心情（比如「今天好累」「有点伤心」「我面试过了！」「换个阳光一点的」），宿主会直接识别情绪并自动切换主题 + 壁纸（同一场景已下载动态视频时优先用视频），页面顶部弹出关怀提示；上传壁纸会按文件名和画面颜色自动打心情标签，也可在壁纸页手动改。对应关系：<br/>难过低落 → 天青 · 雨夜窗台　｜　焦虑压力 → 天青 · 墨竹云门　｜　疲惫 → 琥珀 · 秋日暖房　｜　生气 → 青莲 · 月夜天台　｜　开心 → 朱砂 · 海边列车　｜　平静 → 青莲 · 樱溪春晓　｜　孤独 → 琥珀 · 雨夜咖啡屋　｜　庆祝 → 朱砂 · 东方星门　｜　专注 → 天青 · 深海书房　｜　清晨 → 天青 · 星河鲸梦</div>
     </div>`
+}
+
+// ── 开机动画 tab ───────────────────────────────────────────────────────────
+
+/** One selectable video clip in the boot animation list. */
+function bootTile(row: { id: string; name: string; kind: 'image' | 'video'; thumbUrl: string | null; preview?: { top: string; bottom: string }; installed: boolean }): string {
+  const active = snap.state.bootAnimation.id === row.id
+  const face = row.thumbUrl
+    ? `background-image:${cssUrl(row.thumbUrl)};background-size:cover;background-position:center`
+    : row.preview
+      ? `background:linear-gradient(160deg, ${esc(row.preview.top)}, ${esc(row.preview.bottom)})`
+      : 'background:var(--dsw-alias-bg-layer-2)'
+  return `<button type="button" class="vyra-boot-card${active ? ' is-active' : ''}" data-action="boot-pick" data-id="${esc(row.id)}" title="${esc(row.name)}" aria-pressed="${active}">
+    <span class="vyra-boot-face" style="${face}">
+      ${active ? '<span class="vyra-wall-check">✓</span>' : ''}
+      <span class="vyra-wall-badge">▶ 视频</span>
+      ${row.installed ? '' : '<span class="vyra-wall-badge" style="left:6px;right:auto;top:6px">需下载</span>'}
+      <span class="vyra-wall-caption"><b>${esc(row.name)}</b></span>
+    </span>
+  </button>`
+}
+
+/** 选中开机视频后写入状态，并立刻全屏预览播放一次。 */
+async function applyBootClip(id: string): Promise<void> {
+  if (id.startsWith('market.') && !wallpaperById(id)) {
+    const ok = await installMarketWallpaper(id)
+    if (!ok) return
+  }
+  await patch({ bootAnimation: { id, enabled: true } })
+  previewBootAnimation()
+}
+
+function bootTab(): string {
+  const st = snap.state
+  const cfg = st.bootAnimation
+  const picked = wallpaperById(cfg.id)
+  const pickedLabel = picked ? picked.name : cfg.id ? `${cfg.id}（未安装）` : '未选择'
+  const pickedThumb = picked ? wallpaperThumbUrl(picked) : null
+  const needsDownload = bootAnimationNeedsDownload()
+  // Same source pool as the quick switcher: every wallpaper the host can serve
+  // right now (bundled 霓虹开机系列 + downloaded market + uploads).
+  const items = snap.wallpapers.filter(w => w.kind === 'video').map(w => ({
+    id: w.id,
+    name: w.name,
+    kind: w.kind,
+    thumbUrl: wallpaperThumbUrl(w),
+    preview: w.preview,
+    installed: true,
+  }))
+  // Offer the official market videos the user has not downloaded yet, so they
+  // can be picked here; choosing one downloads it first and applies it.
+  const marketRows = (snap.marketWallpapers ?? []).filter(r => r.kind === 'video' && r.status === 'not-installed')
+  const marketTiles = marketRows.map(r => ({
+    id: r.id,
+    name: r.name,
+    kind: r.kind,
+    thumbUrl: marketAssetUrl({ url: r.url, thumb: r.thumb }),
+    preview: r.preview,
+    installed: false,
+  }))
+  return `<div class="vyra-card">
+      <div class="vyra-current">
+        <span class="vyra-wp-now" style="${pickedThumb ? `background-image:${cssUrl(pickedThumb)}` : (picked?.preview ? `background:linear-gradient(160deg, ${esc(picked.preview.top)}, ${esc(picked.preview.bottom)})` : 'background:var(--dsw-alias-bg-layer-2)')}" aria-hidden="true"></span>
+        <div class="vyra-grow">
+          <div><b>${esc(pickedLabel)}</b> <span class="vyra-sub">${picked?.kind === 'video' ? '视频 · 启动时全屏播放' : '开机动画只支持视频'}</span></div>
+          <div class="vyra-poem">${esc(picked?.poem ?? (!cfg.id ? '先选一段视频作为开机画面' : '所选素材尚未下载或已被移除，请重新选择'))}</div>
+        </div>
+      </div>
+      <div class="vyra-row">
+        <span class="vyra-lab">开机动画</span>
+        <button type="button" class="vyra-btn${cfg.enabled ? ' is-on' : ''}" data-action="boot-toggle">${cfg.enabled ? '已开启' : '已关闭'}</button>
+        <span class="vyra-note">每次启动 DSH 时，先全屏播放一次所选视频，结束后进入界面；在这里点选视频会马上预览一次</span>
+      </div>
+      <div class="vyra-row">
+        <span class="vyra-lab">播放次数</span>
+        <select class="vyra-select" data-action="boot-plays">
+          ${[1, 2, 3, 4, 5].map(n => `<option value="${n}"${cfg.plays === n ? ' selected' : ''}>${n} 次</option>`).join('')}
+        </select>
+        <span class="vyra-note">单次启动内循环播放的次数，播完自动收起</span>
+      </div>
+      <div class="vyra-row">
+        <span class="vyra-lab">可跳过</span>
+        <button type="button" class="vyra-btn${cfg.skippable ? ' is-on' : ''}" data-action="boot-skip-toggle">${cfg.skippable ? '可跳过' : '不可跳过'}</button>
+        <span class="vyra-note">开启后，动画期间点击画面或「跳过开场动画」按钮即可立即进入</span>
+      </div>
+      ${needsDownload ? `<div class="vyra-row">
+        <span class="vyra-lab">素材</span>
+        <button type="button" class="vyra-btn is-on" data-action="boot-download" data-id="${esc(cfg.id)}"${snap.busy ? ' disabled' : ''}>${snap.busy === cfg.id ? '下载中…' : '下载并应用'}</button>
+        <span class="vyra-note">所选动画来自官方动态壁纸市场，尚未下载到本机</span>
+      </div>` : ''}
+    </div>
+
+    <div>
+      <div class="vyra-h">可选动画 <span class="vyra-sub">${items.length} 段视频 · 随包默认动态、已下载的官方动态壁纸与上传视频；图片不能作为开机动画</span></div>
+      <div class="vyra-boot-grid">${items.map(bootTile).join('') || '<div class="vyra-empty">暂无可用素材。</div>'}</div>
+    </div>
+
+    ${marketTiles.length > 0 ? `<div class="vyra-card">
+      <div class="vyra-h" style="margin:0">官方动态壁纸 · 点击下载选择 <span class="vyra-sub">大体积视频按需下载，下载完成后才能作为开机动画</span></div>
+      <div class="vyra-boot-grid" style="margin-top:10px">${marketTiles.map(bootTile).join('')}</div>
+    </div>` : ''}`
 }
 
 // ── shell ─────────────────────────────────────────────────────────────────
@@ -432,7 +537,7 @@ export function renderSettings(el: HTMLElement): void {
     ? `<div class="vyra-note ${snap.notice.kind === 'err' ? 'vyra-err' : 'vyra-ok'}">${esc(snap.notice.text)}</div>`
     : ''
 
-  const body = activeTab === 'theme' ? themeTab() : activeTab === 'wall' ? wallTab() : autoTab()
+  const body = activeTab === 'theme' ? themeTab() : activeTab === 'wall' ? wallTab() : activeTab === 'boot' ? bootTab() : autoTab()
 
   el.innerHTML = `<div class="vyra-settings">
     <div class="vyra-head">
@@ -443,7 +548,7 @@ export function renderSettings(el: HTMLElement): void {
       <span class="vyra-pill">4 套精选主题 · ${wpCount} 张壁纸</span>
     </div>
     ${notice}
-    <div class="vyra-tabs" role="tablist">${tabButton('theme', '主题', String(packs.length))}${tabButton('wall', '壁纸', String(wpCount))}${tabButton('auto', '自动切换')}</div>
+    <div class="vyra-tabs" role="tablist">${tabButton('theme', '主题', String(packs.length))}${tabButton('wall', '壁纸', String(wpCount))}${tabButton('boot', '开机动画')}${tabButton('auto', '自动切换')}</div>
     ${body}
     <div class="vyra-note">4 套精选主题各有专属配色与按钮 / 菜单 / 弹窗交互，另有「官方原版」和「跟随壁纸」两种模式；壁纸为 Vyra 画室原创 AI 绘作（CC0-1.0），20 张静态图与默认动态随包离线可用，另 19 段官方动态视频可在壁纸页点击下载；不含第三方图片。</div>
   </div>`
@@ -497,6 +602,28 @@ function bind(el: HTMLElement): void {
       case 'care-toggle':
         void patch({ moodCareEnabled: !snap.state.moodCareEnabled })
         break
+      case 'boot-toggle':
+        void patch({ bootAnimation: { enabled: !snap.state.bootAnimation.enabled } })
+        break
+      case 'boot-skip-toggle':
+        void patch({ bootAnimation: { skippable: !snap.state.bootAnimation.skippable } })
+        break
+      case 'boot-pick':
+        if (id) void applyBootClip(id)
+        break
+      case 'boot-download':
+        if (id) void applyBootClip(id)
+        break
+      case 'wp-mood': {
+        const mood = target.dataset.mood
+        const wp = id ? wallpaperById(id) : undefined
+        if (!id || !mood || !wp || wp.source !== 'user') break
+        const set = new Set(wp.tags.mood)
+        if (set.has(mood as typeof MOODS[number])) set.delete(mood as typeof MOODS[number])
+        else set.add(mood as typeof MOODS[number])
+        void updateWallpaperTags(id, { ...wp.tags, mood: MOODS.filter(m => set.has(m)) })
+        break
+      }
       case 'market-refresh':
         void loadMarket(true)
         break
@@ -537,6 +664,8 @@ function bind(el: HTMLElement): void {
       void patch({ auto: { intervalMinutes: Number(t.value) } })
     } else if (action === 'auto-avoid') {
       void patch({ auto: { avoidRecent: Number(t.value) } })
+    } else if (action === 'boot-plays') {
+      void patch({ bootAnimation: { plays: Number(t.value) } })
     }
   }
 }

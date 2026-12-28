@@ -12,10 +12,11 @@ import { PLUGIN_ID } from '../meta.js'
 import { L } from './lang.js'
 import { UI_CSS } from './style.js'
 import { WALLPAPER_CSS, mountWallpaper } from './wallpaper.js'
-import { adoptHostThemePreference, init, refreshWallpaper, setHostThemeService, snap, teardown, watchColorMode } from './store.js'
+import { adoptHostThemePreference, hydrateLocalSnapshot, init, refreshWallpaper, setHostThemeService, snap, teardown, watchColorMode } from './store.js'
 import { createSettingsComponent } from './ui-settings.js'
 import { createSwitcherComponent } from './ui-switcher.js'
 import { mountCareToast } from './ui-care.js'
+import { mountBootAnimation, BOOT_ANIMATION_CSS } from './boot-animation.js'
 
 interface SlotApi {
   inject(name: string, fn: () => unknown): unknown
@@ -49,6 +50,14 @@ if (loader && typeof loader.load === 'function') {
       exports.apply = (ctx: ClientContext) => {
         if (typeof document === 'undefined') return
 
+        // 开机动画必须最先挂：先读本地状态，立刻盖上全屏层，再做壁纸 / 主题。
+        hydrateLocalSnapshot()
+        const bootStyle = document.createElement('style')
+        bootStyle.id = 'vyra-theme-boot-css'
+        bootStyle.textContent = BOOT_ANIMATION_CSS
+        document.head.appendChild(bootStyle)
+        const unmountBootAnimation = mountBootAnimation()
+
         const uiStyle = document.createElement('style')
         uiStyle.id = 'vyra-theme-ui-css'
         uiStyle.textContent = `${UI_CSS}\n${WALLPAPER_CSS}`
@@ -62,10 +71,12 @@ if (loader && typeof loader.load === 'function') {
           const unwatchMode = watchColorMode()
           return () => {
             unwatchMode()
+            unmountBootAnimation()
             unmountCareToast()
             unmountWallpaper()
             teardown()
             uiStyle.remove()
+            bootStyle.remove()
           }
         }
         if (typeof ctx.effect === 'function') ctx.effect(start, `${PLUGIN_ID}: engine`)

@@ -85,6 +85,21 @@ test('normalizeState: wallpaperTakeover=false is kept; missing (older state.json
   assert.equal(normalizeState({ schemaVersion: 3, wallpaperEnabled: true }).wallpaperTakeover, true)
 })
 
+test('normalizeState: bootAnimation defaults (enabled, bundled rain-window video, 1 play, skippable) and validates input', () => {
+  const base = defaultState().bootAnimation
+  assert.deepEqual(base, { enabled: true, id: 'wp.rain-window-video', plays: 1, skippable: true })
+  // missing (older state.json) keeps the defaults
+  assert.deepEqual(normalizeState({ schemaVersion: 3 }).bootAnimation, base)
+  // valid fields are kept, junk is dropped
+  const s = normalizeState({ schemaVersion: 3, bootAnimation: { enabled: false, id: 'market.whale-girl-video', plays: 3, skippable: false } })
+  assert.deepEqual(s.bootAnimation, { enabled: false, id: 'market.whale-girl-video', plays: 3, skippable: false })
+  // plays clamps to 1–5, id/junk must be a dotted id
+  assert.equal(normalizeState({ schemaVersion: 3, bootAnimation: { plays: 99 } }).bootAnimation.plays, 5)
+  assert.equal(normalizeState({ schemaVersion: 3, bootAnimation: { plays: 0 } }).bootAnimation.plays, 1)
+  const junk = normalizeState({ schemaVersion: 3, bootAnimation: { id: '../evil', enabled: 'yes', plays: 'many', skippable: 1 } })
+  assert.deepEqual(junk.bootAnimation, base)
+})
+
 test('normalizeState: wallpaperOpacity clamps low values, rounds fractions and ignores non-numbers', () => {
   assert.equal(normalizeState({ schemaVersion: 3, wallpaperOpacity: -5 }).wallpaperOpacity, 0)
   assert.equal(normalizeState({ schemaVersion: 3, wallpaperOpacity: 42.6 }).wallpaperOpacity, 43)

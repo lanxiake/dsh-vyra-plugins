@@ -190,6 +190,17 @@ export interface HistoryEntry {
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
+/** 开机动画（v0.4.9）：启动 DSH 时播放的一段全屏视频/图片，播放一次或跳过即收。 */
+export interface BootAnimationConfig {
+  enabled: boolean
+  /** Wallpaper id (built-in `wp.*`, market `market.*`, or upload `upload.*`); `''` = 没有可用的动画素材。 */
+  id: string
+  /** How many times the clip plays per launch (1–5). */
+  plays: number
+  /** Allow skipping with a click / the skip button before the clip ends. */
+  skippable: boolean
+}
+
 export interface AutoConfig {
   enabled: boolean
   triggers: AutoTrigger[]
@@ -224,6 +235,8 @@ export interface VyraState {
   installedWallpapers: Record<string, string>
   /** v0.4.5: automatic mood care — listen to user chat messages and switch theme + wallpaper + show a toast. */
   moodCareEnabled: boolean
+  /** v0.4.9: boot animation played once when DSH opens. */
+  bootAnimation: BootAnimationConfig
   /** Optional override for the market index URL. */
   marketUrl?: string
 }

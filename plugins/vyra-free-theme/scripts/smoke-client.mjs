@@ -145,7 +145,7 @@ function findChromium() {
 let browser
 // Seed the host state before the page loads: local market + auto rules parked, so the
 // 1.2 s post-boot tick() cannot swap packs behind the scripted clicks (re-enabled later).
-patchState(dataDir, { marketUrl: `${base}/market/index.json`, auto: { enabled: false } })
+patchState(dataDir, { marketUrl: `${base}/market/index.json`, auto: { enabled: false }, bootAnimation: { enabled: false } })
 try {
   browser = await chromium.launch({ headless: !headed })
 } catch (err) {
@@ -163,6 +163,15 @@ let st = null
 
 let failed = false
 try {
+  await page.addInitScript(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('vyra-theme:v1') || 'null') || { state: { schemaVersion: 3 } }
+      raw.state = raw.state || { schemaVersion: 3 }
+      raw.state.schemaVersion = 3
+      raw.state.bootAnimation = { enabled: false, id: 'wp.rain-window-video', plays: 1, skippable: true }
+      localStorage.setItem('vyra-theme:v1', JSON.stringify(raw))
+    } catch { /* ignore */ }
+  })
   await page.goto(`${base}/`)
   await page.waitForFunction(() => Boolean(window.__mod))
 
@@ -263,7 +272,10 @@ try {
       hasScrimEl: Boolean(wl?.querySelector('.vyra-wp-scrim')),
       wpOnClass: document.body.classList.contains('vyra-wp-on'),
       dialogVarLight: document.body.style.getPropertyValue('--vyra-dialog-image-light'),
-      anchoredFirst: wl ? wl.parentElement?.hasAttribute('data-shell-overlay') && wl.parentElement.firstElementChild === wl : false,
+      anchoredFirst: (() => {
+        const overlay = document.querySelector('[data-shell-overlay]')
+        return Boolean(wl && overlay?.parentElement && wl.parentElement === overlay.parentElement && wl.parentElement.firstElementChild === wl && wl.parentElement !== overlay)
+      })(),
       tokenCalls: window.__tokenCalls.length,
       lastTokens: window.__tokenCalls.at(-1) ?? null,
     }
@@ -272,7 +284,7 @@ try {
   check('engine: no --bloom-* token leaks into the stylesheet', engine.noBloomLeak)
   check('engine: interaction skins exist for 4 curated themes + auto, official.native has only local --vyra-* fallback', engine.hasInteraction && engine.hasNativeFallback)
   check('engine: follow-wallpaper block carries dynamic palette variables', engine.autoBlockHasDynamicVars)
-  check('engine: bundled wp.rain-window-video plays as a muted looping <video> wallpaper (anchored first, opacity 0.8, scrim present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.rain-window-video' && engine.videoSrc.includes('id=wp.rain-window-video') && engine.videoSrc.includes('rain-window-video.mp4') && engine.videoOk && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
+  check('engine: bundled wp.rain-window-video plays as a muted looping <video> wallpaper (first child of the app frame, opacity 0.8, scrim present)', engine.wallpaperOn && engine.anchoredFirst && engine.wallpaperId === 'wp.rain-window-video' && engine.videoSrc.includes('id=wp.rain-window-video') && engine.videoSrc.includes('rain-window-video.mp4') && engine.videoOk && engine.opacity === '0.8' && engine.hasScrimEl, JSON.stringify(engine))
   check('engine: default video keeps DSH dialog surface opaque (no vyra-wp-on / no dialog image vars)', engine.wpOnClass === false && engine.dialogVarLight === '', JSON.stringify({ on: engine.wpOnClass, light: engine.dialogVarLight.slice(0, 80) }))
   check('engine: host theme service received 4 surface tokens — transparent base, 20% sidebar, 84% layer-1, opaque layer-2 dialog surface (wallpaper on)', engine.tokenCalls > 0 && engine.lastTokens.source === 'dsh-vyra-free-theme' && Object.keys(engine.lastTokens.tokens).length === 4 && engine.lastTokens.tokens['--dsw-alias-bg-base'].light === 'transparent' && engine.lastTokens.tokens['--dsw-alias-bg-base'].dark === 'transparent' && engine.lastTokens.tokens['--dsw-specific-sidebar-fill'].light.includes(' 20%, transparent') && engine.lastTokens.tokens['--dsw-alias-bg-layer-1'].light.includes(' 84%, transparent') && !JSON.stringify(engine.lastTokens.tokens['--dsw-alias-bg-layer-2']).includes('color-mix'), JSON.stringify(engine.lastTokens))
 
@@ -305,7 +317,7 @@ try {
       pill: document.querySelector('#settings .vyra-pill')?.textContent ?? '',
     }
   })
-  check('settings: three Chinese tabs 主题 / 壁纸 / 自动切换, title 主题与壁纸, no English leftovers', zh.title === '主题与壁纸' && zh.tabs.length === 3 && zh.tabs[0].startsWith('theme:主题') && zh.tabs[1].startsWith('wall:壁纸') && zh.tabs[2].startsWith('auto:自动切换') && zh.noEnglish, JSON.stringify(zh))
+  check('settings: four Chinese tabs 主题 / 壁纸 / 开机动画 / 自动切换, title 主题与壁纸, no English leftovers', zh.title === '主题与壁纸' && zh.tabs.length === 4 && zh.tabs[0].startsWith('theme:主题') && zh.tabs[1].startsWith('wall:壁纸') && zh.tabs[2].startsWith('boot:开机动画') && zh.tabs[3].startsWith('auto:自动切换') && zh.noEnglish, JSON.stringify(zh))
   check('settings(主题): exactly 4 curated tiles + 2 mode tiles (官方原版 / 跟随壁纸), no theme market', zh.packCount === 6 && zh.curatedIds.join() === 'official.ripple,official.lavender,official.amber,official.cinnabar' && zh.modeIds.join() === 'official.native,auto.wallpaper' && zh.modeText[0].includes('官方原版') && zh.modeText[1].includes('跟随壁纸') && zh.noThemeMarket && zh.pill.includes('4 套精选主题'), JSON.stringify(zh))
   check('settings(主题): each curated theme tile shows its recommended wallpaper thumbnail', zh.tileHasThumb)
 
@@ -642,7 +654,12 @@ try {
   await page.selectOption('#settings select[data-action="auto-mood"]', 'calm')
   await until(() => { const s2 = diskState(); return s2.auto.mood === 'calm' && s2.active !== prevActive }, { label: 'auto mood calm' })
   st = diskState()
-  check('auto mood: picking 平静 switches to a calm-tagged curated pack, persists auto.mood, locks 60m; pinned wallpaper stays', ['official.ripple', 'official.lavender', 'official.amber'].includes(st.active) && st.auto.mood === 'calm' && st.history.at(-1).trigger === 'mood:calm' && st.lockUntil > Date.now() + 55 * 60_000 && st.wallpaperId === 'wp.seaside-train', JSON.stringify(st.history.at(-1)))
+  check('auto mood: picking 平静 switches to a calm-tagged curated pack, persists auto.mood, locks 60m, and rematches a calm wallpaper', ['official.ripple', 'official.lavender', 'official.amber'].includes(st.active) && st.auto.mood === 'calm' && st.history.at(-1).trigger === 'mood:calm' && st.lockUntil > Date.now() + 55 * 60_000 && Boolean(st.wallpaperId) && st.wallpaperId !== 'wp.seaside-train', JSON.stringify({ history: st.history.at(-1), wallpaperId: st.wallpaperId }))
+  await page.evaluate(async () => {
+    await fetch('/api/vyra-theme/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallpaperId: 'wp.seaside-train' }) })
+  })
+  await until(() => diskState().wallpaperId === 'wp.seaside-train', { label: 'restore seaside-train after mood rematch' })
+  await until(() => page.evaluate(() => document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.seaside-train'), { timeout: 5000, label: 'client picks restored seaside-train' })
 
   await page.click('#settings input[data-action="auto-trigger"][data-trigger="time"]')
   await until(() => !diskState().auto.triggers.includes('time'), { label: 'trigger time removed' })
@@ -765,9 +782,9 @@ try {
     timeout: 30_000,
   })
   const careOut = cli.status === 0 ? JSON.parse(cli.stdout) : null
-  check('cli: vft care 难过 --json exits 0, maps to 天青 + 雨夜窗台 (wp.rain-window), prints a comforting line', careOut && careOut.emotion === 'sad' && careOut.theme.id === 'official.ripple' && careOut.wallpaper.id === 'wp.rain-window' && /天青|雨夜窗台/.test(careOut.message), cli.stderr || cli.stdout.slice(0, 200))
-  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window'), { timeout: 7000, label: 'client picks up CLI care via 2s poll' })
-  check('cli → ui: browser half picked up the care switch (theme ripple + wallpaper wp.rain-window) within one poll', diskState().active === 'official.ripple' && diskState().wallpaperId === 'wp.rain-window' && await page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && document.body.dataset.vyraPack === 'official.ripple' && (document.getElementById('vyra-theme-wallpaper')?.querySelector('.vyra-wp-buf.is-active')?.style.backgroundImage ?? '').includes('rain-window.jpg')))
+  check('cli: vft care 难过 --json exits 0, maps to 天青 + 雨夜窗台动态 (wp.rain-window-video), prints a comforting line', careOut && careOut.emotion === 'sad' && careOut.theme.id === 'official.ripple' && careOut.wallpaper.id === 'wp.rain-window-video' && /天青|雨夜窗台/.test(careOut.message), cli.stderr || cli.stdout.slice(0, 200))
+  await until(() => page.evaluate(() => document.body.dataset.vyraPack === 'official.ripple' && document.getElementById('vyra-theme-wallpaper')?.dataset.wallpaper === 'wp.rain-window-video'), { timeout: 7000, label: 'client picks up CLI care via 2s poll' })
+  check('cli → ui: browser half picked up the care switch (theme ripple + wallpaper wp.rain-window-video) within one poll', diskState().active === 'official.ripple' && diskState().wallpaperId === 'wp.rain-window-video' && await page.evaluate(() => Boolean(document.getElementById('vyra-theme-wallpaper')?.classList.contains('is-on')) && document.body.dataset.vyraPack === 'official.ripple' && Boolean(document.getElementById('vyra-theme-wallpaper')?.querySelector('video.vyra-wp-video'))))
 
   // v0.4.5: floating mood-care toast for CLI care (same path as host auto-detected chat care).
   await until(() => page.evaluate(() => Boolean(document.querySelector('.vyra-care-toast.is-on')) && (document.querySelector('.vyra-care-toast')?.textContent ?? '').includes('雨夜窗台')), { timeout: 4000, label: 'care toast after CLI care' })
@@ -800,6 +817,118 @@ try {
     data: { content: [{ type: 'text', text: '今天好累' }], source: { kind: 'user' }, role: 'user' },
   })
   check('自动情绪关怀: 同一情绪 30 分钟内不重复切换（防刷屏）', again === null)
+
+  // ── 12b. boot animation tab (开机动画) ─────────────────────────────────────
+  await page.evaluate(() => window.__settingsCleanup?.())
+  await page.evaluate(() => { window.__settingsCleanup = window.__mount(window.__slots.find(s => s.meta.name === 'settings.section').comp, document.getElementById('settings')) })
+  await page.click('#settings .vyra-tab[data-tab="boot"]')
+  await until(() => page.evaluate(() => document.querySelectorAll('#settings .vyra-boot-card').length > 0), { label: 'boot tab cards' })
+  const bootTabInfo = await page.evaluate(() => ({
+    cards: [...document.querySelectorAll('#settings .vyra-boot-card')].map(b => b.dataset.id),
+    active: document.querySelector('#settings .vyra-boot-card.is-active')?.dataset.id,
+    toggle: document.querySelector('#settings [data-action="boot-toggle"]')?.textContent.trim(),
+    plays: document.querySelector('#settings [data-action="boot-plays"]')?.value,
+    skip: document.querySelector('#settings [data-action="boot-skip-toggle"]')?.textContent.trim(),
+  }))
+  check('boot tab: 开机动画 tab lists only videos with wp.rain-window-video selected, toggle 已关闭, plays 1; still images are not offered',
+    Boolean(bootTabInfo.cards.length > 0) && bootTabInfo.cards.includes('wp.rain-window-video') && !bootTabInfo.cards.includes('wp.whale-girl') && !bootTabInfo.cards.includes('wp.astral-phoenix')
+    && bootTabInfo.active === 'wp.rain-window-video'
+    && bootTabInfo.toggle === '已关闭' && bootTabInfo.plays === '1' && bootTabInfo.skip === '可跳过', JSON.stringify(bootTabInfo))
+  await page.click('#settings [data-action="boot-toggle"]')
+  await until(() => diskState().bootAnimation?.enabled === true, { label: 'boot toggle on' })
+  await page.click('#settings .vyra-boot-card[data-id="wp.rain-window-video"]')
+  await until(() => diskState().bootAnimation?.id === 'wp.rain-window-video', { label: 'boot pick persisted' })
+  await until(() => page.evaluate(() => Boolean(document.getElementById('vyra-boot-overlay'))), { timeout: 5000, label: 'boot pick previews once' })
+  check('boot tab: picking a video immediately previews the boot overlay once', await page.evaluate(() => Boolean(document.querySelector('#vyra-boot-overlay video.vyra-boot-video'))))
+  await page.click('#vyra-boot-overlay .vyra-boot-skip')
+  await until(() => page.evaluate(() => !document.getElementById('vyra-boot-overlay')), { timeout: 5000, label: 'boot preview dismissed' })
+  await page.selectOption('#settings [data-action="boot-plays"]', '3')
+  await until(() => diskState().bootAnimation?.plays === 3, { label: 'boot plays persisted' })
+  await page.click('#settings [data-action="boot-skip-toggle"]')
+  await until(() => diskState().bootAnimation?.skippable === false, { label: 'boot skippable persisted' })
+  await page.click('#settings [data-action="boot-toggle"]')
+  await until(() => diskState().bootAnimation?.enabled === false, { label: 'boot toggle persisted' })
+  check('boot tab: cards/toggles persist bootAnimation {id: wp.rain-window-video, plays: 3, skippable: false, enabled: false}', (() => {
+    const b = diskState().bootAnimation
+    return b.id === 'wp.rain-window-video' && b.plays === 3 && b.skippable === false && b.enabled === false
+  })())
+
+  // ── 12c. boot animation: a fresh page plays the clip once, then never again ─
+  await page.evaluate(async () => {
+    await fetch('/api/vyra-theme/state', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ bootAnimation: { id: 'wp.rain-window-video', plays: 1, skippable: true, enabled: true } }) })
+  })
+  // Seed the boot-page localStorage with the clip before the page script runs, so the
+  // very first boot already uses it (the page stays on the same origin as page 1).
+  await page.evaluate(() => {
+    const raw = JSON.parse(localStorage.getItem('vyra-theme:v1') || 'null')
+    if (raw && raw.state) {
+      raw.state.bootAnimation = { enabled: true, id: 'wp.rain-window-video', plays: 1, skippable: true }
+      localStorage.setItem('vyra-theme:v1', JSON.stringify(raw))
+    }
+  })
+  // Drop the teardown listener the first page registered on the document, so
+  // the second page's mountBootAnimation() is the only boot player here.
+  const toggle = page.evaluate(() => {
+    for (const k of Object.keys(window.__eventListeners || {})) for (const fn of window.__eventListeners[k]) fn()
+    window.__eventListeners = {}
+  })
+  const bootPage = await context.newPage()
+  const bootPageErrors = []
+  bootPage.on('pageerror', e => bootPageErrors.push(String(e)))
+  // The smoke page has no #root, so give it one: the boot overlay must lift
+  // aria-hidden from the app root as soon as it is gone.
+  await bootPage.addInitScript(() => {
+    const mountRoot = () => {
+      if (document.getElementById('root')) return
+      const rootEl = document.createElement('div')
+      rootEl.id = 'root'
+      document.body?.appendChild(rootEl)
+    }
+    if (document.body) mountRoot()
+    else document.addEventListener('DOMContentLoaded', mountRoot, { once: true })
+  })
+  // Seed the boot-page localStorage with the clip before the page script runs.
+  // It arrives through addInitScript because the page's own vyra-theme:v1 write
+  // (from a host state poll) can land between a page.evaluate seed and this page.
+  await bootPage.addInitScript(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('vyra-theme:v1') || 'null')
+      if (raw && raw.state) {
+        raw.state.bootAnimation = { enabled: true, id: 'wp.rain-window-video', plays: 1, skippable: true }
+        localStorage.setItem('vyra-theme:v1', JSON.stringify(raw))
+      }
+    } catch { /* ignore */ }
+  })
+  await bootPage.goto(`${base}/`)
+  await bootPage.waitForFunction(() => Boolean(window.__mod))
+  await toggle
+  await bootPage.evaluate(() => window.__mod.factory(name => { if (name === 'react') return window.__react; throw new Error('unexpected require: ' + name) }).apply({
+    slots: { inject(name, fn) { return fn() }, register() { return () => {} } },
+    effect(fn) { const d = fn(); return () => { if (typeof d === 'function') d() } },
+    inject(names, fn) { if (names.includes('theme')) fn({ theme: { overrideTokens() { return () => {} }, getTheme() { return { preference: 'light' } }, setTheme() {} }, effect(fn2) { fn2() } }) },
+    on() { return () => {} },
+  }))
+  await bootPage.waitForSelector('#vyra-boot-overlay', { state: 'attached', timeout: 8000 })
+  const bootInfo = await bootPage.evaluate(() => ({
+    role: document.getElementById('vyra-boot-overlay')?.getAttribute('role'),
+    video: Boolean(document.querySelector('#vyra-boot-overlay video.vyra-boot-video')),
+    image: Boolean(document.querySelector('#vyra-boot-overlay img.vyra-boot-image')),
+    src: document.querySelector('#vyra-boot-overlay video')?.getAttribute('src') ?? document.querySelector('#vyra-boot-overlay img')?.getAttribute('src') ?? '',
+    skip: document.querySelector('#vyra-boot-overlay .vyra-boot-skip')?.textContent ?? '',
+    rootAriaHidden: document.getElementById('root')?.getAttribute('aria-hidden'),
+  }))
+  check('boot animation: enabled config plays a full-screen video layer over the app with a skip button and marks the app inert',
+    bootInfo.role === 'dialog' && bootInfo.video && !bootInfo.image && bootInfo.src.includes('id=wp.rain-window-video') && bootInfo.skip.length > 0 && bootInfo.rootAriaHidden === 'true', JSON.stringify(bootInfo))
+  // finish → layer removed, app inert lifted
+  await bootPage.waitForSelector('#vyra-boot-overlay', { state: 'detached', timeout: 12000 })
+  await until(() => bootPage.evaluate(() => document.getElementById('root')?.hasAttribute('aria-hidden') === false), { label: 'root aria-hidden lifted' })
+  check('boot animation: after the clip ends (or skip) the layer is removed and the app is interactive again', true)
+  // The same page load must not replay it on state pushes.
+  await bootPage.evaluate(() => { window.__emitThemeChange?.() })
+  await bootPage.waitForTimeout(300)
+  check('boot animation: plays at most once per page load (session marker)', await bootPage.evaluate(() => sessionStorage.getItem('vyra-theme:boot-played') === '1' && !document.getElementById('vyra-boot-overlay')))
+  check('boot animation: no page errors', bootPageErrors.length === 0, JSON.stringify(bootPageErrors.slice(0, 2)))
+  await bootPage.close()
 
   // ── 12. hygiene ───────────────────────────────────────────────────────────
   const errs = await page.evaluate(() => window.__errors)

@@ -7,11 +7,13 @@
  * wallpaper opacity blends the picture into the theme colour (0% = theme
  * colour only) instead of revealing a blank canvas behind the app.
  *
- * Anchoring: inserted as the FIRST child of `[data-shell-overlay]` when the
- * host provides it (the same anchor dsh-wallpaper-rotation uses), else the
- * first child of <body>. `position: fixed; inset: 0; z-index: 0` keeps it
- * behind app content; the shell planes go clear/glass through the host
- * tokens (see shared/tokens.ts, `translucent`).
+ * Anchoring: `[data-shell-overlay]` is only a marker. DSH paints that overlay
+ * at z-index 20 over the whole frame, so the wallpaper must be the FIRST child
+ * of the overlay's parent (the app frame), never of the overlay itself.
+ * `position: fixed; inset: 0; z-index: -1` keeps it behind frame content.
+ * If the frame is not mounted yet, the layer sits on <body> until it is.
+ * The shell planes go clear/glass through the host tokens (see
+ * shared/tokens.ts, `translucent`).
  */
 import { bridge } from './bridge.js'
 import { surfacePalette } from '../shared/tokens.js'
@@ -27,14 +29,61 @@ let video: HTMLVideoElement | null = null
 let activeBuf: 'a' | 'b' = 'a'
 let currentKey = ''
 let onVisibility: (() => void) | null = null
+let shellObserver: MutationObserver | null = null
+let lastRender: {
+  wp: WallpaperMeta | undefined
+  state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperTakeover' | 'wallpaperOpacity'>
+  pack?: PackManifest
+} | null = null
+let repairing = false
 
-function anchor(): HTMLElement {
+/**
+ * Resolve the node the wallpaper must live in.
+ * Overlay itself is a full-frame stacking context (z-index 20); its parent is the app frame.
+ */
+function frameRoot(): HTMLElement | null {
   const overlay = document.querySelector<HTMLElement>('[data-shell-overlay]')
-  return overlay ?? document.body
+  const frame = overlay?.parentElement
+  return frame instanceof HTMLElement ? frame : null
 }
 
+/** Keep `el` as the first child of the app frame, or of <body> before the frame mounts. */
+function placeLayer(el: HTMLElement): void {
+  const root = frameRoot() ?? document.body
+  if (el.parentElement === root && root.firstElementChild === el) return
+  root.insertBefore(el, root.firstChild)
+}
+
+/** True when the layer is missing, detached, or sitting in the wrong parent. */
+function layerNeedsRepair(): boolean {
+  if (!lastRender) return false
+  if (!lastRender.wp || !lastRender.state.wallpaperEnabled || lastRender.state.wallpaperTakeover === false) {
+    return Boolean(layer)
+  }
+  if (!layer || !layer.isConnected) return true
+  const frame = frameRoot()
+  if (frame) return layer.parentElement !== frame || frame.firstElementChild !== layer
+  return layer.parentElement !== document.body
+}
+
+/** Drop stale handles after a shell remount ripped the layer out of the document. */
+function forgetDisconnectedLayer(): void {
+  if (!layer || layer.isConnected) return
+  currentKey = ''
+  stopVideo()
+  layer = null
+  bufA = null
+  bufB = null
+  activeBuf = 'a'
+}
+
+/** Create the wallpaper node if needed and keep it seated behind the app frame. */
 function ensureLayer(): void {
-  if (layer && layer.isConnected) return
+  forgetDisconnectedLayer()
+  if (layer && layer.isConnected) {
+    placeLayer(layer)
+    return
+  }
   const el = document.createElement('div')
   el.id = LAYER_ID
   el.className = 'vyra-wallpaper'
@@ -46,13 +95,30 @@ function ensureLayer(): void {
   const scrim = document.createElement('div')
   scrim.className = 'vyra-wp-scrim'
   el.append(a, b, scrim)
-  const root = anchor()
-  if (root === document.body) document.body.insertBefore(el, document.body.firstChild)
-  else root.insertBefore(el, root.firstChild)
+  placeLayer(el)
   layer = el
   bufA = a
   bufB = b
   activeBuf = 'a'
+}
+
+/**
+ * Re-attach or re-seat the wallpaper after lock-screen / renderer restore.
+ * Uses the last renderWallpaper() arguments so a remount does not wait for the next poll.
+ */
+function repairLayer(): void {
+  if (typeof document === 'undefined' || repairing) return
+  repairing = true
+  try {
+    forgetDisconnectedLayer()
+    if (lastRender) {
+      renderWallpaper(lastRender.wp, lastRender.state, false, lastRender.pack)
+      return
+    }
+    if (layer?.isConnected) placeLayer(layer)
+  } finally {
+    repairing = false
+  }
 }
 
 export function isDarkMode(): boolean {
@@ -85,6 +151,7 @@ function detachLayer(): void {
 }
 
 function hide(): void {
+  lastRender = null
   detachLayer()
 }
 
@@ -139,6 +206,7 @@ function clampOpacity(value: number): number {
  */
 export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraState, 'wallpaperEnabled' | 'wallpaperTakeover' | 'wallpaperOpacity'>, scrubbing = false, pack?: PackManifest): void {
   if (typeof document === 'undefined') return
+  lastRender = { wp, state: { wallpaperEnabled: state.wallpaperEnabled, wallpaperTakeover: state.wallpaperTakeover, wallpaperOpacity: state.wallpaperOpacity }, pack }
   if (!wp || !state.wallpaperEnabled || state.wallpaperTakeover === false) {
     clearDialogWallpaper()
     hide()
@@ -214,18 +282,28 @@ export function syncVideoPlayback(): void {
 
 export function mountWallpaper(): () => void {
   if (typeof document === 'undefined') return () => {}
-  onVisibility = () => syncVideoPlayback()
+  onVisibility = () => {
+    syncVideoPlayback()
+    if (document.visibilityState === 'visible') repairLayer()
+  }
   document.addEventListener('visibilitychange', onVisibility)
+  if (typeof MutationObserver !== 'undefined') {
+    shellObserver = new MutationObserver(() => { if (layerNeedsRepair()) repairLayer() })
+    shellObserver.observe(document.documentElement, { childList: true, subtree: true })
+  }
   return () => {
     if (onVisibility) document.removeEventListener('visibilitychange', onVisibility)
     onVisibility = null
+    shellObserver?.disconnect()
+    shellObserver = null
+    lastRender = null
     detachLayer()
     clearDialogWallpaper()
   }
 }
 
 export const WALLPAPER_CSS = `
-.vyra-wallpaper{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity .45s ease;background:var(--dsw-alias-bg-layer-2,#fff);--vyra-wp-opacity:.8}
+.vyra-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none !important;overflow:hidden;opacity:0;transition:opacity .45s ease;background:var(--dsw-alias-bg-layer-2,#fff);--vyra-wp-opacity:.8}
 .vyra-wallpaper.is-on{opacity:1}
 .vyra-wp-buf{position:absolute;inset:0;background-position:center;background-repeat:no-repeat;background-size:cover;opacity:0;transition:opacity ${FADE_MS}ms ease}
 .vyra-wp-buf.is-active{opacity:var(--vyra-wp-opacity,.8)}

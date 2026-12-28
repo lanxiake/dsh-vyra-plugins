@@ -1597,6 +1597,9 @@ var DEFAULT_AVOID_RECENT = 3;
 var DEFAULT_WALLPAPER_OPACITY = 80;
 var MAX_WALLPAPER_OPACITY = 100;
 var DEFAULT_TRIGGERS = ["time", "season", "interval"];
+var DEFAULT_BOOT_ANIMATION_ID = "wp.rain-window-video";
+var MAX_BOOT_PLAYS = 5;
+var DEFAULT_BOOT_ANIMATION = () => ({ enabled: true, id: DEFAULT_BOOT_ANIMATION_ID, plays: 1, skippable: true });
 var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 var MODES = ["system", "light", "dark"];
@@ -1622,7 +1625,8 @@ function defaultState() {
     history: [],
     installed: {},
     installedWallpapers: {},
-    moodCareEnabled: true
+    moodCareEnabled: true,
+    bootAnimation: DEFAULT_BOOT_ANIMATION()
   };
 }
 var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -1712,6 +1716,15 @@ function normalizeState(raw) {
     }
   }
   if (typeof working.moodCareEnabled === "boolean") next.moodCareEnabled = working.moodCareEnabled;
+  if (isRecord2(working.bootAnimation)) {
+    const b = working.bootAnimation;
+    if (typeof b.enabled === "boolean") next.bootAnimation.enabled = b.enabled;
+    if (typeof b.id === "string" && PACK_ID_RE.test(b.id) && b.id.length <= 64) next.bootAnimation.id = b.id;
+    if (typeof b.plays === "number" && Number.isFinite(b.plays)) {
+      next.bootAnimation.plays = Math.max(1, Math.min(MAX_BOOT_PLAYS, Math.round(b.plays)));
+    }
+    if (typeof b.skippable === "boolean") next.bootAnimation.skippable = b.skippable;
+  }
   return next;
 }
 function pushHistory(state, entry) {
@@ -1729,6 +1742,143 @@ function resolveWallpaperId(wallpaperId, knownIds) {
   if (!wallpaperId) return null;
   const known = new Set(knownIds);
   return known.has(wallpaperId) ? wallpaperId : null;
+}
+
+// src/shared/mood-map.ts
+var CARE_MOODS = {
+  sad: ["melancholy", "calm"],
+  anxious: ["calm", "focus"],
+  tired: ["warm", "calm"],
+  angry: ["melancholy", "calm"],
+  happy: ["energetic", "warm"],
+  calm: ["calm"],
+  lonely: ["warm", "melancholy"],
+  festive: ["festive", "energetic"],
+  focused: ["focus", "calm"],
+  morning: ["energetic", "calm"]
+};
+var FILENAME_RULES = [
+  { re: /(海边|海|日落|晚霞|sunset|beach|sea)/i, mood: ["warm", "energetic"], time: ["dusk"] },
+  { re: /(雨|rain)/i, mood: ["melancholy", "calm"], time: ["night"] },
+  { re: /(夜|moon|月|星)/i, mood: ["calm", "melancholy"], time: ["night"] },
+  { re: /(樱|花|春|sakura|blossom)/i, mood: ["warm", "calm"], season: ["spring"], time: ["morning"] },
+  { re: /(秋|枫|稻|autumn)/i, mood: ["warm", "calm"], season: ["autumn"] },
+  { re: /(雪|冬|极光|winter|snow)/i, mood: ["calm", "warm"], season: ["winter"], time: ["night"] },
+  { re: /(夏|summer)/i, mood: ["warm", "energetic"], season: ["summer"] },
+  { re: /(竹|专注|书房|library|focus)/i, mood: ["focus", "calm"] },
+  { re: /(节|庆|灯|firework|festive)/i, mood: ["festive", "energetic"] },
+  { re: /(咖啡|暖|灯火|cafe)/i, mood: ["warm", "calm"], time: ["night"] },
+  { re: /(清晨|日出|morning|dawn)/i, mood: ["energetic", "calm"], time: ["morning"] }
+];
+function sceneKey(id) {
+  if (id.startsWith("upload.")) return id;
+  return id.replace(/^(wp|market)\./, "").replace(/-video$/, "");
+}
+function moodsForCare(emotion) {
+  return CARE_MOODS[emotion] ?? ["calm"];
+}
+function uniq(items) {
+  return [...new Set(items)];
+}
+function emptyTags() {
+  return { mood: [], time: [], season: [] };
+}
+function withInferredTags(wp) {
+  if (wp.tags?.mood?.length) return wp;
+  const inferred = inferTagsFromFilename(`${wp.name ?? ""} ${wp.file ?? ""} ${wp.id ?? ""}`);
+  return { ...wp, tags: mergeTags(wp.tags, inferred) };
+}
+function inferTagsFromFilename(name) {
+  const tags = emptyTags();
+  const text = String(name ?? "");
+  for (const rule of FILENAME_RULES) {
+    if (!rule.re.test(text)) continue;
+    if (rule.mood) tags.mood.push(...rule.mood);
+    if (rule.time) tags.time.push(...rule.time);
+    if (rule.season) tags.season.push(...rule.season);
+  }
+  tags.mood = uniq(tags.mood).filter((m) => MOODS.includes(m)).slice(0, 3);
+  tags.time = uniq(tags.time).filter((t) => TIMES.includes(t));
+  tags.season = uniq(tags.season).filter((s) => SEASONS.includes(s));
+  return tags;
+}
+function mergeTags(...parts) {
+  const tags = emptyTags();
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.mood) tags.mood.push(...part.mood);
+    if (part.time) tags.time.push(...part.time);
+    if (part.season) tags.season.push(...part.season);
+  }
+  tags.mood = uniq(tags.mood).filter((m) => MOODS.includes(m)).slice(0, 3);
+  tags.time = uniq(tags.time).filter((t) => TIMES.includes(t));
+  tags.season = uniq(tags.season).filter((s) => SEASONS.includes(s));
+  if (tags.mood.length === 0) tags.mood = ["calm"];
+  return tags;
+}
+function videoOfScene(pool, id) {
+  const key = sceneKey(id);
+  return pool.find((w) => w.kind === "video" && sceneKey(w.id) === key);
+}
+function scoreWallpaper(wp, moods, opts) {
+  let score = 0;
+  let moodHit = false;
+  for (const mood of moods) {
+    if (wp.tags.mood.includes(mood)) {
+      score += 4;
+      moodHit = true;
+    }
+  }
+  if (opts.time && wp.tags.time.includes(opts.time)) score += 1;
+  if (opts.season && wp.tags.season.includes(opts.season)) score += 1;
+  if (opts.preferVideo !== false && wp.kind === "video" && moodHit) score += 3;
+  if (wp.source === "user" && wp.tags.mood.length > 0) score += 1;
+  return score;
+}
+function pickWallpaperForMoods(pool, moods, opts = {}) {
+  if (!pool.length || !moods.length) return void 0;
+  const excluded = new Set(opts.exclude ?? []);
+  const usable = pool.map(withInferredTags).filter((w) => !excluded.has(w.id));
+  if (opts.preferredId) {
+    const preferred = usable.find((w) => w.id === opts.preferredId);
+    if (opts.preferVideo !== false) {
+      const video = videoOfScene(usable, opts.preferredId);
+      if (video) return video;
+    }
+    if (preferred) return preferred;
+  }
+  const matched = usable.filter((wp) => moods.some((mood) => wp.tags.mood.includes(mood)));
+  const rankPool = matched.length > 0 ? matched : usable;
+  const ranked = rankPool.map((wp) => ({ wp, score: scoreWallpaper(wp, moods, opts) })).filter((row) => row.score > 0).sort((a, b) => b.score - a.score || a.wp.id.localeCompare(b.wp.id));
+  if (ranked.length === 0) {
+    const videos = rankPool.filter((w) => w.kind === "video");
+    return opts.preferVideo !== false && videos[0] || rankPool[0];
+  }
+  const best = ranked[0].score;
+  const tied = ranked.filter((row) => row.score === best).map((row) => row.wp);
+  if (opts.preferVideo !== false) {
+    const videos = tied.filter((w) => w.kind === "video");
+    if (videos.length > 0) return videos[0];
+  }
+  return tied[0];
+}
+function pickWallpaperForCare(mapping, pool, opts = {}) {
+  if (!mapping) return void 0;
+  return pickWallpaperForMoods(pool, moodsForCare(mapping.emotion), {
+    preferVideo: true,
+    preferredId: mapping.wallpaper,
+    ...opts
+  });
+}
+function resolveBootClipId(id, pool) {
+  const current = pool.find((w) => w.id === id);
+  if (current?.kind === "video") return current.id;
+  if (id) {
+    const video = videoOfScene(pool, id);
+    if (video) return video.id;
+  }
+  const fallback = pool.find((w) => w.id === DEFAULT_BOOT_ANIMATION_ID && w.kind === "video") ?? pool.find((w) => w.kind === "video");
+  return fallback?.id ?? "";
 }
 
 // src/host/store.ts
@@ -1774,7 +1924,39 @@ function readState(dir) {
   if (!known.has(state.active)) state.active = DEFAULT_PACK_ID;
   const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map((w) => w.id));
   if (pinned !== state.wallpaperId) state.wallpaperId = pinned;
+  const bootId = resolveBootClipId(state.bootAnimation.id, localWallpapers(dir));
+  if (bootId && bootId !== state.bootAnimation.id) state.bootAnimation = { ...state.bootAnimation, id: bootId };
+  migrateWallpaperTags(dir);
   return state;
+}
+function migrateWallpaperTags(dir) {
+  const reg = readWallpaperRegistry(dir);
+  let changed = false;
+  const fill = (list) => list.map((wp) => {
+    const next = withInferredTags(wp);
+    if (next !== wp) changed = true;
+    return next;
+  });
+  const user = fill(reg.user);
+  const market = fill(reg.market);
+  if (changed) writeWallpaperRegistry(dir, { user, market });
+}
+function applyMoodWallpaper(dir, moods, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const pool = localWallpapers(dir);
+  const picked = pickWallpaperForMoods(pool, moods, {
+    preferVideo: true,
+    preferredId: opts.preferredId,
+    time: periodOf(new Date(now)),
+    season: seasonOf(new Date(now))
+  });
+  if (!picked) return readState(dir);
+  const current = readState(dir);
+  return patchState(dir, {
+    wallpaperId: picked.id,
+    wallpaperEnabled: true,
+    wallpaperTakeover: current.wallpaperTakeover
+  });
 }
 function writeState(dir, state) {
   mkdirSync(dir, { recursive: true });
@@ -1930,6 +2112,7 @@ function applyPackById(dir, spec, opts = {}) {
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
   state = writeState(dir, next);
+  if (mood) state = applyMoodWallpaper(dir, [mood]);
   return { state, from, to: id, trigger };
 }
 function patchState(dir, patch) {
@@ -1954,6 +2137,15 @@ function patchState(dir, patch) {
   if (typeof patch.wallpaperTakeover === "boolean") next.wallpaperTakeover = patch.wallpaperTakeover;
   if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
   if (typeof patch.moodCareEnabled === "boolean") next.moodCareEnabled = patch.moodCareEnabled;
+  if (patch.bootAnimation !== void 0) {
+    next.bootAnimation = { ...current.bootAnimation, ...patch.bootAnimation };
+    const bootId = next.bootAnimation.id;
+    if (bootId !== "") {
+      const clip = localWallpapers(dir).find((w) => w.id === bootId);
+      if (!clip) throw new StoreError("not-installed", `boot animation wallpaper is not available: ${bootId}`);
+      if (clip.kind !== "video") throw new StoreError("invalid-argument", `boot animation requires a video clip: ${bootId}`);
+    }
+  }
   if (patch.marketUrl === null) delete next.marketUrl;
   else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
   return writeState(dir, normalizeState(next));
@@ -1988,7 +2180,7 @@ function writeWallpaperRegistry(dir, reg) {
 }
 function localWallpapers(dir) {
   const reg = readWallpaperRegistry(dir);
-  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user];
+  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user].map(withInferredTags);
 }
 var UPLOAD_MAX_BYTES = 64 * 1024 * 1024;
 var UPLOAD_IMAGE_MAX_BYTES = 24 * 1024 * 1024;
@@ -2025,7 +2217,7 @@ function addUserWallpaper(dir, input) {
     source: "user",
     version: "1.0.0",
     file,
-    tags: { mood: [], time: [], season: [] },
+    tags: mergeTags(inferTagsFromFilename(input.name ?? "")),
     size: data.length
   };
   const reg = readWallpaperRegistry(dir);
@@ -2067,7 +2259,7 @@ function installMarketWallpaper(dir, pack) {
     version: entry.version,
     file,
     ...thumbFile ? { thumb: thumbFile } : {},
-    tags: entry.tags,
+    tags: mergeTags(entry.tags, entry.tags.mood.length ? void 0 : inferTagsFromFilename(`${entry.name} ${entry.id}`)),
     ...entry.theme ? { theme: entry.theme } : {},
     ...entry.official ? { official: true } : {},
     ...entry.credit ? { credit: entry.credit } : {},
@@ -3073,11 +3265,11 @@ function applyCare(dir, mapping, opts = {}) {
     lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : CARE_LOCK_MINUTES,
     now
   });
-  const hasWallpaper = localWallpapers(dir).some((w) => w.id === mapping.wallpaper);
+  const picked = pickWallpaperForCare(mapping, localWallpapers(dir));
   let state;
-  if (hasWallpaper) {
+  if (picked) {
     const patch = {
-      wallpaperId: mapping.wallpaper,
+      wallpaperId: picked.id,
       wallpaperEnabled: !(opts.preserveDisabledWallpaper && before.wallpaperEnabled === false),
       wallpaperTakeover: before.wallpaperTakeover !== false
     };
@@ -3110,7 +3302,7 @@ function applyCare(dir, mapping, opts = {}) {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.8";
+var PLUGIN_VERSION = "0.4.11";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -3122,7 +3314,8 @@ var ROUTES = {
   asset: `${API_PREFIX}/asset`,
   upload: `${API_PREFIX}/upload`,
   wpInstall: `${API_PREFIX}/wp-install`,
-  wpRemove: `${API_PREFIX}/wp-remove`
+  wpRemove: `${API_PREFIX}/wp-remove`,
+  wpTags: `${API_PREFIX}/wp-tags`
 };
 
 // src/cli.ts

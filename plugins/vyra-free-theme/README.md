@@ -2,8 +2,8 @@
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
-[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.8-2ea44f)](#安装)
-[![Version](https://img.shields.io/badge/version-0.4.8-informational)](./package.json)
+[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.11-2ea44f)](#安装)
+[![Version](https://img.shields.io/badge/version-0.4.11-informational)](./package.json)
 
 为 DeepSeek Harness 提供 **精选主题 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：4 套带专属交互设计的 OKLCH 主题（天青 / 青莲 / 琥珀 / 朱砂），外加「官方原版」一键回到 DSH 原生外观与「跟随壁纸」按当前壁纸实时取色；21 张随包内置壁纸（10 组现代唯美背景静图 + 10 组霓虹点亮终帧 + 默认「雨夜窗台 · 动态」）离线可用，另外 19 段官方动态视频（9 段背景 5.1 秒循环 + 10 段霓虹 6.6 秒动态，约 104 MB）放在壁纸市场里**点击下载**，不随插件包分发（安装包 11.3 MB）；另有旧版壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以在对话里察觉你的情绪后**自动**换一套主题壁纸并在页面顶部弹出关怀提示，或者让 Agent 用 `vft care <情绪>` 主动换肤并安慰你。
 
@@ -31,7 +31,7 @@
 
 ## 安装
 
-当前版本 **v0.4.8**（0.4.8 安装包瘦身：21 张随包内置 + 19 段官方动态视频点击下载；0.4.7 接入 aurora-dream 壁纸库，默认「雨夜窗台 · 动态」，精选主题配对与情绪关怀映射同步更新；0.4.6 新增「壁纸接管」总开关）已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
+当前版本 **v0.4.11**（开机动画最先播放且只接受视频；选中开机视频立刻预览；心情 / 自动换肤会同步匹配壁纸，同场景优先动态视频）已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -56,7 +56,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 
 | 位置 | 能做什么 |
 |---|---|
-| **设置 › 主题与壁纸**（`settings.section` 槽位），三个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色，经 `ctx.theme.setTheme()` 真正切换 DSH 客户端浅深色）、主题模式 2 张（官方原版 / 跟随壁纸，跟随壁纸会显示当前取色与色相）、4 张带推荐壁纸缩略图的精选主题瓦片（每套有专属按钮 / 菜单 / 标签页 / 弹窗交互设计）；不再展示主题市场。<br>**壁纸**：当前壁纸卡、**壁纸接管开关**（关闭后不建壁纸层、不接管弹窗背景与界面透明底色，把壁纸让给其他插件）、壁纸开关、跟随主题、壁纸透明度滑杆（0–100%，默认 80%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 21 / 动态视频 19 / 我的上传 / 壁纸市场 9）、21 张随包内置壁纸（含默认动态「雨夜窗台 · 动态」）、**官方动态壁纸** 区（19 段大视频，点击「下载并应用」后保存到本机）、我的上传、旧版壁纸市场（下载并应用 / 应用 / 删除）<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、**情绪关怀开关与说明卡**（`moodCareEnabled`，默认开启）<br>
+| **设置 › 主题与壁纸**（`settings.section` 槽位），四个标签 | **主题**：当前主题卡（字形 / 诗句 / 心情标签 / 推荐壁纸缩略图）、外观模式（跟随系统 / 浅色 / 深色，经 `ctx.theme.setTheme()` 真正切换 DSH 客户端浅深色）、主题模式 2 张（官方原版 / 跟随壁纸，跟随壁纸会显示当前取色与色相）、4 张带推荐壁纸缩略图的精选主题瓦片（每套有专属按钮 / 菜单 / 标签页 / 弹窗交互设计）；不再展示主题市场。<br>**壁纸**：当前壁纸卡、**壁纸接管开关**（关闭后不建壁纸层、不接管弹窗背景与界面透明底色，把壁纸让给其他插件）、壁纸开关、跟随主题、壁纸透明度滑杆（0–100%，默认 80%）、上传壁纸（选择图片或视频…）、筛选（全部 / 内置壁纸 21 / 动态视频 19 / 我的上传 / 壁纸市场 9）、21 张随包内置壁纸（含默认动态「雨夜窗台 · 动态」）、**官方动态壁纸** 区（19 段大视频，点击「下载并应用」后保存到本机）、我的上传、旧版壁纸市场（下载并应用 / 应用 / 删除）<br>**开机动画**（v0.4.9，0.4.11 起只接受视频）：当前动画卡、「开机动画 已开启/已关闭」「播放次数 1–5 次」「可跳过 可跳过/不可跳过」；「可选动画」网格只列本机视频（默认 `wp.rain-window-video` + 已下载动态 + 上传视频），静图不会出现；「官方动态壁纸 · 点击下载选择」列出未下载的官方动态视频，点选即下载并设为开机动画。插件加载时最先全屏播放（可跳过，`sessionStorage` 防重播）；设置里点选一段视频会马上预览一次。播放中 `#root` 标记 `aria-hidden`。<br>**自动切换**：开关、心情、触发源、周期、避开最近、历史、**情绪关怀开关与说明卡**（`moodCareEnabled`，默认开启）<br>
 | **会话页头 · Vyra 切换器**（`conversation.session.header.utilities` 槽位） | 一个带当前壁纸缩略图的胶囊；点开是 4 套精选主题的 4 宫格（每格带壁纸缩略图），一键切换；下方新增**「壁纸」快捷区**（21 张随包内置壁纸缩略图横向滚动、点选即换、面板保持打开可连续点击、当前生效高亮、视频壁纸带 ▶ 徽标，右上角「跟随主题」按钮；19 段需下载的官方动态视频列在设置页壁纸标签里，不塞进快捷条）；再往下依次是「模式」行（官方原版 / 跟随壁纸）、「壁纸透明度」滑杆（0–100%，实时预览、松手写入）与「外观」三段开关（跟随系统 / 浅色 / 深色），不用进设置就能快速换壁纸、改模式、透明度与浅深色 |
 | `vft` 命令（Agent / 终端） | 见下表 |
 
@@ -116,7 +116,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 
 | 情绪词（中英皆可） | 主题 | 壁纸 |
 |---|---|---|
-| 难过 / 伤心 / sad | 天青 `official.ripple` | 雨夜窗台 `wp.rain-window` |
+| 难过 / 伤心 / sad | 天青 `official.ripple` | 雨夜窗台 `wp.rain-window`（本机有动态版时用 `wp.rain-window-video`） |
 | 焦虑 / 紧张 / anxious | 天青 `official.ripple` | 墨竹云门 `wp.ink-bamboo` |
 | 累 / 疲惫 / tired | 琥珀 `official.amber` | 秋日暖房 `wp.autumn-glasshouse` |
 | 生气 / 烦躁 / angry | 青莲 `official.lavender` | 月夜天台 `wp.moonlit-rooftop` |
@@ -127,7 +127,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 | 专注 / focused | 天青 `official.ripple` | 深海书房 `wp.deepsea-library` |
 | 清晨 / 早上 / morning | 天青 `official.ripple` | 星河鲸梦 `wp.star-whale`（随包静态图） |
 
-- `vft care <情绪词> [--lock 分钟]`：匹配情绪（中英文关键词最长匹配）→ `applyCare`（`applyPackById` + `patchState({ wallpaperId, wallpaperEnabled: true })`）→ 返回 `{ emotion, label, message, theme, wallpaper, state }`；默认锁定 90 分钟，历史 `trigger=care:<emotion>`。
+- `vft care <情绪词> [--lock 分钟]`：匹配情绪（中英文关键词最长匹配）→ `applyCare`（先换主题，再按对照场景选壁纸；同场景已下载动态视频时优先视频，否则按心情标签从本机池挑选，含已打标签的上传）→ 返回 `{ emotion, label, message, theme, wallpaper, state }`；默认锁定 90 分钟，历史 `trigger=care:<emotion>`。
 - **对话情绪自动关怀（0.4.5 新增，宿主侧）**：插件在 `ctx.on('session/event')` 监听真实用户消息（只认 `user/message` 且 `source.kind === 'user'`、`surfaceOp` 缺省或 `append`，过滤 runtime-context / skill-catalog / time-context 等系统消息）；`detectCareFromMessage()` 先做短句 / 技术消息守卫（2–120 字，含代码块、URL、文件路径、报错日志、API / 函数等关键词一律忽略），再按 `sad → anxious → tired → angry → happy → calm → lonely → festive → focused → morning` 顺序识别，所以「不开心」优先命中难过、「换个阳光一点的」命中开心。命中后调用与 `vft care` 相同的 `applyCare` 切主题 + 壁纸；同一情绪 30 分钟内不重复触发，不同情绪立即触发；`state.moodCareEnabled === false` 或当前处于「官方原版」`official.native` 时不打扰。
 - **页面顶部关怀提示（toast）**：客户端在 `applyPayload` 中检测 `state.history` 新增的 `care:<emotion>` 条目（首次拉取只建基线不弹；历史封顶 50 条时靠最后一条 key 变化检测），生成固定浮层 `.vyra-care-toast`（role=status / aria-live，显示情绪图标 + 标签 + 安慰话 +「已自动切换：主题 + 壁纸」+ 关闭按钮，9 秒自动收起），不用刷新、不中断对话。
 - **开关**：设置 › 主题与壁纸 › 自动切换 里的「情绪关怀」行（已开启 / 已关闭），写入 `state.moodCareEnabled`；默认开启，老状态缺省也视为开启（不升 schemaVersion）。
@@ -144,7 +144,13 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 4. **选取**：`hashSeed(slotKey + 候选 id) → mulberry32` 做种子随机——同一槽位结果稳定、可复现，跨槽位轮换。
 5. **触发源优先级**：`mood > time > season`，只有 `interval` 单独启用时触发标签才是 `interval`；历史里记成 `trigger:reason`，如 `time:time=day`、`mood:mood=festive,time=morning`。
 6. **手动 / Agent 切换**（`vft apply`、`vft care` 或点 UI）会写 `lockUntil = now + lockMinutes`（默认 60 / care 90，`--lock 0` 取消锁定），并把 `lastSlotKey` 对齐到当前槽位，所以刚手动换完不会被下一拍自动覆盖。
-7. **`mood:<m>`** 除了按心情选一套，还会把 `auto.mood` 持久化为 `m`，之后自动换肤都按这个心情走；要忽略心情维度，在设置里选「不限」，或执行 `vft auto mood none`。
+7. **`mood:<m>`** 除了按心情选一套，还会把 `auto.mood` 持久化为 `m`，并立刻换成心情匹配的壁纸（同场景优先视频）；之后自动换肤都按这个心情走。要忽略心情维度，在设置里选「不限」，或执行 `vft auto mood none`。自动规则按时段 / 季节换主题时，也会按当前主题心情重配壁纸，避免只换配色、画面还停在旧场景。
+
+### 壁纸如何对应心情
+
+- **官方壁纸**：每张必须带 `tags.mood / time / season`。静图 id 为 `wp.<key>` 或 `market.<key>`，动态版为 `wp.<key>-video` / `market.<key>-video`，共用场景键 `<key>`。新增官方壁纸时先写标签，再决定是否做动态版。
+- **用户上传**：先按文件名关键词推断（海边 / 雨 / 夜 / 樱 / 秋 …），上传后再用画面主色补心情；设置 › 壁纸 › 我的上传 卡片上可手改心情。缺标签的旧素材会按名称自动补齐。
+- **挑选顺序**：情绪关怀先落到对照场景（能升视频就升）→ 否则只在心情命中的本机壁纸里挑，命中后再优先动态视频，并用当前时段 / 季节打破平局。
 
 周期触发只接受 `5 / 15 / 30 / 60 / 120` 分钟（绝对时间槽，`floor(now / interval)`）。历史最多保留 50 条（`state.history`）。
 
@@ -246,6 +252,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 | `POST /api/vyra-theme/tick` | 提交一次自动切换结果 `{ from, to, slotKey, trigger, reason }`（`to` 必须是已知包） |
 | `POST /api/vyra-theme/install` / `uninstall` | 从市场安装 / 卸载主题包 `{ id }` |
 | `POST /api/vyra-theme/wp-install` / `wp-remove` | 从市场下载并应用壁纸 / 删除已下载或已上传的壁纸 `{ id }` |
+| `POST /api/vyra-theme/wp-tags` | 更新用户上传壁纸的心情 / 时段 / 季节标签 `{ id, tags }` |
 | `POST /api/vyra-theme/upload` | 原始二进制 body 上传壁纸（按 `content-type` 与魔数校验，限 24 MB 图 / 64 MB 视频），立即应用 |
 | `GET /api/vyra-theme/market[?refresh=1]` | 市场索引（失败回落缓存；再失败 `{ ok:false, error }`） |
 | `GET /api/vyra-theme/asset?id=&version=&file=` | 壁纸 / 缩略图资源：内置 `wp.*` 走 `assets/wallpapers/`、已下载 `market.*` 走 `<dataDir>/wallpapers/<id>/`、上传 `upload.*` 走 `<dataDir>/uploads/`；路径净化 + 只允许 `meta.file` / `meta.thumb` + `nosniff` + `private, max-age=300` |
@@ -258,7 +265,7 @@ zip 内只允许这些条目（其余一律拒绝）：`pack.json`（必填，�
 cd plugins/vyra-free-theme
 npm run build         # esbuild → lib/client.js (IIFE, ≤128 KB 硬预算) + lib/index.js + lib/cli.mjs
 npm run build:market  # 生成 docs/vyra-theme-market/（index.json schemaVersion 2 + 15 个 .vyratheme（4 built-in）+ 28 条壁纸：9 旧市场 + 19 官方动态视频）
-npm test              # node --import tsx --test tests/*.test.mjs（105 例）
+npm test              # node --import tsx --test tests/*.test.mjs（123 例）
 npm run smoke         # 无头 Chromium 端到端冒烟（真宿主路由 + 真 bundle + 真市场）
 npm run check         # build + node --check 三个产物 + npm test
 ```
@@ -274,7 +281,8 @@ npm run check         # build + node --check 三个产物 + npm test
 | `tests/market-artifacts.test.mjs` | `docs/vyra-theme-market` 产物逐条校验（15 主题包 + 28 条壁纸 = 9 旧市场 + 19 官方动态视频，哈希/大小/缩略图）并走真实安装器安装 |
 | `tests/cli.test.mjs` | `vft` 全部子命令（含 `care` / `wallpaper`）、JSON 输出、错误退出码 |
 | `tests/care.test.mjs` | 情绪消息识别（`detectCareFromMessage` 命中 / 忽略技术消息）、`maybeAutoCare` 触发与 30 分钟同情绪冷却、系统消息忽略、`moodCareEnabled=false` 与官方原版 opt-out、`applyCare` 同主题换壁纸仍写 history / 保留壁纸关闭偏好、`apply(ctx)` 注册 `session/event` 并真实触发 |
-| `tests/host-routes.test.mjs` | 同源守卫矩阵、10 条路由、官方 rejection 钩子、上传 / 资产 / 删除路由、skill+子技能+shim 安装、`apply()` 接线 |
+| `tests/host-routes.test.mjs` | 同源守卫矩阵、11 条路由、官方 rejection 钩子、上传 / 资产 / 删除 / 改标签路由、skill+子技能+shim 安装、`apply()` 接线 |
+| `tests/mood-map.test.mjs` | 心情选壁纸（同场景优先视频）、文件名 / 取色推断上传标签、开机动画只接受视频 |
 
 `scripts/smoke-client.mjs` 在一个页面里同时装好三半：`mountRoutes()` 起真宿主路由、`lib/client.js` 走 `__ModuleLoader__.load` 契约加载、`state.marketUrl` 指向本地 `docs/vyra-theme-market`；然后在 Chromium 里真点设置页三标签和切换器，覆盖：全新安装默认主题 `official.ripple` + 默认视频 `wp.rain-window-video`（`<video>` 播放、透明度 0.8）、4 套精选主题 + 2 种模式（无主题市场 UI）、主题 CSS 块全部可解析、4 套主题交互变量（按钮圆角 10/14/8/6px、弹窗圆角 20/24/16/12px）、官方原版释放宿主 token 并隐藏壁纸、跟随壁纸从 `wp.rain-window-video` 切到 `wp.seaside-train` 实时变色、壁纸页 21 张随包内置（默认 1 段视频）+ 19 条官方动态视频（点击下载、校验、落盘、应用、删除）+ 9 条旧市场壁纸、点击视频 / 图片卡片取消勾选并再次勾选、上传图片 / 视频并取消勾选 / 删除、市场壁纸安装与取消勾选、透明度滑杆与实时预览、外观模式（设置页与切换器面板调用宿主 `setTheme` 并同步外部 `theme/change`）、自动规则 UI、情绪关怀说明卡、**快捷切换器壁纸缩略图条（21 张随包内置、视频徽标、当前高亮、点选即换且面板保持打开、切回持久化）**、**设置页情绪关怀开关持久化**、`vft care` → 界面 2 秒内同步并弹 toast、**`maybeAutoCare` 收到「今天好累」自动切主题壁纸（秋日暖房）+ toast 更新 + 同情绪冷却**、零控制台错误、组件卸载。需要本机有 Playwright Chromium（`%LOCALAPPDATA%/ms-playwright` 或 `npx playwright-core install chromium`）。
 
@@ -293,6 +301,7 @@ npm run check         # build + node --check 三个产物 + npm test
 
 ## 版本与迁移
 
+- **0.4.11**：开机动画在插件加载最前面播放，且只接受视频；设置里选中开机视频立刻预览一次；心情 / 自动换肤同步匹配壁纸并优先同场景视频；上传壁纸按文件名、主色和手动标签进入心情映射。测试 123 例 / smoke 94 项。详细变更见 [CHANGELOG.md](./CHANGELOG.md)。
 - **0.4.8**：安装包瘦身——`assets/wallpapers/` 只保留 20 张静态图 + 默认视频 `wp.rain-window-video`（共 21 张）；其余 19 段动态视频迁到 `docs/vyra-theme-market/wallpapers/`，索引新增 19 条 `official: true` 的 `market.<key>-video`（共 28 条市场壁纸）；设置页新增「动态视频 19」筛选与「官方动态壁纸」点击下载区；情绪关怀「清晨」改用随包静态 `wp.star-whale`；客户端 bundle 预算 144 → 128 KB（126.6 KB）；测试 106 例 / smoke 87 项。
 - **0.4.7**：内置壁纸库整体升级为 40 张 aurora-dream 系列（10 组现代唯美背景图 + 5.1 秒循环动态、10 组霓虹点亮终帧 + 6.6 秒动态，默认 `wp.rain-window-video`「雨夜窗台 · 动态」；精选主题配对 `wp.deepsea-library` / `wp.moonlit-rooftop` / `wp.autumn-glasshouse` / `wp.seaside-train`），移除旧 15 张内置壁纸；情绪关怀映射、设置页说明、语言包与 `dsh-vyra-free-theme` / `dsh-vyra-mood-care` 技能同步；客户端 bundle 预算 128 → 144 KB；测试 104 例。
 - **0.4.5**：会话页头快捷切换器新增「壁纸」缩略图条（15 张内置横滑、点选即换且面板保持打开、视频徽标、当前高亮、「跟随主题」按钮）；新增宿主侧对话情绪自动关怀（`session/event` 只认真实用户消息，`detectCareFromMessage` 识别情绪并忽略技术消息，`maybeAutoCare` 自动切主题 + 壁纸，同一情绪 30 分钟冷却、不同情绪立即触发，`moodCareEnabled=false` 或「官方原版」下不触发）；客户端检测新 `care:` 历史条目弹出顶部关怀 toast（9 秒自动收起）；设置 › 自动切换新增情绪关怀开关；`vft care` 与自动关怀共用 `applyCare`；`scripts/build.mjs` 客户端预算 120 → 128 KB；测试 101 例 / smoke 81 项。

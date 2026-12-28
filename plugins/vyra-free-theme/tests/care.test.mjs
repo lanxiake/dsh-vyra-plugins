@@ -80,7 +80,7 @@ test('applyCare: switches theme + wallpaper and records a care:<emotion> history
     let st = readState(dir)
     assert.equal(sad.mapping.emotion, 'sad')
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.rain-window')
+    assert.equal(st.wallpaperId, 'wp.rain-window-video')
     assert.equal(st.wallpaperEnabled, true)
     assert.equal(st.history.at(-1).trigger, 'care:sad')
     assert.equal(st.lockUntil, Date.parse('2026-12-25T10:00:00Z') + 90 * 60_000)
@@ -146,7 +146,7 @@ test('maybeAutoCare: reacts to a real user message, honors cooldown, ignores sys
     assert.equal(second?.mapping.emotion, 'sad')
     st = readState(dir)
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.rain-window')
+    assert.equal(st.wallpaperId, 'wp.rain-window-video')
     assert.equal(st.history.at(-1).trigger, 'care:sad')
 
     // runtime-context / skill catalog injections are ignored
@@ -203,7 +203,7 @@ test('apply(ctx): registers session/event and auto-switches on a real user messa
     handler(null, userEvent('有点伤心'))
     const st = readState(join(dir, 'data'))
     assert.equal(st.active, 'official.ripple')
-    assert.equal(st.wallpaperId, 'wp.rain-window')
+    assert.equal(st.wallpaperId, 'wp.rain-window-video')
     assert.equal(st.history.at(-1).trigger, 'care:sad')
 
     // non-user events must not throw or change state

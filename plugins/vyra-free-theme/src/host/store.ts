@@ -35,14 +35,17 @@ import { readZip, writeZip, ZipError, type ZipEntry } from './zip.js'
 import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, SPECIAL_PACK_IDS, SPECIAL_PACKS } from '../shared/packs.js'
 import { BUILTIN_WALLPAPERS, builtinWallpaper, wallpaperSourceOf } from '../shared/wallpapers.js'
 import { LIMITS, validateMarketWallpaperEntry, validatePackManifest, validateWallpaperMeta } from '../shared/schema.js'
-import { currentSlotKey, pickByMood } from '../shared/rules.js'
+import { currentSlotKey, periodOf, pickByMood, seasonOf } from '../shared/rules.js'
+import { inferTagsFromFilename, mergeTags, pickWallpaperForMoods, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
 import { normalizeState, pushHistory, recordInstalled, recordUninstalled, resolveWallpaperId } from '../shared/state.js'
 import {
   MOODS,
   type AutoConfig,
+  type BootAnimationConfig,
   type MarketWallpaperEntry,
   type Mood,
   type PackManifest,
+  type PackTags,
   type ThemeMode,
   type VyraState,
   type WallpaperMeta,
@@ -109,7 +112,52 @@ export function readState(dir: string): VyraState {
   // A pinned wallpaper must exist locally; otherwise fall back to follow-the-theme.
   const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map(w => w.id))
   if (pinned !== state.wallpaperId) state.wallpaperId = pinned
+  const bootId = resolveBootClipId(state.bootAnimation.id, localWallpapers(dir))
+  if (bootId && bootId !== state.bootAnimation.id) state.bootAnimation = { ...state.bootAnimation, id: bootId }
+  migrateWallpaperTags(dir)
   return state
+}
+
+/** 旧上传 / 市场壁纸若心情标签为空，按文件名和标题补齐并写回注册表。 */
+function migrateWallpaperTags(dir: string): void {
+  const reg = readWallpaperRegistry(dir)
+  let changed = false
+  const fill = (list: WallpaperMeta[]): WallpaperMeta[] => list.map(wp => {
+    const next = withInferredTags(wp)
+    if (next !== wp) changed = true
+    return next
+  })
+  const user = fill(reg.user)
+  const market = fill(reg.market)
+  if (changed) writeWallpaperRegistry(dir, { user, market })
+}
+
+/** 按心情从本机壁纸池挑一张（优先同场景视频），并钉成当前壁纸。 */
+export function applyMoodWallpaper(dir: string, moods: Mood[], opts: { preferredId?: string; now?: number } = {}): VyraState {
+  const now = opts.now ?? Date.now()
+  const pool = localWallpapers(dir)
+  const picked = pickWallpaperForMoods(pool, moods, {
+    preferVideo: true,
+    preferredId: opts.preferredId,
+    time: periodOf(new Date(now)),
+    season: seasonOf(new Date(now)),
+  })
+  if (!picked) return readState(dir)
+  const current = readState(dir)
+  return patchState(dir, {
+    wallpaperId: picked.id,
+    wallpaperEnabled: true,
+    wallpaperTakeover: current.wallpaperTakeover,
+  })
+}
+
+/** 自动换肤后让壁纸跟上当前心情 / 主题心情，避免只换主题、壁纸还停在旧场景。 */
+function rematchAutoWallpaper(dir: string, now: number): VyraState {
+  const state = readState(dir)
+  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return state
+  const pack = knownPacks(dir).find(p => p.id === state.active)
+  const moods = state.auto.mood ? [state.auto.mood] : (pack?.tags.mood?.length ? pack.tags.mood : ['calm' as Mood])
+  return applyMoodWallpaper(dir, moods, { now })
 }
 
 /** Atomic write: tmp file → rename; previous version kept as state.json.bak. */
@@ -353,6 +401,7 @@ export function applyPackById(dir: string, spec: string, opts: ApplyOptions = {}
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : 'manual')
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true })
   state = writeState(dir, next)
+  if (mood) state = applyMoodWallpaper(dir, [mood])
   return { state, from, to: id, trigger }
 }
 
@@ -373,7 +422,8 @@ export function commitAuto(
       ok: input.ok ?? true,
     })
   }
-  return writeState(dir, state)
+  state = writeState(dir, state)
+  return rematchAutoWallpaper(dir, now)
 }
 
 export interface StatePatch {
@@ -386,6 +436,7 @@ export interface StatePatch {
   marketUrl?: string | null
   auto?: Partial<AutoConfig>
   moodCareEnabled?: boolean
+  bootAnimation?: Partial<BootAnimationConfig>
 }
 
 /** Whitelisted state edits coming from the settings UI. */
@@ -415,6 +466,15 @@ export function patchState(dir: string, patch: StatePatch): VyraState {
   if (typeof patch.wallpaperTakeover === 'boolean') next.wallpaperTakeover = patch.wallpaperTakeover
   if (patch.auto !== undefined) next.auto = { ...current.auto, ...patch.auto }
   if (typeof patch.moodCareEnabled === 'boolean') next.moodCareEnabled = patch.moodCareEnabled
+  if (patch.bootAnimation !== undefined) {
+    next.bootAnimation = { ...current.bootAnimation, ...patch.bootAnimation }
+    const bootId = next.bootAnimation.id
+    if (bootId !== '') {
+      const clip = localWallpapers(dir).find(w => w.id === bootId)
+      if (!clip) throw new StoreError('not-installed', `boot animation wallpaper is not available: ${bootId}`)
+      if (clip.kind !== 'video') throw new StoreError('invalid-argument', `boot animation requires a video clip: ${bootId}`)
+    }
+  }
   if (patch.marketUrl === null) delete next.marketUrl
   else if (typeof patch.marketUrl === 'string') next.marketUrl = patch.marketUrl
   return writeState(dir, normalizeState(next))
@@ -459,7 +519,7 @@ function writeWallpaperRegistry(dir: string, reg: WallpaperRegistry): void {
 /** Every wallpaper the host can serve: built-in + downloaded market + user uploads. */
 export function localWallpapers(dir: string): WallpaperMeta[] {
   const reg = readWallpaperRegistry(dir)
-  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user]
+  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user].map(withInferredTags)
 }
 
 export function localWallpaper(dir: string, id: string): WallpaperMeta | undefined {
@@ -524,7 +584,7 @@ export function addUserWallpaper(dir: string, input: { name?: string; data: Buff
     source: 'user',
     version: '1.0.0',
     file,
-    tags: { mood: [], time: [], season: [] },
+    tags: mergeTags(inferTagsFromFilename(input.name ?? '')),
     size: data.length,
   }
   const reg = readWallpaperRegistry(dir)
@@ -534,6 +594,20 @@ export function addUserWallpaper(dir: string, input: { name?: string; data: Buff
   let state = readState(dir)
   if (input.apply) state = patchState(dir, { wallpaperId: id, wallpaperEnabled: true })
   return { wallpaper: meta, state }
+}
+
+/** 更新用户上传壁纸的心情 / 时段 / 季节标签，供心情自动映射使用。 */
+export function updateWallpaperTags(dir: string, id: string, tags: PackTags): WallpaperMeta {
+  if (!id.startsWith('upload.')) throw new StoreError('invalid-argument', 'only uploaded wallpapers can retag')
+  const checked = mergeTags(tags)
+  const reg = readWallpaperRegistry(dir)
+  const idx = reg.user.findIndex(w => w.id === id)
+  if (idx < 0) throw new StoreError('not-installed', `wallpaper is not available: ${id}`)
+  const nextMeta: WallpaperMeta = { ...reg.user[idx], tags: checked }
+  const user = [...reg.user]
+  user[idx] = nextMeta
+  writeWallpaperRegistry(dir, { ...reg, user })
+  return nextMeta
 }
 
 export interface MarketWallpaperInstall {
@@ -578,7 +652,7 @@ export function installMarketWallpaper(dir: string, pack: MarketWallpaperInstall
     version: entry.version,
     file,
     ...(thumbFile ? { thumb: thumbFile } : {}),
-    tags: entry.tags,
+    tags: mergeTags(entry.tags, entry.tags.mood.length ? undefined : inferTagsFromFilename(`${entry.name} ${entry.id}`)),
     ...(entry.theme ? { theme: entry.theme } : {}),
     ...(entry.official ? { official: true } : {}),
     ...(entry.credit ? { credit: entry.credit } : {}),

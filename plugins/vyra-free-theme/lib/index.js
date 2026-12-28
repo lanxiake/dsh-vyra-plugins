@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.8";
+var PLUGIN_VERSION = "0.4.11";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -17,7 +17,8 @@ var ROUTES = {
   asset: `${API_PREFIX}/asset`,
   upload: `${API_PREFIX}/upload`,
   wpInstall: `${API_PREFIX}/wp-install`,
-  wpRemove: `${API_PREFIX}/wp-remove`
+  wpRemove: `${API_PREFIX}/wp-remove`,
+  wpTags: `${API_PREFIX}/wp-tags`
 };
 
 // src/shared/packs.ts
@@ -1127,183 +1128,6 @@ function isAutoTrigger(v) {
   return typeof v === "string" && AUTO_TRIGGERS.includes(v);
 }
 
-// src/host/paths.ts
-import { existsSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
-var DATA_DIRS = {
-  web: "dsh-vyra-free-theme",
-  desktop: "vyra-free-theme-desktop"
-};
-var STATE_FILE = "state.json";
-var MARKET_CACHE_FILE = "market-cache.json";
-var PACKS_DIR = "packs";
-var UPLOADS_DIR = "uploads";
-var WALLPAPERS_DIR = "wallpapers";
-var WALLPAPER_REGISTRY_FILE = "wallpapers.json";
-function expandHomePath(path) {
-  if (path === "~") return homedir();
-  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
-  return path;
-}
-function dshHome() {
-  const configured = process.env.DSH_HOME?.trim();
-  return resolve(expandHomePath(configured || join(homedir(), ".dsh")));
-}
-function norm(p) {
-  const r = resolve(p);
-  return process.platform === "win32" ? r.toLowerCase() : r;
-}
-function hostProfileFor(root, cwd = process.cwd()) {
-  return norm(cwd) === norm(join(expandHomePath(root), "profiles", "desktop")) ? "desktop" : "web";
-}
-function dataDirForProfile(root, profile) {
-  return join(expandHomePath(root), DATA_DIRS[profile]);
-}
-function stateMtime(dir) {
-  try {
-    return statSync(join(dir, STATE_FILE)).mtimeMs;
-  } catch {
-    return -1;
-  }
-}
-function autoProfile(root) {
-  const rootAbs = expandHomePath(root);
-  const desktopM = stateMtime(dataDirForProfile(rootAbs, "desktop"));
-  const webM = stateMtime(dataDirForProfile(rootAbs, "web"));
-  if (desktopM < 0 && webM < 0) {
-    return existsSync(join(rootAbs, "profiles", "desktop")) ? "desktop" : "web";
-  }
-  return desktopM >= webM ? "desktop" : "web";
-}
-function resolveDataDir(env = process.env, cwd = process.cwd()) {
-  const root = env.DSH_HOME?.trim() ? resolve(expandHomePath(env.DSH_HOME.trim())) : join(homedir(), ".dsh");
-  const explicitDir = env.VFT_DATA_DIR?.trim();
-  if (explicitDir) return resolve(expandHomePath(explicitDir));
-  const forced = env.DSH_VYRA_THEME_PROFILE?.trim().toLowerCase();
-  if (forced === "desktop" || forced === "web") return dataDirForProfile(root, forced);
-  const profilesDir = norm(join(expandHomePath(root), "profiles"));
-  const cwdNorm = norm(cwd);
-  if (cwdNorm === profilesDir || cwdNorm.startsWith(profilesDir + sep)) {
-    return dataDirForProfile(root, hostProfileFor(root, cwd));
-  }
-  return dataDirForProfile(root, autoProfile(root));
-}
-
-// src/host/store.ts
-import { createHash, randomBytes } from "node:crypto";
-import {
-  existsSync as existsSync2,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync as statSync2,
-  unlinkSync,
-  writeFileSync
-} from "node:fs";
-import { dirname, join as join2, resolve as resolve2, sep as sep2 } from "node:path";
-
-// src/host/zip.ts
-import { deflateRawSync, inflateRawSync } from "node:zlib";
-var ZipError = class extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "ZipError";
-  }
-};
-var ZIP_LIMITS = {
-  maxEntries: 64,
-  maxEntryBytes: 20 * 1024 * 1024,
-  maxTotalBytes: 40 * 1024 * 1024,
-  maxNameLength: 160
-};
-var EOCD_SIG = 101010256;
-var CENTRAL_SIG = 33639248;
-var LOCAL_SIG = 67324752;
-function isSafeZipName(name2) {
-  if (name2.length === 0 || name2.length > ZIP_LIMITS.maxNameLength) return false;
-  if (name2.startsWith("/") || name2.includes("\\") || name2.includes("\0")) return false;
-  if (/^[A-Za-z]:/.test(name2)) return false;
-  const segments = name2.split("/");
-  if (segments.some((s) => s === "" || s === "." || s === "..")) return false;
-  return true;
-}
-function findEocd(buf) {
-  const min = Math.max(0, buf.length - 65535 - 22);
-  for (let i = buf.length - 22; i >= min; i -= 1) {
-    if (buf.readUInt32LE(i) === EOCD_SIG) return i;
-  }
-  return -1;
-}
-function readZip(buf, limits = {}) {
-  const lim = { ...ZIP_LIMITS, ...limits };
-  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new ZipError("not a zip file (too small)");
-  const eocd = findEocd(buf);
-  if (eocd < 0) throw new ZipError("not a zip file (no end-of-central-directory record)");
-  const disk = buf.readUInt16LE(eocd + 4);
-  const cdDisk = buf.readUInt16LE(eocd + 6);
-  if (disk !== 0 || cdDisk !== 0) throw new ZipError("multi-disk archives are not supported");
-  const total = buf.readUInt16LE(eocd + 10);
-  const cdSize = buf.readUInt32LE(eocd + 12);
-  const cdOffset = buf.readUInt32LE(eocd + 16);
-  if (total === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) throw new ZipError("ZIP64 archives are not supported");
-  if (total > lim.maxEntries) throw new ZipError(`too many entries (${total} > ${lim.maxEntries})`);
-  if (cdOffset + cdSize > buf.length) throw new ZipError("central directory out of bounds");
-  const entries = [];
-  const seen = /* @__PURE__ */ new Set();
-  let totalBytes = 0;
-  let p = cdOffset;
-  for (let i = 0; i < total; i += 1) {
-    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL_SIG) throw new ZipError("corrupt central directory");
-    const method = buf.readUInt16LE(p + 10);
-    const compressedSize = buf.readUInt32LE(p + 20);
-    const uncompressedSize = buf.readUInt32LE(p + 24);
-    const nameLen = buf.readUInt16LE(p + 28);
-    const extraLen = buf.readUInt16LE(p + 30);
-    const commentLen = buf.readUInt16LE(p + 32);
-    const localOffset = buf.readUInt32LE(p + 42);
-    const name2 = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    p += 46 + nameLen + extraLen + commentLen;
-    if (!isSafeZipName(name2)) throw new ZipError(`unsafe entry name: ${JSON.stringify(name2.slice(0, 60))}`);
-    if (seen.has(name2)) throw new ZipError(`duplicate entry: ${name2}`);
-    seen.add(name2);
-    if (method !== 0 && method !== 8) throw new ZipError(`unsupported compression method ${method} for ${name2}`);
-    if (uncompressedSize > lim.maxEntryBytes) throw new ZipError(`entry too large: ${name2}`);
-    totalBytes += uncompressedSize;
-    if (totalBytes > lim.maxTotalBytes) throw new ZipError("archive expands beyond the total size limit");
-    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOCAL_SIG) throw new ZipError(`bad local header for ${name2}`);
-    const lNameLen = buf.readUInt16LE(localOffset + 26);
-    const lExtraLen = buf.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
-    if (dataStart + compressedSize > buf.length) throw new ZipError(`entry data out of bounds: ${name2}`);
-    const raw = buf.subarray(dataStart, dataStart + compressedSize);
-    let data;
-    if (method === 0) {
-      data = Buffer.from(raw);
-    } else {
-      try {
-        data = inflateRawSync(raw, { maxOutputLength: lim.maxEntryBytes });
-      } catch {
-        throw new ZipError(`failed to inflate ${name2}`);
-      }
-    }
-    if (data.length !== uncompressedSize) throw new ZipError(`size mismatch for ${name2}`);
-    entries.push({ name: name2, data });
-  }
-  return entries;
-}
-var CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let n = 0; n < 256; n += 1) {
-    let c = n;
-    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  return table;
-})();
-
 // src/shared/wallpapers.ts
 var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
 var LICENSE = "CC0-1.0";
@@ -1538,69 +1362,6 @@ function wallpaperSourceOf(id) {
   return null;
 }
 
-// src/shared/rules.ts
-function periodOf(date) {
-  const h = date.getHours();
-  if (h >= 6 && h < 11) return "morning";
-  if (h >= 11 && h < 17) return "day";
-  if (h >= 17 && h < 20) return "dusk";
-  return "night";
-}
-function seasonOf(date) {
-  const m = date.getMonth();
-  if (m >= 2 && m <= 4) return "spring";
-  if (m >= 5 && m <= 7) return "summer";
-  if (m >= 8 && m <= 10) return "autumn";
-  return "winter";
-}
-function intervalSlot(now, minutes) {
-  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
-  return Math.floor(now / span);
-}
-function hashSeed(input) {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function currentSlotKey(state, now) {
-  const date = typeof now === "number" ? new Date(now) : now;
-  const t = state.auto.triggers;
-  const parts = [];
-  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
-  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
-  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
-  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
-  return parts.join("|") || "none";
-}
-function seededPick(items, key) {
-  const rand = mulberry32(hashSeed(key))();
-  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
-  return items[index];
-}
-function pickByMood(candidates, mood, salt = "", exclude = []) {
-  if (!candidates.length) return null;
-  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
-  if (pool.length === 0) pool = candidates;
-  if (exclude.length > 0 && pool.length > exclude.length) {
-    const excluded = new Set(exclude);
-    pool = pool.filter((c) => !excluded.has(c.id));
-  }
-  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
-}
-
 // src/shared/state.ts
 var STATE_SCHEMA_VERSION = 3;
 var MAX_HISTORY = 50;
@@ -1609,6 +1370,9 @@ var DEFAULT_AVOID_RECENT = 3;
 var DEFAULT_WALLPAPER_OPACITY = 80;
 var MAX_WALLPAPER_OPACITY = 100;
 var DEFAULT_TRIGGERS = ["time", "season", "interval"];
+var DEFAULT_BOOT_ANIMATION_ID = "wp.rain-window-video";
+var MAX_BOOT_PLAYS = 5;
+var DEFAULT_BOOT_ANIMATION = () => ({ enabled: true, id: DEFAULT_BOOT_ANIMATION_ID, plays: 1, skippable: true });
 var PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 var VERSION_RE2 = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 var MODES = ["system", "light", "dark"];
@@ -1634,7 +1398,8 @@ function defaultState() {
     history: [],
     installed: {},
     installedWallpapers: {},
-    moodCareEnabled: true
+    moodCareEnabled: true,
+    bootAnimation: DEFAULT_BOOT_ANIMATION()
   };
 }
 var isRecord2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -1724,6 +1489,15 @@ function normalizeState(raw) {
     }
   }
   if (typeof working.moodCareEnabled === "boolean") next.moodCareEnabled = working.moodCareEnabled;
+  if (isRecord2(working.bootAnimation)) {
+    const b = working.bootAnimation;
+    if (typeof b.enabled === "boolean") next.bootAnimation.enabled = b.enabled;
+    if (typeof b.id === "string" && PACK_ID_RE.test(b.id) && b.id.length <= 64) next.bootAnimation.id = b.id;
+    if (typeof b.plays === "number" && Number.isFinite(b.plays)) {
+      next.bootAnimation.plays = Math.max(1, Math.min(MAX_BOOT_PLAYS, Math.round(b.plays)));
+    }
+    if (typeof b.skippable === "boolean") next.bootAnimation.skippable = b.skippable;
+  }
   return next;
 }
 function pushHistory(state, entry) {
@@ -1741,6 +1515,383 @@ function resolveWallpaperId(wallpaperId, knownIds) {
   if (!wallpaperId) return null;
   const known = new Set(knownIds);
   return known.has(wallpaperId) ? wallpaperId : null;
+}
+
+// src/shared/mood-map.ts
+var CARE_MOODS = {
+  sad: ["melancholy", "calm"],
+  anxious: ["calm", "focus"],
+  tired: ["warm", "calm"],
+  angry: ["melancholy", "calm"],
+  happy: ["energetic", "warm"],
+  calm: ["calm"],
+  lonely: ["warm", "melancholy"],
+  festive: ["festive", "energetic"],
+  focused: ["focus", "calm"],
+  morning: ["energetic", "calm"]
+};
+var FILENAME_RULES = [
+  { re: /(海边|海|日落|晚霞|sunset|beach|sea)/i, mood: ["warm", "energetic"], time: ["dusk"] },
+  { re: /(雨|rain)/i, mood: ["melancholy", "calm"], time: ["night"] },
+  { re: /(夜|moon|月|星)/i, mood: ["calm", "melancholy"], time: ["night"] },
+  { re: /(樱|花|春|sakura|blossom)/i, mood: ["warm", "calm"], season: ["spring"], time: ["morning"] },
+  { re: /(秋|枫|稻|autumn)/i, mood: ["warm", "calm"], season: ["autumn"] },
+  { re: /(雪|冬|极光|winter|snow)/i, mood: ["calm", "warm"], season: ["winter"], time: ["night"] },
+  { re: /(夏|summer)/i, mood: ["warm", "energetic"], season: ["summer"] },
+  { re: /(竹|专注|书房|library|focus)/i, mood: ["focus", "calm"] },
+  { re: /(节|庆|灯|firework|festive)/i, mood: ["festive", "energetic"] },
+  { re: /(咖啡|暖|灯火|cafe)/i, mood: ["warm", "calm"], time: ["night"] },
+  { re: /(清晨|日出|morning|dawn)/i, mood: ["energetic", "calm"], time: ["morning"] }
+];
+function sceneKey(id) {
+  if (id.startsWith("upload.")) return id;
+  return id.replace(/^(wp|market)\./, "").replace(/-video$/, "");
+}
+function moodsForCare(emotion) {
+  return CARE_MOODS[emotion] ?? ["calm"];
+}
+function uniq(items) {
+  return [...new Set(items)];
+}
+function emptyTags() {
+  return { mood: [], time: [], season: [] };
+}
+function withInferredTags(wp) {
+  if (wp.tags?.mood?.length) return wp;
+  const inferred = inferTagsFromFilename(`${wp.name ?? ""} ${wp.file ?? ""} ${wp.id ?? ""}`);
+  return { ...wp, tags: mergeTags(wp.tags, inferred) };
+}
+function inferTagsFromFilename(name2) {
+  const tags = emptyTags();
+  const text = String(name2 ?? "");
+  for (const rule of FILENAME_RULES) {
+    if (!rule.re.test(text)) continue;
+    if (rule.mood) tags.mood.push(...rule.mood);
+    if (rule.time) tags.time.push(...rule.time);
+    if (rule.season) tags.season.push(...rule.season);
+  }
+  tags.mood = uniq(tags.mood).filter((m) => MOODS.includes(m)).slice(0, 3);
+  tags.time = uniq(tags.time).filter((t) => TIMES.includes(t));
+  tags.season = uniq(tags.season).filter((s) => SEASONS.includes(s));
+  return tags;
+}
+function mergeTags(...parts) {
+  const tags = emptyTags();
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.mood) tags.mood.push(...part.mood);
+    if (part.time) tags.time.push(...part.time);
+    if (part.season) tags.season.push(...part.season);
+  }
+  tags.mood = uniq(tags.mood).filter((m) => MOODS.includes(m)).slice(0, 3);
+  tags.time = uniq(tags.time).filter((t) => TIMES.includes(t));
+  tags.season = uniq(tags.season).filter((s) => SEASONS.includes(s));
+  if (tags.mood.length === 0) tags.mood = ["calm"];
+  return tags;
+}
+function videoOfScene(pool, id) {
+  const key = sceneKey(id);
+  return pool.find((w) => w.kind === "video" && sceneKey(w.id) === key);
+}
+function scoreWallpaper(wp, moods, opts) {
+  let score = 0;
+  let moodHit = false;
+  for (const mood of moods) {
+    if (wp.tags.mood.includes(mood)) {
+      score += 4;
+      moodHit = true;
+    }
+  }
+  if (opts.time && wp.tags.time.includes(opts.time)) score += 1;
+  if (opts.season && wp.tags.season.includes(opts.season)) score += 1;
+  if (opts.preferVideo !== false && wp.kind === "video" && moodHit) score += 3;
+  if (wp.source === "user" && wp.tags.mood.length > 0) score += 1;
+  return score;
+}
+function pickWallpaperForMoods(pool, moods, opts = {}) {
+  if (!pool.length || !moods.length) return void 0;
+  const excluded = new Set(opts.exclude ?? []);
+  const usable = pool.map(withInferredTags).filter((w) => !excluded.has(w.id));
+  if (opts.preferredId) {
+    const preferred = usable.find((w) => w.id === opts.preferredId);
+    if (opts.preferVideo !== false) {
+      const video = videoOfScene(usable, opts.preferredId);
+      if (video) return video;
+    }
+    if (preferred) return preferred;
+  }
+  const matched = usable.filter((wp) => moods.some((mood) => wp.tags.mood.includes(mood)));
+  const rankPool = matched.length > 0 ? matched : usable;
+  const ranked = rankPool.map((wp) => ({ wp, score: scoreWallpaper(wp, moods, opts) })).filter((row) => row.score > 0).sort((a, b) => b.score - a.score || a.wp.id.localeCompare(b.wp.id));
+  if (ranked.length === 0) {
+    const videos = rankPool.filter((w) => w.kind === "video");
+    return opts.preferVideo !== false && videos[0] || rankPool[0];
+  }
+  const best = ranked[0].score;
+  const tied = ranked.filter((row) => row.score === best).map((row) => row.wp);
+  if (opts.preferVideo !== false) {
+    const videos = tied.filter((w) => w.kind === "video");
+    if (videos.length > 0) return videos[0];
+  }
+  return tied[0];
+}
+function pickWallpaperForCare(mapping, pool, opts = {}) {
+  if (!mapping) return void 0;
+  return pickWallpaperForMoods(pool, moodsForCare(mapping.emotion), {
+    preferVideo: true,
+    preferredId: mapping.wallpaper,
+    ...opts
+  });
+}
+function resolveBootClipId(id, pool) {
+  const current = pool.find((w) => w.id === id);
+  if (current?.kind === "video") return current.id;
+  if (id) {
+    const video = videoOfScene(pool, id);
+    if (video) return video.id;
+  }
+  const fallback = pool.find((w) => w.id === DEFAULT_BOOT_ANIMATION_ID && w.kind === "video") ?? pool.find((w) => w.kind === "video");
+  return fallback?.id ?? "";
+}
+
+// src/host/paths.ts
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve, sep } from "node:path";
+var DATA_DIRS = {
+  web: "dsh-vyra-free-theme",
+  desktop: "vyra-free-theme-desktop"
+};
+var STATE_FILE = "state.json";
+var MARKET_CACHE_FILE = "market-cache.json";
+var PACKS_DIR = "packs";
+var UPLOADS_DIR = "uploads";
+var WALLPAPERS_DIR = "wallpapers";
+var WALLPAPER_REGISTRY_FILE = "wallpapers.json";
+function expandHomePath(path) {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/") || path.startsWith("~\\")) return join(homedir(), path.slice(2));
+  return path;
+}
+function dshHome() {
+  const configured = process.env.DSH_HOME?.trim();
+  return resolve(expandHomePath(configured || join(homedir(), ".dsh")));
+}
+function norm(p) {
+  const r = resolve(p);
+  return process.platform === "win32" ? r.toLowerCase() : r;
+}
+function hostProfileFor(root, cwd = process.cwd()) {
+  return norm(cwd) === norm(join(expandHomePath(root), "profiles", "desktop")) ? "desktop" : "web";
+}
+function dataDirForProfile(root, profile) {
+  return join(expandHomePath(root), DATA_DIRS[profile]);
+}
+function stateMtime(dir) {
+  try {
+    return statSync(join(dir, STATE_FILE)).mtimeMs;
+  } catch {
+    return -1;
+  }
+}
+function autoProfile(root) {
+  const rootAbs = expandHomePath(root);
+  const desktopM = stateMtime(dataDirForProfile(rootAbs, "desktop"));
+  const webM = stateMtime(dataDirForProfile(rootAbs, "web"));
+  if (desktopM < 0 && webM < 0) {
+    return existsSync(join(rootAbs, "profiles", "desktop")) ? "desktop" : "web";
+  }
+  return desktopM >= webM ? "desktop" : "web";
+}
+function resolveDataDir(env = process.env, cwd = process.cwd()) {
+  const root = env.DSH_HOME?.trim() ? resolve(expandHomePath(env.DSH_HOME.trim())) : join(homedir(), ".dsh");
+  const explicitDir = env.VFT_DATA_DIR?.trim();
+  if (explicitDir) return resolve(expandHomePath(explicitDir));
+  const forced = env.DSH_VYRA_THEME_PROFILE?.trim().toLowerCase();
+  if (forced === "desktop" || forced === "web") return dataDirForProfile(root, forced);
+  const profilesDir = norm(join(expandHomePath(root), "profiles"));
+  const cwdNorm = norm(cwd);
+  if (cwdNorm === profilesDir || cwdNorm.startsWith(profilesDir + sep)) {
+    return dataDirForProfile(root, hostProfileFor(root, cwd));
+  }
+  return dataDirForProfile(root, autoProfile(root));
+}
+
+// src/host/store.ts
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync as existsSync2,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync as statSync2,
+  unlinkSync,
+  writeFileSync
+} from "node:fs";
+import { dirname, join as join2, resolve as resolve2, sep as sep2 } from "node:path";
+
+// src/host/zip.ts
+import { deflateRawSync, inflateRawSync } from "node:zlib";
+var ZipError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ZipError";
+  }
+};
+var ZIP_LIMITS = {
+  maxEntries: 64,
+  maxEntryBytes: 20 * 1024 * 1024,
+  maxTotalBytes: 40 * 1024 * 1024,
+  maxNameLength: 160
+};
+var EOCD_SIG = 101010256;
+var CENTRAL_SIG = 33639248;
+var LOCAL_SIG = 67324752;
+function isSafeZipName(name2) {
+  if (name2.length === 0 || name2.length > ZIP_LIMITS.maxNameLength) return false;
+  if (name2.startsWith("/") || name2.includes("\\") || name2.includes("\0")) return false;
+  if (/^[A-Za-z]:/.test(name2)) return false;
+  const segments = name2.split("/");
+  if (segments.some((s) => s === "" || s === "." || s === "..")) return false;
+  return true;
+}
+function findEocd(buf) {
+  const min = Math.max(0, buf.length - 65535 - 22);
+  for (let i = buf.length - 22; i >= min; i -= 1) {
+    if (buf.readUInt32LE(i) === EOCD_SIG) return i;
+  }
+  return -1;
+}
+function readZip(buf, limits = {}) {
+  const lim = { ...ZIP_LIMITS, ...limits };
+  if (!Buffer.isBuffer(buf) || buf.length < 22) throw new ZipError("not a zip file (too small)");
+  const eocd = findEocd(buf);
+  if (eocd < 0) throw new ZipError("not a zip file (no end-of-central-directory record)");
+  const disk = buf.readUInt16LE(eocd + 4);
+  const cdDisk = buf.readUInt16LE(eocd + 6);
+  if (disk !== 0 || cdDisk !== 0) throw new ZipError("multi-disk archives are not supported");
+  const total = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (total === 65535 || cdSize === 4294967295 || cdOffset === 4294967295) throw new ZipError("ZIP64 archives are not supported");
+  if (total > lim.maxEntries) throw new ZipError(`too many entries (${total} > ${lim.maxEntries})`);
+  if (cdOffset + cdSize > buf.length) throw new ZipError("central directory out of bounds");
+  const entries = [];
+  const seen = /* @__PURE__ */ new Set();
+  let totalBytes = 0;
+  let p = cdOffset;
+  for (let i = 0; i < total; i += 1) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CENTRAL_SIG) throw new ZipError("corrupt central directory");
+    const method = buf.readUInt16LE(p + 10);
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const uncompressedSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOffset = buf.readUInt32LE(p + 42);
+    const name2 = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+    p += 46 + nameLen + extraLen + commentLen;
+    if (!isSafeZipName(name2)) throw new ZipError(`unsafe entry name: ${JSON.stringify(name2.slice(0, 60))}`);
+    if (seen.has(name2)) throw new ZipError(`duplicate entry: ${name2}`);
+    seen.add(name2);
+    if (method !== 0 && method !== 8) throw new ZipError(`unsupported compression method ${method} for ${name2}`);
+    if (uncompressedSize > lim.maxEntryBytes) throw new ZipError(`entry too large: ${name2}`);
+    totalBytes += uncompressedSize;
+    if (totalBytes > lim.maxTotalBytes) throw new ZipError("archive expands beyond the total size limit");
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOCAL_SIG) throw new ZipError(`bad local header for ${name2}`);
+    const lNameLen = buf.readUInt16LE(localOffset + 26);
+    const lExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compressedSize > buf.length) throw new ZipError(`entry data out of bounds: ${name2}`);
+    const raw = buf.subarray(dataStart, dataStart + compressedSize);
+    let data;
+    if (method === 0) {
+      data = Buffer.from(raw);
+    } else {
+      try {
+        data = inflateRawSync(raw, { maxOutputLength: lim.maxEntryBytes });
+      } catch {
+        throw new ZipError(`failed to inflate ${name2}`);
+      }
+    }
+    if (data.length !== uncompressedSize) throw new ZipError(`size mismatch for ${name2}`);
+    entries.push({ name: name2, data });
+  }
+  return entries;
+}
+var CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+// src/shared/rules.ts
+function periodOf(date) {
+  const h = date.getHours();
+  if (h >= 6 && h < 11) return "morning";
+  if (h >= 11 && h < 17) return "day";
+  if (h >= 17 && h < 20) return "dusk";
+  return "night";
+}
+function seasonOf(date) {
+  const m = date.getMonth();
+  if (m >= 2 && m <= 4) return "spring";
+  if (m >= 5 && m <= 7) return "summer";
+  if (m >= 8 && m <= 10) return "autumn";
+  return "winter";
+}
+function intervalSlot(now, minutes) {
+  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
+  return Math.floor(now / span);
+}
+function hashSeed(input) {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function currentSlotKey(state, now) {
+  const date = typeof now === "number" ? new Date(now) : now;
+  const t = state.auto.triggers;
+  const parts = [];
+  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
+  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
+  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
+  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
+  return parts.join("|") || "none";
+}
+function seededPick(items, key) {
+  const rand = mulberry32(hashSeed(key))();
+  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
+  return items[index];
+}
+function pickByMood(candidates, mood, salt = "", exclude = []) {
+  if (!candidates.length) return null;
+  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
+  if (pool.length === 0) pool = candidates;
+  if (exclude.length > 0 && pool.length > exclude.length) {
+    const excluded = new Set(exclude);
+    pool = pool.filter((c) => !excluded.has(c.id));
+  }
+  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
 }
 
 // src/host/store.ts
@@ -1787,7 +1938,46 @@ function readState(dir) {
   if (!known.has(state.active)) state.active = DEFAULT_PACK_ID;
   const pinned = resolveWallpaperId(state.wallpaperId, localWallpapers(dir).map((w) => w.id));
   if (pinned !== state.wallpaperId) state.wallpaperId = pinned;
+  const bootId = resolveBootClipId(state.bootAnimation.id, localWallpapers(dir));
+  if (bootId && bootId !== state.bootAnimation.id) state.bootAnimation = { ...state.bootAnimation, id: bootId };
+  migrateWallpaperTags(dir);
   return state;
+}
+function migrateWallpaperTags(dir) {
+  const reg = readWallpaperRegistry(dir);
+  let changed = false;
+  const fill = (list) => list.map((wp) => {
+    const next = withInferredTags(wp);
+    if (next !== wp) changed = true;
+    return next;
+  });
+  const user = fill(reg.user);
+  const market = fill(reg.market);
+  if (changed) writeWallpaperRegistry(dir, { user, market });
+}
+function applyMoodWallpaper(dir, moods, opts = {}) {
+  const now = opts.now ?? Date.now();
+  const pool = localWallpapers(dir);
+  const picked = pickWallpaperForMoods(pool, moods, {
+    preferVideo: true,
+    preferredId: opts.preferredId,
+    time: periodOf(new Date(now)),
+    season: seasonOf(new Date(now))
+  });
+  if (!picked) return readState(dir);
+  const current = readState(dir);
+  return patchState(dir, {
+    wallpaperId: picked.id,
+    wallpaperEnabled: true,
+    wallpaperTakeover: current.wallpaperTakeover
+  });
+}
+function rematchAutoWallpaper(dir, now) {
+  const state = readState(dir);
+  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return state;
+  const pack = knownPacks(dir).find((p) => p.id === state.active);
+  const moods = state.auto.mood ? [state.auto.mood] : pack?.tags.mood?.length ? pack.tags.mood : ["calm"];
+  return applyMoodWallpaper(dir, moods, { now });
 }
 function writeState(dir, state) {
   mkdirSync(dir, { recursive: true });
@@ -1943,6 +2133,7 @@ function applyPackById(dir, spec, opts = {}) {
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
   state = writeState(dir, next);
+  if (mood) state = applyMoodWallpaper(dir, [mood]);
   return { state, from, to: id, trigger };
 }
 function commitAuto(dir, input) {
@@ -1958,7 +2149,8 @@ function commitAuto(dir, input) {
       ok: input.ok ?? true
     });
   }
-  return writeState(dir, state);
+  state = writeState(dir, state);
+  return rematchAutoWallpaper(dir, now);
 }
 function patchState(dir, patch) {
   const current = readState(dir);
@@ -1982,6 +2174,15 @@ function patchState(dir, patch) {
   if (typeof patch.wallpaperTakeover === "boolean") next.wallpaperTakeover = patch.wallpaperTakeover;
   if (patch.auto !== void 0) next.auto = { ...current.auto, ...patch.auto };
   if (typeof patch.moodCareEnabled === "boolean") next.moodCareEnabled = patch.moodCareEnabled;
+  if (patch.bootAnimation !== void 0) {
+    next.bootAnimation = { ...current.bootAnimation, ...patch.bootAnimation };
+    const bootId = next.bootAnimation.id;
+    if (bootId !== "") {
+      const clip = localWallpapers(dir).find((w) => w.id === bootId);
+      if (!clip) throw new StoreError("not-installed", `boot animation wallpaper is not available: ${bootId}`);
+      if (clip.kind !== "video") throw new StoreError("invalid-argument", `boot animation requires a video clip: ${bootId}`);
+    }
+  }
   if (patch.marketUrl === null) delete next.marketUrl;
   else if (typeof patch.marketUrl === "string") next.marketUrl = patch.marketUrl;
   return writeState(dir, normalizeState(next));
@@ -2016,7 +2217,7 @@ function writeWallpaperRegistry(dir, reg) {
 }
 function localWallpapers(dir) {
   const reg = readWallpaperRegistry(dir);
-  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user];
+  return [...BUILTIN_WALLPAPERS, ...reg.market, ...reg.user].map(withInferredTags);
 }
 function localWallpaper(dir, id) {
   return localWallpapers(dir).find((w) => w.id === id);
@@ -2056,7 +2257,7 @@ function addUserWallpaper(dir, input) {
     source: "user",
     version: "1.0.0",
     file,
-    tags: { mood: [], time: [], season: [] },
+    tags: mergeTags(inferTagsFromFilename(input.name ?? "")),
     size: data.length
   };
   const reg = readWallpaperRegistry(dir);
@@ -2065,6 +2266,18 @@ function addUserWallpaper(dir, input) {
   let state = readState(dir);
   if (input.apply) state = patchState(dir, { wallpaperId: id, wallpaperEnabled: true });
   return { wallpaper: meta, state };
+}
+function updateWallpaperTags(dir, id, tags) {
+  if (!id.startsWith("upload.")) throw new StoreError("invalid-argument", "only uploaded wallpapers can retag");
+  const checked = mergeTags(tags);
+  const reg = readWallpaperRegistry(dir);
+  const idx = reg.user.findIndex((w) => w.id === id);
+  if (idx < 0) throw new StoreError("not-installed", `wallpaper is not available: ${id}`);
+  const nextMeta = { ...reg.user[idx], tags: checked };
+  const user = [...reg.user];
+  user[idx] = nextMeta;
+  writeWallpaperRegistry(dir, { ...reg, user });
+  return nextMeta;
 }
 function installMarketWallpaper(dir, pack) {
   const validated = validateMarketWallpaperEntry(pack.entry);
@@ -2098,7 +2311,7 @@ function installMarketWallpaper(dir, pack) {
     version: entry.version,
     file,
     ...thumbFile ? { thumb: thumbFile } : {},
-    tags: entry.tags,
+    tags: mergeTags(entry.tags, entry.tags.mood.length ? void 0 : inferTagsFromFilename(`${entry.name} ${entry.id}`)),
     ...entry.theme ? { theme: entry.theme } : {},
     ...entry.official ? { official: true } : {},
     ...entry.credit ? { credit: entry.credit } : {},
@@ -3168,11 +3381,11 @@ function applyCare(dir, mapping, opts = {}) {
     lockMinutes: Number.isFinite(lockMinutes) ? lockMinutes : CARE_LOCK_MINUTES,
     now
   });
-  const hasWallpaper = localWallpapers(dir).some((w) => w.id === mapping.wallpaper);
+  const picked = pickWallpaperForCare(mapping, localWallpapers(dir));
   let state;
-  if (hasWallpaper) {
+  if (picked) {
     const patch = {
-      wallpaperId: mapping.wallpaper,
+      wallpaperId: picked.id,
       wallpaperEnabled: !(opts.preserveDisabledWallpaper && before.wallpaperEnabled === false),
       wallpaperTakeover: before.wallpaperTakeover !== false
     };
@@ -3535,6 +3748,13 @@ function mountRoutes(ctx, dir, packageRoot = null) {
     removeWallpaper(dir, body.id);
     sendJson(response, 200, statePayload(dir));
   }), "wp-remove");
+  register(ROUTES.wpTags, handle(async (request, response) => {
+    if (!requireMethod(request, response, "POST")) return;
+    const body = await readJsonBody(request);
+    if (!body || typeof body.id !== "string" || body.id.length > 64) throw new HttpError(400, "id is required");
+    const wallpaper = updateWallpaperTags(dir, body.id, mergeTags(body.tags));
+    sendJson(response, 200, { ...statePayload(dir), wallpaper });
+  }), "wp-tags");
   return () => {
     for (const dispose of disposers.reverse()) {
       try {
@@ -3555,6 +3775,15 @@ function sanitizePatch(raw) {
   if (raw.marketUrl === null) out.marketUrl = null;
   else if (typeof raw.marketUrl === "string" && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl;
   if (typeof raw.moodCareEnabled === "boolean") out.moodCareEnabled = raw.moodCareEnabled;
+  if (raw.bootAnimation && typeof raw.bootAnimation === "object") {
+    const b = raw.bootAnimation;
+    const boot = {};
+    if (typeof b.enabled === "boolean") boot.enabled = b.enabled;
+    if (typeof b.id === "string" && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(b.id) && b.id.length <= 64) boot.id = b.id;
+    if (typeof b.plays === "number" && Number.isFinite(b.plays)) boot.plays = b.plays;
+    if (typeof b.skippable === "boolean") boot.skippable = b.skippable;
+    out.bootAnimation = boot;
+  }
   if (raw.auto && typeof raw.auto === "object") {
     const a = raw.auto;
     const auto = {};

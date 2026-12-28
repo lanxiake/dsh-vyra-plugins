@@ -66,7 +66,7 @@ const sizes = {
   'lib/index.js': statSync(resolve(root, 'lib/index.js')).size,
   'lib/cli.mjs': statSync(resolve(root, 'lib/cli.mjs')).size,
 }
-const CLIENT_BUDGET = 128 * 1024
+const CLIENT_BUDGET = 144 * 1024
 for (const [file, bytes] of Object.entries(sizes)) {
   console.log(`[build] ${file.padEnd(14)} ${(bytes / 1024).toFixed(1)} KB`)
 }

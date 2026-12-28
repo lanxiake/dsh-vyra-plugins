@@ -15,6 +15,7 @@ import {
   INTERVAL_MINUTES,
   MOODS,
   type AutoTrigger,
+  type BootAnimationConfig,
   type HistoryEntry,
   type ThemeMode,
   type VyraState,
@@ -27,6 +28,10 @@ export const DEFAULT_AVOID_RECENT = 3
 export const DEFAULT_WALLPAPER_OPACITY = 80
 export const MAX_WALLPAPER_OPACITY = 100
 export const DEFAULT_TRIGGERS: AutoTrigger[] = ['time', 'season', 'interval']
+/** Default boot animation: the bundled rain-window video, once per launch. */
+export const DEFAULT_BOOT_ANIMATION_ID = 'wp.rain-window-video'
+export const MAX_BOOT_PLAYS = 5
+export const DEFAULT_BOOT_ANIMATION = (): BootAnimationConfig => ({ enabled: true, id: DEFAULT_BOOT_ANIMATION_ID, plays: 1, skippable: true })
 
 const PACK_ID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
 const VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
@@ -55,6 +60,7 @@ export function defaultState(): VyraState {
     installed: {},
     installedWallpapers: {},
     moodCareEnabled: true,
+    bootAnimation: DEFAULT_BOOT_ANIMATION(),
   }
 }
 
@@ -161,6 +167,16 @@ export function normalizeState(raw: unknown): VyraState {
   }
 
   if (typeof working.moodCareEnabled === 'boolean') next.moodCareEnabled = working.moodCareEnabled
+
+  if (isRecord(working.bootAnimation)) {
+    const b = working.bootAnimation
+    if (typeof b.enabled === 'boolean') next.bootAnimation.enabled = b.enabled
+    if (typeof b.id === 'string' && PACK_ID_RE.test(b.id) && b.id.length <= 64) next.bootAnimation.id = b.id
+    if (typeof b.plays === 'number' && Number.isFinite(b.plays)) {
+      next.bootAnimation.plays = Math.max(1, Math.min(MAX_BOOT_PLAYS, Math.round(b.plays)))
+    }
+    if (typeof b.skippable === 'boolean') next.bootAnimation.skippable = b.skippable
+  }
 
   return next
 }

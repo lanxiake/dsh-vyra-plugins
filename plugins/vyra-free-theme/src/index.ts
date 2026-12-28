@@ -13,11 +13,13 @@ import { fileURLToPath } from 'node:url'
 import { API_PREFIX, PLUGIN_ID, PLUGIN_VERSION, ROUTES } from './meta.js'
 import { BUILTIN_PACKS, DEFAULT_PACK_ID } from './shared/packs.js'
 import { validateMarketIndex } from './shared/schema.js'
-import type { MarketPayload, Mood, StatePayload } from './shared/types.js'
+import type { MarketPayload, Mood, PackTags, StatePayload } from './shared/types.js'
+import { mergeTags } from './shared/mood-map.js'
 import { dataDirForProfile, dshHome, hostProfileFor, resolveDataDir } from './host/paths.js'
 import {
   addUserWallpaper,
   applyPackById,
+  updateWallpaperTags,
   commitAuto,
   installedPacks,
   knownPacks,
@@ -392,6 +394,15 @@ export function mountRoutes(ctx: HostContext, dir: string, packageRoot: string |
     sendJson(response, 200, statePayload(dir))
   }), 'wp-remove')
 
+  // Retag a user upload so mood mapping can include it.
+  register(ROUTES.wpTags, handle(async (request, response) => {
+    if (!requireMethod(request, response, 'POST')) return
+    const body = (await readJsonBody(request)) as { id?: string; tags?: Partial<PackTags> } | undefined
+    if (!body || typeof body.id !== 'string' || body.id.length > 64) throw new HttpError(400, 'id is required')
+    const wallpaper = updateWallpaperTags(dir, body.id, mergeTags(body.tags))
+    sendJson(response, 200, { ...statePayload(dir), wallpaper })
+  }), 'wp-tags')
+
   return () => {
     for (const dispose of disposers.reverse()) {
       try { dispose() } catch { /* already gone */ }
@@ -410,6 +421,15 @@ function sanitizePatch(raw: StatePatch): StatePatch {
   if (raw.marketUrl === null) out.marketUrl = null
   else if (typeof raw.marketUrl === 'string' && raw.marketUrl.length <= 300) out.marketUrl = raw.marketUrl
   if (typeof raw.moodCareEnabled === 'boolean') out.moodCareEnabled = raw.moodCareEnabled
+  if (raw.bootAnimation && typeof raw.bootAnimation === 'object') {
+    const b = raw.bootAnimation as Record<string, unknown>
+    const boot: NonNullable<StatePatch['bootAnimation']> = {}
+    if (typeof b.enabled === 'boolean') boot.enabled = b.enabled
+    if (typeof b.id === 'string' && /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/.test(b.id) && b.id.length <= 64) boot.id = b.id
+    if (typeof b.plays === 'number' && Number.isFinite(b.plays)) boot.plays = b.plays
+    if (typeof b.skippable === 'boolean') boot.skippable = b.skippable
+    out.bootAnimation = boot
+  }
   if (raw.auto && typeof raw.auto === 'object') {
     const a = raw.auto as Record<string, unknown>
     const auto: NonNullable<StatePatch['auto']> = {}

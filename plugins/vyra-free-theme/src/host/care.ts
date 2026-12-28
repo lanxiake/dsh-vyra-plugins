@@ -11,6 +11,7 @@
  * 「官方原版」模式视为用户主动回到原生外观，不自动换肤；同一情绪 30 分钟内不重复触发。
  */
 import { detectCareFromMessage, type CareMapping } from '../shared/care.js'
+import { pickWallpaperForCare } from '../shared/mood-map.js'
 import { NATIVE_PACK_ID } from '../shared/packs.js'
 import { pushHistory } from '../shared/state.js'
 import type { VyraState } from '../shared/types.js'
@@ -75,13 +76,13 @@ export function applyCare(dir: string, mapping: CareMapping, opts: CareApplyOpti
     now,
   })
 
-  const hasWallpaper = localWallpapers(dir).some(w => w.id === mapping.wallpaper)
+  const picked = pickWallpaperForCare(mapping, localWallpapers(dir))
   let state: VyraState
-  if (hasWallpaper) {
+  if (picked) {
     // patchState({ wallpaperId }) turns both the wallpaper layer and takeover on; restore the
     // user's explicit off choices (disabled layer / takeover handed to another plugin).
     const patch: { wallpaperId: string; wallpaperEnabled: boolean; wallpaperTakeover: boolean } = {
-      wallpaperId: mapping.wallpaper,
+      wallpaperId: picked.id,
       wallpaperEnabled: !(opts.preserveDisabledWallpaper && before.wallpaperEnabled === false),
       wallpaperTakeover: before.wallpaperTakeover !== false,
     }

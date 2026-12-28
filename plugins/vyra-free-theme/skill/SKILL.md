@@ -38,7 +38,7 @@ description: 切换 DSH 的 Vyra 主题与壁纸（内置 4 套精选主题 + �
 `vft apply` 的值可以是：
 - 4 套精选内置主题：`official.ripple` 天青（默认）、`official.lavender` 青莲、`official.amber` 琥珀、`official.cinnabar` 朱砂；
 - 2 种特殊模式：`official.native` 官方原版（回到 DSH 原生界面）、`auto.wallpaper` 跟随壁纸（按当前壁纸主色实时生成主题配色）；
-- 心情：`mood:calm | focus | energetic | warm | melancholy | festive`（只会在 4 套精选主题里挑）。
+- 心情：`mood:calm | focus | energetic | warm | melancholy | festive`（在 4 套精选主题里挑一套，并立刻换成心情匹配的壁纸；同场景有动态视频时优先视频）。
 
 壁纸 id 前缀：
 - `wp.*` 随包内置 21 张（20 张现代唯美背景/霓虹静态图 + 默认动态，离线可用）：
@@ -60,14 +60,14 @@ morning=清晨、day=白天、dusk=黄昏、night=夜晚；spring=春、summer=�
 - **快捷换壁纸**：用户可在会话页头 Vyra 切换器的「壁纸」缩略图条点选即换（21 张随包内置 + 已下载市场 + 上传，面板保持打开），右上角「跟随主题」可切回跟随当前主题推荐；也可以让用户直接告诉你换哪张。19 段官方动态视频体积较大，不要替用户直接 `wallpaper install`，先说明需在设置 › 主题与壁纸 › 壁纸 › 官方动态壁纸里点击下载（或用户明确同意下载后再执行对应 `vft wallpaper install market.<key>-video`）。
 - **对话情绪自动关怀**：宿主会监听真实用户消息（`session/event` 且 `source.kind === 'user'`），命中「今天好累 / 有点伤心 / 心情不好 / 换个阳光一点的」等情绪信号时自动切到对应主题 + 壁纸，并在页面顶部弹出关怀 toast；同一情绪 30 分钟内不重复、不同情绪立即触发。自动关怀默认开启（`state.moodCareEnabled=true`），可在设置 › 主题与壁纸 › 自动切换里关闭，或 `official.native` 官方原版下不打扰。宿主已自动换肤时不用重复调 `vft care`；如果被关闭或未命中，仍可手动 `vft care <情绪词> --json`。开关可通过 `vft current --json` 看 `moodCareEnabled`，或让用户到设置页切换。
 - 手动 `apply`（包括 `mood:`、`care`）会锁住自动换肤一段时间，默认 60 分钟（`care` 默认 90）；`--lock 0` 表示不锁。
-- `apply mood:xxx` 会同时把 `auto.mood` 记为 `xxx`，之后自动换肤按这个心情来。
-- `wallpaperId` 为具体 id = 固定壁纸（换主题壁纸不变）；为 `null` = 跟随当前主题推荐壁纸（`wallpaper apply auto`）。`care` 会同时设主题和对应壁纸。
+- `apply mood:xxx` 会同时把 `auto.mood` 记为 `xxx`，并换成心情匹配的壁纸；之后自动换肤按这个心情来，壁纸也会跟着换。
+- 手动 `apply official.*` 不会改已固定的壁纸。`wallpaperId` 为 `null` = 跟随当前主题推荐壁纸（`wallpaper apply auto`）。`care`、`mood:` 和自动换肤会同时设主题和对应壁纸。用户上传壁纸按文件名 / 画面颜色 / 手动心情标签参与匹配。
 - `official.native` 官方原版下壁纸层不显示；切回任意精选主题或 `auto.wallpaper` 后恢复。
 - `auto.wallpaper` 跟随壁纸：先用壁纸预览色立即生成配色，再用图片像素 / 视频首帧细化，浅/深强调色对底色对比度 ≥ 4.5:1；切换壁纸后颜色实时更新。
 - 自动换肤（`auto`）只在「自动换肤已开启」且「当前时段/季节/周期槽位和上次不同」时才动作，
   规则引擎优先找心情 ∩ 时段 ∩ 季节都匹配的包，没有再退回并集；候选只来自 4 套精选主题。
 - 内置 4 套精选主题不能卸载（`uninstall` 会报 `builtin`）；卸载当前正在用的已安装主题包会回落到 `official.ripple`；内置壁纸不能删。
-- 本插件只负责壁纸；霓虹开机系列在本插件里以图片 / 动态壁纸形式提供，开机动画本身仍由支持开机动画的插件管控。
+- 开机动画由本插件负责：启动时最先全屏播放一段视频（默认 `wp.rain-window-video`），只接受视频素材；可在设置 › 主题与壁纸 › 开机动画里开关、选片。选中视频会马上预览一次。
 - 市场索引默认走国内镜像（`https://ghproxy.net/https://raw.githubusercontent.com/lanxiake/dsh-vyra-plugins/master/docs/vyra-theme-market/index.json`），
   失败会依次回落 jsDelivr（fastly / cdn / gcore）、GitHub Pages、raw.githubusercontent，再回落本地缓存（`market-cache.json`）。
 - 不要直接编辑 `state.json`、`packs/`、`wallpapers.json` 或 `uploads/`：绕过校验会让宿主读不到状态。
@@ -83,5 +83,5 @@ $ vft apply mood:calm --json
 
 ```json
 $ vft care sad --json
-{"emotion":"sad","label":"难过低落","message":"给你换上「天青 · 雨夜窗台」——…","theme":{"id":"official.ripple","name":"天青","poem":"…"},"wallpaper":{"id":"wp.rain-window","name":"雨夜窗台"},"state":{...}}
+{"emotion":"sad","label":"难过低落","message":"给你换上「天青 · 雨夜窗台」——…","theme":{"id":"official.ripple","name":"天青","poem":"…"},"wallpaper":{"id":"wp.rain-window-video","name":"雨夜窗台 · 动态"},"state":{...}}
 ```

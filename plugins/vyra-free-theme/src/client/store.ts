@@ -25,11 +25,12 @@ import {
   NATIVE_PACK_ID,
   SPECIAL_PACK_IDS,
 } from '../shared/packs.js'
-import { BUILTIN_WALLPAPERS, DEFAULT_WALLPAPER_ID, builtinWallpaper, wallpaperForTheme } from '../shared/wallpapers.js'
+import { BUILTIN_WALLPAPERS, DEFAULT_WALLPAPER_ID, builtinWallpaper, wallpaperForTheme, wallpaperSourceOf } from '../shared/wallpapers.js'
+import { moodsFromPalette, pickWallpaperForMoods, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
 import { makeWallpaperPack, samplePixels, samplePreview, type PaletteSample } from '../shared/palette.js'
 import { buildNativeCss, buildInteractionCss } from '../shared/interactions.js'
 import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type MarketRow, type WallpaperMarketRow } from '../shared/market.js'
-import { currentSlotKey, decide, pickByMood, type RuleCandidate } from '../shared/rules.js'
+import { currentSlotKey, decide, periodOf, pickByMood, seasonOf, type RuleCandidate } from '../shared/rules.js'
 import { CARE_MAP, type CareEmotion } from '../shared/care.js'
 import { defaultState, normalizeState, pushHistory, resolveActiveId } from '../shared/state.js'
 import { buildThemeCss, buildThemeTokenOverrides } from '../shared/tokens.js'
@@ -209,6 +210,24 @@ export function wallpaperForPack(pack: PackManifest | undefined): WallpaperMeta 
 export function wallpaperThumbUrl(wp: WallpaperMeta | undefined): string | null {
   if (!wp) return null
   return bridge.assetUrl(wp.id, wp.version, wp.thumb ?? wp.file)
+}
+
+/** Absolute URL of a wallpaper's media file (video / image) — used by the boot animation. */
+export function wallpaperMediaUrl(wp: WallpaperMeta | undefined): string | null {
+  if (!wp) return null
+  return bridge.assetUrl(wp.id, wp.version, wp.file)
+}
+
+/** Resolve the configured boot animation to a local video clip. */
+export function bootAnimationWallpaper(): WallpaperMeta | undefined {
+  const id = resolveBootClipId(snap.state.bootAnimation.id, snap.wallpapers)
+  const wp = id ? wallpaperById(id) : undefined
+  return wp?.kind === 'video' ? wp : undefined
+}
+
+/** True when the boot animation comes from the official market (downloaded on demand). */
+export function bootAnimationNeedsDownload(): boolean {
+  return wallpaperSourceOf(snap.state.bootAnimation.id) === 'market' && !wallpaperById(snap.state.bootAnimation.id)
 }
 
 /** Absolute URL for a market asset (thumbnail / media), resolved against the index URL. */
@@ -527,6 +546,14 @@ function readLocal(): VyraState | null {
   }
 }
 
+/** 插件 apply() 最前面调用：先把 localStorage 快照读进内存，开机动画才能立刻播放。 */
+export function hydrateLocalSnapshot(): void {
+  const local = readLocal()
+  if (local) snap.state = local
+  const bootId = resolveBootClipId(snap.state.bootAnimation.id, snap.wallpapers)
+  if (bootId) snap.state = { ...snap.state, bootAnimation: { ...snap.state.bootAnimation, id: bootId } }
+}
+
 function persistLocal(): void {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify({ state: snap.state, savedAt: new Date().toISOString() }))
@@ -539,7 +566,7 @@ let lastSig = ''
 
 function signature(state: VyraState = snap.state, packs: Map<string, PackManifest> = snap.packs, wallpapers: WallpaperMeta[] = snap.wallpapers): string {
   return JSON.stringify([
-    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperTakeover, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers, state.moodCareEnabled,
+    state.active, state.themeMode, state.wallpaperEnabled, state.wallpaperTakeover, state.wallpaperId, state.wallpaperOpacity, state.auto, state.lockUntil, state.lastSlotKey, state.installed, state.installedWallpapers, state.moodCareEnabled, state.bootAnimation,
     [...packs.entries()].map(([id, p]) => `${id}@${p.version}`).sort(),
     wallpapers.map(w => `${w.id}@${w.version}:${w.kind}:${w.file}`).sort(),
   ])
@@ -549,7 +576,7 @@ function signature(state: VyraState = snap.state, packs: Map<string, PackManifes
 let careSeenCount = -1
 let careSeenLast = ''
 
-function careToastFor(entry: HistoryEntry): CareToast | null {
+function careToastFor(entry: HistoryEntry, wallpaperId: string | null): CareToast | null {
   if (!entry.trigger.startsWith('care:')) return null
   const emotion = entry.trigger.slice(5) as CareEmotion
   const mapping = CARE_MAP.find(c => c.emotion === emotion)
@@ -564,7 +591,7 @@ function careToastFor(entry: HistoryEntry): CareToast | null {
     label: mapping.label,
     message: mapping.message,
     themeId: mapping.theme,
-    wallpaperId: mapping.wallpaper,
+    wallpaperId: wallpaperId ?? mapping.wallpaper,
   }
 }
 
@@ -588,7 +615,9 @@ function applyPayload(payload: StateLike): void {
   if (adoptingThemeMode && nextState.themeMode !== adoptingThemeMode) nextState.themeMode = adoptingThemeMode
   snap.packs = map
   snap.state = nextState
-  snap.wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]
+  snap.wallpapers = (payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]).map(withInferredTags)
+  const bootId = resolveBootClipId(snap.state.bootAnimation.id, snap.wallpapers)
+  if (bootId) snap.state = { ...snap.state, bootAnimation: { ...snap.state.bootAnimation, id: bootId } }
   if (nextState.active === AUTO_THEME_ID) syncDynamicSeed(currentWallpaper())
   lastSig = signature(snap.state, snap.packs, snap.wallpapers)
   rebuildCss()
@@ -611,7 +640,7 @@ function applyPayload(payload: StateLike): void {
     careSeenCount = hist.length
     careSeenLast = lastKey
     for (const entry of fresh) {
-      const toast = careToastFor(entry)
+      const toast = careToastFor(entry, nextState.wallpaperId)
       if (toast) newToast = toast
     }
   }
@@ -658,6 +687,8 @@ export async function switchTo(spec: string, opts: { trigger?: string; lockMinut
     const picked = pickByMood(orderedPacks(), mood, new Date().toISOString().slice(0, 13), [snap.state.active])
     if (!picked) return notify('err', L('没有可用的主题', 'No packs available'))
     id = picked.id
+    const wp = pickWallpaperForMoods(snap.wallpapers, [mood], { preferVideo: true })
+    if (wp) snap.state = { ...snap.state, wallpaperId: wp.id, wallpaperEnabled: true }
   }
   if (!snap.packs.has(id) && !SPECIAL_PACK_IDS.includes(id)) return notify('err', L(`主题未安装：${id}`, `Pack is not installed: ${id}`))
   const now = Date.now()
@@ -693,6 +724,7 @@ export async function patch(patchBody: StatePatchBody): Promise<void> {
     ...(patchBody.wallpaperId !== undefined ? { wallpaperId: patchBody.wallpaperId } : {}),
     ...(patchBody.wallpaperOpacity !== undefined ? { wallpaperOpacity: patchBody.wallpaperOpacity } : {}),
     ...(patchBody.moodCareEnabled !== undefined ? { moodCareEnabled: patchBody.moodCareEnabled } : {}),
+    ...(patchBody.bootAnimation !== undefined ? { bootAnimation: { ...snap.state.bootAnimation, ...patchBody.bootAnimation } } : {}),
     auto: patchBody.auto ? { ...snap.state.auto, ...patchBody.auto } : snap.state.auto,
   }
   snap.state = normalizeState(merged)
@@ -774,6 +806,7 @@ export async function uploadWallpaper(file: File): Promise<boolean> {
     const res = await bridge.upload(file.name, buf, true)
     if (res && res.ok === true && res.state) {
       applyPayload(res)
+      if (res.wallpaper) void refineUploadedTags(res.wallpaper, file)
       notify('ok', L(`已上传并应用壁纸：${res.wallpaper?.name ?? file.name}`, `Uploaded and applied: ${res.wallpaper?.name ?? file.name}`))
       return true
     }
@@ -786,6 +819,43 @@ export async function uploadWallpaper(file: File): Promise<boolean> {
     snap.busy = null
     emit()
   }
+}
+
+/** 上传后按像素主色补心情标签，让新壁纸能进入自动映射。 */
+async function refineUploadedTags(wp: WallpaperMeta, file: File): Promise<void> {
+  if (typeof document === 'undefined' || !snap.online) return
+  try {
+    const url = URL.createObjectURL(file)
+    const canvas = document.createElement('canvas')
+    canvas.width = 32
+    canvas.height = 20
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    if (!ctx) { URL.revokeObjectURL(url); return }
+    if (wp.kind === 'video') {
+      const frame = await loadVideoFrame(url)
+      ctx.drawImage(frame.el, 0, 0, 32, 20)
+      frame.cleanup()
+    } else {
+      const img = await loadImageElement(url)
+      ctx.drawImage(img, 0, 0, 32, 20)
+    }
+    URL.revokeObjectURL(url)
+    const sample = samplePixels(ctx.getImageData(0, 0, 32, 20).data, 32, 20)
+    const moods = moodsFromPalette(sample)
+    const tags = {
+      mood: [...new Set([...(wp.tags.mood ?? []), ...moods])].slice(0, 3),
+      time: wp.tags.time ?? [],
+      season: wp.tags.season ?? [],
+    }
+    await updateWallpaperTags(wp.id, tags)
+  } catch { /* filename tags already stored on the host */ }
+}
+
+/** 手动改用户上传壁纸的心情标签。 */
+export async function updateWallpaperTags(id: string, tags: WallpaperMeta['tags']): Promise<void> {
+  if (!snap.online) return
+  const res = await bridge.wpTags(id, tags)
+  if (res && res.ok === true && res.state) applyPayload(res)
 }
 
 export async function installMarketWallpaper(id: string): Promise<boolean> {
@@ -951,7 +1021,9 @@ export async function tick(now: number = Date.now()): Promise<void> {
   if (!decision) return
 
   if (decision.id === st.active) {
-    snap.state = { ...st, lastSlotKey: decision.slotKey }
+    let next: VyraState = { ...st, lastSlotKey: decision.slotKey }
+    if (!snap.online) next = rematchClientWallpaper(next, decision.id, now)
+    snap.state = next
     lastSig = signature()
     persistLocal()
     if (snap.online) void bridge.tick({ from: st.active, to: decision.id, slotKey: decision.slotKey, trigger: decision.trigger, reason: decision.reason })
@@ -965,15 +1037,24 @@ export async function tick(now: number = Date.now()): Promise<void> {
       return
     }
   }
-  const next = pushHistory(
+  const next = rematchClientWallpaper(pushHistory(
     { ...st, active: decision.id, lastSlotKey: decision.slotKey },
     { at: new Date(now).toISOString(), from: st.active, to: decision.id, trigger: `${decision.trigger}:${decision.reason}`, ok: true },
-  )
+  ), decision.id, now)
   snap.state = next
   lastSig = signature()
   applyActive()
   persistLocal()
   emit()
+}
+
+/** 离线自动换肤时同步改壁纸，让心情 / 时段和画面保持一致。 */
+function rematchClientWallpaper(state: VyraState, packId: string, now: number): VyraState {
+  if (!state.wallpaperId || !state.wallpaperEnabled || state.wallpaperTakeover === false) return state
+  const pack = snap.packs.get(packId)
+  const moods = state.auto.mood ? [state.auto.mood] : (pack?.tags.mood?.length ? pack.tags.mood : ['calm' as Mood])
+  const wp = pickWallpaperForMoods(snap.wallpapers, moods, { preferVideo: true, time: periodOf(new Date(now)), season: seasonOf(new Date(now)) })
+  return wp ? { ...state, wallpaperId: wp.id } : state
 }
 
 export function stopLoops(): void {
@@ -991,6 +1072,7 @@ export function startLoops(): void {
   tickTimer = setInterval(() => { if (document.visibilityState === 'visible') void tick() }, TICK_MS)
   visibilityHandler = () => {
     if (document.visibilityState === 'visible') {
+      refreshWallpaper()
       void pollHost()
       void tick()
     }
@@ -1017,8 +1099,7 @@ export function watchColorMode(): () => void {
 /** Boot: local snapshot → first paint → host truth → loops. */
 export async function init(): Promise<void> {
   if (snap.ready) return
-  const local = readLocal()
-  if (local) snap.state = local
+  hydrateLocalSnapshot()
   snap.ready = true
   rebuildCss(true)
   applyActive()
