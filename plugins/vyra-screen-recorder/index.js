@@ -1238,10 +1238,52 @@ async function installAgentAssets() {
   await ensureLibrary(await loadSettings())
 }
 
+/**
+ * Agent 录屏是否采集/绘制光标。
+ *
+ * 演示成片默认必须看见鼠标；只有请求显式关掉（CLI `--no-cursor`）才隐藏。
+ * 设置页给手动录屏用的「不显示光标」不影响 Agent 自动录屏。
+ *
+ * @param {object} request - Agent 录屏请求。
+ * @returns {boolean} 是否显示光标。
+ */
+function agentIncludeCursor(request) {
+  return !(request && request.includeCursor === false)
+}
+
+/**
+ * 生成 Agent 录屏编码用的画面效果。
+ *
+ * 在请求/设置的缩放、涟漪之上，强制打开 3 倍高对比光标，方便看清 Agent
+ * 点了哪里。`--no-cursor` 时只关掉光标绘制，其它效果仍沿用请求。
+ *
+ * @param {object} request - Agent 录屏请求。
+ * @param {object} settings - 当前宿主设置。
+ * @returns {object} 编码端使用的 effects。
+ */
+function agentRecordingEffects(request, settings) {
+  const requestEffects = request && request.effects && typeof request.effects === 'object' ? request.effects : {}
+  const base = {
+    ...((settings && settings.effects) || DEFAULT_SETTINGS.effects),
+    ...requestEffects,
+  }
+  if (!agentIncludeCursor(request)) {
+    return { ...base, cursor: 'off' }
+  }
+  return {
+    ...base,
+    cursor: 'on',
+    cursorScale: 3,
+    cursorStyle: 'agent',
+  }
+}
+
 async function beginAgentJob(request) {
   const settings = await loadSettings()
   const duration = clamp(request.duration, 2, MAX_SECONDS, settings.maxSeconds)
   const format = request.format === 'webm' ? 'webm' : (request.format === 'mp4' ? 'mp4' : settings.format)
+  const includeCursor = agentIncludeCursor(request)
+  const effects = agentRecordingEffects(request, settings)
   const result = await startSession({
     source: request.source,
     fps: request.fps !== undefined ? request.fps : settings.fps,
@@ -1249,12 +1291,13 @@ async function beginAgentJob(request) {
     maxEdge: request.maxEdge !== undefined ? request.maxEdge : settings.maxEdge,
     maxSeconds: duration,
     includeSystemAudio: request.includeSystemAudio !== false,
-    includeCursor: request.includeCursor !== undefined ? request.includeCursor !== false : settings.includeCursor !== false,
+    includeCursor,
   })
   agentJob = {
     id: request.id,
     request,
     format,
+    effects,
     status: 'recording',
     startedAt: result.startedAt,
     timer: null,
@@ -1268,7 +1311,7 @@ async function beginAgentJob(request) {
     format,
     includeMic: request.includeMic !== false,
     // 效果不是宿主的行为，而是浏览器编码时才用；跟着 job 状态一起下发。
-    effects: request.effects || settings.effects || null,
+    effects,
     out: request.out,
   })
   agentJob.timer = setTimeout(() => { void finishAgentJob() }, duration * 1000)
@@ -1521,6 +1564,9 @@ async function startSession(payload) {
   const withStopBar = Boolean(payload && payload.withStopBar)
   const stopBarReady = startRegionIndicator(session, { stopBar: withStopBar })
   if (stopBarReady) startStopRequestWatch(session)
+  // 采集进程到点或崩溃后自己退出时，指示窗口不会自动收到停止信号。
+  // 这里跟着帧进程一起收掉虚线、光标和声音，避免录制已经结束红框还挂着。
+  watchFramesExit(session)
 
   const meta = await readMeta(dir)
   const stopBar = stopBarReady ? await stopBarReady : null
@@ -1535,6 +1581,56 @@ async function startSession(payload) {
     source,
     stopBar,
     captureRect: sessionCaptureRect(meta, source),
+  }
+}
+
+/**
+ * 通知这一路录制的附属进程退出：区域虚线、光标遥测、系统声音。
+ * 帧文件还要留给编码，所以这里不删会话目录，也不把 session.stopped 置位。
+ */
+async function stopAuxiliaryHelpers(session) {
+  if (session === null || session === undefined || !session.dir) return
+  await writeFile(path.join(session.dir, 'indicator.stop'), '1').catch(() => {})
+  await writeFile(path.join(session.dir, 'mouse.stop'), '1').catch(() => {})
+  await writeFile(path.join(session.dir, 'audio.stop'), '1').catch(() => {})
+}
+
+/**
+ * 帧采集进程退出后立刻收掉屏幕上的录制提示。
+ * 手动停止仍走 stopSession；这里覆盖的是到点自停、进程崩溃、宿主丢了会话这几类。
+ */
+function watchFramesExit(session) {
+  const child = session && session.framesChild
+  if (child === null || child === undefined) return
+  const onExit = () => { void stopAuxiliaryHelpers(session) }
+  if (child.exitCode !== null) {
+    onExit()
+    return
+  }
+  child.once('exit', onExit)
+}
+
+/**
+ * 给已经不是当前录制的临时会话补写停止文件。
+ * 插件热更或宿主丢了内存状态时，上一轮的 indicator.ps1 / mouse.ps1 会变成孤儿；
+ * 它们只认自己会话目录里的 stop 文件，所以启动时扫一遍临时目录即可收回。
+ */
+async function reapStaleCaptureHelpers() {
+  let entries = []
+  try {
+    entries = await readdir(tmpdir(), { withFileTypes: true })
+  } catch {
+    return
+  }
+  const activeId = recording !== null ? recording.id : ''
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.startsWith(SESSION_PREFIX)) continue
+    if (activeId !== '' && entry.name === activeId) continue
+    const dir = path.join(tmpdir(), entry.name)
+    await writeFile(path.join(dir, 'indicator.stop'), '1').catch(() => {})
+    await writeFile(path.join(dir, 'mouse.stop'), '1').catch(() => {})
+    await writeFile(path.join(dir, 'audio.stop'), '1').catch(() => {})
+    await writeFile(path.join(dir, 'frames.stop'), '1').catch(() => {})
   }
 }
 
@@ -1606,7 +1702,11 @@ async function finishStopSession(session) {
 }
 
 async function discardSession() {
-  if (recording === null) return { ok: true, discarded: false }
+  if (recording === null) {
+    // 宿主已经不记得这一路录制时，客户端仍可能来丢弃；把遗留虚线一并收掉。
+    await reapStaleCaptureHelpers()
+    return { ok: true, discarded: false }
+  }
   const session = recording
   recording = null
   if (session.stopWatch) {
@@ -2406,6 +2506,8 @@ async function handleAgentStart(req, res) {
       maxEdge: data.maxEdge,
       includeSystemAudio: data.includeSystemAudio,
       includeMic: data.includeMic,
+      includeCursor: data.includeCursor,
+      effects: data.effects,
       silent: data.silent === true,
       out: typeof data.out === 'string' ? data.out : '',
     })
@@ -2484,6 +2586,8 @@ async function handleAgentStatus(req, res) {
       title: agentJob.request.source && agentJob.request.source.title ? agentJob.request.source.title : null,
       frameCount: agentJob.manifest && agentJob.manifest.frames ? agentJob.manifest.frames.length : null,
       out: agentJob.request.out,
+      // 编码发生在浏览器：把开录时算好的 Agent 光标效果一并回传。
+      effects: agentJob.effects || null,
       manifest: agentJob.manifest,
     },
   })
@@ -2623,6 +2727,7 @@ async function buildWgcHelper() {
 export function apply(ctx) {
   ocrContext = ctx
   cleanupOldSessions().catch(() => {})
+  reapStaleCaptureHelpers().catch(() => {})
   void installAgentAssets().catch(error => log('安装技能/CLI 失败：', (error && error.message) || error))
   // Build the occlusion-proof capture helper once, in the background. It is
   // optional: without it the GDI path records the screen rectangle, with it the
@@ -2642,6 +2747,7 @@ export function apply(ctx) {
         if (agentJob.timer !== null) clearTimeout(agentJob.timer)
         agentJob = null
       }
+      discardSession().catch(() => {})
     }, 'dsh-vyra-screen-recorder: agent queue')
   } catch (error) {
     log('agent queue 启动失败：', (error && error.message) || error)
@@ -2679,13 +2785,14 @@ export function apply(ctx) {
 export const __test = {
   safeName, normalizeSource, clamp, readFrames, countFrames, readMouse,
   normalizeSettings, recordingsDir, screenshotsDir,
-  startSession, stopSession, discardSession,
+  startSession, stopSession, discardSession, reapStaleCaptureHelpers,
   wgcArgsFor, wgcRecorderPath,
   captureShotFast, startShotServer, stopShotServer,
   parseSelectLine,
   parseShortcut, formatShortcut, resolveOcrEngine, splitPatchRows, parseEngineRows,
   pickOcrEngine, runOcr, ocrEngines, winrtLanguages, allowedTarget, clipboardDir,
   handleOcr, handleOcrStatus, handleClipboard,
-  handleAgentStop, handleAgentStart, handleAgentOutcome,
+  handleAgentStop, handleAgentStart, handleAgentOutcome, handleAgentStatus,
+  agentIncludeCursor, agentRecordingEffects,
   translateWithModel, cleanTranslation, translationInstruction, isMostlyChinese,
 }

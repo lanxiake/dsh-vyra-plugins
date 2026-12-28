@@ -703,6 +703,21 @@ public sealed class IndicatorForm : LayeredForm
                 Close();
                 return;
             }
+            // 会话目录被清掉时 stop 文件也不会再出现；目录没了就自己退出，
+            // 避免红色虚线在录制结束后继续留在屏幕上。
+            if (_stopFile.Length > 0)
+            {
+                try
+                {
+                    string sessionDir = System.IO.Path.GetDirectoryName(_stopFile);
+                    if (!string.IsNullOrEmpty(sessionDir) && !System.IO.Directory.Exists(sessionDir))
+                    {
+                        Close();
+                        return;
+                    }
+                }
+                catch { }
+            }
             if (_hasBar && _lastSecond != CurrentSecond()) Render();
         };
     }

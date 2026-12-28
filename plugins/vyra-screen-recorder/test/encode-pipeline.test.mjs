@@ -44,6 +44,7 @@ function load(options = {}) {
             cameraScale: transform.scale,
             cameraX: transform.x,
             cameraY: transform.y,
+            src: image && image._src ? image._src : '',
           })
         },
         beginPath() {}, arc() {}, stroke() {}, fill() {},
@@ -174,6 +175,63 @@ test('导出：输出时间轴按 outputFps 出满帧，而不是跟着采集帧
   const last = record.frames[record.frames.length - 1]
   // VideoFrame 的 timestamp 单位是微秒。
   assert.ok(last.timestamp >= 2_966_000 && last.timestamp <= 3_000_000, '末帧时间戳 ' + last.timestamp)
+})
+
+test('导出：Agent 录屏光标放大 3 倍并换显眼造型', async () => {
+  const { T, record } = load()
+  await T.encodeRecording(manifest(), null, {
+    mic: null,
+    settings: {
+      effects: {
+        cursor: 'on',
+        cursorScale: 3,
+        cursorStyle: 'agent',
+        clickRipple: 'none',
+        autoZoom: 'off',
+        clickSound: false,
+      },
+    },
+  }, 'webm')
+  const cursors = record.draws.filter((draw) => draw.kind === 'cursor')
+  assert.ok(cursors.length > 0, 'Agent 成片应当画出光标')
+  for (const draw of cursors) {
+    assert.ok(draw.width <= 96.01 && draw.width >= 72, 'Agent 光标尺寸不是 3 倍：' + draw.width)
+    assert.match(decodeURIComponent(draw.src), /#ffe14a/i, 'Agent 光标没有用专用造型')
+  }
+  const stable = cursors.filter((draw) => Math.round(draw.width) === 96)
+  assert.ok(stable.length > 0, '大部分帧的 Agent 光标应当是 96px')
+})
+
+test('导出：普通录屏即使传入 3 倍也仍限制在 2 倍默认箭头', async () => {
+  const { T, record } = load()
+  await T.encodeRecording(manifest(), null, {
+    mic: null,
+    settings: { effects: { cursorScale: 3, autoZoom: 'off', clickRipple: 'none', clickSound: false } },
+  }, 'webm')
+  const cursors = record.draws.filter((draw) => draw.kind === 'cursor')
+  assert.ok(cursors.length > 0, '普通成片应当画出光标')
+  for (const draw of cursors) {
+    assert.ok(draw.width <= 64.01 && draw.width >= 48, '普通光标倍数越过 2 倍上限：' + draw.width)
+    assert.doesNotMatch(decodeURIComponent(draw.src), /#ffe14a/i, '普通录屏不该用 Agent 光标')
+  }
+})
+
+test('导出：Agent 关闭光标后成片没有鼠标', async () => {
+  const { T, record } = load()
+  await T.encodeRecording(manifest(), null, {
+    mic: null,
+    settings: {
+      effects: {
+        cursor: 'off',
+        cursorScale: 3,
+        cursorStyle: 'agent',
+        clickRipple: 'none',
+        autoZoom: 'off',
+        clickSound: false,
+      },
+    },
+  }, 'webm')
+  assert.equal(record.draws.filter((draw) => draw.kind === 'cursor').length, 0)
 })
 
 test('导出：光标尺寸不随镜头放大', async () => {

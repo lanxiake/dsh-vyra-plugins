@@ -69,7 +69,7 @@ test('关掉光标显示后仍加载遥测，自动缩放 / 点击涟漪 / 点�
   assert.match(section, /const hasCursor = cursorSamples !== null/, '缺少遥测可用标记')
   assert.match(section, /const actions = hasCursor \? clickActions\(cursorSamples\) : \[\]/, '点击动作没有基于遥测生成')
   assert.match(section, /const shots = zoomEnabled && hasCursor/, '自动缩放没有基于遥测生成')
-  assert.match(section, /const cursorImage = hasCursor && cursorEnabled \? await loadCursorImage\('default'\) : null/, '光标图片仍无条件加载')
+  assert.match(section, /const cursorImage = hasCursor && cursorEnabled \? await loadCursorImage\(effects\.cursorStyle === 'agent' \? 'agent' : 'default'\) : null/, '光标图片仍无条件加载')
   assert.match(section, /if \(hasCursor && \(cursorEnabled \|\| rippleStyle !== 'none'\)\)/, '只画涟漪时没有调用绘制函数')
   assert.match(section, /clicks: clickSound && hasCursor \? actions\.filter\(action => !action\.dragged\) : \[\]/, '点击音没有基于遥测生成')
   assert.match(section, /const rippleClicks = hasCursor \? actions\.filter\(action => !action\.dragged\) : \[\]/, '涟漪点击没有基于遥测生成')

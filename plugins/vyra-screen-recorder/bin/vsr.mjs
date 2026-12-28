@@ -93,6 +93,7 @@ const HELP = `dsh-vyra-screen-recorder ${VERSION}
   - 截图省略 --out 时保存到设置的截图目录。
   - 录屏省略 --out 时由宿主保存到设置的录制目录；默认格式读设置（默认 MP4）。
   - 录屏需要 DSH Web 界面保持打开：宿主抓屏，界面用 WebCodecs 编码。
+  - Agent 录屏默认合成 3 倍亮黄指针；--no-cursor 可关掉。
   - CLI 路径：${path.join(ROOT, 'bin', 'vsr.mjs')}
 `
 
@@ -277,7 +278,8 @@ async function record(argv) {
     maxEdge: clampInt(options['max-edge'], 320, 2560, settings.maxEdge),
     includeSystemAudio: options['no-audio'] ? false : settings.includeSystemAudio !== false,
     includeMic: options['no-mic'] ? false : settings.includeMic !== false,
-    includeCursor: options['no-cursor'] ? false : settings.includeCursor !== false,
+    // Agent 成片默认必须看见鼠标；设置页关掉光标只影响手动录屏。
+    includeCursor: options['no-cursor'] ? false : true,
     // CLI 没有特效编辑器，直接把设置里的默认效果带过去；--no-zoom 是给"要干净素材"的场景。
     effects: {
       ...(settings.effects || {}),

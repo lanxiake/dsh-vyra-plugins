@@ -105,6 +105,7 @@ That way, when the camera zooms in, the frame moves closer but the pointer stays
 | Ripple color | Quick color swatches or a custom color picker (default red `#ff3b30`). |
 | Click sound | A synthesized short click (no assets required), mixed into the audio track. |
 
+- **Agent recordings** (`vsr record` / `/agent/start`) composite a dedicated pointer: **3×** size, bright yellow arrow plus a lime hotspot ring, so clicks are easy to follow. The settings-page cursor size applies only to manual recordings. Pass `--no-cursor` for clean footage.
 - All effects are baked in **during encoding after stopping**, with no extra load while recording.
 - Export frame rate is separate from capture frame rate: with effects on, export follows the "Export frame rate" setting (default 30); if capture cannot keep up it reuses the previous frame, while the camera still advances at 30 fps.
 - Capture uses **WGC** (`native/wgcrec`) by default, much faster than GDI's `CopyFromScreen` (about 38 fps for a region source and 25 fps for full-screen 1080p on this machine). When WGC cannot start it falls back to GDI automatically; to force a comparison set the environment variable `VSR_NO_WGC=1`.
@@ -182,6 +183,7 @@ vsr record --duration 8 --out ./raw.mp4 --no-cursor --no-zoom   # clean footage 
 - Recording flow: the CLI writes the request to a local queue → the host starts capture → the DSH Web UI encodes with WebCodecs → saves to `--out` or the recordings directory.
 - **The DSH Web UI must be open**; otherwise encoding times out and the CLI reports a clear error.
 - Default format, frame rate, quality, system audio/microphone and picture effects come from the settings page; `--format`, `--fps`, `--no-audio` / `--no-mic`, `--no-cursor` / `--no-zoom` override them for one run.
+- Agent takes draw a **3× bright yellow pointer** with a lime hotspot ring by default. Turning the cursor off on the settings page does not affect Agent recording; `--no-cursor` still hides it.
 - Output paths are resolved to absolute paths and parent directories are created automatically.
 
 Full Agent instructions are in the bundled [`skills/vyra-screen-recorder/SKILL.md`](skills/vyra-screen-recorder/SKILL.md).

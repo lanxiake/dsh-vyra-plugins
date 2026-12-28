@@ -90,6 +90,7 @@ vsr record --duration 8  --out ./demo.mp4 --source region:100,100,800,600 --no-a
   可能是 `.webm`，以实际路径为准。
 - `--json` 输出机器可读结果：`{"ok":true,"file":"...","bytes":123}`。
 - 一次只允许一路录制；用户已经在录时，CLI 会报错。
+- Agent 成片默认合成 **3 倍亮黄指针**（荧光绿热点环），方便看清点击位置。设置页的光标开关/大小只影响手动录屏；需要干净素材时加 `--no-cursor`。
 
 ### 录 DSH 自己的界面时，优先 `--source window:<hwnd>`
 

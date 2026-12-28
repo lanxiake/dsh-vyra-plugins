@@ -3479,7 +3479,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
     // 构建时由 scripts/build-client.mjs 换成真实版本号，显示在选源框底部。
     // 用来判断浏览器加载的到底是哪一版：改了代码但界面没变时，先看这里。
-    const VSR_VERSION = '0.10.0'
+    const VSR_VERSION = '0.10.2'
 
     const DEFAULT_SETTINGS = {
       dir: '',
@@ -4852,6 +4852,11 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 <path fill-rule="evenodd" clip-rule="evenodd" d="M16.5 9C17.328 9 18 9.672 18 10.5V15H22.5C23.2793 15 23.9204 15.5953 23.9931 16.3556L24 16.5C24 17.328 23.328 18 22.5 18H18V22.5C18 23.2793 17.4047 23.9204 16.6444 23.9931L16.5 24C15.672 24 15 23.328 15 22.5V18H10.5C9.72071 18 9.0796 17.4047 9.00687 16.6444L9 16.5C9 15.672 9.672 15 10.5 15H15V10.5C15 9.72071 15.5953 9.0796 16.3556 9.00687L16.5 9Z" fill="white" style="fill:white;fill-opacity:1;"/>
 <path fill-rule="evenodd" clip-rule="evenodd" d="M16.5 10C16.776 10 17 10.224 17 10.5V16H22.5C22.7453 16 22.9496 16.177 22.9919 16.4102L23 16.5C23 16.776 22.776 17 22.5 17H17V22.5C17 22.7453 16.823 22.9496 16.5898 22.9919L16.5 23C16.224 23 16 22.776 16 22.5V17H10.5C10.2547 17 10.0504 16.823 10.0081 16.5898L10 16.5C10 16.224 10.224 16 10.5 16H16V10.5C16 10.2547 16.177 10.0504 16.4102 10.0081L16.5 10Z" fill="#232020" style="fill:#232020;fill:color(display-p3 0.1373 0.1255 0.1255);fill-opacity:1;"/>
 </svg>`,
+      // Agent 自动录屏专用：亮黄指针 + 黑描边，热点靠近左上角，缩到 3 倍后仍然醒目。
+      "agent": `<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M2.1 1.8L2.1 23.6L8.7 17.9L12.8 27.4L17.1 25.5L12.8 16.1L22.2 16.1Z" fill="#ffe14a" stroke="#111111" stroke-width="1.8" stroke-linejoin="round"/>
+<path d="M4.2 5.1L4.2 19.4L8.6 15.6L11.6 22.6L13.8 21.6L10.9 14.8L18.1 14.8Z" fill="#fff6b0"/>
+</svg>`,
       "hand-(pointing)": `<svg width="32" height="33" viewBox="0 0 32 33" fill="none" xmlns="http://www.w3.org/2000/svg">
 <path fill-rule="evenodd" clip-rule="evenodd" d="M19.301 31.942C20.359 31.942 21.279 31.722 22.059 31.281C22.841 30.84 23.445 30.195 23.87 29.343C24.296 28.491 24.509 27.449 24.509 26.214V24.564C24.509 23.797 24.389 23.208 24.149 22.794C23.909 22.381 23.563 22.174 23.114 22.174V23.268C23.114 23.42 23.063 23.542 22.963 23.633C22.862 23.724 22.749 23.769 22.621 23.769C22.487 23.769 22.37 23.724 22.27 23.633C22.169 23.542 22.119 23.42 22.119 23.268V21.909C22.119 21.636 22.049 21.424 21.91 21.275C21.769 21.126 21.572 21.052 21.316 21.052C21.116 21.052 20.918 21.095 20.724 21.18V22.913C20.724 23.071 20.673 23.195 20.573 23.287C20.472 23.378 20.359 23.423 20.231 23.423C20.097 23.423 19.98 23.378 19.88 23.287C19.779 23.195 19.729 23.071 19.729 22.913V20.906C19.729 20.639 19.658 20.427 19.515 20.272C19.372 20.117 19.179 20.039 18.936 20.039C18.729 20.039 18.528 20.085 18.334 20.176V22.566C18.334 22.706 18.287 22.825 18.192 22.922C18.098 23.019 17.978 23.068 17.832 23.068C17.692 23.068 17.575 23.019 17.481 22.922C17.387 22.825 17.339 22.706 17.339 22.566V15.981C17.339 15.756 17.277 15.575 17.152 15.438C17.028 15.301 16.859 15.233 16.646 15.233C16.433 15.233 16.262 15.301 16.131 15.438C16 15.575 15.935 15.756 15.935 15.981V25.257C15.935 25.452 15.877 25.611 15.762 25.736C15.646 25.86 15.5 25.922 15.324 25.922C15.165 25.922 15.024 25.883 14.9 25.804C14.775 25.725 14.67 25.579 14.585 25.366L13.363 22.575C13.211 22.21 12.982 22.028 12.679 22.028C12.484 22.028 12.326 22.09 12.204 22.215C12.082 22.339 12.022 22.49 12.022 22.666C12.022 22.812 12.049 22.958 12.104 23.104L13.737 27.701C14.271 29.191 15.014 30.269 15.962 30.939C16.911 31.608 18.024 31.942 19.301 31.942ZM19.265 33C17.707 33 16.383 32.583 15.292 31.751C14.2 30.918 13.366 29.68 12.788 28.038L11.155 23.432C11.106 23.287 11.069 23.135 11.041 22.976C11.014 22.818 11 22.675 11 22.548C11 22.073 11.158 21.706 11.475 21.444C11.79 21.183 12.162 21.052 12.587 21.052C12.898 21.052 13.177 21.142 13.427 21.321C13.676 21.5 13.876 21.77 14.029 22.128L14.749 23.907C14.767 23.949 14.795 23.97 14.831 23.97C14.88 23.97 14.904 23.943 14.904 23.889V16.044C14.904 15.491 15.068 15.052 15.397 14.726C15.725 14.401 16.141 14.238 16.646 14.238C17.145 14.238 17.557 14.401 17.882 14.726C18.207 15.052 18.37 15.491 18.37 16.044V19.155C18.607 19.088 18.838 19.054 19.064 19.054C19.453 19.054 19.784 19.156 20.058 19.36C20.331 19.564 20.523 19.842 20.633 20.195C20.912 20.098 21.186 20.049 21.454 20.049C21.83 20.049 22.148 20.144 22.406 20.336C22.665 20.527 22.843 20.787 22.94 21.116C23.766 21.122 24.407 21.414 24.86 21.991C25.313 22.569 25.54 23.381 25.54 24.426V26.333C25.54 27.743 25.275 28.946 24.746 29.94C24.217 30.935 23.481 31.692 22.539 32.216C21.596 32.739 20.505 33 19.265 33Z" fill="black" style="fill:black;fill-opacity:1;"/>
 <path fill-rule="evenodd" clip-rule="evenodd" d="M19.301 31.942C20.359 31.942 21.279 31.722 22.059 31.281C22.841 30.84 23.445 30.195 23.87 29.343C24.296 28.491 24.509 27.449 24.509 26.214V24.564C24.509 23.797 24.389 23.208 24.149 22.794C23.909 22.381 23.563 22.174 23.114 22.174V23.268C23.114 23.42 23.063 23.542 22.963 23.633C22.862 23.724 22.749 23.769 22.621 23.769C22.487 23.769 22.37 23.724 22.27 23.633C22.169 23.542 22.119 23.42 22.119 23.268V21.909C22.119 21.636 22.049 21.424 21.91 21.275C21.769 21.126 21.572 21.052 21.316 21.052C21.116 21.052 20.918 21.095 20.724 21.18V22.913C20.724 23.071 20.673 23.195 20.573 23.287C20.472 23.378 20.359 23.423 20.231 23.423C20.097 23.423 19.98 23.378 19.88 23.287C19.779 23.195 19.729 23.071 19.729 22.913V20.906C19.729 20.639 19.658 20.427 19.515 20.272C19.372 20.117 19.179 20.039 18.936 20.039C18.729 20.039 18.528 20.085 18.334 20.176V22.566C18.334 22.706 18.287 22.825 18.192 22.922C18.098 23.019 17.978 23.068 17.832 23.068C17.692 23.068 17.575 23.019 17.481 22.922C17.387 22.825 17.339 22.706 17.339 22.566V15.981C17.339 15.756 17.277 15.575 17.152 15.438C17.028 15.301 16.859 15.233 16.646 15.233C16.433 15.233 16.262 15.301 16.131 15.438C16 15.575 15.935 15.756 15.935 15.981V25.257C15.935 25.452 15.877 25.611 15.762 25.736C15.646 25.86 15.5 25.922 15.324 25.922C15.165 25.922 15.024 25.883 14.9 25.804C14.775 25.725 14.67 25.579 14.585 25.366L13.363 22.575C13.211 22.21 12.982 22.028 12.679 22.028C12.484 22.028 12.326 22.09 12.204 22.215C12.082 22.339 12.022 22.49 12.022 22.666C12.022 22.812 12.049 22.958 12.104 23.104L13.737 27.701C14.271 29.191 15.014 30.269 15.962 30.939C16.911 31.608 18.024 31.942 19.301 31.942Z" fill="white" style="fill:white;fill-opacity:1;"/>
@@ -4877,6 +4882,13 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
 
     const CURSOR_BASE_PX = 32
 
+    /**
+     * 把内联 SVG 光标解码成可绘制的图片。
+     * Agent 造型会在图片上打标，绘制时再加一圈荧光绿热点环。
+     *
+     * @param {string} name - CURSOR_SVGS 里的造型名。
+     * @returns {Promise<HTMLImageElement|null>} 解码后的光标图；失败时为 null。
+     */
     async function loadCursorImage(name) {
       const svg = CURSOR_SVGS[name] || CURSOR_SVGS.default
       const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
@@ -4888,6 +4900,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
           image.onload = resolve
           image.onerror = reject
         })
+        image.agentCursor = name === 'agent'
         return image
       } catch {
         return null
@@ -4963,9 +4976,21 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const bounce = press !== null ? clickBounce(t - press.t, 3) : 1
       const size = CURSOR_BASE_PX * cursorScale * bounce
       ctx.save()
-      ctx.shadowColor = 'rgba(0,0,0,0.35)'
-      ctx.shadowBlur = 3
-      ctx.shadowOffsetY = 2
+      // Agent 光标先画荧光绿热点环，再叠指针，浅色/深色画面都能一眼看到。
+      if (image.agentCursor) {
+        const ring = Math.max(10, size * 0.18)
+        ctx.beginPath()
+        ctx.arc(x, y, ring, 0, Math.PI * 2)
+        ctx.strokeStyle = 'rgba(17,17,17,0.88)'
+        ctx.lineWidth = Math.max(4, size * 0.07)
+        ctx.stroke()
+        ctx.strokeStyle = '#c8ff00'
+        ctx.lineWidth = Math.max(2.5, size * 0.045)
+        ctx.stroke()
+      }
+      ctx.shadowColor = image.agentCursor ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.35)'
+      ctx.shadowBlur = image.agentCursor ? 8 : 3
+      ctx.shadowOffsetY = image.agentCursor ? 3 : 2
       // 热点在箭头尖端：左上角对齐鼠标位置。
       ctx.drawImage(image, x, y, size, size)
       ctx.restore()
@@ -5003,7 +5028,8 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
       const zoomEnabled = effects.autoZoom !== 'off'
       const rippleStyle = effects.clickRipple || 'none'
       const rippleColor = normalizeRippleColor(effects.clickRippleColor)
-      const cursorScale = clamp(Number(effects.cursorScale) || 1, 0.5, 2)
+      // 设置页最大 2 倍；只有 Agent 专用造型才放到 3 倍。
+      const cursorScale = clamp(Number(effects.cursorScale) || 1, 0.5, effects.cursorStyle === 'agent' ? 3 : 2)
       const clickSound = effects.clickSound !== false
       const zoomStrengthSetting = clamp(Number(effects.zoomStrength) || 1, 0.5, 2)
       // 输出帧率与采集帧率分离：镜头运动需要 30fps 才顺滑，但不开缩放时不付这份成本。
@@ -5031,7 +5057,7 @@ if (typeof module === "object" && typeof module.exports === "object") Object.ass
         x: createSpringAxis(0.5),
         y: createSpringAxis(0.5),
       }
-      const cursorImage = hasCursor && cursorEnabled ? await loadCursorImage('default') : null
+      const cursorImage = hasCursor && cursorEnabled ? await loadCursorImage(effects.cursorStyle === 'agent' ? 'agent' : 'default') : null
 
       const requested = format === 'webm' ? 'webm' : 'mp4'
       setState({ progress: { stage: L('正在混音…', 'Mixing audio…'), ratio: 0.05 } })

@@ -105,6 +105,7 @@ dsh plugin --profile desktop add dsh-vyra-screen-recorder
 | 涟漪颜色 | 常用色块快选或自定义取色（默认红色 `#ff3b30`）。 |
 | 点击音 | 合成的一声短提示音（无素材依赖），混进音轨。 |
 
+- **Agent 自动录屏**（`vsr record` / `/agent/start`）会单独合成光标：固定 **3 倍**大小，并换成亮黄指针 + 荧光绿热点环，方便看清点了哪里。设置页的光标大小只影响手动录屏。需要干净素材时加 `--no-cursor`。
 - 效果全部在**停止后编码**时烘焙，录制期间没有额外负担。
 - 导出帧率与采集帧率分开：开效果时按设置页的「导出帧率」（默认 30），采集跟不上就沿用上一张帧，
   镜头照样按 30 fps 推进。
@@ -185,6 +186,7 @@ vsr record --duration 8 --out ./raw.mp4 --no-cursor --no-zoom   # 只要干净�
 - **DSH Web 界面必须打开**；否则编码阶段会超时，CLI 会明确报错。
 - 默认格式、帧率、质量、系统声音/麦克风、画面效果都从设置页读取；`--format`、`--fps`、
   `--no-audio` / `--no-mic`、`--no-cursor` / `--no-zoom` 可临时覆盖。
+- Agent 成片默认画出 **3 倍亮黄指针**（带荧光绿热点环），设置页关掉光标不影响自动录屏；`--no-cursor` 仍可关掉。
 - 输出路径解析成绝对路径，父目录会自动创建。
 
 完整的 Agent 使用说明见包内的 [`skills/vyra-screen-recorder/SKILL.md`](skills/vyra-screen-recorder/SKILL.md)。
