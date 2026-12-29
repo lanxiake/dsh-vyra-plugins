@@ -94,6 +94,7 @@ dsh plugin --profile <profile> add dsh-vyra-plugin-market
 | `dsh-ffmpeg` | 音视频处理 | 用本机 FFmpeg/FFprobe 探测、剪辑、转码、烧录字幕、生成分镜总览图与 GIF | [stardustlc](https://github.com/STARDUSTLC666/dsh-ffmpeg) |
 | `dsh-remotion` | Remotion 视频创作 | React 视频工作台：多轨导演台与实时监看、官方 Remotion 技能、Studio 预览与本地 MP4 导出 | [stardustlc](https://github.com/STARDUSTLC666/dsh-remotion) |
 | `dsh-claude-artifacts` | 作品 | 侧栏的「作品」页，以及把 baoyu-design 各编辑器里的评论送到 Agent | [Jim Liu 宝玉](https://github.com/JimLiu/baoyu-design) |
+| `dsh-job-hunter` | 求职侦探 Job Hunter | 求职调研 skill：读简历、采集约束，四路并行调研政策、岗位、远程和本地市场，汇总成带来源的方案报告 | [zhuzhuxie](https://github.com/zhuzhuxie/dsh-job-hunter) |
 
 `dsh-h3-video`（[kingcharleslzy-ai](https://github.com/kingcharleslzy-ai/dsh-h3-video)）**没有收录**：它未声明任何许可证，既没有 `license` 字段也没有 LICENSE 文件，默认保留全部权利。要收录得先取得作者授权，或等它补上许可证。
 

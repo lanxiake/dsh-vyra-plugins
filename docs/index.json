@@ -4513,6 +4513,52 @@
           "自动发货"
         ]
       }
+    },
+    {
+      "name": "dsh-job-hunter",
+      "title": {
+        "en": "Job Hunter",
+        "zh": "求职侦探 Job Hunter"
+      },
+      "description": {
+        "en": "A full-pipeline job-hunting research skill: parse the resume, collect constraints, run four parallel research subagents (policy, openings, remote, local market), and deliver a sourced action-plan report.",
+        "zh": "求职调研全流程 skill：读简历 → 采集约束 → 四路并行子代理调研（政策核实/岗位公司/远程驻外/本地市场）→ 带来源 URL 与行动清单的方案报告。找工作、跳槽、简历分析、城市政策调研、offer 对比都能用。"
+      },
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPHJlY3QgeD0iNiIgeT0iMjIiIHdpZHRoPSI1MiIgaGVpZ2h0PSIzMiIgcng9IjYiIGZpbGw9IiMxZTNhNWYiLz4KICA8cGF0aCBkPSJNMjMgMjJ2LTZhNSA1IDAgMCAxIDUtNWg4YTUgNSAwIDAgMSA1IDV2NiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMWUzYTVmIiBzdHJva2Utd2lkdGg9IjQiLz4KICA8cmVjdCB4PSI2IiB5PSIzMCIgd2lkdGg9IjUyIiBoZWlnaHQ9IjUiIGZpbGw9IiMxNjMwNGYiLz4KICA8Y2lyY2xlIGN4PSIyOSIgY3k9IjM4IiByPSI5IiBmaWxsPSJub25lIiBzdHJva2U9IiNmNWI5NDIiIHN0cm9rZS13aWR0aD0iNCIvPgogIDxsaW5lIHgxPSIzNiIgeTE9IjQ1IiB4Mj0iNDUiIHkyPSI1MyIgc3Ryb2tlPSIjZjViOTQyIiBzdHJva2Utd2lkdGg9IjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K",
+      "author": "zhuzhuxie",
+      "homepage": "https://github.com/zhuzhuxie/dsh-job-hunter#readme",
+      "repository": {
+        "url": "https://github.com/zhuzhuxie/dsh-job-hunter"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1798502400,
+          "source": {
+            "type": "git",
+            "url": "https://gitcode.com/qq_42997950111111111111111sfq/dsh-vyra-plugins.git",
+            "commit": "b0d31e19273282cc9e6de2d2768516626165095d",
+            "path": "plugins/dsh-job-hunter"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-rc.1"
+          }
+        }
+      ],
+      "metadata": {
+        "category": "agent-runtime",
+        "keywords": [
+          "skill",
+          "job-hunting",
+          "career",
+          "resume",
+          "job-research",
+          "subagent",
+          "求职",
+          "找工作",
+          "简历"
+        ]
+      }
     }
   ],
   "workbenches": [
