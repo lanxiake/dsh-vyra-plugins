@@ -553,14 +553,9 @@ window.__ModuleLoader__.load({
       const q = query.trim().toLowerCase()
       const rows = state.items.filter((r) => {
         if (q && !String(r.title || '').toLowerCase().includes(q) && !String(r.itemId || '').includes(q)) return false
-        switch (filter) {
-          case 'online': return r.kind === 'item' && !r.orphan && r.statusCode === '0'
-          case 'risk': return r.health && r.health.level !== 'g'
-          case 'offline': return r.kind === 'item' && (r.orphan || r.statusCode === '1')
-          case 'draft': return r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)
-          case 'failed': return r.kind === 'draft' && r.status === 'failed'
-          default: return true
-        }
+        // 筛选口径由服务端 lib/product-filter.js 统一计算后随行下发：
+        // 前端只认 filters，不再自己根据 statusCode / statusText 重判。
+        return filter === 'all' || Boolean(r.filters[filter])
       })
       const maxPage = Math.max(Math.ceil(rows.length / PAGE), 1)
       const safePage = Math.min(page, maxPage)

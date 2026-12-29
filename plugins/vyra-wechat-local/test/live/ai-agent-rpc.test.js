@@ -191,17 +191,30 @@ test('agent.session.send：消息原样交给桥，回 requestId；缺 sessionId
     sessionId: 's-1',
     message: { text: '问一句' },
     title: '新对话',
+    system: '## 你在哪里',
   })
   assert.equal(sent.ok, true)
   assert.deepEqual(sent.data, { requestId: 'r-1', sessionId: 's-1' })
   assert.deepEqual(bridge.calls[0][1], 's-1')
   assert.deepEqual(bridge.calls[0][2], { text: '问一句' })
   assert.equal(bridge.calls[0][3].resume, true)
+  assert.equal(bridge.calls[0][3].title, '新对话')
+  assert.equal(bridge.calls[0][3].system, '## 你在哪里', 'resume 时也要把系统提示词带上')
 
   const missing = await callOp(live, 'agent.session.send', { message: { text: 'x' } })
   assert.equal(missing.ok, false)
   assert.equal(missing.error_code, 'bad_args')
   assert.equal(bridge.calls.length, 1, '缺 sessionId 时一个请求都不发')
+})
+
+test('agent.session.send：没给 system 时传空串（与建会话那一条同一个口径）', async () => {
+  const bridge = fakeBridge()
+  const result = await callOp(makeRpc({ bridge }), 'agent.session.send', {
+    sessionId: 's-1',
+    message: { text: '问一句' },
+  })
+  assert.equal(result.ok, true)
+  assert.equal(bridge.calls[0][3].system, '')
 })
 
 test('agent.session.send：桥抛的失败还原成顶层信封（带 sessionId）', async () => {

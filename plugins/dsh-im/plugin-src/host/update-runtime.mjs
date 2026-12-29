@@ -76,6 +76,61 @@ function cliProfile(args) {
   return name;
 }
 
+/**
+ * DSH 0.4 removed the legacy desktop package-manager services. The launcher
+ * now supplies the bundled pnpm invocation through ProfileContext.packageManager,
+ * so run that through Host subprocesses with the same cwd/environment shape the
+ * previous desktop service provided.
+ */
+async function desktopProfileRuntime({
+  profileContext, subprocess, profileName, profileDir, home, base,
+}) {
+  const invocation = profileContext?.packageManager;
+  if (typeof subprocess?.spawn !== 'function'
+    || typeof invocation?.command !== 'string' || invocation.command.length === 0
+    || !Array.isArray(invocation.args) || invocation.args.some(arg => typeof arg !== 'string')
+    || invocation.env === null || typeof invocation.env !== 'object'
+    || profileContext.name !== profileName
+    || typeof profileContext.home !== 'string' || typeof profileContext.dir !== 'string') {
+    return { ...base, blockedReason: 'executor-unavailable' };
+  }
+  try {
+    if (await realpath(profileContext.home) !== home || await realpath(profileContext.dir) !== profileDir) {
+      return { ...base, blockedReason: 'executor-unavailable' };
+    }
+  } catch {
+    return { ...base, blockedReason: 'executor-unavailable' };
+  }
+  const spawnPnpm = (args, cwd, signal) => {
+    const child = subprocess.spawn({
+      argv: [invocation.command, ...invocation.args, ...args],
+      cwd,
+      stdio: { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' },
+      graceMs: 3_000,
+      signal,
+      env: { ...invocation.env, DSH_HOME: home, CI: 'true' },
+    });
+    return {
+      stdout: child.stdout,
+      stderr: child.stderr,
+      cancel: () => child.terminate(),
+      done: (async () => {
+        try { return await child.done; }
+        finally { await child.waitForExit(); }
+      })(),
+    };
+  };
+  return {
+    ...base,
+    desktop: {
+      run: (args, signal) => spawnPnpm(args, profileDir, signal),
+      runPlugin: (args, _profileDir, signal) => spawnPnpm(args, profileDir, signal),
+    },
+    executable: invocation.command,
+    cliEntry: JSON.stringify([invocation.command, ...invocation.args]),
+  };
+}
+
 function dshHome(env, osHome) {
   let selected = env.DSH_HOME?.trim() ? env.DSH_HOME : join(osHome, '.dsh');
   if (selected === '~') selected = osHome;
@@ -184,10 +239,18 @@ export function createUpdateRuntime(options = {}) {
     const profiles = service(ctx, 'desktopProfiles');
     const desktop = service(ctx, 'desktopPnpm');
     const bootstrap = service(ctx, 'desktopPnpmBootstrap');
+    const profileContext = service(ctx, 'profileContext');
+    const subprocess = service(ctx, 'subprocess');
     const isDesktop = Boolean(electron || profiles || desktop || bootstrap);
     const current = profiles?.current;
-    const profileName = isDesktop ? current?.name : cliProfile(argv.slice(2));
-    const homeDir = isDesktop && bootstrap?.homeDir ? resolve(bootstrap.homeDir) : dshHome(env, osHome);
+    const profileName = isDesktop
+      ? current?.name ?? profileContext?.name
+      : cliProfile(argv.slice(2));
+    const homeDir = isDesktop && bootstrap?.homeDir
+      ? resolve(bootstrap.homeDir)
+      : isDesktop && typeof profileContext?.home === 'string'
+        ? resolve(profileContext.home)
+        : dshHome(env, osHome);
     const result = { environmentKind: isDesktop ? 'desktop' : 'cli', homeDir, profileName };
     if (!profileNameValid(profileName)) return { ...result, blockedReason: 'unknown-profile' };
     const profileDir = await realpath(join(homeDir, 'profiles', profileName));
@@ -195,6 +258,13 @@ export function createUpdateRuntime(options = {}) {
     const base = { ...result, homeDir: home, profileDir };
 
     if (isDesktop) {
+      // DSH 0.4 replaced the legacy desktop package-manager services with the
+      // profile launcher's packageManager capability.
+      if (!desktop && !bootstrap && !profiles) {
+        return desktopProfileRuntime({
+          profileContext, subprocess, profileName, profileDir, home, base,
+        });
+      }
       try {
         if (typeof desktop?.runPlugin !== 'function' || typeof desktop?.run !== 'function' || !bootstrap
             || !current?.dir || bootstrap.activeProfileName !== profileName
@@ -214,7 +284,6 @@ export function createUpdateRuntime(options = {}) {
       }
     }
 
-    const subprocess = service(ctx, 'subprocess');
     if (typeof subprocess?.spawn !== 'function' || typeof argv[1] !== 'string' || !isAbsolute(argv[1]) || platform === 'win32') {
       return { ...base, blockedReason: 'executor-unavailable' };
     }

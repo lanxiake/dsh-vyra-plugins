@@ -517,8 +517,8 @@ function agentConversationSelect(id, { signal } = {}) {
 function agentConversationCreate({ title, system, signal } = {}) {
   return liveRpc("agent.conversation.create", { title, system }, { signal });
 }
-function agentSessionSend(sessionId, message, { title, signal } = {}) {
-  return liveRpc("agent.session.send", { sessionId, message, title }, { signal });
+function agentSessionSend(sessionId, message, { title, system, signal } = {}) {
+  return liveRpc("agent.session.send", { sessionId, message, title, system }, { signal });
 }
 function agentSessionRead(sessionId, { signal } = {}) {
   return liveRpc("agent.session.read", { sessionId }, { signal });
@@ -763,28 +763,11 @@ async function openSettings(sectionId = SETTINGS_SECTION_ID) {
   }
 }
 function wireSettingsOpener(ctx) {
-  let slots;
-  try {
-    slots = serviceOf(ctx, "slots");
-  } catch {
-    return false;
-  }
-  if (!slots || typeof slots.entries !== "function") return false;
-  const read = () => {
-    const entries = slots.entries("sidebar.settings");
-    return Array.isArray(entries) ? entries : [];
-  };
   registerOpenSettings((sectionId) => {
-    for (const entry of read()) {
-      const handle = entry?.store;
-      if (!handle || typeof handle.create !== "function") continue;
-      const instance = handle.create();
-      const actions = instance?.actions;
-      if (typeof actions?.openSection !== "function") continue;
-      actions.openSection(sectionId);
-      return true;
-    }
-    return false;
+    const navigation = serviceOf(ctx, "settingsNavigation");
+    if (typeof navigation?.open !== "function") return false;
+    navigation.open({ section: sectionId });
+    return true;
   });
   return true;
 }
@@ -2919,7 +2902,7 @@ function Component() {
         memory: memory.status === "ready" ? memory.entries : [],
         quote: (value) => JSON.stringify(String(value ?? ""))
         // 注意：**不再传 account / nickname**。微信能力前言已经移到
-        // `systemPromptFor()`，在建会话时作为 system/message 交给 DSH（用户第 2 条）。
+        // `systemPromptFor()`，作为系统提示词 section 交给 DSH（用户第 2 条）。
         // 每发一句都重复一遍那段话，既不是系统提示词、又白费 token。
       });
     } catch (err) {
@@ -2945,14 +2928,15 @@ function Component() {
     setTurn("waiting");
     sendingRef.current = true;
     try {
+      const system = systemPromptFor({
+        account: activeAccount,
+        nickname: account?.nickname ?? ""
+      });
       let sessionId = withUser.dsSessionId;
       if (!sessionId) {
         const created = await agentConversationCreate({
           title: withUser.title,
-          system: systemPromptFor({
-            account: activeAccount,
-            nickname: account?.nickname ?? ""
-          })
+          system
         });
         sessionId = String(created?.sessionId ?? "");
         if (!sessionId) throw new Error("DSH \u6CA1\u6709\u7ED9\u51FA\u4F1A\u8BDD id");
@@ -2960,7 +2944,7 @@ function Component() {
       const answer = await agentSessionSend(sessionId, {
         text: prompt,
         attachments: attachments.map((item) => ({ dataUrl: item.dataUrl, name: item.name }))
-      }, { title: withUser.title });
+      }, { title: withUser.title, system });
       const next = { ...withUser, dsSessionId: sessionId, updatedAt: Date.now() };
       setLiveState({ ...INITIAL_LIVE, attached: true, requestId: answer?.requestId });
       setConversation(next);
@@ -18716,7 +18700,11 @@ function installStyles() {
   return () => style.remove();
 }
 var plugin = {
-  inject: ["slots"],
+  // `layout` is provided by the client layout plugin while plugins are starting;
+  // waiting for it removes the activation-order race that used to leave the
+  // "open live" / "collapse sidebar" hooks unregistered. `slots` remains the
+  // only hard requirement for the settings section.
+  inject: ["slots", "layout"],
   /**
    * 测试钩子：页间跳转模块里"还没被目标页取走的目标"（`navigate.js` 的说明）。
    *

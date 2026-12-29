@@ -11,7 +11,7 @@
 // 所以这里**不渲染消息**，只造两样东西：
 //
 //   buildScopePrompt({ scope, talker, start, end, includeSns })  首条消息文本（在 scope-prompt.js）
-//   createAgentBridge({ agents, sessionController })            { openScope, listSessions }
+//   createAgentBridge({ agents, sessionController, workspace, ... })  会话桥
 //
 // ## 三条不能踩的线
 //
@@ -90,11 +90,21 @@ function reasoningFromContent(content) {
     .trim()
 }
 
-/** 一条事件里的图片（`image` 块：base64 / data URL 两种写法都认）。 */
-function imagesFromContent(content) {
+/**
+ * 一条事件里的图片。DSH 0.4 把用户图片存成附件引用
+ * (`{ type: 'image', attachment: ImageAttachmentRef }`)，附件字节由调用方预先
+ * 读好放进 `imageUrls`；这里同时保留对旧日志里内联 base64 / data URL 的识别。
+ */
+function imagesFromContent(content, imageUrls = new Map()) {
   return (Array.isArray(content) ? content : [])
     .filter((part) => part?.type === 'image')
     .map((part) => {
+      const ref = part.attachment && typeof part.attachment === 'object' ? part.attachment : null
+      if (ref) {
+        const url = typeof ref.attachmentId === 'string' ? imageUrls.get(ref.attachmentId) : ''
+        if (!url) return null
+        return { type: 'attachment', name: String(ref.name ?? part.name ?? '图片'), dataUrl: url }
+      }
       const raw = typeof part.image === 'string'
         ? part.image
         : typeof part.data === 'string'
@@ -164,7 +174,7 @@ function usageOf(raw) {
   }
 }
 
-/** 会话现在是什么状态（`running` / `waiting` / `idle`）。 */
+/** 会话现在是什么状态。DSH 0.4 的 `AgentStatus` 是 `running` / `idle`；保留 `waiting` 兼容未来值。 */
 function statusOf(agent) {
   const status = typeof agent?.status === 'string' ? agent.status : ''
   if (status === 'running') return 'running'
@@ -179,12 +189,11 @@ function statusOf(agent) {
  * assistant 消息」只在**上一条结束时**（下一条 `user/message` 或 `turn/end` 之后），
  * 这样同一轮里的叙述与工具调用按发生顺序留在同一条消息里；下一轮再起一条新的。
  *
- * 同一轮的助手消息在 DSH 里可能以两种形式出现：流式时是 `assistant/chunk`（增量），
- * 定稿时是 `assistant/message`（整段）。两者**落在同一个 `step`** 上时以定稿为准
- * （与 `dsh-im` 的 `AssistantTextAccumulator.setCanonical` 同一条规矩），否则流式那段会被
- * 画两遍。
+ * 同一轮的助手消息在 DSH 里可能以两种形式出现：流式时是瞬态帧（0.4 之前以
+ * `assistant/chunk` 事件落盘，这里仍兼容旧日志），定稿时是 `assistant/message`（整段）。
+ * 两者**落在同一个 `step`** 上时以定稿为准，否则流式那段会被画两遍。
  */
-export function messagesFromEvents(events, { now = Date.now() } = {}) {
+export function messagesFromEvents(events, { now = Date.now(), imageUrls = new Map() } = {}) {
   const ordered = (Array.isArray(events) ? events : [])
     .map((entry) => (entry?.event && typeof entry.event === 'object' ? entry.event : entry))
     .filter((event) => event && typeof event === 'object')
@@ -235,7 +244,7 @@ export function messagesFromEvents(events, { now = Date.now() } = {}) {
 
     if (type === 'user/message') {
       const text = textFromContent(data.content)
-      const images = imagesFromContent(data.content)
+      const images = imagesFromContent(data.content, imageUrls)
       if (!text && images.length === 0) continue
       if (current) current.status = 'done'
       current = null
@@ -391,6 +400,70 @@ export function messagesFromEvents(events, { now = Date.now() } = {}) {
   return { messages: cleaned, cursor, turnEndedAt }
 }
 
+/** 事件流里出现的所有附件图片引用：`attachmentId → ImageAttachmentRef`。 */
+function imageAttachmentRefs(events) {
+  const refs = new Map()
+  for (const entry of Array.isArray(events) ? events : []) {
+    const event = entry?.event && typeof entry.event === 'object' ? entry.event : entry
+    if (!event || typeof event !== 'object') continue
+    const content = event.type === 'user/message'
+      ? event.data?.content
+      : event.type === 'assistant/message' ? event.data?.message?.content : null
+    for (const part of Array.isArray(content) ? content : []) {
+      if (part?.type !== 'image') continue
+      const ref = part.attachment
+      if (ref && typeof ref.attachmentId === 'string' && !refs.has(ref.attachmentId)) {
+        refs.set(ref.attachmentId, ref)
+      }
+    }
+  }
+  return refs
+}
+
+/** DSH 0.4 accepts only raster image prompt parts; the page may hand us a data URL. */
+const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+
+function imagePartFromDataUrl(dataUrl, name) {
+  if (typeof dataUrl !== 'string') return null
+  const match = /^data:([^;,]+);base64,(.*)$/isu.exec(dataUrl)
+  if (!match) return null
+  let mediaType = match[1].trim().toLowerCase()
+  if (mediaType === 'image/jpg') mediaType = 'image/jpeg'
+  if (!IMAGE_MEDIA_TYPES.has(mediaType)) return null
+  const data = match[2].replace(/\s+/gu, '')
+  if (!data) return null
+  return {
+    type: 'image',
+    mediaType,
+    data,
+    ...(typeof name === 'string' && name ? { name } : {}),
+  }
+}
+
+/**
+ * A conversation's system instructions are a scoped prompt section in DSH 0.4
+ * (the old `CreateAgentOptions.seed` route was for imported/forked history and
+ * no longer exists). The section name is per-agent, so nearest-scope resolution
+ * keeps each AI Agent conversation independent.
+ */
+const conversationPromptScopes = new WeakSet()
+
+function installConversationPrompt(agentCtx, system) {
+  const text = typeof system === 'string' ? system.trim() : ''
+  if (!text || !agentCtx || typeof agentCtx !== 'object') return
+  if (conversationPromptScopes.has(agentCtx)) return
+  if (typeof agentCtx.systemPrompt?.section !== 'function') {
+    throw new Error('DSH 系统提示词服务不可用，无法安装微信助手前言')
+  }
+  agentCtx.systemPrompt.section({
+    name: 'vyra-wechat-ai',
+    order: 10150,
+    text,
+    interpolate: false,
+  })
+  conversationPromptScopes.add(agentCtx)
+}
+
 
 /**
  * DSH 会话的桥。`agents` 是 `ctx.agents`，`sessionController` 是 `ctx.sessionController`
@@ -404,8 +477,154 @@ export function messagesFromEvents(events, { now = Date.now() } = {}) {
  * 建会话成功而投递失败时**照样抛**（错误带 `sessionId`）：会话已经存在，
  * 装作没发生会让下一次再建一个空会话。
  */
-export function createAgentBridge({ agents, sessionController, workspace, agentOptions, timeoutMs, onHandle } = {}) {
+export function createAgentBridge({
+  agents,
+  sessionController,
+  workspace,
+  workspaceDirectory,
+  getAttachments = () => undefined,
+  agentOptions,
+  timeoutMs,
+  onHandle,
+} = {}) {
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : PROMPT_TIMEOUT_MS
+  /** sessionId → system prompt last supplied by the page (for resume in the same Host process). */
+  const conversationSystems = new Map()
+  /** attachmentId → data URL; bounded so polling history cannot grow unboundedly. */
+  const attachmentCache = new Map()
+  /** agentId → the currently streaming assistant attempt (DSH 0.4 transient frames). */
+  const streams = new Map()
+  const watchedAgents = new WeakSet()
+
+  const resolveWorkspace = async () => (typeof workspace === 'function' ? await workspace() : workspace ?? null)
+
+  function cwdOf(ws) {
+    if (typeof workspaceDirectory === 'function') {
+      try {
+        const dir = workspaceDirectory(ws)
+        if (typeof dir === 'string' && dir) return dir
+      } catch {
+        // A missing environment must not stop the session from being created.
+      }
+    }
+    return process.cwd()
+  }
+
+  function rememberConversationSystem(sessionId, system) {
+    const text = typeof system === 'string' ? system.trim() : ''
+    if (text) conversationSystems.set(sessionId, text)
+  }
+
+  function conversationSystemFor(sessionId, system) {
+    const supplied = typeof system === 'string' ? system.trim() : ''
+    return supplied || conversationSystems.get(sessionId) || ''
+  }
+
+  /**
+   * Observe one Agent's transient assistant stream. DSH 0.4 publishes chunks on
+   * `agent/assistant-stream`; they are no longer persisted as `assistant/chunk`
+   * Session events. Listening through the Agent's scoped ctx unwinds on disposal.
+   */
+  function watchAgent(agent) {
+    if (!agent || typeof agent !== 'object' || watchedAgents.has(agent)) return
+    const ctx = agent.ctx
+    if (!ctx || typeof ctx.on !== 'function') return
+    watchedAgents.add(agent)
+    ctx.on('agent/assistant-stream', ({ frame } = {}) => {
+      if (!frame || typeof frame !== 'object') return
+      if (frame.type === 'start') {
+        streams.set(agent.id, {
+          attemptId: frame.attemptId,
+          turn: frame.turn,
+          step: frame.step,
+          text: '',
+          reasoning: '',
+          startedAt: Date.now(),
+        })
+        return
+      }
+      const current = streams.get(agent.id)
+      if (!current || current.attemptId !== frame.attemptId) return
+      if (frame.type === 'chunk') {
+        const chunk = frame.chunk
+        if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') current.text += chunk.text
+        else if (chunk?.type === 'reasoning-delta' && typeof chunk.text === 'string') current.reasoning += chunk.text
+        return
+      }
+      if (frame.type === 'end') {
+        if (frame.outcome?.kind !== 'committed' || frame.outcome.eventType !== 'assistant/message') {
+          streams.delete(agent.id)
+        } else {
+          current.ended = true
+          current.eventSeq = frame.outcome.seq
+        }
+      }
+    })
+  }
+
+  /** A synthetic streaming assistant message until the durable assistant/message commits. */
+  function streamMessageFor(agent, events) {
+    if (!agent) return null
+    const active = statusOf(agent)
+    if (active === 'idle') {
+      streams.delete(agent.id)
+      return null
+    }
+    const state = streams.get(agent.id)
+    if (!state || (!state.text && !state.reasoning)) return null
+    const hasFinal = (Array.isArray(events) ? events : []).some((entry) => {
+      const event = entry?.event && typeof entry.event === 'object' ? entry.event : entry
+      if (event?.type !== 'assistant/message') return false
+      const data = event.data && typeof event.data === 'object' ? event.data : {}
+      return data.turn === state.turn && data.step === state.step
+    })
+    if (hasFinal) {
+      streams.delete(agent.id)
+      return null
+    }
+    return {
+      id: `a-stream-${state.step}`,
+      role: 'assistant',
+      ts: state.startedAt || Date.now(),
+      status: 'streaming',
+      blocks: [
+        ...(state.reasoning ? [{ type: 'reasoning', text: state.reasoning }] : []),
+        ...(state.text ? [{ type: 'text', text: state.text }] : []),
+      ],
+    }
+  }
+
+  /** Resolve durable image attachment refs to data URLs for the page. */
+  async function resolveImageUrls(events) {
+    const refs = imageAttachmentRefs(events)
+    const urls = new Map()
+    if (refs.size === 0) return urls
+    const attachments = typeof getAttachments === 'function' ? getAttachments() : getAttachments
+    for (const [id, ref] of refs) {
+      if (attachmentCache.has(id)) {
+        urls.set(id, attachmentCache.get(id))
+        continue
+      }
+      if (!attachments || typeof attachments.readImage !== 'function') continue
+      try {
+        const stored = await attachments.readImage(ref)
+        const bytes = stored?.data
+        if (!bytes || typeof bytes.length !== 'number' || bytes.length === 0) continue
+        const mediaType = stored?.ref?.mediaType || ref.mediaType || 'image/png'
+        const url = `data:${mediaType};base64,${Buffer.from(bytes).toString('base64')}`
+        attachmentCache.set(id, url)
+        urls.set(id, url)
+      } catch {
+        // An unreadable image must not hide the text of the message.
+      }
+    }
+    while (attachmentCache.size > 64) {
+      const oldest = attachmentCache.keys().next().value
+      if (oldest === undefined) break
+      attachmentCache.delete(oldest)
+    }
+    return urls
+  }
 
   function requireServices() {
     if (!sessionController || typeof sessionController.prompt !== 'function') {
@@ -462,12 +681,12 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    */
   async function createSessionFor(title, account) {
     const sessionId = randomUUID()
-    const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
+    const ws = await resolveWorkspace()
     // 这个 `handle` 由插件统一持有（不在这里 dispose）：会话要在 DSH 里继续活着，
     // 关闭的时机与 `index.js` 的 `watchHandles` 相同——谁建谁管，插件卸载时一起关。
     const handle = await agents.create({
       sessionId,
-      meta: { cwd: ws?.path ?? process.cwd() },
+      meta: { cwd: cwdOf(ws) },
       ...(agentOptions ? { agentOptions } : {}),
     }).catch((err) => {
       const wrapped = new Error(`建立 DSH 会话失败：${String(err?.message ?? err)}`, { cause: err })
@@ -475,6 +694,7 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
       wrapped.sessionId = sessionId
       throw wrapped
     })
+    watchAgent(handle?.agent)
     // **会话一建好就先交出去**：后面的改名/投递都可能超时，而会话已经真的存在了。
     // 放到最后交会让超时路径上的会话没人持有、也不会被 dispose——泄漏一个活着的会话。
     if (typeof onHandle === 'function') onHandle(handle, sessionId)
@@ -560,10 +780,11 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
   // 与 `openScope` 的区别：那条是「开一个新会话、投一段话、之后不管」；下面这几条是
   // 「**同一个**会话接着聊」——页面要把每一轮的用户话与 Agent 的回复都画出来。
   //
-  // 消息从哪来：**只有 DSH**。`agents.get(sessionId)` 拿到的活体会话有 `session.events`
-  // （或 `snapshotEvents()`），里面就是 `user/message` / `assistant/message` / `tool/call` /
-  // `tool/result` / `assistant/chunk` 这些事件。`readSession` 把它们翻译成页面的消息块，
-  // 这里**不造**任何消息。
+  // 消息从哪来：**只有 DSH**。`agents.get(sessionId)` 拿到的活体会话有
+  // `session.snapshotEvents()`，里面就是 `user/message` / `assistant/message` /
+  // `tool/call` / `tool/result` 这些持久事件；正在流式输出的部分来自 Agent 的瞬态
+  // `agent/assistant-stream` 帧。`readSession` 把它们翻译成页面的消息块，
+  // 这里**不造**任何历史消息。
   // -------------------------------------------------------------------------
 
   /** 会话在不在（`agents.get` 没有就是「没挂上」——可能是存档了、也可能是宿主重启过）。 */
@@ -586,10 +807,15 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    * 之前那份对话的消息还在磁盘上（DSH 自己的会话日志），续写就能接着读。
    * 它失败时**如实抛**：`resume_failed`，并带上会话 id（那份对话还在，只是这会儿挂不上）。
    */
-  async function ensureSession(sessionId, { resume = false, title } = {}) {
+  async function ensureSession(sessionId, { resume = false, title, system } = {}) {
     requireServices()
+    const prompt = conversationSystemFor(sessionId, system)
     const live = liveSession(sessionId)
-    if (live.agent) return live.agent
+    if (live.agent) {
+      watchAgent(live.agent)
+      if (prompt) installConversationPrompt(live.agent.ctx, prompt)
+      return live.agent
+    }
     if (live.reason === 'missing_id') {
       const err = new Error('这份对话还没有 DSH 会话')
       err.code = 'bad_args'
@@ -608,14 +834,14 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
       err.sessionId = sessionId
       throw err
     }
-    const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
     let resumed
     try {
+      const setup = prompt ? (agentCtx) => installConversationPrompt(agentCtx, prompt) : undefined
       resumed = await withTimeout(
         agents.resume({
-          sessionId,
-          meta: { cwd: ws?.path ?? process.cwd() },
+          resumeSessionId: sessionId,
           ...(agentOptions ? { agentOptions } : {}),
+          ...(setup ? { setup } : {}),
         }),
         limit,
         sessionId,
@@ -627,6 +853,8 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
       wrapped.sessionId = sessionId
       throw wrapped
     }
+    const resumedAgent = resumed?.agent ?? liveSession(sessionId).agent
+    watchAgent(resumedAgent)
     if (resumed && typeof onHandle === 'function') onHandle(resumed, sessionId)
     // 标题只在这份会话「从没起过名」时才补一次（用户可能已经在 DSH 里改过）。
     if (typeof title === 'string' && title.trim() && typeof sessionController.rename === 'function') {
@@ -636,7 +864,7 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
         // 改名失败不是「没挂上」。
       }
     }
-    return liveSession(sessionId).agent
+    return resumedAgent
   }
 
   /**
@@ -652,41 +880,23 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    * 以前页面把「你在一个微信助手里…」那段拼进了 `promptFor()` 的用户正文里——技术上能跑，
    * 但模型看到的是一条用户消息，会话记录里也把它画成用户说的话。这是错的。
    *
-   * DSH 的正路是 `CreateAgentOptions.seed`：给一串 `SessionEvent`，其中
-   * `'system/message'` 就是系统消息事件。所以这里把 system 文本做成一条 seed 事件：
-   *
-   *     ['system/message', { turn: 0, step: 0, message: { id, role: 'system',
-   *                          source: { kind: 'system-prompt' }, content: [{ type: 'text', text }] } }]
-   *
-   * `turn: 0 / step: 0` 表示它在**任何一轮之前**，`source.kind: 'system-prompt'`
-   * 让 DSH 自己把它当系统提示词处理（而不是"某个用户在说话"）。
-   *
-   * 注意 `meta.isSeeded`：带了 seed 就要标上，否则 DSH 会把这段当成真实对话历史。
+   * DSH 0.4 的 `ctx.agents.create()` 只建空 Session；旧的 `CreateAgentOptions.seed`
+   * 属于导入 / fork 路径（`sessionData.create` + `agents.createFromData`），不再用来
+   * 安装系统提示词。这里在 `setup(agentCtx)` 里通过 `agentCtx.systemPrompt.section()`
+   * 注册一个只属于这条 Agent 的 section；resume 时同一个 setup 会把它重新装回去。
    */
   async function createConversation({ title, system } = {}) {
     requireServices()
     const sessionId = randomUUID()
-    const ws = typeof workspace === 'function' ? await workspace() : workspace ?? null
+    const ws = await resolveWorkspace()
     const systemText = typeof system === 'string' ? system.trim() : ''
-    const seed = systemText
-      ? [[
-        'system/message',
-        {
-          turn: 0,
-          step: 0,
-          message: {
-            id: `sys-${randomUUID()}`,
-            role: 'system',
-            source: { kind: 'system-prompt' },
-            content: [{ type: 'text', text: systemText }],
-          },
-        },
-      ]]
+    const setup = systemText
+      ? (agentCtx) => installConversationPrompt(agentCtx, systemText)
       : undefined
     const handle = await agents.create({
       sessionId,
-      meta: { cwd: ws?.path ?? process.cwd(), ...(seed ? { isSeeded: true } : {}) },
-      ...(seed ? { seed } : {}),
+      meta: { cwd: cwdOf(ws) },
+      ...(setup ? { setup } : {}),
       ...(agentOptions ? { agentOptions } : {}),
     }).catch((err) => {
       const wrapped = new Error(`建立 DSH 会话失败：${String(err?.message ?? err)}`, { cause: err })
@@ -694,6 +904,8 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
       wrapped.sessionId = sessionId
       throw wrapped
     })
+    rememberConversationSystem(sessionId, systemText)
+    watchAgent(handle?.agent)
     // 会话一建好就先交出去（后面改名可能卡住，而会话已经真的存在了；见 `openScope` 的说明）。
     if (typeof onHandle === 'function') onHandle(handle, sessionId)
     if (ws && typeof ws.attachSession === 'function') {
@@ -721,25 +933,29 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    * 页面就只能一直转圈、看不到中间的工具调用。所以这里只证明「消息进了会话」，
    * 回复由页面轮询 `readSession` 一段段取回来。
    *
-   * `message` 是 `{ text, attachments?: [{ dataUrl, name }] }`；图片按 DSH 的 image 块交进去。
+   * `message` 是 `{ text, attachments?: [{ dataUrl, name }] }`；DSH 0.4 的
+   * `PromptContentPart` 图片块是 `{ type: 'image', mediaType, data }`（`data` 为
+   * 不带 data URL 前缀的 base64），所以这里先把页面给的 data URL 拆开。
    * 返回 `{ requestId, sessionId }`——`requestId` 让页面能认得出哪一条 `user/message`
    * 是自己刚发的那一条（同一个 rpcId）。
    */
-  async function sendToSession(sessionId, message, { resume = true, title } = {}) {
+  async function sendToSession(sessionId, message, { resume = true, title, system } = {}) {
     requireServices()
     const text = typeof message?.text === 'string' ? message.text.trim() : ''
-    const attachments = (Array.isArray(message?.attachments) ? message.attachments : [])
-      .map((item) => (typeof item?.dataUrl === 'string' && item.dataUrl.startsWith('data:image/') ? item : null))
-      .filter(Boolean)
-    if (!text && attachments.length === 0) {
+    const imageParts = (Array.isArray(message?.attachments) ? message.attachments : []).map((item) => {
+      const part = imagePartFromDataUrl(item?.dataUrl, item?.name)
+      if (part === null) {
+        throw badArgs('只能发送 PNG / JPEG / WebP / GIF 图片', '换一张图片，或去掉不支持的附件后重试。')
+      }
+      return part
+    })
+    if (!text && imageParts.length === 0) {
       throw badArgs('没有可以发的内容：说点什么，或者挂一张图。')
     }
-    await ensureSession(sessionId, { resume, title })
+    await ensureSession(sessionId, { resume, title, system })
     const content = []
     if (text) content.push({ type: 'text', text })
-    for (const attachment of attachments) {
-      content.push({ type: 'image', image: attachment.dataUrl, ...(attachment.name ? { name: attachment.name } : {}) })
-    }
+    for (const part of imageParts) content.push(part)
     const requestId = randomUUID()
     try {
       await withTimeout(sessionController.prompt({
@@ -794,27 +1010,32 @@ export function createAgentBridge({ agents, sessionController, workspace, agentO
    * 返回 `{ sessionId, status, attached, messages, cursor, turnEndedAt }`：
    *   - `attached: false`——这份会话这会儿没挂上（宿主重启过 / 从没说过话）：`messages` 回空，
    *     页面据此说「点上这一屏，或者接着发一句就会重新挂上」，**不**说成「没有消息」；
-   *   - `status`——`idle` / `running` / `waiting`（等用户确认之类的交互态）；
+   *   - `status`——`idle` / `running`（当前 DSH 的 `AgentStatus`）；
    *   - `cursor`——当前事件的最高 `seq`，页面下次拿它判断「有没有新的」；
    *   - `messages` 的每一块见 `lib/live/ai-agent-store.js` 的 `normalizeBlock`。
    */
-  function readSession(sessionId) {
+  async function readSession(sessionId) {
     const live = liveSession(sessionId)
     if (!live.agent) return { sessionId, status: 'idle', attached: false, messages: [], cursor: -1, turnEndedAt: 0 }
+    const agent = live.agent
+    watchAgent(agent)
     let events
     try {
-      const session = live.agent.session
-      events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : session?.events
+      const session = agent.session
+      events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : null
     } catch {
       events = null
     }
     if (!Array.isArray(events)) {
       return { sessionId, status: 'idle', attached: true, messages: [], cursor: -1, turnEndedAt: 0 }
     }
-    const view = messagesFromEvents(events)
+    const imageUrls = await resolveImageUrls(events)
+    const view = messagesFromEvents(events, { imageUrls })
+    const streamMessage = streamMessageFor(agent, events)
+    if (streamMessage) view.messages.push(streamMessage)
     return {
       sessionId,
-      status: statusOf(live.agent),
+      status: statusOf(agent),
       attached: true,
       ...view,
     }

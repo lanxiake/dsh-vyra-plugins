@@ -189,8 +189,8 @@ export function wechatPreamble({ account, nickname } = {}) {
  * 于是变成了一条**用户消息**：模型看到的是用户说的话，会话记录里也照实画成用户气泡。
  * 而且每发一句都会重复一遍，会话越长越费 token。
  *
- * 现在它走 `systemPromptFor()`，在建会话时作为 `system/message` 事件交给 DSH
- * （见 `lib/live/agent.js` 的 `createConversation`）。这里只剩"这一句里要带的上下文"。
+ * 现在它走 `systemPromptFor()`，由会话的 `setup` 注册成系统提示词 section
+ * （见 `lib/live/agent.js` 的 `installConversationPrompt`）。这里只剩"这一句里要带的上下文"。
  *
  * `quote` 由调用方给（页面上是 `JSON.stringify`）：所有**数据**（会话名、talker、
  * 用户提到的人）都要用引号包起来，与指令分开——名字里出现像指令的话时，模型不会照做。
@@ -215,11 +215,11 @@ export function promptFor({ text, mentions, memory, quote }) {
 }
 
 /**
- * 这个会话的**系统提示词**（建会话时作为 `system/message` 交给 DSH）。
+ * 这个会话的**系统提示词**（由 DSH 0.4 的 `systemPrompt.section` 安装）。
  *
  * 与 `promptFor()` 分开有两个理由：
  *   1. 用户第 2 条的要求——它本来就该是系统提示词，不是用户说的话；
- *   2. 每个会话只需要一份，不该每发一句就重复一遍。
+ *   2. 它是会话级的指令，不该混进每一条用户消息里。
  *
  * 记忆**不**放这里：记忆是用户随时会改的东西（`agent.memory` 可写），
  * 放进系统提示词就得重建会话才能生效。所以记忆仍然随每条用户消息走。
@@ -546,7 +546,7 @@ export function Component() {
         memory: memory.status === 'ready' ? memory.entries : [],
         quote: (value) => JSON.stringify(String(value ?? '')),
         // 注意：**不再传 account / nickname**。微信能力前言已经移到
-        // `systemPromptFor()`，在建会话时作为 system/message 交给 DSH（用户第 2 条）。
+        // `systemPromptFor()`，作为系统提示词 section 交给 DSH（用户第 2 条）。
         // 每发一句都重复一遍那段话，既不是系统提示词、又白费 token。
       })
     } catch (err) {
@@ -575,19 +575,20 @@ export function Component() {
     setTurn('waiting')
     sendingRef.current = true
     try {
+      // 系统提示词随每次发送都带上：新建时装进新 Agent，resume 时装回恢复的
+      // Agent，同一个 Host 进程里已挂着的 Agent 也会补装（幂等）。这样宿主重启后
+      // 旧对话的「微信助手」身份不会丢。
+      const system = systemPromptFor({
+        account: activeAccount,
+        nickname: account?.nickname ?? '',
+      })
       let sessionId = withUser.dsSessionId
       if (!sessionId) {
-        // `system`：这一段作为 **system/message** 种子交给 DSH，不是塞进用户消息
-        // （用户第 2 条）。所以这里必须在**建会话**时给，之后改不了。
-        //
         // 昵称从 `account` 里尽量取：不同版本字段名不同（`nickname` / `name` / `nick`），
         // 取不到就传空——`wechatPreamble` 会退回只显示 wxid，不会因此出错。
         const created = await api.agentConversationCreate({
           title: withUser.title,
-          system: systemPromptFor({
-            account: activeAccount,
-            nickname: account?.nickname ?? '',
-          }),
+          system,
         })
         sessionId = String(created?.sessionId ?? '')
         if (!sessionId) throw new Error('DSH 没有给出会话 id')
@@ -595,7 +596,7 @@ export function Component() {
       const answer = await api.agentSessionSend(sessionId, {
         text: prompt,
         attachments: attachments.map((item) => ({ dataUrl: item.dataUrl, name: item.name })),
-      }, { title: withUser.title })
+      }, { title: withUser.title, system })
       const next = { ...withUser, dsSessionId: sessionId, updatedAt: Date.now() }
       setLiveState({ ...INITIAL_LIVE, attached: true, requestId: answer?.requestId })
       setConversation(next)

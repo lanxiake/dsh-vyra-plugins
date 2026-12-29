@@ -528,8 +528,8 @@ function definedIn(text) {
   // 用户第 2 条：「系统提示词作为了用户的消息发送给 AGENT 了，这部分应该放在系统提示词中」。
   //
   // 这条断言以前是「最前面必须是『你在一个微信助手里』那段」——那守着的是旧做法
-  // （前言拼进用户消息）。现在前言走 `systemPromptFor()`，在**建会话**时作为
-  // `system/message` 种子交给 DSH（见下面 create 那一侧的断言）。
+  // （前言拼进用户消息）。现在前言走 `systemPromptFor()`，作为 Agent 的系统提示词
+  // section 交给 DSH（见下面 create 与 send 两侧的断言）。
   // 投递里再出现前言就是回退，所以这里反过来断言**不出现**。
   const delivered = String(sent[0].args.message.text ?? '')
   assert.doesNotMatch(delivered, /## 你在哪里/, '用户消息里不该再带微信能力前言（它属于系统提示词）')
@@ -543,6 +543,11 @@ function definedIn(text) {
   assert.match(String(created[0].args.system ?? ''), /## 你在哪里/,
     '建会话时必须把系统提示词交出去（否则 Agent 不知道自己手里有什么工具）')
   assert.match(String(created[0].args.system ?? ''), /read_history/, '系统提示词要点名真实工具')
+  assert.equal(
+    String(sent[0].args.system ?? ''),
+    String(created[0].args.system ?? ''),
+    '每次发送都带上同一份系统提示词：宿主重启后 resume 也能把它装回去',
+  )
   assert.equal(lastAssistant(CONVERSATION.messages).role, 'assistant')
   assert.equal(memoryPreamble([]), '')
   assert.deepEqual(processMentions('你好', []).mentions, [])

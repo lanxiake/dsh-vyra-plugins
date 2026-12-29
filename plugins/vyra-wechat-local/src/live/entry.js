@@ -39,7 +39,11 @@ function installStyles() {
 }
 
 const plugin = {
-  inject: ['slots'],
+  // `layout` is provided by the client layout plugin while plugins are starting;
+  // waiting for it removes the activation-order race that used to leave the
+  // "open live" / "collapse sidebar" hooks unregistered. `slots` remains the
+  // only hard requirement for the settings section.
+  inject: ['slots', 'layout'],
   /**
    * 测试钩子：页间跳转模块里"还没被目标页取走的目标"（`navigate.js` 的说明）。
    *
@@ -189,15 +193,11 @@ const plugin = {
     // 选中不变）。拿不到 `layout` 时**不登记**：设置页那一颗按钮就会如实说「还没接上」，
     // 而不是假装打开了。
     //
-    // ⚠️ **查这个服务只能用 `serviceOf`，不许裸读 `ctx.layout`。** 宿主的 ctx 是反射代理：
-    // 读一个没注入过的属性不是 `undefined`，而是当场抛
-    // `cannot get property "layout" without inject`。本插件的声明是
-    // `inject: ['slots']`，`layout` 不在里面，所以 `if (ctx.layout && …)` 在真机上**必抛**。
-    // 而它在 `registerLive(ctx, track)` **之前**，一抛 `apply` 当场中断：设置页两个座位
-    // 已经挂上了，`sidebar.panellist` / `main` / `shell.overlay` 一个都没挂 —— 用户看到的
-    // 就是「装好了，左侧菜单里没有微信 Live」，控制台只有一行 `apply THREW`。
-    // 这正是 `open-live.js` 开头就写下的那句「`apply(ctx)` 拿到的 ctx 没有 layout」，
-    // 只是那一行守卫写成了会抛的形式。
+    // `layout` 已写进插件的静态 `inject`（见文件底 `plugin.inject`），Cordis 会等它就绪
+    // 再调 `apply`，避免早先「apply 时 layout 还没注册，跳转钩子永远没挂上」的竞态。
+    // 仍用 `serviceOf` 读取：单测 / 非 Cordis 环境里 ctx 可能是普通对象，缺服务时应返回
+    // `undefined` 而不是抛异常。以前 `layout` 没 inject 时裸读 `ctx.layout` 会在反射代理上
+    // 当场抛，`apply` 在 `registerLive` 之前中断，三个 Live 座位一个都挂不上。
     //
     // `disposers.push` 而不是 `track(...)`：`track(fn)` 会把返回值当清理函数收下，而这里要收的
     // 就是 `registerOpenLive` 自己返回的那个；两者都对，但写成 `track(() => registerOpenLive(...))`
@@ -209,8 +209,7 @@ const plugin = {
 
     // ---- 面板左上角「收起 DSH 左侧菜单」 ----
     //
-    // 与上面的 `selectPanel` 同一个服务、同一个查法（`serviceOf`，不许裸读 `ctx.layout`：
-    // 宿主的 ctx 是反射代理，没 inject 过的属性一读就抛），挨着写在一起是因为它们是同一份
+    // 与上面的 `selectPanel` 同一个服务、同一种 `serviceOf` 查法，挨着写是因为它们是同一份
     // 服务上的两个动作。宿主没给 `toggleSidebar` 时**不登记**：那一颗按钮会变灰并把原因写在
     // `title` 上（见 `toggle-sidebar.js`），不假装点了。
     if (layout && typeof layout.toggleSidebar === 'function') {
@@ -219,9 +218,9 @@ const plugin = {
 
     // ---- 「⚙」→ 宿主的设置面板，并停在「微信 Live」那一节 ----
     //
-    // 走宿主 `sidebar.settings` 那个座位的 store（公开面）：面板里那一颗 ⚙ 原来没有任何
-    // `onClick`，点了没反应。合成快捷键在这台机器的桌面端**到不了**（可配置键位由原生桥
-    // 接管，DOM 事件只喂固定动作），所以别退回那条路，见 `open-settings.js` 文件头。
+    // 走宿主的公开服务 `settingsNavigation`：面板里那一颗 ⚙ 原来没有任何 `onClick`，
+    // 点了没反应。合成快捷键在这台机器的桌面端**到不了**（可配置键位由原生桥接管，
+    // DOM 事件只喂固定动作），所以别退回那条路，见 `open-settings.js` 文件头。
     // 接不上时**不中断**：面板照常可用，只是 ⚙ 会把原因写在 `title` 上。
     try {
       wireSettingsOpener(ctx)

@@ -159,6 +159,14 @@ export function butlerPreset({ skillDirs = [] } = {}) {
         { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
       ]
       : []),
+    // 管家可由开启了智能体团队协作的根会话按 `agent_preset: xianyu-butler`
+    // 创建成队友。任务板四件套由宿主团队模式动态注入；这里补上发现与通信
+    // 工具，让管家能 list_agents / send_message / wait_agent。
+    {
+      id: 'tool-subagent-control',
+      name: '@deepseek-ai/dsh-tool-subagent-control',
+      config: { interrupt: false },
+    },
     butlerToolsRow(),
   ]
   return {

@@ -24,11 +24,13 @@ import { createMediaRoute, MEDIA_PATH as LIVE_MEDIA_PATH } from './lib/live/medi
 import { createSnsMediaRoute, SNS_MEDIA_PATH } from './lib/live/sns-media-route.js'
 import { liveUiFile } from './lib/live/paths.js'
 import { LIVE_SWITCHES, readLiveUi, writeLiveUi } from './lib/live/ui-state.js'
+import { wechatPreset, WECHAT_PRESET_ID, WECHAT_PRESET_NAME } from './lib/preset.js'
 
 export const name = 'dsh-vyra-wechat-local'
 // `agents` must be declared: reading `ctx.agents` without it throws cordis's
 // "cannot get property … without inject", and the watch loop retried forever.
-export const inject = ['tools', 'agents']
+// `agentPresets` is declared for the global 「PC微信助手」 preset registered below.
+export const inject = ['tools', 'agents', 'agentPresets']
 
 const RPC_PATH = '/api/wechat-local/rpc'
 const AVATAR_PATH = '/api/wechat-local/avatar'
@@ -69,6 +71,74 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  let presetRegistered = false
+  let presetError = ''
+
+  /**
+   * Register the global 「PC微信助手」 preset on the DSH preset registry.
+   *
+   * `register()` resolves once its definition activated (or its broken diagnostic
+   * settled), so a successful resolve alone is not enough: a preset with an
+   * unusable child row stays listed as `broken`. We re-read `list()` to catch
+   * that and keep the diagnostic in `status()` / the log.
+   *
+   * The returned disposer is mandatory: without calling it on plugin unload a
+   * hot reload would collide with `Duplicate agent preset: vyra-wechat`.
+   */
+  function installPreset() {
+    const registry = ctx.agentPresets
+    if (typeof registry?.register !== 'function') {
+      presetError = '宿主没有 agentPresets.register'
+      log(`preset unavailable: ${presetError}`)
+      return
+    }
+    ctx.effect(() => {
+      let disposed = false
+      let unregister = null
+      Promise.resolve(registry.register(wechatPreset()))
+        .then(async (dispose) => {
+          unregister = typeof dispose === 'function' ? dispose : null
+          if (disposed) {
+            await unregister?.()
+            return
+          }
+          let problem = ''
+          if (typeof registry.list === 'function') {
+            try {
+              const roster = await registry.list()
+              const own = Array.isArray(roster)
+                ? roster.find((item) => item?.id === WECHAT_PRESET_ID)
+                : undefined
+              if (!own) problem = `注册后预设列表里没有 ${WECHAT_PRESET_ID}`
+              else if (own.broken) problem = String(own.broken)
+            } catch (err) {
+              problem = String(err?.message ?? err)
+            }
+          }
+          if (disposed) return
+          presetRegistered = problem === ''
+          presetError = problem
+          saveRegistration()
+          log(problem
+            ? `preset unavailable: ${problem}`
+            : `preset ready: ${WECHAT_PRESET_NAME} (${WECHAT_PRESET_ID})`)
+        })
+        .catch((err) => {
+          presetRegistered = false
+          presetError = String(err?.message ?? err)
+          saveRegistration()
+          log(`preset unavailable: ${presetError}`)
+        })
+      return () => {
+        disposed = true
+        presetRegistered = false
+        void Promise.resolve(unregister?.()).catch(() => {})
+      }
+    }, 'wechat-local.preset')
+  }
+
+  installPreset()
+
   const pythonConfig = { pythonPath: config.pythonPath ?? '', pythonArgs: config.pythonArgs ?? [] }
   const runtime = () => resolveRuntime(pythonConfig)
 
@@ -99,13 +169,19 @@ export function apply(ctx, config = {}) {
     sessionController = owner.sessionController
   })
   let workspaceRegistry
-  ctx.inject(['workspaceRegistry'], (owner) => {
-    workspaceRegistry = owner.workspaceRegistry
-  })
   let workspace = null
   let workspacePromise = null
+  let workspaceError = ''
 
-  /** Sessions created by the watch loop live in one "PC微信" workspace. */
+  /**
+   * Sessions created by the watch loop, profile distillation and the AI Agent
+   * bridge live in one "PC微信" workspace (`~/.dsh/wechat-local/workspace`).
+   *
+   * It is created as soon as the workspace registry is available, not deferred
+   * to the first session, so the workspace is visible in the DSH sidebar right
+   * after the plugin loads. `workspaceRegistry.create()` is idempotent: a
+   * reload returns the existing workspace and keeps its title.
+   */
   function ensureWorkspace() {
     if (workspace !== null) return Promise.resolve(workspace)
     if (workspaceRegistry === undefined) return Promise.resolve(null)
@@ -114,14 +190,78 @@ export function apply(ctx, config = {}) {
         const dir = join(homedir(), '.dsh', 'wechat-local', 'workspace')
         mkdirSync(dir, { recursive: true })
         workspace = await workspaceRegistry.create(dir, 'PC微信')
+        workspaceError = ''
+        saveRegistration()
         return workspace
       })().catch((err) => {
         workspacePromise = null
+        workspaceError = String(err?.message ?? err)
+        saveRegistration()
         log(`workspace unavailable: ${err?.message ?? err}`)
         return null
       })
     }
     return workspacePromise
+  }
+
+  ctx.inject(['workspaceRegistry'], (owner) => {
+    workspaceRegistry = owner.workspaceRegistry
+    // Eager creation: the sidebar should show 「PC微信」 without waiting for a
+    // watch / distill / AI Agent session. Failures are logged by ensureWorkspace
+    // and retried lazily by every later session creation.
+    void ensureWorkspace()
+  })
+
+  /**
+   * Main directory of the "PC微信" workspace. DSH 0.4 removed Workspace.path;
+   * the directory now lives in the workspace's default environment.
+   */
+  function workspaceDirectory(ws) {
+    if (!ws || typeof ws.defaultEnvironmentId !== 'string') return ''
+    try {
+      return workspaceRegistry?.environments?.mainDirectory?.(ws.defaultEnvironmentId) ?? ''
+    } catch (err) {
+      log(`workspace directory unavailable: ${err?.message ?? err}`)
+      return ''
+    }
+  }
+
+  const workdir = (ws) => workspaceDirectory(ws) || process.cwd()
+
+  /**
+   * Small, non-secret diagnostic snapshot for troubleshooting: whether the
+   * workspace registry accepted 「PC微信」 and whether the global preset
+   * activated (including a broken-row diagnostic). Written whenever either
+   * side changes; failures here never affect the plugin.
+   */
+  function saveRegistration() {
+    try {
+      const file = join(homedir(), '.dsh', 'wechat-local', 'registration.json')
+      mkdirSync(dirname(file), { recursive: true })
+      let directory = ''
+      try {
+        if (workspace && typeof workspaceRegistry?.environments?.mainDirectory === 'function') {
+          directory = workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
+        }
+      } catch {
+        directory = ''
+      }
+      writeFileSync(file, JSON.stringify({
+        updatedAt: new Date().toISOString(),
+        workspace: workspace
+          ? { id: workspace.id ?? null, title: workspace.title ?? 'PC微信', directory }
+          : null,
+        workspaceError,
+        preset: {
+          id: WECHAT_PRESET_ID,
+          name: WECHAT_PRESET_NAME,
+          registered: presetRegistered,
+          error: presetError,
+        },
+      }, null, 2))
+    } catch {
+      // Diagnostics must never break activation.
+    }
   }
 
   /**
@@ -461,9 +601,8 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     ]
   }
 
-  function installProxyPrompt(agentCtx, peer, guard, trusted, sessionId) {
+  function installProxyPrompt(agentCtx, agent, peer, guard, trusted, sessionId) {
     if (promptScopes.has(agentCtx)) return
-    promptScopes.add(agentCtx)
     try {
       agentCtx.systemPrompt.section({
         // Unique name: a preset's own persona section must not shadow this one.
@@ -485,6 +624,7 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
 
       if (trusted) {
         // The owner's own control channel: keep the full toolset.
+        promptScopes.add(agentCtx)
         proxyPromptError = ''
         return
       }
@@ -492,17 +632,24 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       // Security boundary: a watch agent may only send the bound reply and run
       // the harmless env check. Files, shell, web, other chats and export are all
       // hidden, so a hostile message cannot turn the assistant into a data pump.
-      const schemas = agentCtx.tools.schemas?.()
-      if (!Array.isArray(schemas) || schemas.length === 0) {
+      //
+      // DSH 0.4 removed `tools.schemas()`. `getAll(agent)` is the current root
+      // listing; `restrict({ allow })` is the inherited-tool mask (own
+      // reply/profile registrations stay visible). Fail closed unless the root
+      // really exposes `check_env` as a native root entry: a PTC root lists only
+      // `run_code` and cannot be safely narrowed here.
+      const visible = typeof agentCtx.tools.getAll === 'function'
+        ? agentCtx.tools.getAll(agent)
+        : null
+      if (!Array.isArray(visible) || visible.length === 0) {
         throw new Error('无法列出工具清单，拒绝创建没有安全工具掩码的监听会话')
       }
-      const present = new Set(schemas.map((tool) => tool?.name).filter(Boolean))
-      if (present.has('check_env')) {
-        agentCtx.tools.restrict({ allow: ['check_env'] })
-      } else {
-        const deny = [...present].filter((tool) => tool !== REPLY_TOOL)
-        if (deny.length > 0) agentCtx.tools.restrict({ deny })
+      const present = new Set(visible.map((tool) => tool?.name).filter(Boolean))
+      if (!present.has('check_env')) {
+        throw new Error(`工具清单里没有 check_env（可见：${[...present].join(', ') || '无'}），拒绝创建没有安全工具掩码的监听会话`)
       }
+      agentCtx.tools.restrict({ allow: ['check_env'] })
+      promptScopes.add(agentCtx)
       proxyPromptError = ''
     } catch (err) {
       // Fail closed: an agent without the send rule or the tool mask must not
@@ -543,9 +690,9 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     try {
       handle = await ctx.agents.create({
         sessionId,
-        meta: { cwd: ws?.path ?? process.cwd() },
+        meta: { cwd: workdir(ws) },
         ...(selection === undefined ? {} : { agentOptions: selection }),
-        setup: (agentCtx) => installProxyPrompt(agentCtx, peer, guard, trustedPeer(peer), sessionId),
+        setup: (agentCtx, agent) => installProxyPrompt(agentCtx, agent, peer, guard, trustedPeer(peer), sessionId),
       })
     } catch (err) {
       sessionModes.delete(sessionId)
@@ -569,14 +716,14 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     if (live !== undefined) {
       // The session controller may have resumed it on its own; add the persona
       // to that live scope before the next step.
-      if (live.ctx?.systemPrompt !== undefined) installProxyPrompt(live.ctx, peer, guard, trustedPeer(peer), sessionId)
+      if (live.ctx?.systemPrompt !== undefined) installProxyPrompt(live.ctx, live, peer, guard, trustedPeer(peer), sessionId)
       return
     }
     const selection = defaultAgentOptions()
     const handle = await ctx.agents.resume({
       resumeSessionId: sessionId,
       ...(selection === undefined ? {} : { agentOptions: selection }),
-      setup: (agentCtx) => installProxyPrompt(agentCtx, peer, guard, trustedPeer(peer), sessionId),
+      setup: (agentCtx, agent) => installProxyPrompt(agentCtx, agent, peer, guard, trustedPeer(peer), sessionId),
     })
     watchHandles.set(sessionId, handle)
   }
@@ -588,7 +735,7 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
     const selection = defaultAgentOptions()
     const handle = await ctx.agents.create({
       sessionId,
-      meta: { cwd: ws?.path ?? process.cwd() },
+      meta: { cwd: workdir(ws) },
       ...(selection === undefined ? {} : { agentOptions: selection }),
       setup: (agentCtx) => {
         try {
@@ -789,6 +936,15 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       registered: tools.registered(),
       runtime: runtimeInfo,
       proxyPrompt: proxyPromptError === '' ? 'ok' : proxyPromptError,
+      workspace: workspace
+        ? { id: workspace.id ?? null, title: workspace.title ?? 'PC微信', directory: workdir(workspace) }
+        : null,
+      preset: {
+        id: WECHAT_PRESET_ID,
+        name: WECHAT_PRESET_NAME,
+        registered: presetRegistered,
+        error: presetError,
+      },
       autoDistill,
       watch: watcher?.status() ?? { enabled: false, running: false, pending: [], notifications: [] },
     }
@@ -1083,6 +1239,8 @@ const DISTILL_PROMPT = `你是「PC微信画像蒸馏」助手，用本机微信
       agents: ctx.agents,
       sessionController,
       workspace: ensureWorkspace,
+      workspaceDirectory: (ws) => workspaceDirectory(ws),
+      getAttachments: () => attachments,
       agentOptions: defaultAgentOptions(),
       onHandle: (handle, sessionId) => watchHandles.set(sessionId, handle),
     }),

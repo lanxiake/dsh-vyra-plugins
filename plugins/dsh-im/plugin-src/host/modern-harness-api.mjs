@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { activeHarnessInteractionOwner, clearModelCatalogCache, hasActiveHarnessInteractionOwner, harnessToolCallFromEvent, HarnessInteractionError } from '../../src/channels/shared/harness-client.mjs';
 import { extractConnectionEvidence } from '../../src/channels/shared/connection-error.mjs';
 import { harnessPeer } from './harness-peer.mjs';
+import { cordisRoot } from './cordis-root.mjs';
 import { sameWorkspacePath } from '../../src/channels/shared/default-workspace.mjs';
 
 const modernApis = new WeakMap();
@@ -400,7 +401,7 @@ class ModernHarnessApi {
         };
       }
     }
-    const page = await this.#invoke('session', 'page', {
+    const page = await this.#invoke('session', 'events', {
       request: {
         address: { kind: 'session', sessionId },
         throughSeq: cursor,
@@ -469,7 +470,7 @@ class ModernHarnessApi {
   }
 
   #modelCatalog(signal) {
-    return this.#invoke('session', 'modelCatalog', {}, signal);
+    return this.#invoke('models', 'catalog', {}, signal);
   }
 
   async #sessionPermissions(sessionId, signal) {
@@ -965,7 +966,7 @@ class ModernHarnessApi {
 
 /** Create one modern compatibility API per Cordis Host root. */
 export function modernHarnessApi(ctx, { deliveryService } = {}) {
-  const scope = ctx?.root ?? ctx;
+  const scope = cordisRoot(ctx);
   if (!scope || !['object', 'function'].includes(typeof scope)) {
     throw new TypeError('dsh-im requires a Cordis Host context');
   }

@@ -402,9 +402,9 @@ Web 与机器人可同时处理同一审批，先提交的「批准一次」或�
 
 ## 本地开发
 
-最新版 dsh-im 跟随最新版 DSH，本次支持基线为 DSH `0.2.1-rc.2`（Session 格式 v4）。后续功能和修复不再增加旧版 DSH 的兼容分支，已有其他兼容逻辑暂时保留；旧宿主请使用对应的历史插件版本。`package.json` 只声明当前实际验证的宿主版本，不承诺未经验证的未来版本。升级插件后重启 Host 并刷新设置页，使 Host 和客户端使用同一版插件。
+最新版 dsh-im 跟随最新版 DSH，本次支持基线为 DSH `0.4.0-rc.1`（Session 格式 v4）。后续功能和修复不再增加旧版 DSH 的兼容分支，已有其他兼容逻辑暂时保留；旧宿主请使用对应的历史插件版本。`package.json` 只声明当前实际验证的宿主版本，不承诺未经验证的未来版本。升级插件后重启 Host 并刷新设置页，使 Host 和客户端使用同一版插件。
 
-DSH `0.2.1-rc.2` 要求内部网关请求携带调用方 `peer`。所有渠道共用的适配层通过 Host Connection 创建并复用该身份，同时用于普通调用和流式调用，在插件卸载时释放。微信和 QQ 的新会话、已有会话收发已完成真机验证。
+DSH `0.4.0-rc.1` 将模型目录迁到 `models.catalog`，会话历史分页改为 `session.events`，`commands.execute` 以 `submittedAttachments` 传递附件，工作区 `create`/`rename` 返回 `{ workspace, ... }` 包装结果；插件适配层已按这些契约更新，并继续通过 Host Connection 创建和复用调用方 `peer`。DSH `0.4.0-rc.1` Desktop 的更新检查与安装改用启动器提供的 `ProfileContext.packageManager`，不再依赖已移除的 `desktopPnpm` 服务；Cordis 4.3 的根上下文改由 `ctx[Context.root]` 获取。请在配置真实账号后在对应渠道完成收发验证。
 
 上下文增强中的来源信息、引导词和引用回复使用 v4 的 `plugin:dsh-im` 来源字段，修复了它们触发的 `SessionFormatError: format v4 message requires a producer-owned source kind`。消息顺序、用户正文和会话级引导词去重沿用原有机制，历史会话由宿主负责迁移。
 
@@ -415,7 +415,7 @@ npm run verify
 node bin/dsh-im.mjs install --source .
 ```
 
-`npm run build` 构建 Host 与 Client 产物；`npm run verify` 依次运行 Agent CLI、会话分组、Agent 工具、CLI、服务文件、幂等、HTTP 投递与发布包校验，其中发布包校验会检查凭据与独立渠道设置页注册、README 与 Host 服务契约。
+`npm run build` 构建 Host 与 Client 产物；`npm run verify` 依次运行 Agent CLI、会话分组、DSH 0.4 网关契约、更新运行时、Agent 工具、CLI、服务文件、幂等、HTTP 投递与发布包校验，其中发布包校验会检查凭据与独立渠道设置页注册、README 与 Host 服务契约。
 
 构建后运行 `node scripts/verify-injected-context.mjs /path/to/built/deepseek-harness`，验证发布产物中的上下文钩子能通过真实 DSH v4 JSONL 持久化，覆盖普通消息、来源信息、引导词、引用、组合和多段文本，以及关闭后重新读取、继续写入下一轮。脚本从指定宿主加载组件，使用并清理临时会话目录，无需机器人凭据或模型请求。
 

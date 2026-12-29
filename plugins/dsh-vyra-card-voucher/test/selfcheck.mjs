@@ -1,7 +1,7 @@
 // 整体自检：用假 shop / 假 cli 跑通 创建草稿 → 发布 → 自动发货 → 改价 → 自动下架，
 // 以及合规拦截、幂等回查、存储持久化。不碰真实闲鱼/卡易信。
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createVoucherStore, formatCards } from '../models/store.js'
@@ -16,6 +16,22 @@ import { createSync } from '../controllers/sync.js'
 import { createVoucherTools } from '../controllers/tools.js'
 import { sign } from '../models/cardshop.js'
 import { encryptCards, decryptCards } from '../models/notify-crypto.js'
+
+// 0. DSH 0.4.0-rc.1 适配基线：包声明与客户端注入不得退回已移除的 dsh-client-runtime。
+{
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/)
+  assert.equal(manifest.engines.dsh, '^0.4.0-rc.1')
+  assert.equal(manifest.dsh.compatibility.dsh, '0.4.0-rc.1')
+  assert.equal(manifest.dsh.compatibility.dshReleases['0.4.0-rc.1'], 'compatible')
+  assert.ok(manifest.dsh.compatibility.profiles.includes('desktop'))
+  assert.ok(!manifest.dsh.client.inject.includes('@deepseek-ai/dsh-client-runtime'))
+  assert.deepEqual(manifest.dsh.client.inject, [
+    '@deepseek-ai/dsh-client-ui-conversation',
+    '@deepseek-ai/dsh-client-ui-session',
+    '@deepseek-ai/dsh-api-session-controller',
+  ])
+}
 
 const dir = mkdtempSync(join(tmpdir(), 'voucher-test-'))
 const dbFile = join(dir, 'data.sqlite')
@@ -853,10 +869,10 @@ store2.close()
   const target = mkdtempSync(join(tmpdir(), 'voucher-skills-'))
   const builtin = new URL('../builtin-skills', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
   const r1 = installBuiltinSkills({ builtinDir: builtin, targetDir: target, version: '9.9.9', log: () => {} })
-  assert.deepEqual(r1.installed, ['card-voucher'])
+  assert.deepEqual([...r1.installed].sort(), ['card-voucher', 'vyra-ad-guide'])
   const r2 = installBuiltinSkills({ builtinDir: builtin, targetDir: target, version: '9.9.9', log: () => {} })
   assert.deepEqual(r2.installed, [])
-  assert.deepEqual(r2.skipped, ['card-voucher'])
+  assert.deepEqual([...r2.skipped].sort(), ['card-voucher', 'vyra-ad-guide'])
   const marker = JSON.parse(readFileSync(join(target, 'card-voucher', '.builtin.json'), 'utf8'))
   assert.equal(marker.from, BUILTIN_SKILL_OWNER)
   const skillText = readFileSync(join(target, 'card-voucher', 'SKILL.md'), 'utf8')
@@ -868,13 +884,14 @@ store2.close()
   mkdirSync(join(target, 'card-voucher'), { recursive: true })
   writeFileSync(join(target, 'card-voucher', 'SKILL.md'), 'user own skill')
   const r3 = installBuiltinSkills({ builtinDir: builtin, targetDir: target, version: '9.9.9', log: () => {} })
-  assert.deepEqual(r3.skipped, ['card-voucher'])
+  assert.deepEqual([...r3.skipped].sort(), ['card-voucher', 'vyra-ad-guide'])
   assert.equal(readFileSync(join(target, 'card-voucher', 'SKILL.md'), 'utf8'), 'user own skill')
   // 卸载：只删带本插件标记的目录
   assert.deepEqual(uninstallBuiltinSkills({ targetDir: target, log: () => {} }), [])
   rmSync(join(target, 'card-voucher'), { recursive: true, force: true })
   installBuiltinSkills({ builtinDir: builtin, targetDir: target, version: '9.9.8', log: () => {} })
   assert.deepEqual(uninstallBuiltinSkills({ targetDir: target, log: () => {} }), ['card-voucher'])
+  assert.equal(existsSync(join(target, 'vyra-ad-guide', 'SKILL.md')), true, '共享广告技能卸载时保留')
   rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 }
 
@@ -1428,7 +1445,4 @@ import { workerError } from '../models/worker.js'
 
 rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 console.log('selfcheck OK')
-
-
-
 

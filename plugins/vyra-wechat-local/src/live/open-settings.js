@@ -18,11 +18,11 @@
 // 「native input owns configurable bindings; DOM delivery only feeds fixed actions」）。
 // 所以合成的 `keydown` 到不了 `settings.open`。
 //
-// 现实可用的、且是**公开面**的那条：`ui-settings-general` 把设置外壳的 store 作为
-// `sidebar.settings` 槽位的 `store` 交出去了（注册项里 `store: shellStore`）。
-// `ctx.slots.entries(key)` 是公开方法，注册项带着那个 store 句柄；它的 `create()` 返回的
-// 就是宿主正在用的**同一个**实例（那边把 `create` 覆写成返回 `shellInstance`），
-// `actions.openSection(id)` 一次就把面板打开并停在指定那一节。
+// 现实可用的、且是**公开面**的那条：`ui-settings-general` 在设置外壳就绪时通过
+// `ctx.reflect.provide('settingsNavigation', { open(target) })` 提供跨插件导航服务
+// （类型声明就在 `@deepseek-ai/dsh-client-ui-settings-general` 的 `settingsNavigation`）。
+// 它可能比本插件 `apply` 晚出现，所以 opener 每次点击时现查一次服务，而不是在
+// apply 那一刻固定下来。
 //
 // ## 拿不到时不假装成功
 //
@@ -65,39 +65,20 @@ export async function openSettings(sectionId = SETTINGS_SECTION_ID) {
 }
 
 /**
- * 从宿主的 ctx 里接上设置外壳。
+ * 从宿主的 ctx 里接上设置入口。
  *
- * 两步都在 `try` 里：宿主的槽位注册项是公开的，但**别的版本可能没有这个座位**
- * （比如设置外壳没装），那时应当「按钮说明原因」而不是让 `apply` 中断。
+ * 只登记一个「现查 `settingsNavigation`」的 opener：服务还没就绪或设置外壳没装时，
+ * 调用会如实回 `false`（按钮说明原因），不会让 `apply` 中断。
  *
  * @param {object} ctx 宿主上下文
  * @returns {boolean} 接上了没有
  */
 export function wireSettingsOpener(ctx) {
-  let slots
-  try {
-    slots = serviceOf(ctx, 'slots')
-  } catch {
-    return false
-  }
-  if (!slots || typeof slots.entries !== 'function') return false
-  const read = () => {
-    const entries = slots.entries('sidebar.settings')
-    return Array.isArray(entries) ? entries : []
-  }
-  // 座位是**异步**出现的（设置外壳也要等 `settings/describe` 的权限），所以 opener 每次
-  // 现读一次，而不是在 apply 那一刻固定下来。
   registerOpenSettings((sectionId) => {
-    for (const entry of read()) {
-      const handle = entry?.store
-      if (!handle || typeof handle.create !== 'function') continue
-      const instance = handle.create()
-      const actions = instance?.actions
-      if (typeof actions?.openSection !== 'function') continue
-      actions.openSection(sectionId)
-      return true
-    }
-    return false
+    const navigation = serviceOf(ctx, 'settingsNavigation')
+    if (typeof navigation?.open !== 'function') return false
+    navigation.open({ section: sectionId })
+    return true
   })
   return true
 }

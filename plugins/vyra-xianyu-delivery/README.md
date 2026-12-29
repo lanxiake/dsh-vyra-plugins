@@ -15,6 +15,7 @@ dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ## 依赖
 
 - **Node.js 24+**（插件使用 `node:sqlite`）
+- **DSH** — 当前版本以 DSH `0.4.0-rc.1` 为验证基线（`engines.dsh: ^0.4.0-rc.1`）；旧版宿主请安装对应的历史版本
 - **uv** — 插件通过 `uv run --with goofish-cli --with portalocker` 拉起自带的 worker
 - **浏览器** — 扫码登录优先用系统 Edge；没有就退回 Playwright 自带的 Chromium
 
@@ -78,6 +79,7 @@ uvx goofish-cli auth status --format json
 
 - 会话由宿主 `sessionController` 创建，挂在「闲鱼管家」预设（`xianyu-butler`）下；标题是「闲鱼管家」或带时间的「闲鱼管家 · HH:MM」，在左侧会话列表里也能找到
 - 预设给管家完整 `xianyu_*` 工具面（查会话、读聊天、看订单、管卡券、发布 / 草稿 / 预检 / 改价 / 下架、发货等），技能限定为客服 / 夸克网盘 / 百度网盘三个内置技能
+- 在开启「智能体团队协作」的根会话中，根智能体可以用 `subagent` 的 `agent_preset: "xianyu-butler"` 把管家创建成队友；预设自带 `list_agents` / `send_message` / `wait_agent` 通信工具，共享任务板由团队模式动态注入
 - 管家面向**卖家本人**，开场提示和能力卡片只是上下文，不画成用户气泡；真正操作由模型调用工具完成，不可逆操作会在人格提示里先说明再执行
 - 正文和输入框直接用宿主会话组件，模型选择、上传、停止、流式输出都由宿主提供
 - 会话默认工作目录是 `~/.dsh/xianyu-delivery/butler`，不会混进卖家的项目工作区
@@ -90,7 +92,7 @@ uvx goofish-cli auth status --format json
 - **新建会话**：创建一条新的管家会话并切换；旧会话不删除，仍在历史与左侧列表里
 - 切换闲鱼账号时按账号各用各的映射，不会把 A 账号的管家会话带给 B 账号
 
-> 需要宿主支持 `agentPresets`（DSH 0.2.2+）与 `sessionController`；不满足时浮窗会显示具体原因，不会假装打开。
+> 需要宿主支持 `agentPresets` 与 `sessionController`；不满足时浮窗会显示具体原因，不会假装打开。
 
 ## 单实例
 

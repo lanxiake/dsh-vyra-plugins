@@ -114,9 +114,9 @@ const teardown = plugin.apply(context())
 test('插件把「打开设置」的测试钩子交出来了（说明这条链路真的接在 apply 里）', () => {
   assert.ok(plugin.liveSettings, 'liveSettings 测试钩子要在')
   assert.equal(typeof plugin.liveSettings.openSettings?.open, 'function')
-  // opener **登记了**（`wireSettingsOpener` 只要 `slots.entries` 在就接上，每次现读座位）；
-  // 冒烟里没有设置外壳，所以真正调用时找不到座位 → 回 `false`（下一条用例钉它）。
-  // 这里只钉「有钉子弹」这件事：座位是异步出现的，不能在 apply 那一刻决定死不登记。
+  // opener **登记了**（`wireSettingsOpener` 每次现读公开服务 `settingsNavigation`）；
+  // 冒烟里没有设置外壳，所以真正调用时找不到服务 → 回 `false`（下一条用例钉它）。
+  // 这里只钉「有钉子弹」这件事：服务是异步出现的，不能在 apply 那一刻决定死不登记。
   assert.equal(
     plugin.liveSettings.openSettings.registered(),
     true,

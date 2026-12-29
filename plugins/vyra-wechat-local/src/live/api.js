@@ -609,8 +609,8 @@ export function agentConversationSelect(id, { signal } = {}) {
 /**
  * 新建一份对话的 DSH 会话（`agent.conversation.create`）→ `{ sessionId }`。
  *
- * `system` 是这个会话的系统提示词：宿主把它作为 `system/message` 事件种进会话，
- * 不是拼进用户消息（用户第 2 条）。建会话之后改不了，所以必须在这一步给。
+ * `system` 是这个会话的系统提示词：宿主通过 Agent 的 `setup` 把它注册成系统提示词
+ * section，不是拼进用户消息（用户第 2 条）。
  */
 export function agentConversationCreate({ title, system, signal } = {}) {
   return liveRpc('agent.conversation.create', { title, system }, { signal })
@@ -620,10 +620,10 @@ export function agentConversationCreate({ title, system, signal } = {}) {
  * 发一句话（`agent.session.send`）→ `{ requestId, sessionId }`。**不等回复**。
  * @param {string} sessionId
  * @param {{ text: string, attachments?: Array<{ dataUrl: string, name?: string }> }} message
- * @param {{ title?: string, signal?: AbortSignal }} [options]
+ * @param {{ title?: string, system?: string, signal?: AbortSignal }} [options]
  */
-export function agentSessionSend(sessionId, message, { title, signal } = {}) {
-  return liveRpc('agent.session.send', { sessionId, message, title }, { signal })
+export function agentSessionSend(sessionId, message, { title, system, signal } = {}) {
+  return liveRpc('agent.session.send', { sessionId, message, title, system }, { signal })
 }
 
 /** 读一份对话的消息（`agent.session.read`）→ 见 Host 的 `readSession`。 */

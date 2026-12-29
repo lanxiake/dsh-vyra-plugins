@@ -1,6 +1,6 @@
 {
   "name": "@lanxiake/dsh-im",
-  "version": "6.0.1",
+  "version": "6.1.0",
   "icon": "./assets/logo-plugin-message-link-gradient.webp",
   "description": "把微信、飞书、企微、钉钉、QQ、Telegram、WhatsApp、Slack、Discord、Matrix接入DSH。 Connect Telegram, WhatsApp, Slack, Discord, Matrix, WeChat, Feishu, WeCom, DingTalk, and QQ to DSH.",
   "keywords": [
@@ -49,10 +49,12 @@
     "verify:cli": "node scripts/verify-cli.mjs",
     "verify:service-file": "node scripts/verify-service-file.mjs",
     "verify:idempotency": "node scripts/verify-idempotency.mjs",
-    "verify": "node scripts/verify-agent-cli.mjs && node scripts/verify-session-group.mjs && node scripts/verify-agent-tools.mjs && node scripts/verify-cli.mjs && node scripts/verify-service-file.mjs && node scripts/verify-idempotency.mjs && node scripts/verify-delivery-http.mjs && node scripts/verify-package.mjs",
+    "verify": "node scripts/verify-agent-cli.mjs && node scripts/verify-session-group.mjs && node scripts/verify-modern-harness-api.mjs && node scripts/verify-update-runtime.mjs && node scripts/verify-agent-tools.mjs && node scripts/verify-cli.mjs && node scripts/verify-service-file.mjs && node scripts/verify-idempotency.mjs && node scripts/verify-delivery-http.mjs && node scripts/verify-package.mjs",
     "verify:agent-cli": "node scripts/verify-agent-cli.mjs",
     "verify:session-group": "node scripts/verify-session-group.mjs",
-    "verify:delivery-http": "node scripts/verify-delivery-http.mjs"
+    "verify:delivery-http": "node scripts/verify-delivery-http.mjs",
+    "verify:modern-api": "node scripts/verify-modern-harness-api.mjs",
+    "verify:update-runtime": "node scripts/verify-update-runtime.mjs"
   },
   "main": "./lib/index.js",
   "exports": {
@@ -92,6 +94,8 @@
     "THIRD_PARTY_NOTICES.md",
     "scripts/verify-agent-cli.mjs",
     "scripts/verify-session-group.mjs",
+    "scripts/verify-modern-harness-api.mjs",
+    "scripts/verify-update-runtime.mjs",
     "docs/fork.md",
     "scripts/fixtures/agent-cli/*",
     "scripts/verify-delivery-http.mjs"
@@ -102,23 +106,24 @@
     },
     "client": {
       "inject": [
+        "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-client-connection",
-        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-locale"
+        "@deepseek-ai/dsh-client-ui-workspace"
       ],
       "platform": "web"
     },
     "compatibility": {
-      "dsh": "0.2.1-rc.2",
+      "dsh": "0.4.0-rc.1",
       "dshReleases": {
-        "0.2.0-rc.2": "compatible",
-        "0.2.1-rc.2": "compatible"
+        "0.4.0-rc.1": "compatible"
       },
-      "profiles": [
-        "web"
-      ]
+      "profiles": ["web", "desktop"]
     }
   },
   "engines": {
@@ -142,7 +147,7 @@
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.0.1",
+    "@deepseek-ai/cordis": "~4.3.0",
     "@larksuiteoapi/node-sdk": "1.73.0",
     "@whiskeysockets/baileys": "7.0.0-rc14",
     "esbuild": "0.25.9",

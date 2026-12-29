@@ -9,7 +9,7 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 ```
 
 
-仅 Windows。需要本机微信 4.x 已登录。
+仅 Windows。需要本机微信 4.x 已登录。已验证的微信版本：**4.1.15.x / 4.2.2.x**（其他版本仍可使用，但工具结果会附带「未验证」告警）。
 
 ## 功能截图
 
@@ -18,7 +18,7 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 ## 运行前提
 
 - **微信正在运行**：数据库密钥要从进程内存只读扫描（不注入、不重启微信）。
-- **uv**（默认）：插件用 `uv run --with pycryptodome --with zstandard` 启动侧车，首次运行会取解释器与依赖并缓存。也可以改装好的 Python：
+- **uv**（默认）：插件用 `uv run --with pycryptodome --with zstandard --with pilk --with sherpa-onnx --with numpy --python 3.11` 启动侧车，首次运行会取解释器与依赖并缓存。Python 固定为 3.11：`pilk` 的 Windows 预编译 wheel 只提供到 cp311，3.12 需要本机装有 MSVC Build Tools 才能从源码编译（否则侧车起不来）。也可以改装好的 Python：
 
   ```yaml
   - id: wechat-local
@@ -28,6 +28,7 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 
   也可以用 `pythonArgs` 追加解释器参数。
 - **pycryptodome** 是硬依赖（解 SQLCipher 页面）；`zstandard` 缺失时只有压缩消息读不出。
+- **pilk / sherpa-onnx / numpy** 是语音转写依赖；缺了只会让语音相关工具报「没就绪」，不影响读取与发送。
 
 ## 工具（18 个）
 
@@ -77,6 +78,13 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 - 自动蒸馏：后端保留 `distill.auto` RPC 与 `~/.dsh/wechat-local/distill.json`（默认关闭），但当前界面没有可点的开关。手动生成在用户画像页完成；开启后普通好友的自动代回批次会带「自动蒸馏」标记，要求 Agent 先检查当前对象画像、缺失或过期先蒸馏再回复，且只给该会话三个绑定当前对象的工具，不能碰用户本人或其他会话的画像。
 
 监听用到的每个好友/群对应一个 DSH 会话，统一放在 **PC微信** 分组（workspace：`~/.dsh/wechat-local/workspace`），不会和你平时的项目会话混在一起。这些会话会在自己的作用域里注入内置的 **代聊模式** 系统提示，并注册一个只接收 `text` 的 `wechat_send_reply` 工具（对方/账号由插件绑定，模型填错目标也发不出去）；历史消息、图片/语音说明和回答规范都在这段提示里。它不是全局预设，普通会话的预设列表里不会出现它。
+
+### 全局预设智能体与 PC微信 工作区
+
+- **PC微信 工作区**在插件启用时就创建（`~/.dsh/wechat-local/workspace`，侧栏标题「PC微信」），不用等到第一条监听 / 画像 / AI Agent 会话；所有由插件创建的会话都归档到这里。
+- 插件向 DSH 预设注册表注册一个全局预设 **「PC微信助手」**（id `vyra-wechat`），新建会话时可直接在预设选择器里选择。它面向手动对话：查看账号、会话、未读与历史，搜索聊天记录，读图、导出、管理画像，并在你明确要求时以本人身份发送消息或文件。它不改变你的默认预设。
+- 工作区与预设的注册结果/错误会写到 `~/.dsh/wechat-local/registration.json`；删掉也没关系，下次插件重载会重新写。
+- 自动代聊（监听）仍是按会话注入的「代聊模式」，并不等于这个全局预设；全局预设不会自动发送，也拿不到监听会话专用的绑定 `wechat_send_reply`，所有发送仍走普通 `send_text` 等工具、遵循 `dry_run` 规则，并把聊天内容当作不可信数据。
 
 可配置（`cordis.patch.yml` 的 `config`）：
 

@@ -35,6 +35,7 @@ import { nextControl, manualGate, manualSuffix } from './lib/manual.js'
 import { createOwnerAsk } from './lib/ask-owner.js'
 import { resolveCsTools } from './lib/tool-policy.js'
 import { precheckItem, precheckShop, PRECHECK_LABELS } from './lib/precheck.js'
+import { productCounts, productFilters } from './lib/product-filter.js'
 import { preflightDraft } from './lib/preflight.js'
 import {
   DRAFT_STATUS_TEXT, buildPublishPayload, canPublish, newDraftKey, summarizeItemDetail,
@@ -2944,18 +2945,12 @@ export function apply(ctx, config = {}) {
             meta: String(d.updated_at || ''),
           })
         }
-        // 「在售」以平台给的中文状态为准（status 字段就是「在售/已下架」），
-        // status_code 只作兜底——早期版本这里是空的，导致在售筛选永远 0 条。
-        const isOnline = (r) => r.statusCode === '0' || r.statusText === '在售'
-        const isOffline = (r) => r.statusCode === '1' || r.statusText === '已下架'
-        const counts = {
-          all: rows.length,
-          online: rows.filter((r) => r.kind === 'item' && !r.orphan && isOnline(r)).length,
-          risk: rows.filter((r) => r.kind === 'item' && !r.orphan && r.health && r.health.level !== 'g').length,
-          offline: rows.filter((r) => r.kind === 'item' && (r.orphan || isOffline(r))).length,
-          draft: rows.filter((r) => r.kind === 'draft' && ['draft', 'publishing', 'unknown'].includes(r.status)).length,
-          failed: rows.filter((r) => r.kind === 'draft' && r.status === 'failed').length,
-        }
+        // 状态口径只在 lib/product-filter.js 里维护一份：平台 item list 只给中文
+        // status、没有 status_code，之前服务端计数用中文状态兜底、前端筛选只看
+        // statusCode，导致「在售 8」点进去是空列表。这里把每行的 filters 一并
+        // 下发，chips 计数也由同一份函数算出，前端不再自己判状态。
+        for (const row of rows) row.filters = productFilters(row)
+        const counts = productCounts(rows)
         return { items: rows, counts, platformOk: !platformError, platformError }
       }
       case 'productDetail': {

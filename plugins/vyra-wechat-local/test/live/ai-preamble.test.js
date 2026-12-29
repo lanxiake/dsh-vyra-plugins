@@ -17,15 +17,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtempSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { reactStubPlugin } from './react-stub-plugin.mjs'
 
 const require = createRequire(import.meta.url)
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const NM = 'C:/Users/75791/.dsh/profiles/desktop/node_modules'
+const ROOT_NM = fileURLToPath(new URL('../../node_modules/', import.meta.url))
+const PROFILE_NM = process.env.DSH_PROFILE_DIR ? join(process.env.DSH_PROFILE_DIR, 'node_modules') : ''
 
 function tryRequire(name) {
-  for (const base of [NM, fileURLToPath(new URL('../../node_modules/', import.meta.url))]) {
+  for (const base of [PROFILE_NM, fileURLToPath(new URL('../../node_modules/', import.meta.url))]) {
+    if (!base) continue
     try {
       return require(`${base}/${name}`)
     } catch {
@@ -42,7 +45,7 @@ const skip = !esbuild ? '没有 esbuild（构建期依赖，装上才跑）' : f
 const built = new Map()
 async function bundle(entry) {
   if (built.has(entry)) return built.get(entry)
-  const outDir = mkdtempSync(join(dirname(NM), 'node_modules', '.wl-ai-preamble-'))
+  const outDir = mkdtempSync(join(ROOT_NM, '.wl-ai-preamble-'))
   const outfile = join(outDir, 'm.cjs')
   await esbuild.build({
     entryPoints: [join(root, entry)],
@@ -51,7 +54,7 @@ async function bundle(entry) {
     platform: 'node',
     outfile,
     logLevel: 'silent',
-    external: ['react', 'react-dom', 'react-dom/*', 'react/*'],
+    plugins: [reactStubPlugin],
   })
   const mod = require(outfile)
   built.set(entry, mod)
@@ -89,7 +92,7 @@ test('系统提示词与用户消息**分开**：前言走 system，用户原文
   // 拼进用户消息意味着模型看到的是一条用户说的话，会话记录里也画成用户气泡。
   //
   // 现在拆成两个函数，这条测试钉住的是**拆开**：
-  //   `systemPromptFor()` → 前言，交给 DSH 当 `system/message` 种子；
+  //   `systemPromptFor()` → 前言，由 DSH 0.4 的 `systemPrompt.section` 安装；
   //   `promptFor()`       → 只剩"这一句要带的上下文 + 用户原文"。
   const { promptFor, systemPromptFor } = await bundle('src/live/pages/ai/index.js')
   assert.equal(typeof promptFor, 'function', 'ai/index.js 必须导出 promptFor')

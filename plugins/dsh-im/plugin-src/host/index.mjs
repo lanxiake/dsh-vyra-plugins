@@ -32,6 +32,7 @@ import { deliverySwitchesOff } from '../../src/channels/shared/delivery-sync-set
 import { getDeliverySyncSettingsStore } from '../../src/channels/shared/delivery-sync-settings-store.mjs';
 import { installSessionTitlePrefix } from './session-title-prefix.mjs';
 import { installSessionGroup } from './session-group.mjs';
+import { cordisRoot } from './cordis-root.mjs';
 import { harnessPeer, remoteRequest } from './modern-harness-api.mjs';
 import { installUpdateRpc } from './update-rpc.mjs';
 
@@ -395,7 +396,7 @@ export function createImHostPlugin(internals = {}) {
       try {
         startSessionSync(ctx, deliveryService, {
           logger,
-          inputScope: ctx.root ?? ctx,
+          inputScope: cordisRoot(ctx),
           config,
         });
         installDsBotQuestionSync(ctx, deliveryService, { logger });

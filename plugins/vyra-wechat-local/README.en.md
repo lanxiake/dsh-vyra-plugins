@@ -9,7 +9,7 @@ dsh plugin --profile web add dsh-vyra-wechat-local
 ```
 
 
-Windows only. Requires a logged-in local WeChat 4.x.
+Windows only. Requires a logged-in local WeChat 4.x. Verified WeChat versions: **4.1.15.x / 4.2.2.x** (other versions still work, but tool results carry an "unverified" warning).
 
 ## Screenshots
 
@@ -18,7 +18,7 @@ Windows only. Requires a logged-in local WeChat 4.x.
 ## Prerequisites
 
 - **WeChat must be running**: the database key is scanned read-only from process memory (no injection, no WeChat restart).
-- **uv** (default): the plugin starts the sidecar with `uv run --with pycryptodome --with zstandard`; the first run fetches and caches an interpreter and dependencies. You can also point it at a prepared Python:
+- **uv** (default): the plugin starts the sidecar with `uv run --with pycryptodome --with zstandard --with pilk --with sherpa-onnx --with numpy --python 3.11`; the first run fetches and caches an interpreter and dependencies. Python is pinned to 3.11 because `pilk` ships Windows wheels only through cp311; 3.12 would need local MSVC Build Tools to compile from source (otherwise the sidecar cannot start). You can also point it at a prepared Python:
 
   ```yaml
   - id: wechat-local
@@ -28,6 +28,7 @@ Windows only. Requires a logged-in local WeChat 4.x.
 
   `pythonArgs` can append interpreter arguments.
 - **pycryptodome** is a hard dependency (decrypts SQLCipher pages); without `zstandard`, only compressed messages cannot be read.
+- **pilk / sherpa-onnx / numpy** are voice-transcription dependencies; if missing, only voice tools report "not ready" — reading and sending still work.
 
 ## Tools (18)
 
@@ -77,6 +78,13 @@ Use WeChat's own chat history to distill profiles of **yourself** and **friends/
 - Auto-distill: the backend still keeps the `distill.auto` RPC and `~/.dsh/wechat-local/distill.json` (off by default), but the current UI has no clickable toggle. Manual generation happens on the User Profiles page; when enabled, auto-reply batches for regular friends carry an "auto-distill" marker telling the Agent to check the current peer's profile first and distill if missing/stale before replying, with only the three peer-scoped tools — it cannot touch your own profile or other sessions.
 
 Each friend/group watched gets a DSH session in the **PC WeChat** workspace (`~/.dsh/wechat-local/workspace`), so it never mixes with your project sessions. These sessions inject the built-in **proxy mode** system prompt in their own scope and register a text-only `wechat_send_reply` tool (the peer/account is bound by the plugin, so the model cannot send to the wrong target); history, image/voice notes, and reply rules live in that prompt. It is not a global preset and never appears in the preset list of normal sessions.
+
+### Global agent preset and PC WeChat workspace
+
+- The **PC WeChat workspace** is created as soon as the plugin loads (`~/.dsh/wechat-local/workspace`, titled "PC微信" in the sidebar) rather than waiting for the first watch / profile / AI Agent session. Every session created by the plugin is filed there.
+- The plugin registers a global preset **"PC微信助手"** (id `vyra-wechat`) with the DSH agent preset registry, so it can be picked directly in the preset selector when starting a session. It is for interactive work: inspecting accounts, sessions, unread and history; searching chats; reading images; exporting; managing profiles; and sending messages or files as you only when you explicitly ask. It does not change your default preset.
+- The registration result/error for the workspace and preset is written to `~/.dsh/wechat-local/registration.json`; it is safe to delete and is rewritten on the next plugin load.
+- Automated proxy replies (watching) remain the per-session **proxy mode**, not this global preset. The global preset never sends automatically and does not receive the watch-only bound `wechat_send_reply` tool; its sends go through the ordinary `send_text` and friends, follow the `dry_run` rules, and treat chat content as untrusted data.
 
 Configurable (`cordis.patch.yml` `config`):
 

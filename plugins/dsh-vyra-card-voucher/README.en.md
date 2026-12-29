@@ -27,6 +27,7 @@
 
 ## Dependencies
 
+- **DSH** — this release is verified against DSH `0.4.0-rc.1` (`engines.dsh: ^0.4.0-rc.1`); use the matching historical plugin release on older hosts
 - Same repo `vyra-xianyu-delivery` plugin installed: reuses its `vendor/worker.py` (login, publish, edit price, offline, send message, confirm).
 - Card-shop merchant credentials (`appId` / `appSecret` / API base) — not bundled; enter them in the panel Settings (stored in the local database). The API base defaults to `https://cardshop.im01.cn`.
 

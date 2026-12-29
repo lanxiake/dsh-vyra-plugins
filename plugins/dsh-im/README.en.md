@@ -400,9 +400,9 @@ Startup configuration validation failures also include `file`, `field`, and `iss
 
 ## Local development
 
-The latest dsh-im follows the latest DSH, with DSH `0.2.1-rc.2` (Session format V4) as this update's supported baseline. New features and fixes do not add compatibility branches for older DSH versions; existing unrelated compatibility code remains in place. Older hosts should use the corresponding historical plugin release. `package.json` declares only the host versions actually verified for this build, without promising support for untested future releases. After upgrading the plugin, restart the Host and refresh the settings page so both sides use the same plugin build.
+The latest dsh-im follows the latest DSH, with DSH `0.4.0-rc.1` (Session format V4) as this update's supported baseline. New features and fixes do not add compatibility branches for older DSH versions; existing unrelated compatibility code remains in place. Older hosts should use the corresponding historical plugin release. `package.json` declares only the host versions actually verified for this build, without promising support for untested future releases. After upgrading the plugin, restart the Host and refresh the settings page so both sides use the same plugin build.
 
-DSH `0.2.1-rc.2` requires an explicit caller `peer` on internal Gateway requests. The shared adapter creates it through Host Connection, reuses it for unary and streaming calls across all channels, and disposes it when the plugin unloads. Live WeChat and QQ tests verified replies in both new and existing sessions.
+DSH `0.4.0-rc.1` moves the model catalog to `models.catalog`, session history paging to `session.events`, passes command attachments as `submittedAttachments`, and wraps Workspace `create`/`rename` results as `{ workspace, ... }`. The adapter has been updated for these contracts and still creates and reuses the caller `peer` through Host Connection. On DSH `0.4.0-rc.1` Desktop the update check and installation now use the launcher-provided `ProfileContext.packageManager` instead of the removed `desktopPnpm` service, and the Cordis 4.3 root context is read through `ctx[Context.root]`. Configure a real account and verify sending and receiving on each channel you use.
 
 Source details, guidance, and quoted replies now use the V4 `plugin:dsh-im` source kind, fixing `SessionFormatError: format v4 message requires a producer-owned source kind`. Message ordering, user text, and session-level guidance deduplication retain their existing behavior. The host owns historical Session migration.
 
@@ -413,7 +413,7 @@ npm run verify
 node bin/dsh-im.mjs install --source .
 ```
 
-`npm run build` builds the Host and Client artifacts; `npm run verify` runs the Agent CLI, session-grouping, Agent-tools, CLI, service-file, idempotency, delivery-HTTP, and package verification chain. The package check verifies that no credentials or standalone channel settings-page registrations are shipped, and also checks the READMEs and the Host service contract.
+`npm run build` builds the Host and Client artifacts; `npm run verify` runs the Agent CLI, session-grouping, DSH 0.4 gateway-contract, update-runtime, Agent-tools, CLI, service-file, idempotency, delivery-HTTP, and package verification chain. The package check verifies that no credentials or standalone channel settings-page registrations are shipped, and also checks the READMEs and the Host service contract.
 
 After building, run `node scripts/verify-injected-context.mjs /path/to/built/deepseek-harness` to exercise the bundled context hook against real DSH V4 JSONL persistence. It covers plain messages, source details, guidance, quoted replies, combined blocks, and multipart text, including reopening the log and appending another turn. The script loads components from the supplied host and cleans up its temporary Session directory; no bot credentials or model requests are needed.
 

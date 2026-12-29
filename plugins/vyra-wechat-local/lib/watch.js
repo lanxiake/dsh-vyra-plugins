@@ -490,7 +490,11 @@ export function createWatcher({ callJson, readPolicy, restoreAccount, getControl
       log(`watch: delivered ${batch.length} message(s) from ${peer.name || peer.talker} to ${sessionId}`)
     } catch (error) {
       // A deleted session is re-created on the next batch; keep the messages queued.
-      if (String(error?.message ?? error).includes('not-found')) delete state.sessions[key]
+      // DSH 0.4 reports `session/not-found` ("session \"…\" not found"); older
+      // paths used a plain `not-found` message, so accept both spellings.
+      const code = String(error?.code ?? '')
+      const message = String(error?.message ?? error)
+      if (code === 'session/not-found' || /not[- ]found/i.test(message)) delete state.sessions[key]
       lastDeliveryError = String(error?.message ?? error)
       state.lastError = lastDeliveryError
       log(`watch: delivery failed for ${peer.talker}: ${lastDeliveryError}`)

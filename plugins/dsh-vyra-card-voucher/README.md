@@ -29,6 +29,7 @@
 
 ## 依赖
 
+- **DSH** — 当前版本以 DSH `0.4.0-rc.1` 为验证基线（`engines.dsh: ^0.4.0-rc.1`）；旧版宿主请安装对应的历史版本
 - 同仓库 `vyra-xianyu-delivery`（闲鱼客服插件）已安装：复用它的 `vendor/worker.py`（登录态/发布/改价/下架/发消息/确认），与 `dsh-vyra-fishshop` 同款做法。
 - 卡易信商户凭据：`appId` / `appSecret` / API 域名——凭据不随包提供，请在面板「设置」填写（存入本地数据库）；API 域名默认 `https://cardshop.im01.cn`。
 

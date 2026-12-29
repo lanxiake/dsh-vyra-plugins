@@ -4,15 +4,17 @@
 //
 // 宿主的 `ctx` 是**反射代理**：读一个没 inject 过的属性不是返回 `undefined`，而是当场抛
 // `cannot get property "<name>" without inject`（宿主里 `ReflectService.handler.get`
-// 就这么写）。插件的 `inject: ['slots']` 只声明了 `slots`，所以：
+// 就这么写）。插件静态声明了 `inject: ['slots', 'layout']`，但 `settingsNavigation`
+// 这类可选服务不在声明里，所以：
 //
 //   · `if (ctx.layout && …)` —— 必抛，而且抛在 `apply()` 中间；
 //   · `ctx.get('slots') ?? ctx.slots` —— `??` 挡不住异常，`get` 返回空时当场炸。
 //
-// 两处都踩过。第一处让「微信 Live」的左栏那一行在真机上一直不出现：`apply` 在挂完两个设置页
-// 座位之后、`registerLive()` 之前抛掉，`sidebar.panellist` / `main` / `shell.overlay` 一个都
-// 没登记。控制台只有一行 `cannot get property "layout" without inject`，看起来像「这版宿主
-// 没有 layout」，实际是**守卫本身**在抛。
+// 两处都踩过。第一处让「微信 Live」的左栏那一行在真机上一直不出现：早年 `layout` 没写进
+// `inject`，`apply` 在挂完两个设置页座位之后、`registerLive()` 之前裸读它而抛掉，
+// `sidebar.panellist` / `main` / `shell.overlay` 一个都没登记。控制台只有一行
+// `cannot get property "layout" without inject`，看起来像「这版宿主没有 layout」，
+// 实际是**守卫本身**在抛。现在 `layout` 已经进了静态 `inject`，但 `serviceOf` 仍保留。
 //
 // ## 取法
 //

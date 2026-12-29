@@ -15,6 +15,7 @@ dsh plugin --profile web add dsh-vyra-xianyu-delivery
 ## Dependencies
 
 - **Node.js 24+** (the plugin uses `node:sqlite`)
+- **DSH** — this release is verified against DSH `0.4.0-rc.1` (`engines.dsh: ^0.4.0-rc.1`); use the matching historical plugin release on older hosts
 - **uv** — the plugin starts its bundled worker via `uv run --with goofish-cli --with portalocker`
 - **Browser** — QR login prefers the system Edge and falls back to Playwright's bundled Chromium
 
@@ -78,6 +79,7 @@ Behind the floating window is a **real DSH session**, not a custom chat box:
 
 - The session is created by the host's `sessionController` under the "闲鱼管家" preset (`xianyu-butler`); its title is "闲鱼管家" or "闲鱼管家 · HH:MM" with a time, and it is visible in the left session list
 - The preset gives the butler the full `xianyu_*` tool surface (chats, history, orders, cards, publish / drafts / preflight / price updates / delist, delivery, etc.); skills are limited to the three built-in ones: customer service, Quark netdisk, Baidu netdisk
+- In a root session with Agent Teams enabled, the root agent can create the butler as a teammate via `subagent` with `agent_preset: "xianyu-butler"`; the preset includes `list_agents` / `send_message` / `wait_agent` communication tools, and the shared task board is injected by team mode
 - The butler faces the **seller**, and the opening prompt and capability cards are context only (not rendered as user bubbles); real operations are performed by the model calling tools, and the persona prompt states irreversible actions first
 - Message body and input use the host session component directly; model selection, upload, stop, and streaming all come from the host
 - The default working directory is `~/.dsh/xianyu-delivery/butler`, so it is not mixed into the seller's project workspace
@@ -90,7 +92,7 @@ Top-right controls of the floating window:
 - **New session**: creates and switches to a new butler session; old sessions are not deleted and remain in history and the left list
 - When switching Xianyu accounts, each account uses its own mapping, so account A's butler session is never handed to account B
 
-> Requires host support for `agentPresets` (DSH 0.2.2+) and `sessionController`; if missing, the floating window shows the specific reason instead of pretending to open.
+> Requires host support for `agentPresets` and `sessionController`; if missing, the floating window shows the specific reason instead of pretending to open.
 
 ## Single Instance
 

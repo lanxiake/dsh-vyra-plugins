@@ -33,15 +33,25 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-runtime",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-session",
         "@deepseek-ai/dsh-api-session-controller"
       ]
+    },
+    "compatibility": {
+      "dsh": "0.4.0-rc.1",
+      "dshReleases": {
+        "0.4.0-rc.1": "compatible"
+      },
+      "profiles": [
+        "web",
+        "desktop"
+      ]
     }
   },
   "engines": {
-    "node": ">=24.9.0"
+    "node": ">=24.9.0",
+    "dsh": "^0.4.0-rc.1"
   },
   "keywords": [
     "dsh",

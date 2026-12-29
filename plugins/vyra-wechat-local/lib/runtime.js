@@ -42,7 +42,11 @@ export function resolveRuntime({ pythonPath = '', pythonArgs = [] } = {}) {
     '--with', 'pilk',
     '--with', 'sherpa-onnx',
     '--with', 'numpy',
-    '--python', '3.12',
+    // pilk (SILK voice decoding) ships Windows wheels only through cp311.
+    // Pinning 3.12 forces a source build that needs MSVC Build Tools, which
+    // stops the whole sidecar before any tool can register. 3.11 still has
+    // wheels for pilk, sherpa-onnx, numpy, pycryptodome and zstandard.
+    '--python', '3.11',
     'python', '-u', 'vyra_sidecar.py',
   ],
     source: 'uv',

@@ -1079,8 +1079,8 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
      * 建一份**属于某个对话**的 DSH 会话。`args: { title?, system? }` → `{ sessionId }`。
      * 页面在第一次发送之前调它，把「建会话」与「投递」两段等待分开显示。
      *
-     * `system` 是这个会话的系统提示词——宿主用 `seed` 里的 `system/message` 事件种进去，
-     * 所以它**不计入用户消息**（用户第 2 条：以前那段被当成用户消息发出去了）。
+     * `system` 是这个会话的系统提示词——0.4 里由 Agent 的 `setup` 注册为系统提示词
+     * section，所以它**不计入用户消息**（用户第 2 条：以前那段被当成用户消息发出去了）。
      */
     'agent.conversation.create': async (args) => {
       const bridge = agentBridgeFor('创建对话')
@@ -1096,7 +1096,7 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     },
 
     /**
-     * 发一句话。`args: { sessionId, message: { text, attachments? }, title? }`
+     * 发一句话。`args: { sessionId, message: { text, attachments? }, title?, system? }`
      * → `{ requestId, sessionId }`（**不等回复**：回复由页面轮询 `agent.session.read`）。
      */
     'agent.session.send': async (args) => {
@@ -1108,7 +1108,11 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
       }
       const sessionId = typeof args?.sessionId === 'string' ? args.sessionId : ''
       if (!sessionId) throw badArgs('这份对话还没有分配会话', '刷新页面重试；若仍不行，新建一份对话。')
-      return bridge.sendToSession(sessionId, args?.message, { resume: true, title: args?.title })
+      return bridge.sendToSession(sessionId, args?.message, {
+        resume: true,
+        title: args?.title,
+        system: typeof args?.system === 'string' ? args.system : '',
+      })
     },
 
     /**

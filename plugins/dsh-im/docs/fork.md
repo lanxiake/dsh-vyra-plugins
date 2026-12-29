@@ -11,6 +11,12 @@
   - 默认把 `$DSH_HOME/im` 注册为 `DSH-IM` 会话分组，可用 Host 配置 `sessionGroup: off` 关闭。
 - 新增的 `dsh-im` 命令（`accounts`、`targets`、`send`、`target`、`settings`、`login-hint`）中，读取类命令在 DSH 未运行时也可用；写入类命令仍走既有的 HTTP 投递接口。
 
+### 6.1.0
+
+- 支持基线升级到 DSH `0.4.0-rc.1`：会话分页改用 `session.events`，模型目录改用 `models.catalog`，`commands.execute` 改用 `submittedAttachments` 参数，工作区创建/重命名适配 `{ workspace, ... }` 响应。
+- 客户端注入声明移除已删除的 `@deepseek-ai/dsh-client-runtime`，对齐 DSH 0.4.0 的客户端包名。
+- Cordis 4.3 的根上下文改用 `ctx[Context.root]`；Desktop 更新器改用启动器提供的 `ProfileContext.packageManager`，不再依赖已移除的 `desktopPnpm`/`desktopProfiles` 服务。
+
 ## English
 
 Starting with `6.0.0`, the `@lanxiake/dsh-im` package maintained in this repository **no longer tracks** `xmanrui/dsh-im`, nor upstream commits to `plugins/dsh-im` in `lanxiake/dsh-vyra-plugins`.
@@ -21,3 +27,9 @@ Starting with `6.0.0`, the `@lanxiake/dsh-im` package maintained in this reposit
   - `ctx.dshIm` moves to `contractVersion: 2` (adds `updateTarget` / `deleteTarget`; every v1 field is preserved).
   - `$DSH_HOME/im` is registered as the `DSH-IM` session group by default; disable with the Host option `sessionGroup: off`.
 - Of the new `dsh-im` commands (`accounts`, `targets`, `send`, `target`, `settings`, `login-hint`), the read-side commands work while DSH is not running; writes still go through the existing HTTP delivery route.
+
+### 6.1.0
+
+- Supported baseline raised to DSH `0.4.0-rc.1`: Session history pages use `session.events`, the model catalog uses `models.catalog`, `commands.execute` uses the `submittedAttachments` argument, and Workspace create/rename accept the `{ workspace, ... }` response shape.
+- Client inject declarations drop the removed `@deepseek-ai/dsh-client-runtime` package and align with the DSH 0.4.0 client package names.
+- Cordis 4.3 root access now uses `ctx[Context.root]`; the Desktop updater uses the launcher-provided `ProfileContext.packageManager` instead of the removed `desktopPnpm`/`desktopProfiles` services.

@@ -220,7 +220,8 @@ for (const marker of ['update.status', 'update.check', 'update.install']) {
     throw new Error(`update RPC endpoint missing from Host or Client bundle: ${marker}`);
   }
 }
-if (!host.includes('https://registry.npmjs.org/') || !host.includes('desktopPnpm')) {
+if (!host.includes('https://registry.npmjs.org/') || !host.includes('desktopPnpm')
+  || !host.includes('profileContext') || !host.includes('packageManager')) {
   throw new Error('host bundle is missing the npm updater or Desktop package-management adapter');
 }
 for (const marker of ['/session Session ID', 'bindWorkspaceSession', 'session-subagent-unsupported']) {
@@ -277,12 +278,33 @@ if (manifest.bin?.['dsh-im'] !== 'bin/dsh-im.mjs') {
   throw new Error('package manifest must publish the dsh-im executable');
 }
 // This fork is independent from now on: the version carries the break.
-if (manifest.version !== '6.0.0') {
-  throw new Error(`package version must be 6.0.0, found ${manifest.version}`);
+if (manifest.version !== '6.1.0') {
+  throw new Error(`package version must be 6.1.0, found ${manifest.version}`);
+}
+if (manifest.dsh?.compatibility?.dsh !== '0.4.0-rc.1'
+  || manifest.dsh.compatibility.dshReleases?.['0.4.0-rc.1'] !== 'compatible') {
+  throw new Error('package must declare DSH 0.4.0-rc.1 as its verified compatibility baseline');
+}
+const clientInjects = manifest.dsh?.client?.inject ?? [];
+for (const required of [
+  '@deepseek-ai/dsh-api-workspace-controller',
+  '@deepseek-ai/dsh-client-connection',
+  '@deepseek-ai/dsh-client-locale',
+  '@deepseek-ai/dsh-client-ui-layout',
+  '@deepseek-ai/dsh-client-ui-slots',
+]) {
+  if (!clientInjects.includes(required)) {
+    throw new Error(`client inject must declare the DSH 0.4 client package ${required}`);
+  }
+}
+if (clientInjects.includes('@deepseek-ai/dsh-client-runtime')) {
+  throw new Error('client inject still names the removed @deepseek-ai/dsh-client-runtime package');
 }
 for (const entry of [
   'scripts/verify-agent-cli.mjs',
   'scripts/verify-session-group.mjs',
+  'scripts/verify-modern-harness-api.mjs',
+  'scripts/verify-update-runtime.mjs',
   'docs/fork.md',
 ]) {
   if (!manifest.files?.includes(entry)) throw new Error(`files must include ${entry}`);

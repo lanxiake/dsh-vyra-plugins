@@ -199,12 +199,12 @@ test('注册面：两个工具在 DISPATCH 里，且不再是桩', () => {
 // 真跑 Python 单测（与 `sidecar-registration.test.js` 同一套解释器搜索）
 // ---------------------------------------------------------------------------
 
-const UV_ARGS = ['run', '--quiet', '--python', '3.12', '--with', 'pycryptodome', '--with', 'zstandard']
+const UV_ARGS = ['run', '--quiet', '--python', '3.11', '--with', 'pycryptodome', '--with', 'zstandard']
 
 function pythonCandidates() {
   const out = []
   const uv = whichSync('uv')
-  if (uv) out.push({ command: uv, args: UV_ARGS, label: 'uv run --python 3.12' })
+  if (uv) out.push({ command: uv, args: UV_ARGS, label: 'uv run --python 3.11' })
   const py = whichSync('python') ?? whichSync('python3')
   if (py) out.push({ command: py, args: [], label: py })
   return out

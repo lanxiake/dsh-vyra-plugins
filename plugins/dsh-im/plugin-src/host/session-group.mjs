@@ -65,9 +65,14 @@ export async function installSessionGroup(port, {
     // directory that is already registered. That is an adoption, not a fresh
     // group, so the existing title is the user's choice and stays.
     if (created?.created === false) return { registered: true, path, reused: true };
-    const workspaceId = created?.workspaceId;
+    // DSH 0.4.0 wraps the Workspace in `{ workspace, created }`; older Hosts
+    // returned the Workspace fields at the top level.
+    const workspace = created?.workspace && typeof created.workspace === 'object'
+      ? created.workspace
+      : created;
+    const workspaceId = workspace?.workspaceId;
     if (!workspaceId) throw new Error('Harness returned an invalid workspace');
-    if (typeof rename === 'function' && created.title !== wanted) {
+    if (typeof rename === 'function' && workspace.title !== wanted) {
       try {
         await rename(workspaceId, wanted);
       } catch (error) {

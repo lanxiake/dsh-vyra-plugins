@@ -19,34 +19,31 @@ export function createHarnessCommandExecutor(ctx, provided) {
     const request = {
       namespace: 'commands',
       method: 'execute',
-      args: { agentId: sessionId, line, images: [] },
+      args: { agentId: sessionId, line, submittedAttachments: [] },
       signal: options.signal,
       ...(peer === undefined ? {} : { peer }),
     };
+    const invoke = (args) => gateway.invoke({ ...request, args });
     try {
       return await gateway.invoke(request);
     } catch (error) {
-      // Host versions use no attachments, images, or submittedAttachments.
-      // Adapt only exact descriptor rejections before command dispatch, so
-      // a business failure can never cause compaction to run twice.
+      // DSH 0.4.0 validates the complete argument set before dispatch. Older
+      // Host versions take either no attachment argument or `images`; adapt
+      // only exact descriptor rejections, so a business failure can never
+      // execute a command twice.
       if (error?.name !== 'TypertGatewayError'
         || !['arguments-invalid', 'gateway/arguments-invalid'].includes(error.code)
         || error.endpoint !== 'commands/execute') {
         throw error;
       }
-      let args;
-      if (error.message === 'typert gateway: commands/execute: args fields do not match the descriptor: unexpected "images"') {
-        args = { agentId: sessionId, line };
-      } else if (error.message === 'typert gateway: commands/execute: args fields do not match the descriptor: missing "submittedAttachments"; unexpected "images"') {
-        args = { agentId: sessionId, line, submittedAttachments: [] };
-      } else {
-        throw error;
-      }
       options.signal?.throwIfAborted();
-      return gateway.invoke({
-        ...request,
-        args,
-      });
+      if (error.message === 'typert gateway: commands/execute: args fields do not match the descriptor: unexpected "submittedAttachments"') {
+        return invoke({ agentId: sessionId, line });
+      }
+      if (error.message === 'typert gateway: commands/execute: args fields do not match the descriptor: missing "images"; unexpected "submittedAttachments"') {
+        return invoke({ agentId: sessionId, line, images: [] });
+      }
+      throw error;
     }
   };
 }

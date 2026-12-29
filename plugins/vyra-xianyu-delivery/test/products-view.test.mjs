@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createStore } from '../lib/db.js'
+import { productCounts } from '../lib/product-filter.js'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const indexSrc = readFileSync(`${ROOT}index.js`, 'utf8')
@@ -101,13 +102,10 @@ test('面板调用了这些新 op', () => {
 // ---- 合并视图的数据契约 ----
 
 test('counts 覆盖全部筛选态', () => {
-  const at = indexSrc.indexOf("case 'products'")
-  const next = indexSrc.indexOf("case 'productDetail'", at)
-  const body = indexSrc.slice(at, next > at ? next : at + 8000)
-  for (const key of ['all', 'online', 'risk', 'offline', 'draft', 'failed']) {
-    // 必须是 `key:` 这种对象字面量形式——子串匹配会被 risk 行里的 'failed' 误命中
-    assert.ok(new RegExp(`\\n\\s+${key}:`).test(body), `counts 缺 ${key}`)
-  }
+  assert.deepEqual(
+    Object.keys(productCounts([])).sort(),
+    ['all', 'draft', 'failed', 'offline', 'online', 'risk'],
+  )
 })
 
 test('store 层能承受 products 视图要的三类读取', () => {
@@ -134,20 +132,31 @@ test('productsRow 认 goofish-cli 的真实字段名', () => {
   assert.ok(body.includes('platform?.image_url'), '必须读 image_url，否则卡片没图')
   assert.ok(body.includes('platform?.status'), '必须读 status（中文「在售/已下架」）')
   assert.ok(/platform[?]?\.tags/.test(body), '必须读 tags 数组')
-  // isOnline 在 products 的 case 里，不在 productsRow 里
-  assert.ok(indexSrc.includes('const isOnline'), '在售判定要容忍 status_code 为空')
 })
 
-test('在售/已下架用中文状态兜底，不再只看 status_code', () => {
-  assert.ok(indexSrc.includes("r.statusText === '在售'"), 'status_code 为空时靠 statusText 判在售')
-  assert.ok(indexSrc.includes("r.statusText === '已下架'"))
+test('在售/已下架统一走 lib/product-filter.js，中文状态优先、status_code 兜底', () => {
+  const filterSrc = readFileSync(`${ROOT}lib/product-filter.js`, 'utf8')
+  assert.ok(filterSrc.includes("text === '在售'"), 'status_code 为空时靠中文状态判在售')
+  assert.ok(filterSrc.includes("text === '已下架'"))
+  assert.ok(filterSrc.includes("code === '0'"), 'status_code 只作兜底')
+  assert.ok(indexSrc.includes("from './lib/product-filter.js'"), 'products 必须用统一判定')
 })
 
 test('risk 不把孤儿和草稿算进去', () => {
-  const m = indexSrc.match(/risk: rows\.filter\((.*)\)\.length,/)
-  assert.ok(m, 'risk 定义要存在')
-  assert.ok(m[1].includes("r.kind === 'item'"), '只有平台商品才谈「有风险」')
-  assert.ok(m[1].includes('!r.orphan'), '孤儿商品不参与风险统计')
+  const filterSrc = readFileSync(`${ROOT}lib/product-filter.js`, 'utf8')
+  const at = filterSrc.indexOf('export function productFilters')
+  const body = filterSrc.slice(at, filterSrc.indexOf('export function productCounts', at))
+  assert.ok(body.includes("row.kind === 'item'"), '只有平台商品才谈「有风险」')
+  assert.ok(body.includes('!row.orphan'), '孤儿商品不参与风险统计')
+})
+
+test('商品接口下发 filters，前端筛选与 chips 计数同源', () => {
+  assert.ok(indexSrc.includes('row.filters = productFilters(row)'), '每行必须带 filters')
+  assert.ok(indexSrc.includes('const counts = productCounts(rows)'), 'counts 必须用同一份函数')
+  const body = clientSrc.slice(clientSrc.indexOf('function ProductsTab'), clientSrc.indexOf('function ProductDialog'))
+  assert.ok(body.includes('r.filters[filter]'), '前端筛选必须用服务端下发的 filters')
+  assert.ok(!/r\.statusCode === '[01]'/.test(body), '前端不能再看 statusCode 判状态')
+  assert.ok(!/r\.statusText === '在售'/.test(body), '前端不能再自己用中文状态判在售')
 })
 
 test('health.missing 带人话标签，不只是 code', () => {

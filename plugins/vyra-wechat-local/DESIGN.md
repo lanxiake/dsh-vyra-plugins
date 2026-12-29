@@ -289,6 +289,18 @@ talker/account 由插件按 peer 绑定：小模型不必自己填目标，也�
 走同一条 `onToolResult` 冷却路径。它是**会话级作用域**，不是全局预设，普通会话的
 预设列表里看不到它；旧版监听会话在升级时归档，新会话带这段提示。
 
+**PC微信 工作区与全局预设「PC微信助手」**：工作区在插件注册
+`workspaceRegistry` 时**立刻** `create(dir, 'PC微信')`（`workspaceRegistry.create` 幂等），
+不等到第一条会话；监听、画像蒸馏、AI Agent 三条建会话路径继续复用同一个工作区对象。
+此外，插件用 `ctx.agentPresets.register(...)` 注册一条**全局**预设
+`vyra-wechat`（显示名「PC微信助手」）：它只组合 `@deepseek-ai/dsh-persona`（PC微信助手
+人设）、`agent-instructions`、`time-context`、`tool-ask-user` 与 compaction 行；18 个微信
+工具由 Host 根作用域提供，预设作用域自动继承，**不在预设内重复注册**。全局预设面向
+用户主动发起的手动会话，不改变默认预设；它拿不到监听会话专用的绑定
+`wechat_send_reply`，发送仍走普通工具并遵守 `dry_run`，聊天内容按不可信数据对待。
+自动代聊的权限模型仍是上面的会话级提示 + 工具掩码；两条路径互不替代。热重载时会先调用
+`register()` 返回的 disposer 注销旧定义，避免 `Duplicate agent preset: vyra-wechat`。
+
 **信任边界**：只有「自己的微信号（自聊）」和 `filehelper` 是可信输入通道——第三方无法向
 那里发消息，所以它们默认放行（无规则文件也生效，显式名单条目仍可改成只提醒/黑名单）。
 这两条是**控制通道**：`installProxyPrompt` 只注入控制通道提示（消息即指令、可用全部工具），

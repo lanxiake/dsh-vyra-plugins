@@ -36,10 +36,10 @@ check('预设 id 与工具行的导出路径对得上 package.json', () => {
   assert.equal(BUTLER_TOOLS_ENTRY, 'dsh-vyra-xianyu-delivery/butler-tools')
 })
 
-check('有技能时：装技能目录 + 技能加载器 + 工具行', () => {
+check('有技能时：装技能目录 + 技能加载器 + 团队通信工具 + 工具行', () => {
   const p = butlerPreset({ skillDirs: ['C:/a/xianyu-customer-service', 'C:/b/quarkclouddrive/'] })
   const ids = p.plugins.map((r) => r.id)
-  assert.deepEqual(ids, ['persona', 'skill-filesystem', 'tool-skill', 'xianyu-butler-tools'])
+  assert.deepEqual(ids, ['persona', 'skill-filesystem', 'tool-skill', 'tool-subagent-control', 'xianyu-butler-tools'])
   const fs = p.plugins.find((r) => r.id === 'skill-filesystem')
   // 尾部斜杠要去掉：宿主按原样拼 SKILL.md 的路径，多一个斜杠在某些平台上会解析不出。
   assert.deepEqual(fs.config.customSkillDirs, ['C:/a/xianyu-customer-service', 'C:/b/quarkclouddrive'])
@@ -52,8 +52,18 @@ check('没技能时：省略技能两行，不给空的 customSkillDirs', () => 
   const ids = p.plugins.map((r) => r.id)
   // 空 customSkillDirs 会让 dsh-agent-presets 判定这条预设 broken，
   // 于是管家在模式选择器里显示「加载失败」。宁可少两行。
-  assert.deepEqual(ids, ['persona', 'xianyu-butler-tools'])
+  assert.deepEqual(ids, ['persona', 'tool-subagent-control', 'xianyu-butler-tools'])
   assert.ok(!ids.includes('skill-filesystem'))
+})
+
+check('团队通信工具：可由根会话以 agent_preset=xianyu-butler 创建为队友', () => {
+  for (const skillDirs of [['C:/a'], []]) {
+    const p = butlerPreset({ skillDirs })
+    const row = p.plugins.find((r) => r.id === 'tool-subagent-control')
+    assert.ok(row, '预设缺少 tool-subagent-control，管家作为队友时无法发现或联系其他成员')
+    assert.equal(row.name, '@deepseek-ai/dsh-tool-subagent-control')
+    assert.deepEqual(row.config, { interrupt: false })
+  }
 })
 
 check('persona 里写清了不可逆操作要先说', () => {

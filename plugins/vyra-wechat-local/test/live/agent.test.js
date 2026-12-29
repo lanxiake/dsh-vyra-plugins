@@ -352,13 +352,18 @@ test('openScope：服务卡住时到上限就抛 timeout（带 sessionId），�
 
 test('openScope：工作区挂不上不影响投递；改名的失败不吞掉投递', async () => {
   const workspace = {
-    path: '/tmp/pc-wechat',
+    defaultEnvironmentId: 'env-1',
     attachSession: async () => { throw new Error('registry busy') },
   }
   const { agents, sessionController, calls } = fakeServices({
     rename: async () => { throw new Error('title service offline') },
   })
-  const bridge = createAgentBridge({ agents, sessionController, workspace })
+  const bridge = createAgentBridge({
+    agents,
+    sessionController,
+    workspace,
+    workspaceDirectory: () => '/tmp/pc-wechat',
+  })
   const answer = await bridge.openScope('wxid_me', { kind: 'all' })
   assert.equal(answer.sessionId, calls.create[0].sessionId)
   assert.equal(calls.create[0].meta.cwd, '/tmp/pc-wechat', '会话建在「PC微信」工作区里')
@@ -383,4 +388,3 @@ test('listSessions：agents.list 没有时回空表并**标明读不到**（不�
     available: true,
   })
 })
-

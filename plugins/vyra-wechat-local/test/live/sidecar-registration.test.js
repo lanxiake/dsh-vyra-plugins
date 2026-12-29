@@ -64,12 +64,12 @@ test('Agent 白名单里没有页面工具', () => {
 // ---------------------------------------------------------------------------
 // Python 冒烟：<解释器> vendor/wechat/vyra_live_smoke.py//
 // 解释器按 `lib/runtime.js` 的同一口径找：配置里的 python 优先（这里没有配置），
-// 其次 `uv run --python 3.12`（插件正式运行时用的就是它），最后是 PATH 上的 `python`。
+// 其次 `uv run --python 3.11`（插件正式运行时用的就是它），最后是 PATH 上的 `python`。
 // ---------------------------------------------------------------------------
 
 /** 冒烟脚本要的依赖：与 `runtime.js` 一致（`wechat_core` 导入 `wxkey4`/`wxread4`，`wechat_image` 要 Crypto）。 */
 const UV_ARGS = [
-  'run', '--quiet', '--python', '3.12',
+  'run', '--quiet', '--python', '3.11',
   '--with', 'pycryptodome', '--with', 'zstandard',
 ]
 
@@ -78,7 +78,7 @@ function pythonCandidates() {
   const out = []
   const uv = whichSync('uv')
   if (uv) {
-    out.push({ command: uv, args: UV_ARGS, label: 'uv run --python 3.12' })
+    out.push({ command: uv, args: UV_ARGS, label: 'uv run --python 3.11' })
   }
   const py = whichSync('python') ?? whichSync('python3')
   if (py) {

@@ -111,4 +111,34 @@ assert.equal(collided.titled, false);
 assert.equal(warnings.length, 1, 'the user is told the title was not applied');
 assert.match(warnings[0], /name-conflict/u);
 
+// 10. DSH 0.4.0 returns the created Workspace inside { workspace, created }.
+const wrappedCreated = fakePort([], {
+  workspace: { workspaceId: 'w-wrapped', path: groupPath, title: null },
+  created: true,
+});
+const wrappedRenames = [];
+const wrappedResult = await installSessionGroup(wrappedCreated.port, {
+  dshHome: home,
+  title: 'DSH-IM',
+  logger: quiet,
+  rename: async (id, title) => { wrappedRenames.push({ id, title }); },
+});
+assert.deepEqual(wrappedResult, { registered: true, path: groupPath, reused: false, titled: true });
+assert.deepEqual(wrappedRenames, [{ id: 'w-wrapped', title: 'DSH-IM' }]);
+
+// 11. The wrapped created:false form is also an adoption.
+const wrappedAdopted = fakePort([], {
+  workspace: { workspaceId: 'w-wrapped-old', path: groupPath, title: '用户标题' },
+  created: false,
+});
+const wrappedAdoptedRenames = [];
+const wrappedAdoptedResult = await installSessionGroup(wrappedAdopted.port, {
+  dshHome: home,
+  title: 'DSH-IM',
+  logger: quiet,
+  rename: async (id, title) => { wrappedAdoptedRenames.push(title); },
+});
+assert.equal(wrappedAdoptedResult.reused, true, 'wrapped created:false is an adoption');
+assert.deepEqual(wrappedAdoptedRenames, [], 'a wrapped adopted group keeps its title');
+
 console.log('verify-session-group: ok');
