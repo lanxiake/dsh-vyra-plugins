@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Job Hunter",
+    "description": "A full-pipeline job-hunting research skill: parse the resume, collect constraints, run four parallel research subagents (policy, openings, remote, local market), and deliver a sourced action-plan report.",
+    "detail": "docs/DETAIL.md"
+  }
+}

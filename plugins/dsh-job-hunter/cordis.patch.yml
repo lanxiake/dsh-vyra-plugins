@@ -1,0 +1,11 @@
+# dsh-job-hunter 的挂载层。
+#
+# `dsh plugin add` / 插件市场安装会读 package.json 的 dsh.bundle.patch
+# 自动把本文件追加到 profile，无需手动改 profile 的 cordis.patch.yml。
+#
+# 本插件只贡献 skill（MVP 无工具），inject 不能省：少了它，apply 可能在
+# skills 服务就绪之前跑，注册就会丢。
+- insert:
+    - id: job-hunter
+      name: 'dsh-job-hunter'
+      inject: [skills]
