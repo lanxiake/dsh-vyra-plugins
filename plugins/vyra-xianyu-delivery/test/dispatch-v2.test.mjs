@@ -6,8 +6,43 @@ import { join } from 'node:path'
 import { createStore } from '../lib/db.js'
 import { createDispatcher } from '../lib/dispatch.js'
 import { createGuard } from '../lib/guard.js'
+import { managedChatItem } from '../lib/conversation.js'
+import { DatabaseSync } from 'node:sqlite'
 
 const ACC = 'unbDispatchTest'
+
+test('同时存在本地配置和卡券绑定时，卡券绑定优先，解绑后立即恢复', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'xy-overlap-'))
+  const voucherFile = join(dir, 'voucher.sqlite')
+  const db = new DatabaseSync(voucherFile)
+  db.exec("CREATE TABLE voucher_bindings(xianyu_item_id TEXT); INSERT INTO voucher_bindings VALUES ('own')")
+  const store = createStore(join(dir, 'delivery.sqlite'), { voucherFile })
+  store.setItem({ itemId: 'own', accountId: ACC })
+  assert.equal(store.managesItem('own', ACC), false)
+  db.exec('DELETE FROM voucher_bindings')
+  assert.equal(store.managesItem('own', ACC), true)
+  db.close()
+})
+
+test('平台先同步的待发货订单仍能处理且只发一次', async () => {
+  const { store, sent, d } = setup({ card: { itemId: 'I1', name: 'c', mode: 'reuse', content: '链接：https://pan.quark.cn/s/keep1234\n提取码：AB12\n有效期 7 天' } })
+  store.upsertPlatformOrder({ order_no: 'O1', item_id: 'I1', status: '待发货' }, ACC)
+  assert.equal((await d.tick()).results[0].state, 'completed')
+  assert.equal((await d.tick()).results[0].skip, 'duplicate')
+  assert.equal(sent.length, 1)
+})
+
+test('当前会话商品优先，外部商品、其他账号和无商品会话不回复', () => {
+  const { store } = setup()
+  store.setItem({ itemId: 'own', accountId: ACC })
+  const cached = { item_id: 'own', account_id: ACC }
+  assert.equal(managedChatItem(store, ACC, { item_id: 'other' }, cached), '')
+  assert.equal(managedChatItem(store, ACC, { itemId: 'own' }), 'own')
+  assert.equal(managedChatItem(store, ACC, {}, cached), 'own')
+  assert.equal(managedChatItem(store, ACC, {}, { ...cached, account_id: 'other' }), '')
+  assert.equal(managedChatItem(store, ACC, {}), '')
+  assert.equal(managedChatItem(store, 'other', { item_id: 'own' }), '')
+})
 
 const setup = ({ links = null, card = null, order = {} } = {}) => {
   const store = createStore(join(mkdtempSync(join(tmpdir(), 'xianyu-d2-')), 'd.sqlite'))
@@ -42,6 +77,17 @@ const setup = ({ links = null, card = null, order = {} } = {}) => {
   })
   return { store, sent, notes, confirmed, d }
 }
+
+test('外部商品不占订单、实时去重标记或工单', async () => {
+  const { store, notes, d } = setup()
+  assert.equal(await d.reconcile('O1'), null)
+  assert.deepEqual((await d.tick()).results, [])
+  assert.ok(!store.isHandled('delivery', 'order:O1'))
+  assert.equal(store.listPendingTasks().length, 0)
+  assert.deepEqual(notes, [])
+  store.setItem({ itemId: 'I1', accountId: ACC })
+  assert.equal((await d.tick()).results[0].reason, 'no_card')
+})
 
 test('placeholder generated text is never sent and lands in pending tasks', async () => {
   const links = { obtain: async () => ({ text: '链接：暂无法生成\n提取码：无\n有效期 7 天', share: {} }) }

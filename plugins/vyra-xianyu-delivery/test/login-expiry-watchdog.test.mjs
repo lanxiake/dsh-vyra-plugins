@@ -16,6 +16,55 @@ import { createCli, REFRESH_COOLDOWN_MS } from '../lib/cli.js'
 
 const repo = fileURLToPath(new URL('../', import.meta.url))
 
+test('临时失败后复查，确认过期只续一次，退出或扫码时不启动', async () => {
+  const { createAuthRecovery } = await import('../lib/auth-recovery.js')
+  let checks = 0, renewals = 0, restarts = 0
+  let auth = { state: 'unknown', valid: false }
+  const recover = createAuthRecovery({
+    current: () => auth,
+    suspended: () => scanning,
+    check: async () => { checks++; return auth },
+    renew: async () => { renewals++ },
+    reconnect: async () => { restarts++ },
+  })
+  let scanning = true
+  await recover()
+  assert.equal(checks, 0)
+  scanning = false
+  await recover()
+  assert.equal(checks, 1)
+  assert.equal(renewals, 0)
+  auth = { state: 'expired', valid: false }
+  await recover()
+  await recover()
+  assert.equal(renewals, 1)
+  auth = { state: 'logged_out', valid: false }
+  const before = checks
+  await recover()
+  assert.equal(checks, before)
+  auth = { state: 'ok', valid: true }
+  await recover()
+  assert.equal(restarts, 1)
+})
+
+test('无头续期后重新验证成功才重连', async () => {
+  const { createAuthRecovery } = await import('../lib/auth-recovery.js')
+  const calls = []
+  let valid = false
+  const recover = createAuthRecovery({
+    current: () => ({ state: 'expired', unb: '1' }),
+    suspended: () => false,
+    check: async () => {
+      calls.push('check')
+      return { valid, state: valid ? 'ok' : 'expired', unb: '1' }
+    },
+    renew: async () => { calls.push('renew'); valid = true },
+    reconnect: async () => { calls.push('restart') },
+  })
+  await Promise.all([recover(), recover()])
+  assert.deepEqual(calls, ['check', 'renew', 'check', 'restart'])
+})
+
 // ---- 1. worker.py 侧契约 ----
 
 test('worker.py 注册了 keepalive，且 cli.keepalive 调到它', () => {
@@ -57,7 +106,7 @@ test('过期必须由保活 tick 发现（面板不开也要能报）', () => {
   const tick = index.slice(index.indexOf('xianyu-delivery.auth-keepalive') - 2000, index.indexOf('xianyu-delivery.auth-keepalive'))
   assert.match(
     tick,
-    /skipped === 'session'[\s\S]{0,80}authSnapshot\(\s*\{\s*force:\s*true\s*\}/,
+    /skipped === 'session'[\s\S]{0,80}recoverAuth\(\)/,
     'session 层失效要立刻强制复查登录态，否则面板关着就永远不知道过期了',
   )
 })

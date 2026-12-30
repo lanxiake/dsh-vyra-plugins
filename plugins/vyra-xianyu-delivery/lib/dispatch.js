@@ -358,6 +358,7 @@ export function createDispatcher({
       const page = await cli.soldList(1, 'NOT_SHIP')
       const order = (page.orders ?? []).find((o) => o.order_no === String(orderNo))
       if (!order) return { order: String(orderNo), skip: 'not_pending' }
+      if (!store.managesItem(order.item_id, account())) return null
       // IM 推送与轮询可能同时命中：同一订单只处理一次。
       const key = `order:${order.order_no}`
       if (store.isHandled?.('delivery', key)) return { order: String(orderNo), skip: 'already-handled' }
@@ -379,6 +380,7 @@ export function createDispatcher({
         const results = []
         for (const order of page.orders ?? []) {
           if (guard.isPaused?.()) break
+          if (!store.managesItem(order.item_id, account())) continue
           const outcome = await handleOrder(order)
           if (outcome) results.push(outcome)
         }

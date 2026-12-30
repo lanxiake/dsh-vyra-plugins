@@ -196,6 +196,7 @@ export function createCli({
       run('send', { cid, toid, itemId, text }),
 
     status: () => run('status', {}),
+    recoverExpired: () => renew('session'),
 
     history: (cid, limit = 10) => run('history', { cid, limit }),
     items: (limit = 50) => run('items', { limit }),

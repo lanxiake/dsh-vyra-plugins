@@ -158,13 +158,15 @@ def _session_from_records(
     flat = {str(r["name"]): str(r["value"]) for r in records if r.get("name") and r.get("value")}
     http = requests.Session()
     http.cookies.update(flat)
-    return Session(
+    session = Session(
         http=http,
         unb=str(unb or flat.get("unb") or ""),
         tracknick=str(tracknick or ""),
         device_id=str(device_id or ""),
         cookie_records=[r for r in records if r.get("name") and r.get("value")],
     )
+    session._dsh_probe_only = True
+    return session
 
 
 def _persist_cookies(session: Any) -> None:
@@ -181,12 +183,15 @@ def _persist_cookies(session: Any) -> None:
     try:
         from goofish_cli.core.session import save_cookies_if_unchanged
 
-        path = _cookie_path()
+        path = Path(getattr(session, "_dsh_cookie_path", "") or _cookie_path())
         disk_flat, disk_digest = _read_cookie_state(path)
         if not disk_digest:
             # 文件不在：可能是刚退出登录（或正在扫码）。旧进程不能把登录态「复活」。
             print("[cookies] cookies.json 不存在，跳过写回", file=sys.stderr)
             return
+        loaded = getattr(session, "cookie_digest", None)
+        if loaded and loaded != disk_digest:
+            return  # Another worker already rotated this login.
         mine = getattr(session, "_dsh_cookie_identity", None)
         if not mine:
             mine = _cookie_identity({
@@ -200,31 +205,34 @@ def _persist_cookies(session: Any) -> None:
             )
             return
 
-        domains: dict[str, str] = {}
-        for rec in getattr(session, "cookie_records", None) or []:
-            name = rec.get("name") if isinstance(rec, dict) else getattr(rec, "name", "")
-            domain = rec.get("domain") if isinstance(rec, dict) else getattr(rec, "domain", "")
-            if name:
-                domains[str(name)] = str(domain or ".goofish.com")
-        records = [
-            {
-                "name": cookie.name,
-                "value": cookie.value,
-                "domain": cookie.domain or domains.get(cookie.name) or ".goofish.com",
-                "path": cookie.path or "/",
-            }
-            for cookie in session.http.cookies
-        ]
+        records = _cookie_records(session)
         if not records:
             return
         # CAS：读盘到写盘之间若又发生一次扫码，这里会失败而不是覆盖。
         if not save_cookies_if_unchanged(path, records, disk_digest):
             print("[cookies] 写回时登录态已被替换，放弃本次写回", file=sys.stderr)
             return
-        flat, _ = _read_cookie_state(path)
-        session._dsh_cookie_identity = _cookie_identity(flat)
+        written = {r["name"]: r["value"] for r in records}
+        flat, digest = _read_cookie_state(path)
+        if flat == written:
+            session.cookie_digest = digest
+            session._dsh_cookie_identity = _cookie_identity(written)
     except Exception:  # noqa: BLE001 — 写盘失败不能影响命令结果
         pass
+
+
+def _cookie_records(session: Any) -> list[dict[str, str]]:
+    # Session.load flattens the jar. Preserve other domains for browser renewal,
+    # and let scoped Set-Cookie values override the original unscoped copies.
+    records = {(r["name"], r.get("domain", ""), r.get("path", "/")): r
+               for r in session.cookie_records}
+    defaults = {r["name"]: key for key, r in records.items()}
+    for c in sorted(session.http.cookies, key=lambda c: bool(c.domain)):
+        key = (c.name, c.domain or ".goofish.com", c.path or "/")
+        if not c.domain:
+            key = defaults.get(c.name, key)
+        records[key] = dict(name=c.name, value=c.value, domain=key[1], path=key[2])
+    return _prefer_goofish(list(records.values()))
 
 
 def _h5_token(session: Any) -> str:
@@ -244,7 +252,7 @@ def _session_load_with_identity(cls: Any, *args: Any, **kwargs: Any) -> Any:
             from goofish_cli.core.session import resolve_cookie_path
 
             path = Path(resolve_cookie_path(cookie_path))
-        flat, _ = _read_cookie_state(path)
+        flat = {r["name"]: r["value"] for r in session.cookie_records}
         session._dsh_cookie_identity = _cookie_identity(flat)
         session._dsh_cookie_path = str(path)
     except Exception:  # noqa: BLE001
@@ -277,32 +285,49 @@ def _install_cookie_persist() -> None:
         original = mtop.call
 
         def call_with_persist(session, *args, **kwargs):  # type: ignore[no-untyped-def]
-            retried = bool(kwargs.pop("_retried", False))
-            before = _h5_token(session)
-            try:
-                raw = original(session, *args, **kwargs)
-            except Exception as exc:  # noqa: BLE001
-                from goofish_cli.core.errors import AuthRequiredError
+            from goofish_cli.core.errors import AuthRequiredError
 
-                message = str(exc)
-                token_level = isinstance(exc, AuthRequiredError) and any(
-                    key in message for key in ("TOKEN_EXOIRED", "TOKEN_EMPTY", "令牌过期")
-                )
-                # 只有「这次失败顺带换了 token」才值得写回：
-                # 会话层失效（cookie2 作废）时盘上那份本来就没救，反复写只会
-                # 把刚扫码的新登录覆盖成旧的（现场 2026-12-03）。
-                if _h5_token(session) != before:
-                    _persist_cookies(session)
-                if token_level and not retried:
-                    retried_raw = original(session, *args, _retried=True, **kwargs)
-                    if _h5_token(session) != before:
+            def once():
+                before = _h5_token(session)
+                jar = session.http.cookies
+                old_session = jar.get("cookie2")
+                succeeded = False
+                try:
+                    result = original(session, *args, **kwargs)
+                    succeeded = True
+                    return result
+                finally:
+                    # A scoped Set-Cookie alongside a flat cookie breaks jar.get().
+                    if hasattr(session, "cookie_records") and any(c.domain for c in jar):
+                        records = _cookie_records(session)
+                        jar.clear()
+                        jar.update({r["name"]: r["value"] for r in records})
+                        session.cookie_records = records
+                    rotated = succeeded and old_session and jar.get("cookie2") != old_session
+                    if not getattr(session, "_dsh_probe_only", False) and (rotated or _h5_token(session) != before):
                         _persist_cookies(session)
-                    return retried_raw
-                raise
-            # 成功响应也会轮换 _m_h5_tk：轮换了就落盘，下一条命令才不会一上来就过期。
-            if _h5_token(session) != before:
-                _persist_cookies(session)
-            return raw
+
+            if _can_silent_renew(session):
+                _silent_renew(session)
+
+            def once_with_renewal():
+                """会话过期时先用长期凭证静默续登一次，续不上才把错误交给上层。"""
+                try:
+                    return once()
+                except AuthRequiredError as exc:
+                    if "FAIL_SYS_SESSION_EXPIRED" not in str(exc) or not _can_silent_renew(session):
+                        raise
+                    if not _silent_renew(session, force=True):
+                        raise
+                return once()
+
+            try:
+                return once_with_renewal()
+            except AuthRequiredError as exc:
+                if not any(k in str(exc) for k in ("TOKEN_EXOIRED", "TOKEN_EXPIRED", "TOKEN_EMPTY", "令牌过期")):
+                    raise
+                # Retry the original callable once, without private wrapper kwargs.
+                return once_with_renewal()
 
         call_with_persist._persists_cookies = True  # type: ignore[attr-defined]
         mtop.call = call_with_persist
@@ -433,7 +458,7 @@ _SESSION_EXPIRED_MARKERS = (
     "AuthRequired", "请先登录", "未登录",
 )
 _TOKEN_EXPIRED_MARKERS = (
-    "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY", "TOKEN_EXOIRED", "TOKEN_EMPTY",
+    "FAIL_SYS_TOKEN_EXOIRED", "FAIL_SYS_TOKEN_EMPTY", "TOKEN_EXOIRED", "TOKEN_EXPIRED", "TOKEN_EMPTY",
     "令牌过期", "FAIL_SYS_ILLEGAL_ACCESS",
     # IM accessToken 走的是 mtop.taobao.idlemessage.pc.login.token：它的 30 分钟
     # 文件缓存在 /reg 之前就过期时，goofish-cli 直接抛「accessToken 获取失败」，
@@ -477,6 +502,9 @@ def _probe_login(session: Any, timeout: float = 8.0) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 — 交给调用方分类
             box["error"] = exc
 
+    if _can_silent_renew(session):
+        # 探测过程中可能触发静默续登，给它留出请求和复核的时间。
+        timeout += 20.0
     worker = threading.Thread(target=_run, daemon=True)
     worker.start()
     worker.join(timeout)
@@ -488,6 +516,251 @@ def _probe_login(session: Any, timeout: float = 8.0) -> dict[str, Any]:
     expired = any(marker in text for marker in _SESSION_EXPIRED_MARKERS)
     token_level = any(marker in text for marker in _TOKEN_EXPIRED_MARKERS)
     return {"ok": False, "expired": expired, "token": token_level and not expired, "reason": text[:300]}
+
+
+# ---- 静默续登：复刻闲鱼网页 goofish-auto-login/plugin.js ----
+SILENT_LOGIN_URL = "https://passport.goofish.com/newlogin/silentHasLogin.do"
+SITE_HOME_URL = "https://www.goofish.com/"
+_LONG_LOGIN_COOKIES = ("havana_lgc2_77", "_hvn_lgc_", "havana_lgc_exp", "cookie3_bak_exp")
+SILENT_RETRY_SECS = 900  # 续登失败后的冷却
+SILENT_MIN_GAP_SECS = 3600  # 服务端没下发 sdkSilent 时，日常续登的最小间隔
+SILENT_FORCE_GAP_SECS = 300  # 会话过期时强制续登的最小间隔
+
+
+def _cookie_deadline(flat: dict[str, str], name: str) -> int:
+    """读取 cookie 里以毫秒时间戳保存的截止时间；缺失或非法返回 0。"""
+    raw = str(flat.get(name) or "").strip()
+    return int(raw) if raw.isdigit() else 0
+
+
+def _silent_login_params(flat: dict[str, str], now_ms: int | None = None) -> dict[str, str] | None:
+    """按官方插件的规则选择续登分支；没有有效长期凭证时返回 None。"""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    params = {
+        "documentReferer": SITE_HOME_URL,
+        "appName": "xianyu",
+        "appEntrance": "xianyu_sdkSilent",
+        "fromSite": "0",
+    }
+    if _cookie_deadline(flat, "havana_lgc_exp") > now_ms:
+        return {**params, "ltl": "true"}
+    if _cookie_deadline(flat, "cookie3_bak_exp") > now_ms:
+        return {**params, "skipSessionFilter": "true", "c2r": "true"}
+    return None
+
+
+def _silent_login_due(flat: dict[str, str], now_ms: int | None = None) -> bool:
+    """日常续登是否到期：有长期凭证，且 sdkSilent 疲劳窗口已经过去。"""
+    now_ms = int(time.time() * 1000) if now_ms is None else now_ms
+    return _silent_login_params(flat, now_ms) is not None and _cookie_deadline(flat, "sdkSilent") <= now_ms
+
+
+def _has_long_login(flat: dict[str, str]) -> bool:
+    """这批 cookie 是否带有长期登录凭证。"""
+    return any(flat.get(name) for name in ("havana_lgc2_77", "havana_lgc_exp", "cookie3_bak_exp"))
+
+
+def _can_silent_renew(session: Any) -> bool:
+    """只有从磁盘加载、且带有效长期凭证的真实会话才参与静默续登。"""
+    if getattr(session, "_dsh_probe_only", False) or not getattr(session, "_dsh_cookie_path", ""):
+        return False
+    records = getattr(session, "cookie_records", None) or []
+    return _silent_login_params(_cookie_value_map(records)) is not None
+
+
+def _silent_state_path(path: Path, unb: str) -> Path:
+    """静默续登的调度状态，按账号分文件，放在登录态旁边。"""
+    return path.with_name(f"silent-login.{unb}.json")
+
+
+def _read_silent_state(path: Path, unb: str) -> dict[str, Any]:
+    """读取静默续登状态；没有或损坏时返回空字典。"""
+    try:
+        state = json.loads(_silent_state_path(path, unb).read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_silent_state(path: Path, unb: str, state: dict[str, Any]) -> None:
+    """写入静默续登状态；写失败不影响登录本身。"""
+    try:
+        _silent_state_path(path, unb).write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _silent_blocked(state: dict[str, Any], force: bool, now: float) -> bool:
+    """根据上次续登结果判断现在是否该跳过。"""
+    last = float(state.get("attemptedAt") or 0)
+    if not last:
+        return False
+    if not state.get("ok"):
+        return now - last < SILENT_RETRY_SECS
+    return now - last < (SILENT_FORCE_GAP_SECS if force else SILENT_MIN_GAP_SECS)
+
+
+def _merge_cookie_jar(records: list[dict[str, Any]], jar: Any) -> list[dict[str, Any]]:
+    """把响应后的 cookie jar 合并回原记录，保留原有域名归属。"""
+    merged = {}
+    for r in records:
+        key = (r["name"], r.get("domain") or ".goofish.com", r.get("path") or "/")
+        merged[key] = {"name": key[0], "value": r["value"], "domain": key[1], "path": key[2]}
+    alive = {(c.name, c.domain or ".goofish.com", c.path or "/"): c.value for c in jar if c.value}
+    for key in list(merged):
+        # 服务端清掉的 cookie 同步移除；登录必需项和长期凭证不在这里丢。
+        if key not in alive and key[0] not in ("unb", "cookie2", "_m_h5_tk", *_LONG_LOGIN_COOKIES):
+            del merged[key]
+    for key, value in alive.items():
+        merged[key] = {"name": key[0], "value": value, "domain": key[1], "path": key[2]}
+    return _prefer_goofish(list(merged.values()))
+
+
+def _request_silent_login(records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], str]:
+    """调用 silentHasLogin.do，成功返回合并后的 cookie，失败返回空列表和原因。"""
+    import requests
+
+    from goofish_cli.core.mtop import default_headers
+
+    params = _silent_login_params(_cookie_value_map(_prefer_goofish(records)))
+    if params is None:
+        return [], "没有可用的长期登录凭证"
+    http = requests.Session()
+    for r in records:
+        http.cookies.set(r["name"], r["value"], domain=r.get("domain") or ".goofish.com", path=r.get("path") or "/")
+    headers = default_headers()
+    headers.pop("content-type", None)
+    resp = http.post(SILENT_LOGIN_URL, params=params, headers=headers, timeout=8, allow_redirects=False)
+    if resp.status_code != 200:
+        return [], f"silentHasLogin HTTP {resp.status_code}"
+    try:
+        body = resp.json() or {}
+    except ValueError:
+        return [], "silentHasLogin 返回的不是 JSON"
+    content = ((body.get("data") or {}).get("content")) or body.get("content") or {}
+    data = content.get("data") or {}
+    if data.get("processFinished") is not True or data.get("resultCode") != 100:
+        return [], f"silentHasLogin 未成功：resultCode={data.get('resultCode')}"
+    return _merge_cookie_jar(records, http.cookies), ""
+
+
+def _adopt_cookie_records(session: Any, records: list[dict[str, Any]], digest: str) -> None:
+    """把一份新的登录态装回当前会话对象。"""
+    records = _prefer_goofish(list(records))
+    flat = _cookie_value_map(records)
+    session.http.cookies.clear()
+    session.http.cookies.update(flat)
+    session.cookie_records = records
+    session.cookie_digest = digest
+    session._dsh_cookie_identity = _cookie_identity(flat)
+
+
+def _save_renewed_cookies(path: Path, records: list[dict[str, Any]], digest: str, identity: tuple[str, str]) -> bool:
+    """CAS 写回续登结果；期间只发生了同一登录的令牌轮换时再试一次。"""
+    from goofish_cli.core.session import save_cookies_if_unchanged
+
+    if save_cookies_if_unchanged(path, records, digest):
+        return True
+    disk, current = _read_cookie_state(path)
+    return bool(current) and _cookie_identity(disk) == identity and save_cookies_if_unchanged(path, records, current)
+
+
+def _sync_account_archive(path: Path, unb: str, records: list[dict[str, Any]]) -> None:
+    """同步更新已有的账号归档，避免切回账号时用回旧凭证。"""
+    from goofish_cli.core.session import write_cookies_json
+
+    archive = path.parent / "accounts" / f"{unb}.json"
+    if path.name == "cookies.json" and archive.exists():
+        try:
+            write_cookies_json(archive, records)
+        except OSError:
+            pass
+
+
+def _silent_renew(session: Any, force: bool = False) -> bool:
+    """用长期凭证静默续登并写盘。返回当前会话是否换上了可用的新登录态。
+
+    日常调用遵守 sdkSilent 疲劳窗口；force=True 用于会话已过期，跳过疲劳窗口，
+    但仍受冷却限制。跨进程用文件锁串行，避免多个插件同时续登。
+    """
+    path = Path(session._dsh_cookie_path)
+    mine = _cookie_value_map(_prefer_goofish(list(session.cookie_records)))
+    unb = str(mine.get("unb") or "")
+    if not unb:
+        return False
+    if not force and (not _silent_login_due(mine) or _silent_blocked(_read_silent_state(path, unb), False, time.time())):
+        return False
+    try:
+        from filelock import FileLock
+
+        with FileLock(str(path.with_name("silent-login.lock")), timeout=15):
+            return _silent_renew_locked(session, path, unb, force)
+    except Exception as exc:  # noqa: BLE001 — 续登失败不能打断原命令
+        print(f"[silent-login] 续登异常：{exc}", file=sys.stderr)
+        return False
+
+
+def _silent_renew_locked(session: Any, path: Path, unb: str, force: bool) -> bool:
+    """在文件锁内完成一次静默续登：复核磁盘、请求、验证、写回。"""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return False
+    records = _prefer_goofish(_decode_cookie_records(raw))
+    digest = hashlib.sha256(raw).hexdigest()
+    disk = _cookie_value_map(records)
+    if disk.get("unb") != unb:
+        return False
+    identity = _cookie_identity(disk)
+    if identity != getattr(session, "_dsh_cookie_identity", identity):
+        # 别的进程已经续登，或用户重新扫了同一个账号：直接用盘上这份。
+        _adopt_cookie_records(session, records, digest)
+        return True
+
+    state = _read_silent_state(path, unb)
+    now = time.time()
+    if _silent_blocked(state, force, now) or (not force and not _silent_login_due(disk)):
+        if digest != getattr(session, "cookie_digest", digest):
+            _adopt_cookie_records(session, records, digest)
+            return force
+        return False
+
+    try:
+        fresh, reason = _request_silent_login(records)
+        if fresh:
+            flat = _cookie_value_map(fresh)
+            if flat.get("unb") != unb or not flat.get("cookie2") or not flat.get("_m_h5_tk"):
+                fresh, reason = [], "续登后登录 cookie 不完整"
+            else:
+                candidate = _session_from_records(
+                    fresh, unb, getattr(session, "tracknick", ""), getattr(session, "device_id", ""),
+                )
+                probe = _probe_login(candidate, timeout=8.0)
+                if probe["ok"]:
+                    fresh = candidate.cookie_records
+                else:
+                    fresh, reason = [], f"续登后登录态仍无效：{probe['reason'][:160]}"
+    except Exception as exc:  # noqa: BLE001
+        fresh, reason = [], f"silentHasLogin 请求失败：{exc}"
+
+    if fresh and not _save_renewed_cookies(path, fresh, digest, identity):
+        fresh, reason = [], "续登期间登录态已被替换"
+    if not fresh:
+        _write_silent_state(path, unb, {**state, "attemptedAt": now, "ok": False, "error": reason[:300]})
+        print(f"[silent-login] {reason}", file=sys.stderr)
+        return False
+
+    written, new_digest = _read_cookie_state(path)
+    _adopt_cookie_records(session, fresh, new_digest)
+    _sync_account_archive(path, unb, fresh)
+    rotated = _cookie_identity(written) != identity
+    _write_silent_state(path, unb, {
+        "attemptedAt": now,
+        "ok": True,
+        "rotatedAt": int(now * 1000) if rotated else int(state.get("rotatedAt") or 0),
+    })
+    print("[silent-login] 已用长期凭证续登", file=sys.stderr)
+    return True
 
 
 def status() -> dict[str, Any]:
@@ -621,7 +894,7 @@ async def _refresh_session_once(headless: bool) -> dict[str, Any]:
     path = resolve_cookie_path()
     # 刷新是「用旧 cookie 让服务端续期」。记录此刻盘上的指纹：写回时如果盘上
     # 已经不是这一份（用户扫码换了新登录），就必须放弃，否则又把新登录覆盖回旧态。
-    _, startup_digest = _read_cookie_state(path)
+    startup_digest = getattr(session, "cookie_digest", None) or _read_cookie_state(path)[1]
     if not startup_digest:
         raise RuntimeError("没有可刷新的登录态")
 
@@ -655,10 +928,16 @@ async def _refresh_session_once(headless: bool) -> dict[str, Any]:
                     {"name": c.name, "value": c.value, "domain": c.domain or ".goofish.com", "path": "/"}
                     for c in session.http.cookies
                 ]
+            long_login = _silent_login_params(_cookie_value_map(_prefer_goofish(current))) is not None
+            if long_login:
+                # 去掉疲劳标记，让网页自带的静默续登在这次刷新里真正执行。
+                current = [c for c in current if c["name"] != "sdkSilent"]
             await context.add_cookies(current)
             page = await context.new_page()
             await page.goto("https://www.goofish.com", wait_until="domcontentloaded")
             await page.wait_for_timeout(1500)
+            if long_login:
+                await _wait_for_cookie(context, "sdkSilent", timeout=6.0)
             await _try_quick_enter(page)
             await page.goto(AUTH_PROBE_URL, wait_until="domcontentloaded")
             await page.wait_for_timeout(2500)
@@ -686,6 +965,7 @@ async def _refresh_session_once(headless: bool) -> dict[str, Any]:
                 raise RuntimeError(f"刷新后登录态仍无效：{probe['reason'][:160]}")
 
             # CAS 写回：浏览器启动期间若用户扫码登录过，这里绝不能覆盖新登录。
+            fresh = probe_session.cookie_records
             if not save_cookies_if_unchanged(path, fresh, startup_digest):
                 raise RuntimeError("刷新期间登录态已被新的扫码替换，已放弃覆盖")
             _clear_refresh_failure()
@@ -786,9 +1066,40 @@ async def _refresh_session(headful: bool = False) -> dict[str, Any]:
     raise RuntimeError("；".join(errors))
 
 
+def _renew_before_browser() -> dict[str, Any] | None:
+    """开浏览器之前，先尝试用长期凭证静默续登。"""
+    from goofish_cli.core import Session
+
+    try:
+        session = Session.load()
+    except Exception:  # noqa: BLE001
+        return None
+    if not _can_silent_renew(session):
+        return None
+
+    def verify() -> dict[str, Any]:
+        """只验证、不触发续登地探测当前会话。"""
+        session._dsh_probe_only = True
+        try:
+            return _probe_login(session, timeout=8.0)
+        finally:
+            session._dsh_probe_only = False
+
+    before = verify()
+    if not _silent_renew(session, force=bool(before["expired"])):
+        return None
+    if not verify()["ok"]:
+        return None
+    return {"ok": True, "unb": str(session.unb or ""), "headless": True, "silent": True}
+
+
 def refresh_session(headful: bool = False) -> dict[str, Any]:
     if not _has_cookies():
         raise RuntimeError("未登录：没有 cookie，不做自动刷新")
+    renewed = _renew_before_browser()
+    if renewed:
+        _clear_refresh_failure()
+        return renewed
     left = _refresh_cooldown_left()
     if left:
         raise RuntimeError(f"自动刷新冷却中（还剩 {left // 60} 分钟），需要重新扫码请点面板的扫码登录")
@@ -823,9 +1134,17 @@ def keepalive() -> dict[str, Any]:
     except Exception as e:  # noqa: BLE001 — 没有 cookie：没东西可续
         return {"ok": False, "skipped": "no_cookie", "reason": str(e)[:200]}
 
+    # 探测本身会经过 call_with_persist：到期的静默续登和过期后的强制续登都在那里完成。
     probe = _probe_login(session, timeout=10.0)
     if probe["ok"]:
-        return {"ok": True, "unb": str(getattr(session, "unb", "") or ""), "at": int(time.time())}
+        unb = str(getattr(session, "unb", "") or "")
+        path = Path(getattr(session, "_dsh_cookie_path", "") or _cookie_path())
+        return {
+            "ok": True,
+            "unb": unb,
+            "at": int(time.time()),
+            "rotatedAt": int(_read_silent_state(path, unb).get("rotatedAt") or 0),
+        }
     return {
         "ok": False,
         "skipped": "token" if probe.get("token") else ("session" if probe.get("expired") else "unknown"),
@@ -1540,6 +1859,75 @@ def _login_cookies_ready(
     return True, ""
 
 
+async def _wait_for_cookie(context: Any, name: str, timeout: float) -> bool:
+    """等浏览器上下文里出现指定 cookie，超时返回 False。"""
+    deadline = time.monotonic() + timeout
+    while True:
+        if _cookie_value_map(await context.cookies()).get(name):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.3)
+
+
+# 直接在 DOM 上点击：扫码窗口比登录 iframe 窄，按钮可能在可视区外。
+_CLICK_KEEP_LOGIN_JS = """() => {
+  for (const box of document.querySelectorAll('.keep-login-confirm.show')) {
+    const buttons = [...box.querySelectorAll('button.keep-login-confirm-btn')];
+    const label = (b) => (b.textContent || '').trim();
+    const btn = buttons.find((b) => b.classList.contains('primary') && !label(b).startsWith('不'))
+      || buttons.find((b) => label(b).startsWith('保持'));
+    if (btn) { btn.click(); return true; }
+  }
+  return false;
+}"""
+
+
+async def _click_keep_login(page: Any) -> bool:
+    """在 passport 登录框里点「保持登录状态」的「保持」按钮。"""
+    for frame in list(page.frames):
+        if "passport" not in (frame.url or ""):
+            continue
+        try:
+            if await frame.evaluate(_CLICK_KEEP_LOGIN_JS):
+                return True
+        except Exception:  # noqa: BLE001 — 页面正在跳转时 frame 会失效
+            continue
+    return False
+
+
+async def _confirm_keep_login(page: Any, context: Any, timeout: float = 15.0) -> bool:
+    """扫码确认后留在原页面，完成「保持登录」并等长期凭证下发。
+
+    手机确认后闲鱼先下发 unb，再弹出保持登录确认框；havana_lgc2_77 等长期凭证
+    要点了「保持」才会下发。确认框 8 秒不操作会自动选「不保持」。
+    平台没有要求确认时，等页面自己跳走或短暂等待后返回。
+    """
+    started = time.monotonic()
+    clicked_at = 0.0
+    clicks = 0
+    while time.monotonic() - started < timeout:
+        flat = _cookie_value_map(await context.cookies())
+        if _has_long_login(flat):
+            # 让站点自己完成跳转，避免打断刚发出的确认请求。
+            for _ in range(12):
+                if "/login" not in (page.url or ""):
+                    break
+                await asyncio.sleep(0.25)
+            return True
+        if "/login" not in (page.url or ""):
+            return False
+        now = time.monotonic()
+        if clicks < 2 and now - clicked_at > 4.0 and await _click_keep_login(page):
+            clicked_at = now
+            clicks += 1
+        if not clicks and not flat.get("KLNotice") and now - started > 3.0:
+            return False
+        await asyncio.sleep(0.25)
+    print("[login] 等待保持登录确认超时，按当前登录态继续", file=sys.stderr)
+    return _has_long_login(_cookie_value_map(await context.cookies()))
+
+
 async def _wait_login_effective(
     page: Any,
     context: Any,
@@ -1557,7 +1945,11 @@ async def _wait_login_effective(
     验证（不写盘）→ 验证通过才算成功。超时则把最后一轮 cookie 交回去，
     由调用方带 verified=False 汇报。
     """
-    from goofish_cli.core.qr_login import HOME_URL
+    try:
+        kept = await _confirm_keep_login(page, context)
+    except Exception as e:  # noqa: BLE001 — 拿不到长期凭证也要保住这次登录
+        kept = False
+        print(f"[login] 保持登录确认失败：{e}", file=sys.stderr)
 
     deadline = time.monotonic() + timeout
     last_reason = "等待站点刷新登录态"
@@ -1566,8 +1958,12 @@ async def _wait_login_effective(
     while time.monotonic() < deadline:
         attempt += 1
         try:
-            await page.goto(HOME_URL, wait_until="domcontentloaded", timeout=20000)
+            if attempt > 1 or "/login" in (page.url or ""):
+                await page.goto(SITE_HOME_URL, wait_until="domcontentloaded", timeout=20000)
             await page.wait_for_timeout(1500)
+            if kept and attempt == 1:
+                # 首页会自动做一次静默续登并写入 sdkSilent，等它落定再保存。
+                await _wait_for_cookie(context, "sdkSilent", timeout=5.0)
         except Exception as e:  # noqa: BLE001 — 跳转失败不算致命，继续验证
             last_reason = f"首页跳转失败：{e}"
         records = _prefer_goofish([
@@ -1586,14 +1982,12 @@ async def _wait_login_effective(
             last_reason = f"登录账号不一致（{flat['unb']} ≠ {unb}）"
         else:
             try:
-                probe = _probe_login(
-                    _session_from_records(records, unb, flat.get("tracknick", ""), ""),
-                    timeout=10.0,
-                )
+                candidate = _session_from_records(records, unb, flat.get("tracknick", ""), "")
+                probe = _probe_login(candidate, timeout=10.0)
             except Exception as e:  # noqa: BLE001 — 验证本身出错不能中断扫码流程
                 probe = {"ok": False, "reason": f"验证出错：{e}"}
             if probe.get("ok"):
-                return records, True, ""
+                return candidate.cookie_records, True, ""
             last_reason = probe.get("reason") or last_reason
         await asyncio.sleep(2)
     print(f"[login] 登录态未在 {int(timeout)}s 内生效（尝试 {attempt} 次）：{last_reason}", file=sys.stderr)
@@ -1672,7 +2066,12 @@ async def _login_qr(timeout: int = 180) -> None:
                         _emit({"event": "error", "message": f"扫码成功但拿不到登录 cookie：{why}"})
                         return
                     flat = {r["name"]: r["value"] for r in records}
-                    write_cookies_json(resolve_cookie_path(), records)
+                    cookie_path = Path(resolve_cookie_path())
+                    write_cookies_json(cookie_path, records)
+                    try:
+                        _silent_state_path(cookie_path, unb).unlink()
+                    except OSError:
+                        pass
                     # 扫码换了登录，旧的 IM accessToken 对不上，必须丢掉重签。
                     try:
                         (Path.home() / ".goofish-cli" / "im_token.json").unlink()
@@ -1683,6 +2082,7 @@ async def _login_qr(timeout: int = 180) -> None:
                         "unb": unb,
                         "tracknick": flat.get("tracknick", ""),
                         "verified": bool(verified),
+                        "keepLogin": _has_long_login(flat),
                         "reason": "" if verified else why,
                     })
                     return

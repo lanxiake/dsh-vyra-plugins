@@ -2,7 +2,7 @@
 // ponytail: 单进程假设。多实例同时跑会重复消费卡密；真要水平扩展再换服务端 DB。
 import { DatabaseSync } from 'node:sqlite'
 import { installSessionSchema, installSessionStore } from './db-session.js'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 /**
@@ -434,7 +434,7 @@ function migrateCardSources(db) {
   }
 }
 
-export function createStore(file) {
+export function createStore(file, { voucherFile } = {}) {
   mkdirSync(dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
@@ -532,6 +532,12 @@ export function createStore(file) {
 
   const q = {
     order: db.prepare('SELECT * FROM orders WHERE order_no = ?'),
+    claimPlatform: db.prepare(`
+      UPDATE orders SET state = 'processing', source = 'local',
+        item_id = ?, buyer_id = ?, spec_name = ?, spec_value = ?, quantity = ?, amount = ?,
+        updated_at = datetime('now','localtime')
+      WHERE order_no = ? AND account_id = ? AND source = 'platform'
+        AND state = 'pending' AND delivered = 0 AND (item_id = '' OR item_id = ?)`),
     resetOrder: db.prepare(
       `UPDATE orders SET state = 'processing', fail_reason = NULL, updated_at = datetime('now','localtime')
        WHERE order_no = ?`,
@@ -607,6 +613,12 @@ export function createStore(file) {
        LEFT JOIN card_sources s ON s.id = c.source_id
        WHERE (c.account_id = ? OR c.account_id = '') ORDER BY c.id`,
     ),
+    // 平台同步的订单、聊天和商品详情缓存均不代表本插件接管该商品。
+    managesItem: db.prepare(`
+      SELECT 1 FROM items WHERE item_id = ? AND account_id IN (?, '')
+      UNION ALL SELECT 1 FROM cards WHERE item_id = ? AND account_id IN (?, '')
+      UNION ALL SELECT 1 FROM item_drafts WHERE item_id = ? AND account_id = ? AND status = 'submitted'
+      LIMIT 1`),
     getItem: db.prepare(
       `SELECT * FROM items WHERE item_id = ? AND (account_id = ? OR account_id = '')
        ORDER BY account_id DESC LIMIT 1`,
@@ -868,6 +880,12 @@ export function createStore(file) {
     beginOrder(meta) {
       const existing = q.order.get(meta.order_no)
       if (existing) {
+        // 面板同步只镜像平台数据，不能抢先占用自动发货的处理权。
+        if (existing.source === 'platform' && existing.state === 'pending') {
+          const { changes } = q.claimPlatform.run(meta.item_id, meta.buyer_id || '', meta.spec_name || '',
+            meta.spec_value || '', meta.quantity ?? 1, meta.amount ?? '', meta.order_no, meta.account_id, meta.item_id)
+          return { created: changes === 1, order: q.order.get(meta.order_no) }
+        }
         // 什么都没发出去（无卡券/卡密耗尽/生成失败）的订单，补好卡券后允许重试。
         // 旧版本把卡密耗尽记成了 send_failed，这里一并兼容：只要 delivered = 0 就安全。
         // 关键：delivered > 0 的订单永远不许重试——否则 retryPending 把已发货订单写成
@@ -1061,6 +1079,19 @@ export function createStore(file) {
     }),
     availableCards: (accountId = '') => (bound(accountId) ? q.countCards.get(String(accountId)).n : 0),
 
+    managesItem(itemId, accountId) {
+      const id = String(itemId || '').trim()
+      const acc = String(accountId || '')
+      if (!id || !bound(acc) || !q.managesItem.get(id, acc, id, acc, id, acc)) return false
+      // 卡券绑定（含暂停的绑定）优先于旧客服配置。只读查询，不创建另一插件的库。
+      if (!voucherFile || !existsSync(voucherFile)) return true
+      const vouchers = new DatabaseSync(voucherFile, { readOnly: true })
+      try {
+        return !vouchers.prepare('SELECT 1 FROM voucher_bindings WHERE xianyu_item_id = ?').get(id)
+      } finally {
+        vouchers.close()
+      }
+    },
     getItem: (itemId, accountId = '') => (bound(accountId)
       ? q.getItem.get(String(itemId), String(accountId)) ?? null
       : null),

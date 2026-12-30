@@ -7,8 +7,9 @@ import { readFileSync, mkdirSync, existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { createStore } from './lib/db.js'
 import { createCli, defaultPrefix } from './lib/cli.js'
+import { createAuthRecovery } from './lib/auth-recovery.js'
  import { createIm } from './lib/im.js'
-import { findItemId, findOrderId, latestBuyerText } from './lib/conversation.js'
+import { managedChatItem, findOrderId, latestBuyerText } from './lib/conversation.js'
 import { createChatSync } from './lib/chat-sync.js'
 import { chatLabel } from './lib/chat-meta.js'
 import { mergeTargets, buildTargetPayload } from './lib/im-targets.js'
@@ -87,7 +88,9 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  const store = createStore(cfg.dataFile)
+  const store = createStore(cfg.dataFile, {
+    voucherFile: cfg.voucherFile || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'card-voucher', 'data.sqlite'),
+  })
   const cli = createCli({ command: cfg.cliCommand, prefix: cfg.cliPrefix })
 
   /**
@@ -874,7 +877,8 @@ export function apply(ctx, config = {}) {
     // 去重表在 SQLite 里，按账号隔离由 cid/order 自身保证，这里只清内存冷却。
     eventCooldown.clear()
     await dshAgent.disposeAll()
-    void restartIm()
+    await authSnapshot({ force: true })
+    if (authCache.valid) void restartIm()
     return { ok: true, unb }
   }
 
@@ -907,6 +911,7 @@ export function apply(ctx, config = {}) {
   async function authSnapshot({ force = false } = {}) {
     if (!force && !authCache.loading && Date.now() - authCache.checkedAt < 30000) return authCache
     authCache = { ...authCache, loading: true }
+    const pending = authCache
     try {
       let s = await cli.status()
       // token 层过期（_m_h5_tk 十分钟一换）是「可以原地续」的，不该让用户重新扫码。
@@ -920,6 +925,8 @@ export function apply(ctx, config = {}) {
           // 第二次也失败就按第一次的结论走
         }
       }
+      // 复查期间若已退出、切账号或发起新探测，丢弃过时结果。
+      if (authCache !== pending) return authCache
       const state = String(s?.state || (s?.valid ? 'ok' : 'never'))
       selfUserId = String(s?.unb || selfUserId)
       // 从「好的」掉到过期时推一次通知。
@@ -929,12 +936,10 @@ export function apply(ctx, config = {}) {
       // 无人知晓。notifier 自己有 10 分钟合并，这里只额外挡掉「本来就是过期」的重复。
       if (state === 'expired' && lastAuthState !== 'expired') {
         void notifier.emit('login_expired', {
-          detail: '闲鱼会话（cookie2）已被平台作废，自动续期救不回来。面板点「扫码登录」即可恢复；未读消息与待发货会在登录后自动补扫。',
+          detail: '闲鱼会话已过期。若自动续期后面板仍显示过期，请重新扫码登录，登录后自动补扫未读消息与待发货订单。',
         }).catch((err) => log(`notify login_expired failed: ${err?.message || err}`))
       }
       lastAuthState = state
-      // 过期这条路也要让保活 tick 停下来：它之前是分开判的（见 canReachPlatform），
-      // 这里不需要重复处理，只是把状态记下来供 tick 判断。
       authCache = {
         loading: false,
         valid: state === 'ok',
@@ -949,6 +954,7 @@ export function apply(ctx, config = {}) {
             : (state === 'unknown' ? String(s?.reason || '登录态无法确认').slice(0, 200) : '')),
       }
     } catch (err) {
+      if (authCache !== pending) return authCache
       authCache = {
         loading: false, valid: false, state: 'unknown', unb: '', tracknick: '',
         error: String(err?.message || err), checkedAt: Date.now(),
@@ -1211,50 +1217,6 @@ export function apply(ctx, config = {}) {
     void itemId
   }
 
-  /**
-   * 严格校验：会话声明的商品必须是这位买家真实接触过的商品。
-   *
-   * 历史数据里 item_id 会被写坏（比如买家买的是 A，会话却绑在 B 上），
-   * 结果就是「用 A 的话术回答 B 的咨询」。这里按证据强弱判定：
-   *   1. 买家有订单 → 只能在他自己的订单商品里选；会话声明的那个不在其中就采用最近一单
-   *   2. 买家无订单 → 看会话历史里有没有该商品的卡片；都没有才接受传进来的值
-   * 宁可退回「买家最近一单」，也不要拿一个他根本没买过的商品去作答。
-   */
-  function pickVerifiedItemId(cid, declaredItemId, buyerId, history) {
-    const declared = String(declaredItemId || '').trim()
-    let ordered = []
-    try {
-      ordered = String(buyerId || '') ? store.itemsForBuyer(String(buyerId), account()) : []
-    } catch {
-      ordered = []
-    }
-    if (ordered.length) {
-      // 有订单就等于有了硬证据：只认他买过的商品。
-      if (declared && ordered.includes(declared)) return { itemId: declared, source: 'declared+order' }
-      const fallback = ordered[0]
-      if (declared && fallback !== declared) {
-        log(`会话 ${cid} 的 item_id=${declared} 与买家 ${buyerId} 的订单(${fallback}) 不符，以订单为准`)
-      }
-      return { itemId: fallback, source: 'order' }
-    }
-    if (declared) {
-      // 没订单时，会话自己带的 item_id 就是唯一可信来源。
-      // 绝不能拿历史卡片去覆盖它——历史里出现的商品卡片往往是平台推广、
-      // 别人的分享或旧对话残留，用它作答就会把回复发到不相干的语境里。
-      return { itemId: declared, source: 'declared' }
-    }
-    // 既没有订单、会话也没绑定商品：**不猜**。
-    // 历史卡片不足以构成「这位买家在问这个商品」的证据（现场：一个从没下过单的
-    // 会话，仅凭历史里出现过商品链接，就被拿来作答并发错了会话）。
-    // 宁可不回，也不能张冠李戴。
-    const fromHistory = findItemId(history)
-    if (fromHistory) {
-      log(`会话 ${cid} 无订单且未绑定商品，历史卡片(${fromHistory}) 不作为作答依据`)
-    }
-    return { itemId: '', source: 'none' }
-  }
-
-
   /** 这个商品的议价底线（0 = 没设）。 */
   function priceFloorOf(itemId) {
     try {
@@ -1340,43 +1302,9 @@ export function apply(ctx, config = {}) {
     return ''
   }
   async function replyToBuyer(cid, question, history, meta = {}) {
-    // 会话对应的商品：会话自带的 itemId 最准，其次买家最近的订单，最后看历史卡片。
-    let itemId = String(meta.itemId || '').trim()
-    if (!itemId) {
-      try {
-        itemId = store.lastItemForBuyer(String(meta.send_user_id || ''), account()) || ''
-      } catch {
-        itemId = ''
-      }
-    }
-    if (!itemId) itemId = findItemId(history)
-    // 拿到候选后过一遍严格校验：不能拿买家没买过的商品去作答。
-    // 卖家接管窗口：卖家最后一次发言之后 30 分钟内 AI 一律闭嘴。
-    // 窗口过期不需要写库，manual_until 过了自然失效。
-    const manual = manualGate(store.getChatControl(cid), Date.now())
-    if (manual.blocked) {
-      recordEvent({ cid, kind: 'text', itemId, action: 'no-reply:manual' })
-      return false
-    }
-    const verified = pickVerifiedItemId(cid, itemId, meta.send_user_id, history)
-    itemId = verified.itemId
-    if (verified.source && verified.source !== 'declared') {
-      recordEvent({ cid, kind: 'item-context', itemId, action: `item-from:${verified.source}` })
-    }
+    const itemId = managedChatItem(store, account(), meta, store.getChatMeta(cid))
+    if (!itemId) return false
 
-    // 闲鱼 IM 要求首次发消息必须带 itemId，否则拒绝建立会话。
-    // 没商品上下文的会话（买家从聊天列表而不是商品页发起）无法回复。
-    if (!itemId) {
-      recordEvent({
-        cid, kind: 'text', itemId: '',
-        from: String(meta.send_user_name || meta.send_user_id || ''),
-        text: question.slice(0, 40),
-        action: 'no-reply:no-item-context',
-      })
-      return false
-    }
-
-    // 卖家接管窗口内 AI 一律闭嘴。卖家最后一次发言之后 30 分钟自动恢复，
     // 不需要定时清理：manual_until 过了自然失效。
     const gate = manualGate(store.getChatControl(cid), Date.now())
     if (gate.blocked) {
@@ -1676,7 +1604,7 @@ export function apply(ctx, config = {}) {
           // 优先用消息里的完整昵称；退回到 meta 里的（可能已被平台打码）。
           peerNick: String(fullNick || meta.peer_nick || meta.send_user_name || last.send_user_name || ''),
           peerUserId: String(meta.peer_user_id || last.send_user_id || ''),
-          itemId: String(meta.item_id || ''),
+          itemId: String(meta.item_id || meta.itemId || store.getChatMeta(cid)?.item_id || ''),
           itemTitle: String(meta.item_title || ''),
           sessionType: Number(meta.session_type) || 0,
           unread: 0,
@@ -1692,8 +1620,8 @@ export function apply(ctx, config = {}) {
     const state = store.getChatState(cid)
     const lastOrder = String(state?.last_order_no || '')
     if (orderNo && orderNo !== lastOrder) {
-      store.setChatState(cid, { lastOrderNo: orderNo })
       const result = await dispatcher.reconcile(orderNo)
+      if (result) store.setChatState(cid, { lastOrderNo: orderNo })
       recordEvent({ cid, kind: 'card', orderNo, action: result ? (result.state || result.skip) : 'no-result' })
       if (result) log(`realtime delivery ${orderNo}: ${result.state || result.skip}`)
       // 不 return：同一轮里买家可能还问了话，下面继续走回复。
@@ -1960,8 +1888,7 @@ export function apply(ctx, config = {}) {
       })
       if (!question) question = latestBuyerText(history, { self: selfUserId, notBefore: 0 })?.text || ''
       if (!itemId) {
-        const verified = pickVerifiedItemId(cid, String(store.getChatMeta(cid)?.item_id || ''), '', history)
-        itemId = verified.itemId
+        itemId = managedChatItem(store, account(), {}, store.getChatMeta(cid))
       }
     }
     if (!question) return { ok: false, reason: 'empty-question' }
@@ -2019,6 +1946,18 @@ export function apply(ctx, config = {}) {
 // 常驻 IM 通道负责收消息：serve 进程本身就是监听，推送事件直接进 handleImEvent。
   // 「实时」开关只决定要不要处理这些事件，通道本身始终保留（列表和发送都要用）。
   let watchEnabled = (store.getSetting('watch.enabled') ?? '1') !== '0'
+  let imNeedsRecovery = false
+  const recoverAuth = createAuthRecovery({
+    current: () => authCache,
+    suspended: () => Boolean(loginProc),
+    check: () => authSnapshot({ force: true }),
+    renew: () => cli.recoverExpired(),
+    reconnect: async () => {
+      imNeedsRecovery = false
+      await rm(join(cliHome, 'im_token.json'), { force: true }).catch(() => {})
+      await restartIm()
+    },
+  })
 
   // 旧版本会另外起 worker.py watch 进程；升级后统一清扫一次，避免两条连接互踢。
   let legacySwept = false
@@ -2067,10 +2006,8 @@ export function apply(ctx, config = {}) {
       }).catch(() => {})
     })
     const offAuth = im.onAuthFailed?.(() => {
-      log('IM 连续登录失效，已停止自动重连')
-      void notifier.emit('login_expired', {
-        detail: '连续多次登录失效，自动重连已停止。请在面板重新扫码登录。',
-      }).catch(() => {})
+      log('IM 连续鉴权失败，等待保活检查登录态并重连')
+      imNeedsRecovery = true
     })
     void im.ensure().catch((err) => log(`IM 启动失败：${err?.message || err}`))
     return () => {
@@ -2116,32 +2053,38 @@ export function apply(ctx, config = {}) {
     }
   }, 'xianyu-delivery.chat-poll')
 
-  // 登录态保活：每 8 分钟打一次最轻的接口（loginuser.get），让 `_m_h5_tk` 一直热着。
-  //
-  // 为什么必须有：`_m_h5_tk` 约十分钟一换，空闲超过十分钟盘上那份就过期，
-  // 下一次真正干活的命令一定先吃 EXOIRED 再开浏览器续期——慢、且要装浏览器。
-  // 保活把它变成「几乎不发生」。失败**不弹浏览器、不改登录态**：
-  // cookie2 真失效了交给 status() 报，这里只负责续 token。
-  //
-  // 注意：这里以前调的是 renewSession()，那等于每 8 分钟真的启动一次 Playwright
-  // （临时 profile + 首页 + /bought），一天约 180 次——和注释写的完全相反，
-  // 也是纯扫码环境的指纹噪音来源。现在走 worker 的 keepalive：不碰浏览器。
+  // 日常保活只走 HTTP，worker 会按闲鱼网页的节奏用长期凭证静默续登。
+  // 状态不明时继续复查，确认会话过期后才尝试无头续期。
   ctx.effect(() => {
     let stopped = false
     let running = false
+    let seenRotation = Date.now()
     const tick = async () => {
       if (stopped || running) return
-      // 没登录 / 退出登录 / 扫码中：没有可续的东西。
-      if (!canReachPlatform()) return
+      if (authCache.loading || loginProc || authCache.state === 'logged_out') return
       running = true
       try {
+        if (!authCache.valid || imNeedsRecovery) {
+          await recoverAuth()
+          if (authCache.valid) seenRotation = Date.now()
+          return
+        }
         const probe = await cli.keepalive()
         if (!probe?.ok) {
           log(`登录保活失败（${String(probe?.skipped || 'unknown')}）：${String(probe?.reason || '').slice(0, 160)}`)
           // 这里才是「过期」被发现的地方：面板不开，authSnapshot 就不会跑。
           // session 层失效说明 token 续不上了，立刻强制复查一次登录态，
           // 让 authCache 落到 expired，面板变色 + 推送 login_expired。
-          if (probe?.skipped === 'session') await authSnapshot({ force: true })
+          if (probe?.skipped === 'session' || probe?.skipped === 'token') await recoverAuth()
+          if (probe?.skipped === 'no_cookie') await authSnapshot({ force: true })
+        } else if (probe.unb && probe.unb !== authCache.unb) {
+          await recoverAuth()
+        } else if (Number(probe.rotatedAt || 0) > seenRotation) {
+          // 静默续登换了会话，常驻 IM 连接还拿着旧会话，需要重连。
+          seenRotation = Number(probe.rotatedAt)
+          log('闲鱼登录已静默续期，重连 IM')
+          await recoverAuth()
+          seenRotation = Math.max(seenRotation, Date.now())
         }
       } catch (err) {
         log(`登录保活异常：${err?.message || err}`)

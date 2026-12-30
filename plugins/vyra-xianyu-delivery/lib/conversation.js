@@ -3,6 +3,13 @@
 // 抽出来是为了能脱离 DSH 直接测：下单卡片没有文本、系统提示带 HTML，
 // 这些边界都在这里定死。
 
+// 只允许当前会话明确关联的商品。买家历史订单和分享卡片都不能证明本次咨询归属。
+export function managedChatItem(store, account, meta, cached) {
+  const fallback = cached?.account_id === account ? cached.item_id : ''
+  const id = String(meta.item_id || meta.itemId || fallback || '').trim()
+  return id && store.managesItem(id, account) ? id : ''
+}
+
 /** 历史里的订单卡片 / 系统提示带的订单号（最新一条优先）。 */
 export function findOrderId(messages) {
   const list = [...(messages || [])].reverse()
