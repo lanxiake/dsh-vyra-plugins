@@ -242,8 +242,8 @@ test('`return undefined` 只出现在 effect 回调里，函数体顶层最后�
     .filter((entry) => /^\s{2}return\b/u.test(entry.text))
   assert.equal(topLevelReturns.length, 1,
     `函数体顶层应当只有最后那一条 return，实际：${topLevelReturns.map((entry) => `第 ${entry.line} 行「${entry.text.trim()}」`).join('；')}`)
-  assert.match(topLevelReturns[0].text.trim(), /^return \{ \.\.\.state, reload, remove \}$/u,
-    `那条 return 必须交出 \`{ ...state, reload, remove }\`，实际是：${topLevelReturns[0].text.trim()}`)
+  assert.match(topLevelReturns[0].text.trim(), /^return \{ \.\.\.state, reload, remove, loadMore \}$/u,
+    `那条 return 必须交出 \`{ ...state, reload, remove, loadMore }\`，实际是：${topLevelReturns[0].text.trim()}`)
 
   // 带条件的早退：`if (…) return …`（不带大括号）在函数体顶层不许出现——这正是 R1 的形状。
   // 更深缩进里的是回调（effect 的 async 体、`remove` 的实现），与 hook 个数无关。

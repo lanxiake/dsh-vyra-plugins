@@ -71,8 +71,9 @@ test('取图成功：把字节原样转出去，并带上图片的 content-type'
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
   const calls = []
   const handler = createSnsMediaRoute({
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
       calls.push(url)
+      assert.equal(init.headers.referer, undefined, '带 Referer 时 CDN 只回占位图')
       return {
         ok: true,
         status: 200,
@@ -90,7 +91,7 @@ test('取图成功：把字节原样转出去，并带上图片的 content-type'
   // content-type 现在按**字节本身**给（不信上游）：上游那张占位图也自称 image/png。
   assert.equal(res.headers['content-type'], 'image/png')
   assert.equal(calls.length, 1, '只向上游请求一次')
-  assert.equal(calls[0], target, '请求的就是那条朋友圈图片的地址')
+  assert.equal(calls[0], target.replace('http://', 'https://'), '请求升级成 https 的同一张图')
   assert.deepEqual(Buffer.from(res.body), png, '字节要原样转出去')
 })
 

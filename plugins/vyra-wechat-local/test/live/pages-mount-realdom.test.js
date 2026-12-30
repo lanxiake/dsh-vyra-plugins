@@ -114,6 +114,7 @@ const DATA = {
   'media.index': { items: [], total: 0, offset: 0, limit: 0, skipped: 0 },
   'export.list': { jobs: [] },
   'backup.list': { backups: [] },
+  'backup.catalog': { account: '', sourceDir: '', archiveDir: '', archives: [] },
   'agent.conversations': { conversations: [], activeId: '' },
   'agent.sessions': { available: true, sessions: [] },
   'agent.memory': { entries: [], updatedAt: 0 },

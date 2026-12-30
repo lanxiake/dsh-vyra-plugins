@@ -44,8 +44,10 @@ import {
 const DEFAULT_PICKER_PRESETS = Object.freeze(RANGE_PRESETS.filter((key) => key !== 'all'))
 import {
   EMPTY_COPY,
+  appendMedia,
   deleteOutcome,
   emptyView,
+  hasMoreMedia,
   itemsForAccount,
   mediaItem,
 } from '../../../lib/live/resources.js'
@@ -57,7 +59,15 @@ import { useResetOnAccount } from './conversation-list.js'
 export const PAGE_SIZE = 120
 
 /** 网格的状态：`{ status, items, view, error, account }`。`view` 是侧车那份（含 total / scanned）。 */
-const INITIAL_STREAM = { status: 'idle', items: [], view: null, error: null, account: null }
+const INITIAL_STREAM = {
+  status: 'idle', items: [], view: null, error: null, account: null,
+  offset: 0, hasMore: false, loadingMore: false, moreError: null,
+}
+
+/** 侧车返回的一页 → 能画的条目（坏条目跳过）。 */
+export function mediaItemsOf(view) {
+  return view.items.map((item) => mediaItem(item)).filter(Boolean)
+}
 
 /** 两种排法（与 WeFlow 的网格 / 列表一致）。 */
 export const MEDIA_VIEWS = ['grid', 'list']
@@ -96,6 +106,7 @@ export function useMediaStream(account, query) {
   const state = settle(rawState, INITIAL_STREAM)
   const [reloadAt, setReloadAt] = useState(0)
   const generation = useRefState(0)
+  const paging = useRefState(false)
 
   // 换号：**在渲染期**把状态清回初始（理由见上面第 1 条）。
   useResetOnAccount(account, state.account, () => setState(INITIAL_STREAM))
@@ -108,6 +119,7 @@ export function useMediaStream(account, query) {
 
   useEffect(() => {
     generation.current += 1
+    paging.current = false
     const mine = generation.current
     if (!account || start === null || end === null) {
       setState(INITIAL_STREAM)
@@ -127,8 +139,11 @@ export function useMediaStream(account, query) {
         })
         if (controller.signal.aborted || mine !== generation.current) return
         // **坏条目跳过**（拼不出媒体地址的那几种），不猜也不画破图。
-        const items = view.items.map((item) => mediaItem(item)).filter(Boolean)
-        setState({ status: 'ready', items, view, error: null, account })
+        const items = mediaItemsOf(view)
+        setState({
+          ...INITIAL_STREAM, status: 'ready', items, view, account,
+          offset: view.items.length, hasMore: hasMoreMedia(view, PAGE_SIZE),
+        })
       } catch (err) {
         if (err?.name === 'AbortError' || mine !== generation.current) return
         setState({ ...INITIAL_STREAM, status: 'error', error: err, account })
@@ -138,6 +153,42 @@ export function useMediaStream(account, query) {
   }, [account, start, end, kind, talker, reloadAt])
 
   const reload = useCallback(() => setReloadAt((at) => at + 1), [])
+
+  /**
+   * 接着取下一页并追加到已有条目后面。
+   * 偏移量按索引里已经取过的条数算，不受本页删掉几条的影响；翻页失败时保留已有内容。
+   */
+  const loadMore = useCallback(async () => {
+    const { status, hasMore, offset } = state
+    if (status !== 'ready' || !hasMore || paging.current || state.account !== account) return
+    paging.current = true
+    const mine = generation.current
+    /** 只改写这一代查询的结果。 */
+    const patch = (change) => setState((previous) => {
+      const current = settle(previous, INITIAL_STREAM)
+      if (mine !== generation.current || current.status !== 'ready' || current.account !== account) return current
+      return change(current)
+    })
+    patch((current) => ({ ...current, loadingMore: true, moreError: null }))
+    try {
+      const view = await api.mediaIndex(account, {
+        kind: kind || undefined, since: start, until: end, limit: PAGE_SIZE, offset, talker: talker || undefined,
+      })
+      const more = mediaItemsOf(view)
+      const nextOffset = offset + view.items.length
+      patch((current) => ({
+        ...current,
+        items: appendMedia(current.items, more),
+        offset: nextOffset,
+        hasMore: hasMoreMedia({ ...view, offset }, PAGE_SIZE),
+        loadingMore: false,
+      }))
+    } catch (err) {
+      patch((current) => ({ ...current, loadingMore: false, moreError: err }))
+    } finally {
+      if (mine === generation.current) paging.current = false
+    }
+  }, [state, account, start, end, kind, talker])
 
   /**
    * 删掉一条缓存并从手上这份里摘掉。成功（含「本来就没有」）返回 `deleteOutcome()` 的
@@ -174,7 +225,7 @@ export function useMediaStream(account, query) {
     return deleteOutcome(result, item)
   }, [account])
 
-  return { ...state, reload, remove }
+  return { ...state, reload, remove, loadMore }
 }
 
 /**
@@ -544,6 +595,7 @@ export function MediaBody({
   onToggle,
   deletingKey,
   onRetry,
+  content,
 }) {
   const view = emptyView({
     status: stream.status,
@@ -560,6 +612,8 @@ export function MediaBody({
     scanned: stream.view?.scanned,
   })
   if (view === null) {
+    // 页面自带画法时沿用这里的状态判定，只换掉「有东西」时画什么。
+    if (content) return content
     const common = { items, account, selectedKey, marked, outcomes, onOpen, onJump, onDelete, onToggle, deletingKey }
     return viewMode === 'list' ? h(MediaList, common) : h(MediaGrid, common)
   }

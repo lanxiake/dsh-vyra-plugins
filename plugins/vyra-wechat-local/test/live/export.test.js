@@ -941,3 +941,56 @@ test('inside()：解析后不在根里 / 就是根本身 / 多段回落，一律
   assert.equal(dirname(good), resolve(root))
 })
 
+
+test('inspectExport：真侧车把 stats.json 也算进 bytes，照样认', async () => {
+  await withRoot(async (root) => {
+    const dir = join(root, '会话')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'chat.md'), 'hello', 'utf8')
+    writeFileSync(join(dir, 'stats.json'), '{}', 'utf8')
+    const reply = { dir, session: '会话', format: 'md', files_written: ['chat.md'], bytes: 7 }
+    assert.equal(inspectExport(reply, { dir, format: 'md' }).bytes, 5)
+    assert.throws(() => inspectExport({ ...reply, bytes: 8 }, { dir, format: 'md' }), /磁盘上是 5 字节/u)
+  })
+})
+
+/** 带链接的假侧车，用来验证目录结构搬运后链接仍然有效。 */
+function linkedSidecar() {
+  return {
+    async rawCall(_tool, args) {
+      const where = join(args.out_dir, args.talker)
+      mkdirSync(join(where, 'assets'), { recursive: true })
+      writeFileSync(join(where, 'assets', 'img_001.jpg'), 'img')
+      writeFileSync(join(where, 'stats.json'), '{}')
+      writeFileSync(join(where, 'chat.md'), '![图片](assets/img_001.jpg)\n')
+      return asBlocks({ dir: where, session: args.talker, format: 'md', messages: 1, files_written: [`${args.talker}/chat.md`], bytes: 0 })
+    },
+  }
+}
+
+test('目录结构 A：按类型分目录，重复导出保留副本', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: linkedSidecar(), root, layout: 'type' })
+    const task = await waitFor(engine, engine.start('me', { talkers: ['a'], format: 'md', names: { a: '小李' } }))
+    assert.equal(task.state, 'done', JSON.stringify(task.error))
+    const row = task.results[0]
+    assert.equal(row.path, join(root, '聊天文本', '小李.md'))
+    assert.equal(task.dirs[0], join(root, '聊天文本'))
+    assert.ok(existsSync(join(root, '图片', '小李_img_001.jpg')))
+    assert.match(readFileSync(row.path, 'utf8'), /\.\.\/图片\/小李_img_001\.jpg/u)
+    assert.equal(existsSync(join(root, '.导出中-小李')), false)
+    const again = await waitFor(engine, engine.start('me', { talkers: ['a'], format: 'md', names: { a: '小李' } }))
+    assert.equal(again.results[0].path, join(root, '聊天文本', '小李-2.md'))
+  })
+})
+
+test('目录结构 B：正文在根目录，媒体按会话', async () => {
+  await withRoot(async (root) => {
+    const engine = exportTask({ sidecar: linkedSidecar(), root, layout: 'session' })
+    const task = await waitFor(engine, engine.start('me', { talkers: ['a'], format: 'md' }))
+    assert.equal(task.state, 'done', JSON.stringify(task.error))
+    assert.equal(task.results[0].path, join(root, 'a.md'))
+    assert.ok(existsSync(join(root, '图片', 'a', 'img_001.jpg')))
+    assert.ok(existsSync(join(root, '统计', 'a.json')))
+  })
+})

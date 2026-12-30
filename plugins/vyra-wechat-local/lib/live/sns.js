@@ -209,6 +209,7 @@ export function normalizeMedia(media) {
       // 只有侧车说「本机真有这份文件」时才有：URL 由侧车自己给（`/api/wechat-live/sns-media`）。
       // 这一版恒为 `''`，页面于是画「未缓存」——升级点只有 `vyra_sns.judge_media` 一处。
       src: item.cached === true && typeof item.src === 'string' ? item.src : '',
+      ...(item.cached === true && typeof item.fullSrc === 'string' && item.fullSrc ? { fullSrc: item.fullSrc } : {}),
     }))
 }
 

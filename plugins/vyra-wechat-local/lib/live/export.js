@@ -38,10 +38,11 @@
 //      「找不到那次导出」变成 `~导出 20261128` 这种谁也认不出来的名字；
 //   4. 交给侧车前用 `inside()` 再核一次：解析后的绝对路径必须**恰好**在导出根里、只多一段；
 //   5. 侧车回包里的路径同样过 `inside()`——它指向别处就判失败。
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { SidecarError } from '../sidecar.js'
 import { liveExportRoot } from './paths.js'
+import { LAYOUT_IDS, readExportSettings } from './export-settings.js'
 
 /** 侧车真认的格式（`exportcore._RENDER` 的键）。白名单只有这一份。 */
 export const EXPORT_FORMATS = ['md', 'html', 'json', 'csv', 'pdf']
@@ -497,7 +498,9 @@ export function inspectExport(result, { dir, format }) {
       '这个会话可能没有可导的消息；换一个会话或有消息的时间段再试。',
     )
   }
-  if (Number.isFinite(claimed) && claimed > 0 && claimed !== size.bytes) {
+  // `exportcore._write_session` 自报的 `bytes` 是**整份会话产物**（正文 + stats.json + 媒体），
+  // 所以除了「等于正文」之外，也认「等于会话目录里那些文件的总和」。
+  if (Number.isFinite(claimed) && claimed > 0 && claimed !== size.bytes && claimed !== sessionBytes(path, size.bytes)) {
     throw taskFailure(
       'export_empty',
       `侧车说写了 ${claimed} 字节，磁盘上是 ${size.bytes} 字节：${path}`,
@@ -532,6 +535,129 @@ export function inspectExport(result, { dir, format }) {
     assets: media[ASSET_DIR],
     files: media[FILE_DIR],
   }
+}
+
+/**
+ * 真侧车 `bytes` 的口径：正文 + 会话目录下所有不以 `chat.` 开头的文件。
+ */
+function sessionBytes(body, bodyBytes) {
+  let total = bodyBytes
+  for (const file of filesUnder(dirname(body))) {
+    if (basename(file.path).startsWith('chat.')) continue
+    total += file.bytes
+  }
+  return total
+}
+
+/** 列出一个目录下的全部普通文件（不跟随符号链接）。 */
+function filesUnder(root) {
+  const out = []
+  const walk = (current) => {
+    let entries
+    try {
+      entries = readdirSync(current, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      const child = resolve(current, entry.name)
+      if (entry.isDirectory()) walk(child)
+      else if (entry.isFile()) out.push({ path: child, bytes: measure(child).bytes })
+    }
+  }
+  walk(root)
+  return out
+}
+
+/** 目录结构里按类型分开的子目录名。 */
+const LAYOUT_DIRS = Object.freeze({
+  text: '聊天文本',
+  stats: '统计',
+  image: '图片',
+  voice: '语音',
+  file: '文件',
+  other: '其他',
+})
+
+/** 一份附件属于哪一类。 */
+function attachmentKind(rel) {
+  if (rel === 'stats.json') return 'stats'
+  if (rel.startsWith(`${FILE_DIR}/`)) return 'file'
+  if (rel.startsWith(`${ASSET_DIR}/`)) return basename(rel).startsWith('voice') ? 'voice' : 'image'
+  return 'other'
+}
+
+/**
+ * 按目录结构把一份已经量过的会话产物搬到最终位置。
+ *
+ * A（`type`）：聊天文本 / 统计 / 图片 / 语音 / 文件各一个目录，文件名带会话名。
+ * B（`session`）：正文放在导出根，媒体按「类型 / 会话」分目录。
+ * C（`by-session`）：保持 `<导出根>/<会话>/` 不动。
+ *
+ * 搬运之后改写正文里的相对链接，保证图片与附件仍然点得开。
+ *
+ * @returns {{ path: string, dir: string, bytes: number, assets: object|null, files: object|null }}
+ */
+export function applyLayout({ body, staging, root, format, layout, name }) {
+  const source = dirname(body)
+  const attachments = filesUnder(source)
+    .filter((file) => file.path !== resolve(body))
+    .map((file) => ({ ...file, rel: relative(source, file.path).split(sep).join('/') }))
+  const byType = layout === 'type'
+  /** 给定文件名前缀，算出每一份的落点。 */
+  const plan = (stem) => {
+    const target = inside(byType ? inside(root, LAYOUT_DIRS.text) : root, `${stem}.${format}`)
+    const moves = attachments.map((file) => {
+      const kind = attachmentKind(file.rel)
+      const leaf = basename(file.path)
+      let dest
+      if (kind === 'stats') dest = inside(inside(root, LAYOUT_DIRS.stats), `${stem}.json`)
+      else if (byType) dest = inside(inside(root, LAYOUT_DIRS[kind]), `${stem}_${leaf}`)
+      else dest = inside(inside(inside(root, LAYOUT_DIRS[kind]), stem), leaf)
+      return { ...file, kind, dest }
+    })
+    return { target, moves }
+  }
+  let planned = plan(name)
+  for (let n = 2; [planned.target, ...planned.moves.map((m) => m.dest)]
+    .some((p) => existsSync(p)); n += 1) {
+    planned = plan(`${name}-${n}`)
+  }
+  const { target, moves } = planned
+  const dir = dirname(target)
+  let text = format === 'pdf' ? null : readFileSync(body, 'utf8')
+  for (const move of moves) {
+    if (text === null || move.kind === 'stats') continue
+    const next = relative(dir, move.dest).split(sep).join('/')
+    text = relink(text, format, move.rel, next)
+  }
+  for (const move of moves) {
+    mkdirSync(dirname(move.dest), { recursive: true })
+    renameSync(move.path, move.dest)
+  }
+  mkdirSync(dir, { recursive: true })
+  if (text === null) renameSync(body, target)
+  else writeFileSync(target, text, 'utf8')
+  rmSync(staging, { recursive: true, force: true })
+  /** 某一类附件的总体积。 */
+  const sum = (kinds) => {
+    const bytes = moves.filter((m) => kinds.includes(m.kind)).reduce((acc, m) => acc + m.bytes, 0)
+    return bytes > 0 ? { bytes } : null
+  }
+  return { path: target, dir, bytes: measure(target).bytes, assets: sum(['image', 'voice']), files: sum(['file']) }
+}
+
+/** 把正文里某个附件的旧相对路径换成新路径。 */
+function relink(text, format, from, to) {
+  if (format === 'md') return text.split(`](${from})`).join(`](${to})`)
+  if (format === 'json') return text.split(JSON.stringify(from)).join(JSON.stringify(to))
+  if (format === 'html') {
+    const esc = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#x27;')
+    return text.split(`"${esc(from)}"`).join(`"${esc(to)}"`)
+  }
+  if (format === 'csv') return text.split(`,${from},`).join(`,${to},`)
+  return text
 }
 
 /** 一个目录**里面**总共多少字节；不存在给 `null`（不是 0——0 会像「有个空目录」）。 */
@@ -608,7 +734,7 @@ export function createExport(options = {}) {
 }
 
 /** 建一个任务中心（createExport 的老名字，别处已经在用；行为一样）。 */
-export function exportTask({ sidecar, cache, log, root, now } = {}) {
+export function exportTask({ sidecar, cache, log, root, now, layout } = {}) {
   void cache
   if (!sidecar || typeof sidecar.rawCall !== 'function') {
     throw new TypeError('exportTask 需要 sidecar（含 rawCall）')
@@ -631,6 +757,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     return {
       id: task.id,
       account: task.account,
+      layout: task.layout,
       format: task.format,
       media: task.media,
       since: task.since,
@@ -708,20 +835,34 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
         say(`导出任务 ${task.id} 已取消，丢弃迟到的产物：${dir}（${removed} 项）`)
         return null
       }
+      const placed = task.layout === 'by-session'
+        ? { path: result.body, dir, bytes: result.bytes, assets: result.assets, files: result.files }
+        : applyLayout({
+          body: result.body,
+          staging: dir,
+          root: task.root,
+          format: task.format,
+          layout: task.layout,
+          name: task.stems.get(talker),
+        })
+      const at = task.dirs.indexOf(dir)
+      if (at >= 0) task.dirs[at] = placed.dir
       const row = {
         talker,
         name: typeof result?.session === 'string' && result.session ? result.session : talker,
-        dir,
+        dir: placed.dir,
         // 侧车在 `<out_dir>/<会话名>/` 下面写东西（`exportcore.session_subdir`）；显示名与 talker
         // 不一样时，删迟到产物要删那个子目录，不能只删 `<out_dir>` 里认得的那两个文件名。
-        sessionDir: resolve(dir, sessionDirName(typeof result?.session === 'string' ? result.session : talker)),
-        path: result.body,
+        sessionDir: task.layout === 'by-session'
+          ? resolve(dir, sessionDirName(typeof result?.session === 'string' ? result.session : talker))
+          : placed.dir,
+        path: placed.path,
         format: task.format,
-        bytes: result.bytes,
+        bytes: placed.bytes,
         messages: Number.isFinite(Number(result?.messages)) ? Number(result.messages) : null,
         media: task.media,
-        assets: result.assets,
-        files: result.files,
+        assets: placed.assets,
+        files: placed.files,
         state: 'done',
       }
       task.results.push(row)
@@ -729,9 +870,9 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       task.files.push({
         talker,
         kind: 'body',
-        dir,
-        path: result.body,
-        bytes: result.bytes,
+        dir: placed.dir,
+        path: placed.path,
+        bytes: placed.bytes,
         format: task.format,
       })
       say(`导出完成：${result.body}（${result.bytes} 字节）`)
@@ -746,7 +887,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
    * 占位只在「两个任务同时在飞」那段时间有意义。
    */
   function release(task) {
-    for (const dir of task.dirs ?? []) claimedDirs.delete(String(dir).toLowerCase())
+    for (const dir of task.dirsByTalker?.values() ?? []) claimedDirs.delete(String(dir).toLowerCase())
   }
 
   /** 任务收尾：全部成功 → done；有人失败 → failed（失败的那几条带着原因）。 */
@@ -755,6 +896,12 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     task.finishedAt = clock()
     release(task)
     if (task.state === 'cancelled') return
+    if (task.layout !== 'by-session') {
+      // 暂存目录里什么都没留下的，收掉，别在导出根里留一排空目录。
+      for (const dir of task.dirsByTalker.values()) {
+        if (existsSync(dir) && !holdsExport(dir)) rmSync(dir, { recursive: true, force: true })
+      }
+    }
     const bad = task.results.filter((row) => row.state === 'failed')
     if (bad.length > 0) {
       task.state = 'failed'
@@ -881,9 +1028,15 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
     /** 本任务里已经分出去的目录（两个 talker 的显示名撞在一起时用；跨任务的那份见 `claimedDirs`）。 */
     const taken = new Set()
     const names = options?.names && typeof options.names === 'object' ? options.names : {}
+    // 目录结构：固定了根的调用方（测试）默认保持 C；生产路径读导出设置。
+    const fixedRoot = typeof root === 'string' && root
+    const chosen = LAYOUT_IDS.includes(layout) ? layout : (fixedRoot ? 'by-session' : readExportSettings().layout)
+    const stems = new Map()
     for (const talker of talkers) {
       const label = typeof names[talker] === 'string' && names[talker] ? names[talker] : talker
-      let dir = inside(base, sessionDirName(label))
+      stems.set(talker, sessionDirName(label))
+      const folder = chosen === 'by-session' ? sessionDirName(label) : `.导出中-${sessionDirName(label)}`
+      let dir = inside(base, folder)
       let n = 2
       // 唯一性要在**导出根这一层**保证，不能只看本任务：`微信团队` 与 `微信团队.` 中和成同一个
       // 目录名，分两次导出（或分别从「最近会话」「按联系人批量」勾）时，侧车会在同一个目录里
@@ -894,7 +1047,7 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       //   - `taken`：本任务里已经分出去的（两个 talker 的显示名撞在一起）；
       //   - `holdsExport`：盘上已经有的（以前导出的东西）。
       while (claimedDirs.has(dir.toLowerCase()) || taken.has(dir.toLowerCase()) || holdsExport(dir)) {
-        dir = inside(base, `${sessionDirName(label)}-${n}`)
+        dir = inside(base, `${folder}-${n}`)
         n += 1
       }
       claimedDirs.add(dir.toLowerCase())
@@ -919,6 +1072,9 @@ export function exportTask({ sidecar, cache, log, root, now } = {}) {
       files: [],
       dirs,
       dirsByTalker,
+      layout: chosen,
+      root: resolve(base),
+      stems,
       error: null,
     }
     nextId += 1

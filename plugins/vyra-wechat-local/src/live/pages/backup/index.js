@@ -1,76 +1,66 @@
-// 数据库备份页（`backup`）：**创建一份 / 看一份 / 载回一份**微信 Live 自己的数据快照。
+// 数据库备份页（`backup`）：创建、选择、载入微信 Live 自己的缓存快照。
 //
-// ## 这一页最先要说的那句话
+// 布局：页头（标题 + 创建备份 / 选择备份 / 载入）→ 资源勾选 → 信息框 → 状态行
+// → 四张统计卡 → 备份信息 → 载入结果。
 //
-// 「这是微信 Live 的数据快照，不是微信数据库的恢复源」——设计文档 §5.11 点名要写，也是这一页
-// **唯一真正的失败方式**的反面：一个把它读成「能把微信聊回来」的用户，会在真出事那天才发现
-// 手里这份东西救不了他。所以这句话不是小字说明，它是页面顶上的第一块（`SnapshotNotice`），
-// 源文件里原文出现、`client.js` 产物里也原文出现（冒烟逐字钉住）。**不许弱化、不许删掉**。
-//
-// ## 结构（对齐 WeFlow `BackupPage`：顶部三个按钮 + 资源选项 + 状态带 + 摘要 + 备份信息 + 恢复结果）
-//
-//   BackupPage
-//   ├─ AccountBar            看的是哪个微信（共用件）
-//   ├─ SnapshotNotice        **那句话 + 它到底备份了什么**
-//   ├─ 顶部                  创建备份 / 刷新任务 / 备份目录（宿主给的归档目录）
-//   ├─ 备份列表              每次备份一行：时间、大小、含不含媒体、（能校验就校验）里面的东西
-//   ├─ 创建                  连不连媒体 → 交一个后台任务（`backup.create`）
-//   ├─ 选择一份备份          手填路径 / 从列表里点一行 → `backup.inspect` 只读校验 → 清单摘要
-//   ├─ 载入                  把校验过的那一份载回**当前账号**（`backup.load`）→ 新增/已存在/跳过
-//   ├─ 任务                  每一份的进度、结论、取消、打开所在文件夹
-//   └─ 删除风险提示          归档删掉就没了；而**载入只补缺**，不是「恢复微信」
-//
-// ## 几条不能踩的线
-//
-// 1. **页说不算数，Host 说才算**：任务的状态、清单的计数、`added/existed/skipped` 都照抄
-//    `lib/live/backup.js` 的 `view()`；页面不自己算「大概还剩多少」。
-// 2. **失败不画成空结果**：读任务表、校验归档、载入，任何一步失败都走 `FailureReport`
-//    （`describeFailure` 的口径）。「还没有任务」只在真的没有时出现。
-// 3. **载入之前必须先看过清单**：`inspect` 成功才解锁「载入」——一个连清单都读不出来的归档，
-//    载进去只会往用户的缓存里写一半。
-// 4. **账号不对就明说**：`backup_account_mismatch` 的原文里带着两个号，页面把那条任务的
-//    `error.detail` 原样显示出来，不改成一句「出错了」。
-// 5. **页面不删文件**：这一版**没有** `backup.delete` 这个 op（宿主的 rpc 表里没有），
-//    所以「删除」这一栏是**说明 + 目录入口**，不是一个点了会失败或悄悄假装成功的按钮。
-//    把「删除」画成能点的，就是在替一个不存在的后端许诺（见 `DELETE_NOTE`）。
-// 6. 本页**不 import `lib/live/backup.js`**：那是 Host 那一半（`node:fs` / `node:zlib`），
-//    一 import 浏览器产物就打不出来了（`export-page.mjs` 里有前车之鉴）。
+// 几条不能踩的线：
+// 1. 备份对象是微信 Live 自己的缓存，信息框「说明」一行在任何阶段都原话写明。
+// 2. 进度、统计和载入结论都照抄 Host；页面不估算。
+// 3. 失败走 `FailureReport`，不画成空结果。
+// 4. `inspect` 成功才解锁「载入」。
+// 5. 不 import `lib/live/backup.js`（那是 Host 那一半）。
 import { h, useCallback, useEffect, useState } from '../../react.js'
 import * as api from '../../api.js'
 import { useAccount } from '../../components/account-bar.js'
 import { EmptyState, FailureReport } from '../../report.js'
 import { settle } from '../../state.js'
+import { BackupIcon } from './icons.js'
 
-/** 任务表的轮询间隔（毫秒）。Host 那边在后台打包，页面只照镜子。 */
+/** 任务表的轮询间隔（毫秒）。 */
 export const POLL_MS = 1200
 
-/**
- * 那句话。**一字不改**：冒烟在源码与 `client.js` 里逐字找它，改一个字就红。
- *
- * 设计文档 §5.11 的原文是「这是微信 Live 的数据快照，不是微信数据库的恢复源」。
- */
+/** 那句话。**一字不改**：冒烟在源码与 `client.js` 里逐字找它。 */
 export const SNAPSHOT_WARNING = '这是微信 Live 的数据快照，不是微信数据库的恢复源'
 
-/** 它到底备份了什么——紧接着那句话，免得「快照」两个字被想成别的东西。 */
-export const SNAPSHOT_DETAIL = '备份的是微信 Live 自己的缓存：会话索引、分析结果，以及（可选的）'
-  + '它解密出来的图片与文件。它一次都没读过微信的数据库，所以也还原不了聊天记录——'
+/** 紧接着那句话，说明备份内容和还原不了的范围。 */
+export const SNAPSHOT_DETAIL = '备份的是微信 Live 自己的缓存：会话索引、分析结果，以及按勾选打包的'
+  + '已缓存图片、视频与文件。它一次都没读过微信的数据库，所以也还原不了聊天记录——'
   + '微信的数据丢了，要从微信自己的备份里找。'
 
-/**
- * 「删除」这一栏要说的话。**这一版没有删除 op**（宿主 `rpc.js` 里没有 `backup.delete`），
- * 所以这里只给「目录在哪」与「删了会怎样」，不给一个假按钮。
- */
+/** 没有删除 op，只说明归档怎么处理。 */
 export const DELETE_NOTE = '这一版没有「删除备份」的开关：归档就是一个普通的 .tar.gz 文件，'
   + '想删就打开它所在的文件夹自己删。删掉就没了，这一页也恢复不了——'
   + '它只是 Live 的缓存快照，删掉不等于微信的聊天记录少了一份（那些在微信自己那边）。'
 
-/** 任务在界面上的一句话状态（**没有第五种**，与 Host 的四种一一对应）。 */
+/** 默认归档位置的说明（与 `paths.js` 的默认值一致）。 */
+export const ARCHIVE_HOME = '「文档」里的「微信 Live」文件夹（~/Documents/微信 Live/，改过导出路径则以导出路径为准）'
+
+/** 资源勾选项。 */
+export const RESOURCE_OPTIONS = Object.freeze([
+  { id: 'images', label: '图片', icon: 'image', hint: '一并打包缓存里已有的图片' },
+  { id: 'videos', label: '视频', icon: 'video', hint: '一并打包缓存里已有的视频文件' },
+  { id: 'files', label: '文件', icon: 'file', hint: '一并打包媒体缓存里的其他文件' },
+])
+
+const NO_RESOURCES = Object.freeze({ images: false, videos: false, files: false })
+
+/** 勾选结果 → `backup.create` 的 `includeMedia`：全选 / 全不选用布尔，部分选择用按类对象。 */
+export function mediaParam(resources) {
+  const choice = Object.fromEntries(RESOURCE_OPTIONS.map(({ id }) => [id, resources?.[id] === true]))
+  const picked = Object.values(choice).filter(Boolean).length
+  if (picked === 0) return false
+  if (picked === RESOURCE_OPTIONS.length) return true
+  return choice
+}
+
+/** 任务在界面上的一句话状态（与 Host 的四种状态对应）。 */
 export function taskNote(task) {
   const state = task?.state
   const progress = task?.progress ?? {}
   const done = Number(progress.done) || 0
   const total = Number(progress.total) || 0
   if (state === 'running') {
+    if (task?.kind === 'load') return '正在载入…'
     if (progress.phase === 'scan') return '正在数缓存里有多少东西…'
     if (progress.phase === 'write') return '正在写归档…'
     if (progress.phase === 'verify') return '正在核对刚写出来的归档…'
@@ -79,8 +69,6 @@ export function taskNote(task) {
   if (state === 'done') {
     if (task?.kind === 'load') {
       const result = task.result ?? {}
-      // **平局（一个都没新增）单独说**：以前这里画成「已载入：新增 0、已存在 3、跳过 0」，
-      // 看着像「成功了」，其实什么都没发生（评审 C1）。话由 Host 给，这里照抄。
       if (result.outcome === 'unchanged') return '已载入：什么都没变'
       return `已载入：新增 ${Number(result.added) || 0}、已存在 ${Number(result.existed) || 0}`
     }
@@ -91,10 +79,10 @@ export function taskNote(task) {
   return '排队中'
 }
 
-/** 任务的语气：给样式与测试一个钩子。 */
+/** 任务语气。 */
 export const TASK_TONE = { running: 'busy', done: 'good', cancelled: 'muted', failed: 'bad' }
 
-/** 字节 → 「1.2 MB」这种一眼能读的大小。 */
+/** 字节 → 可读大小。 */
 export function sizeLabel(bytes) {
   const n = Number(bytes)
   if (!Number.isFinite(n) || n <= 0) return '0 B'
@@ -104,7 +92,7 @@ export function sizeLabel(bytes) {
   return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
 }
 
-/** ISO 时间 → 本地可读；读不出来就原样给（不编一个「刚刚」）。 */
+/** ISO 时间 → 本地可读；读不出来就原样给。 */
 export function timeLabel(value) {
   if (typeof value !== 'string' || !value) return '时间未知'
   const at = Date.parse(value)
@@ -115,7 +103,7 @@ export function timeLabel(value) {
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** 两份时间谁新：返回 `'older' | 'newer' | null`（读不出来就是 `null`，不猜）。 */
+/** 两份时间谁新：`'older' | 'newer' | null`。 */
 export function compareAge(archiveAt, newestAt) {
   const a = Date.parse(String(archiveAt ?? ''))
   const b = Date.parse(String(newestAt ?? ''))
@@ -123,16 +111,7 @@ export function compareAge(archiveAt, newestAt) {
   return a < b ? 'older' : 'newer'
 }
 
-/**
- * 当前缓存「最近一次写入」是什么时候——**从任务表里推**，不额外读盘。
- *
- * 任务表里只有一份已经做好的备份时，它自己的清单时间就说明「这份缓存最后一次被打包」的时刻；
- * 没有这份信息时返回 `null`（页面就不说「比你手上的旧」——不猜）。
- *
- * 为什么这么绕：载入的目标是 `backupDirFor(account)`（当前账号的缓存），而缓存里文件的 mtime
- * 页面拿不到（Host 没把它交出来）。取「已知最近一次打包时间」是**保守**的：它只会让这句提醒
- * 少说几次，不会让一句**错**的提醒多出来。
- */
+/** 从任务表里取已知最近一次打包时间；没有就是 `null`。 */
 export function newestWriteAt(tasks) {
   let newest = null
   for (const task of Array.isArray(tasks) ? tasks : []) {
@@ -144,7 +123,7 @@ export function newestWriteAt(tasks) {
   return newest
 }
 
-/** 清单摘要那一行：这是谁的备份、什么时候做的、里面有什么。 */
+/** 清单摘要：账号、时间与一行包含内容。 */
 export function manifestSummary(manifest) {
   if (!manifest || typeof manifest !== 'object') return null
   const counts = manifest.counts ?? {}
@@ -158,20 +137,38 @@ export function manifestSummary(manifest) {
     createdAt: String(manifest.createdAt ?? ''),
     includesMedia: manifest.includesMedia === true,
     counts: { files, media, bytes: Number(counts.bytes) || 0 },
-    // 「包含内容」那一段（WeFlow 的 `backup-detail` / `detail-grid`）：索引与媒体分开说，
-    // 不含媒体时**明说**「这份不带媒体」，不让人以为库里一个媒体都没有。
-    items: [
-      { id: 'index', label: '索引', value: `${files} 个文件` },
-      { id: 'media', label: '媒体', value: manifest.includesMedia === true ? `${media} 个文件` : '不含（这份没勾「连图片 / 文件」）' },
-      { id: 'bytes', label: '原始大小', value: Number(counts.bytes) > 0 ? sizeLabel(counts.bytes) : '清单里没写' },
-      { id: 'format', label: '格式', value: `${String(manifest.format ?? 'wechat-live-backup')} v${String(manifest.schemaVersion ?? '?')}` },
-    ],
     line: parts.join(' · '),
   }
 }
 
-/** 页面阶段：与其它页同一个形状，**失败先判**。 */
-export function backupStage({ account, tasksStatus, error } = {}) {
+/**
+ * 四张统计卡的数字。没选中时全是 0；选中后照抄 Host 从归档条目算出的 `contents`。
+ * Host 没给 `contents` 时，记录数未知，返回 `null`。
+ */
+export function backupStats(selection) {
+  if (!selection?.manifest) return { stores: 0, tables: 0, records: 0, resources: 0 }
+  const contents = selection.contents
+  const counts = selection.manifest.counts ?? {}
+  const tables = Number(counts.files) || 0
+  const media = Number(counts.media) || 0
+  if (!contents || typeof contents !== 'object') {
+    return { stores: tables + media > 0 ? 1 : 0, tables, records: null, resources: media }
+  }
+  return {
+    stores: Number(contents.stores) || 0,
+    tables: Number(contents.tables) || 0,
+    records: Number(contents.records) || 0,
+    resources: Number(contents.resources?.total) || 0,
+  }
+}
+
+/** 数字 → 带千分位的文本；未知显示破折号。 */
+export function numberLabel(value) {
+  return value === null || value === undefined ? '—' : Number(value).toLocaleString('zh-CN')
+}
+
+/** 页面阶段：失败先判。 */
+export function backupStage({ account, tasksStatus } = {}) {
   if (!account) return 'no-account'
   if (tasksStatus === 'error') return 'error'
   if (tasksStatus === 'loading') return 'loading'
@@ -179,345 +176,412 @@ export function backupStage({ account, tasksStatus, error } = {}) {
   return 'idle'
 }
 
-/**
- * 页面顶上那一块：**那句话**。永远在，不随账号 / 任务状态消失。
- *
- * `data-notice="snapshot"` 是给冒烟用的钩子——它证明「这句话真的画在页面上」，
- * 而不是只躺在常量里。
- */
-export function SnapshotNotice() {
-  return h('section', { className: 'wl-bk-notice', 'data-notice': 'snapshot', role: 'note' },
-    h('p', { className: 'wl-bk-notice-title' }, SNAPSHOT_WARNING),
-    h('p', { className: 'wl-bk-notice-detail' }, SNAPSHOT_DETAIL))
+/** 统一外观的按钮。 */
+export function BackupButton({ action, label, icon, primary, disabled, onClick, title }) {
+  return h('button', {
+    type: 'button',
+    className: primary ? 'wl-bak-btn wl-bak-btn-primary' : 'wl-bak-btn',
+    'data-action': action,
+    disabled: disabled === true,
+    title,
+    onClick: () => onClick?.(),
+  }, icon ? h(BackupIcon, { name: icon }) : null, h('span', null, label))
 }
 
-/** 「创建一份备份」：连不连媒体，交任务。 */
-export function CreatePanel({ includeMedia, busy, onToggleMedia, onCreate }) {
-  return h('section', { className: 'wl-bk-panel', 'data-panel': 'create' },
-    h('h3', { className: 'wl-bk-title' }, '创建一份备份'),
-    h('label', { className: 'wl-bk-toggle' },
+/** 页头：标题、副标题和三个主操作。 */
+export function BackupHeader({ busy, canLoad, actions }) {
+  return h('header', { className: 'wl-bak-head' },
+    h('div', { className: 'wl-bak-head-main' },
+      h('h1', { className: 'wl-bak-heading' }, '数据库备份'),
+      h('p', { className: 'wl-bak-subheading' }, '微信 Live 缓存快照的备份与载入')),
+    h('div', { className: 'wl-bak-head-actions' },
+      h(BackupButton, { action: 'create', label: '创建备份', icon: 'create', primary: true, disabled: busy, onClick: actions.create }),
+      h(BackupButton, { action: 'pick', label: '选择备份', icon: 'archive', disabled: busy, onClick: actions.openPicker }),
+      h(BackupButton, { action: 'load', label: '载入', icon: 'load', disabled: busy || !canLoad, onClick: actions.load, title: '把选中的备份包载入到当前账号的缓存' })))
+}
+
+/** 图片 / 视频 / 文件 三个勾选。 */
+export function ResourceOptions({ resources, busy, onToggle }) {
+  const choice = settle(resources, NO_RESOURCES)
+  return h('section', { className: 'wl-bak-options', 'aria-label': '资源备份选项' },
+    RESOURCE_OPTIONS.map((option) => {
+      const checked = choice[option.id] === true
+      return h('label', {
+        key: option.id,
+        className: 'wl-bak-option',
+        'data-checked': checked ? 'true' : 'false',
+        'data-disabled': busy ? 'true' : 'false',
+        title: option.hint,
+      },
       h('input', {
         type: 'checkbox',
-        'data-toggle': 'media',
-        checked: includeMedia === true,
-        onChange: (event) => onToggleMedia(event.target.checked),
-      }),
-      '连图片 / 文件一起备份（会大很多：归档里放的是解密后的原文件）'),
-    h('div', { className: 'wl-bk-actions' },
-      h('button', {
-        type: 'button',
-        className: 'wl-button wl-button-primary',
-        'data-action': 'create',
+        className: 'wl-bak-check',
+        'data-toggle': option.id,
+        checked,
         disabled: busy === true,
-        onClick: () => onCreate(),
-      }, busy === true ? '提交中…' : '创建备份')),
-    // 归档落在哪：**说真的那个地方**（终审 C9）。原来写的是「『PC微信』设置里填的归档目录」，
-    // 但设置页从来没有这一项，`backup.js` 也一直用 `paths.js` 的 `liveExportRoot()`：
-    // `~/Documents/微信 Live/`，与导出长图同一处。文案与代码只能有一个说法，改的是文案。
-    h('p', { className: 'wl-bk-note' },
-      '备份的是当前账号的缓存；归档落在「文档」里的「微信 Live」文件夹（'
-      + '~/Documents/微信 Live/，与导出的长图同一处；创建完成之后，在下面那份任务的'
-      + '「打开所在文件夹」里能直接看到它）。'))
+        onChange: (event) => onToggle?.(option.id, event.target.checked === true),
+      }),
+      h(BackupIcon, { name: option.icon }),
+      h('span', null, option.label))
+    }))
 }
 
-/**
- * 「备份列表」（对齐 WeFlow 的「一次备份一行」）：任务表里**做完的创建任务**就是那份备份。
- *
- * 每一行：时间（清单的 `createdAt`）、大小（Host 量的 `archiveBytes`）、包含内容
- * （`manifestSummary` 那一行）、以及两个动作——「看里面有什么」（`inspect`，只读）与
- * 「打开所在文件夹」。**跑着 / 失败的那些不进这里**（它们不是「一份备份」），
- * 任务中心那一段照常画。
- */
-export function BackupList({ tasks, onInspect, onReveal, onPick, picked, busy }) {
-  const rows = (Array.isArray(tasks) ? tasks : [])
-    .filter((task) => task?.kind === 'create' && task.state === 'done' && task.archivePath)
-  if (rows.length === 0) {
-    return h('section', { className: 'wl-bk-panel', 'data-panel': 'list' },
-      h('h3', { className: 'wl-bk-title' }, '备份列表'),
-      h('p', { className: 'wl-bk-note', 'data-list': 'empty' },
-        '还没有做完的备份。上面点「创建备份」，做完的那一份会出现在这里。'))
+/** 信息框里的一行。 */
+export function InfoLine({ id, label, children }) {
+  return h('div', { className: 'wl-bak-info-line', 'data-info': id },
+    h('strong', { className: 'wl-bak-info-label' }, label),
+    h('div', { className: 'wl-bak-info-value' }, children))
+}
+
+/** 「说明」里的快照声明，永远在场。 */
+export function SnapshotNotice() {
+  return h('div', { className: 'wl-bak-notice', 'data-notice': 'snapshot', role: 'note' },
+    h('b', { className: 'wl-bak-notice-title' }, SNAPSHOT_WARNING),
+    h('span', { className: 'wl-bak-notice-detail' }, `。${SNAPSHOT_DETAIL}`))
+}
+
+/** 信息框：当前数据源、备份包、说明。 */
+export function BackupInfo({ account, sourceDir, archiveDir, selection }) {
+  const source = sourceDir
+    || (account ? `${account} 的微信 Live 缓存目录（live-cache）` : '尚未连接微信账号')
+  const where = archiveDir || ARCHIVE_HOME
+  const archive = selection?.path
+    || `还没有选择。点「创建备份」生成一份（保存在${where}），或用「选择备份」打开已有的`
+  return h('section', { className: 'wl-bak-info' },
+    h(InfoLine, { id: 'source', label: '当前数据源' }, source),
+    h(InfoLine, { id: 'archive', label: '备份包' }, archive),
+    h(InfoLine, { id: 'about', label: '说明' }, h(SnapshotNotice)))
+}
+
+/** 状态行：当前动作、进度、错误与取消。 */
+export function StatusBand({ task, page, inspect, selection, onCancel }) {
+  let title = '等待操作'
+  let tone = 'muted'
+  let working = false
+  if (inspect?.status === 'loading') {
+    title = '正在读取备份包…'
+    tone = 'busy'
+    working = true
+  } else if (page.sending) {
+    title = page.sending === 'load' ? '正在载入…' : '正在创建备份…'
+    tone = 'busy'
+    working = true
+  } else if (task) {
+    title = taskNote(task)
+    tone = TASK_TONE[task.state] ?? 'muted'
+    working = task.state === 'running'
+  } else if (page.note) {
+    title = page.note
+    tone = page.failed ? 'bad' : 'good'
   }
-  return h('section', { className: 'wl-bk-panel', 'data-panel': 'list' },
-    h('h3', { className: 'wl-bk-title' }, '备份列表'),
-    h('ul', { className: 'wl-bk-list', role: 'list' },
-      rows.map((task) => {
-        const summary = manifestSummary(task.manifest)
-        return h('li', {
-          key: task.id,
-          className: 'wl-bk-list-row',
-          'data-archive': task.archivePath,
-          'data-picked': task.archivePath === picked ? 'true' : undefined,
-        },
-          h('div', { className: 'wl-bk-list-main' },
-            h('strong', { className: 'wl-bk-list-title' },
-              `${summary ? timeLabel(summary.createdAt) : '时间未知'} · ${sizeLabel(task.archiveBytes)}`),
-            h('span', { className: 'wl-bk-list-meta' }, summary ? summary.line : '清单里没有内容摘要'),
-            h('code', { className: 'wl-bk-list-path' }, String(task.archivePath))),
-          h('div', { className: 'wl-bk-list-actions' },
-            h('button', {
-              type: 'button',
-              className: 'wl-button',
-              'data-action': 'list-inspect',
-              disabled: busy === true,
-              onClick: () => onInspect?.(task.archivePath),
-            }, '看里面有什么'),
-            h('button', {
-              type: 'button',
-              className: 'wl-button wl-button-primary',
-              'data-action': 'list-load',
-              disabled: busy === true,
-              onClick: () => onPick?.(task.archivePath),
-            }, '载入这一份'),
-            h('button', {
-              type: 'button',
-              className: 'wl-button',
-              'data-action': 'list-reveal',
-              disabled: busy === true,
-              onClick: () => onReveal?.(task.archivePath),
-            }, '打开所在文件夹')))
-      })))
+  const running = task?.state === 'running' ? task : null
+  const done = Number(running?.progress?.done) || 0
+  const total = Number(running?.progress?.total) || 0
+  const read = running?.kind === 'create' ? Number(running.progress?.bytes) || 0 : 0
+  const detail = read > 0 ? `已经读了 ${sizeLabel(read)}` : (selection?.path || running?.archivePath || '未选择备份包')
+
+  return h('section', {
+    className: 'wl-bak-status',
+    'data-status': tone,
+    'data-task': task?.id,
+    'data-state': task?.state,
+    'aria-live': 'polite',
+  },
+  h('div', { className: 'wl-bak-status-icon' }, h(BackupIcon, { name: 'status', size: 22 })),
+  h('div', { className: 'wl-bak-status-body' },
+    h('div', { className: 'wl-bak-status-title', 'data-tone': tone }, title),
+    h('div', { className: 'wl-bak-status-detail', title: detail }, detail),
+    task && page.note ? h('p', { className: 'wl-bak-note', 'data-note': page.failed ? 'bad' : 'true' }, page.note) : null,
+    task?.error?.detail ? h('p', { className: 'wl-bak-error' }, task.error.detail) : null,
+    task?.error?.suggestion ? h('p', { className: 'wl-bak-note' }, task.error.suggestion) : null,
+    working
+      ? h('div', {
+        className: 'wl-bak-progress',
+        role: 'progressbar',
+        'aria-valuemin': 0,
+        'aria-valuemax': total > 0 ? total : undefined,
+        'aria-valuenow': total > 0 ? done : undefined,
+        'data-indeterminate': total > 0 ? 'false' : 'true',
+      }, h('span', {
+        className: 'wl-bak-progress-fill',
+        style: total > 0 ? { width: `${Math.min(100, Math.round((done / total) * 100))}%` } : undefined,
+      }))
+      : null),
+  running
+    ? h(BackupButton, { action: 'cancel', label: '取消', disabled: page.busy === true, onClick: () => onCancel(running.id) })
+    : null)
 }
 
-/** 「选择一份备份」：手填路径 → 校验 → 清单摘要 → 载入。 */
-export function InspectPanel({ path, inspect, loading, onEdit, onInspect, onLoad, loadBusy, newestAt, confirmLoad }) {
-  const view = settle(inspect, { status: 'idle', manifest: null, error: null, archive: null })
-  const summary = view.status === 'ready' ? manifestSummary(view.manifest) : null
-  // 「这份比你现在手上的旧吗」：清单时间与**当前缓存**最近的一次写入比。
-  // 生产路径上载入的目标就是当前账号的缓存，所以这句话说的正是「你将要拿到的会不会比现在更旧」。
-  const stale = summary && newestAt ? compareAge(summary.createdAt, newestAt) : null
-  return h('section', { className: 'wl-bk-panel', 'data-panel': 'inspect' },
-    h('h3', { className: 'wl-bk-title' }, '载入一份备份'),
-    h('label', { className: 'wl-bk-field' },
-      h('span', { className: 'wl-bk-field-label' }, '备份文件的完整路径'),
-      h('input', {
-        className: 'wl-select',
-        type: 'text',
-        'data-field': 'archive-path',
-        placeholder: '例如 C:\\Users\\你\\Documents\\微信 Live\\live-backup-wxid_xxx-20261128-204500.tar.gz',
-        value: path ?? '',
-        'aria-label': '备份文件的完整路径',
-        onChange: (event) => onEdit(event.target.value),
-      })),
-    h('div', { className: 'wl-bk-actions' },
-      h('button', {
-        type: 'button',
-        className: 'wl-button',
-        'data-action': 'inspect',
-        disabled: loading === true || !String(path ?? '').trim(),
-        onClick: () => onInspect(),
-      }, loading === true ? '正在校验…' : '校验这一份'),
-      h('button', {
-        type: 'button',
-        className: 'wl-button wl-button-primary',
-        'data-action': 'load',
-        // **先校验才解锁载入**：连清单都读不出来的归档，载进去只会写一半。
-        disabled: view.status !== 'ready' || loadBusy === true,
-        onClick: () => onLoad(),
-      }, loadBusy === true ? '载入中…' : '载入到当前账号')),
-    view.status === 'error'
-      ? h(FailureReport, { error: view.error, onRetry: () => onInspect() })
+const STAT_CARDS = [
+  { id: 'stores', label: '缓存库', icon: 'store', hint: '备份包里的账号缓存库数量' },
+  { id: 'tables', label: '缓存表', icon: 'table', hint: '备份包里的缓存文件数量，每个缓存文件算一张表' },
+  { id: 'records', label: '记录', icon: 'rows', hint: '各缓存表里实际记录的条数之和' },
+  { id: 'resources', label: '资源', icon: 'archive', hint: '备份包里的图片、视频和文件数量' },
+]
+
+/** 四张统计卡。 */
+export function BackupStats({ selection }) {
+  const stats = backupStats(selection)
+  return h('section', { className: 'wl-bak-stats', 'aria-label': '备份包统计' },
+    STAT_CARDS.map((card) => h('div', { key: card.id, className: 'wl-bak-stat', 'data-stat': card.id, title: card.hint },
+      h(BackupIcon, { name: card.icon, size: 18 }),
+      h('span', { className: 'wl-bak-stat-label' }, card.label),
+      h('strong', { className: 'wl-bak-stat-value', 'data-stat-value': card.id }, numberLabel(stats[card.id])))))
+}
+
+/** 资源明细的一句话。 */
+export function resourceLine(manifest, contents) {
+  const total = Number(manifest?.counts?.media) || 0
+  if (manifest?.includesMedia !== true) return '不含媒体'
+  const r = contents?.resources
+  if (!r) return `${total} 个媒体文件`
+  return `图片 ${Number(r.images) || 0} / 视频 ${Number(r.videos) || 0} / 文件 ${Number(r.files) || 0}`
+}
+
+/** 选中备份包的详细信息。 */
+export function BackupDetail({ selection, newestAt, busy, onReveal }) {
+  const { manifest, contents, archive, path } = selection
+  const summary = manifestSummary(manifest)
+  if (!summary) return null
+  const stale = newestAt ? compareAge(summary.createdAt, newestAt) : null
+  const version = `${String(manifest.format ?? 'wechat-live-backup')} v${String(manifest.schemaVersion ?? '?')}`
+  const bytes = Number(archive?.bytes) || 0
+  const items = [
+    { id: 'account', label: '来源账号', value: summary.account || '（清单里没写）' },
+    { id: 'version', label: '版本', value: version },
+    { id: 'resources', label: '资源', value: resourceLine(manifest, contents) },
+    { id: 'size', label: '大小', value: [bytes > 0 ? `归档 ${sizeLabel(bytes)}` : '', summary.counts.bytes > 0 ? `原始 ${sizeLabel(summary.counts.bytes)}` : ''].filter(Boolean).join(' · ') || '—' },
+  ]
+  const tables = Array.isArray(contents?.tableList) ? contents.tableList : []
+  const uncounted = Number(contents?.uncounted) || 0
+  return h('section', { className: 'wl-bak-detail', 'data-summary': 'ready' },
+    h('div', { className: 'wl-bak-detail-head' },
+      h('h2', { className: 'wl-bak-detail-title' }, '备份信息'),
+      h('div', { className: 'wl-bak-row-actions' },
+        h('span', { className: 'wl-bak-muted' }, timeLabel(summary.createdAt)),
+        h(BackupButton, { action: 'reveal', label: '打开所在文件夹', disabled: busy === true, onClick: () => onReveal?.(path) }))),
+    h('dl', { className: 'wl-bak-detail-grid' },
+      items.map((item) => h('div', { key: item.id, className: 'wl-bak-detail-item', 'data-detail-item': item.id },
+        h('dt', { className: 'wl-bak-muted' }, item.label),
+        h('dd', { className: 'wl-bak-detail-value', title: item.value }, item.value)))),
+    tables.length > 0
+      ? h('ul', { className: 'wl-bak-tables' },
+        tables.map((table) => h('li', { key: table.path, className: 'wl-bak-table-row', 'data-table': table.path },
+          h('span', { className: 'wl-bak-table-kind' }, table.label),
+          h('strong', { className: 'wl-bak-table-count' },
+            table.records === null || table.records === undefined ? '未计数' : `${numberLabel(table.records)} 条`),
+          h('span', { className: 'wl-bak-table-path', title: table.path }, table.path))))
+      : h('p', { className: 'wl-bak-note' }, summary.line),
+    uncounted > 0
+      ? h('p', { className: 'wl-bak-note' }, `有 ${uncounted} 个缓存文件无法按 JSON 计数，未计入「记录」。`)
       : null,
-    summary
-      ? h('div', { className: 'wl-bk-summary', 'data-summary': 'ready' },
-        h('p', { className: 'wl-bk-summary-account' }, `这份备份属于：${summary.account || '（清单里没写）'}`),
-        h('p', { className: 'wl-bk-summary-line' }, `${timeLabel(summary.createdAt)} 做的 · ${summary.line}`),
-        // 「备份信息」（WeFlow 的 `detail-grid`）：逐项说出来，不只一行拼接。
-        h('dl', { className: 'wl-bk-detail-grid', 'data-detail': 'manifest' },
-          summary.items.map((item) => h('div', { key: item.id, className: 'wl-bk-detail-item', 'data-detail-item': item.id },
-            h('dt', { className: 'wl-bk-detail-label' }, item.label),
-            h('dd', { className: 'wl-bk-detail-value' }, item.value)))),
-        view.archive?.path
-          ? h('p', { className: 'wl-bk-summary-path', 'data-archive': view.archive.path }, String(view.archive.path))
-          : null,
-        // **「比你手上的旧」必须当场说**（评审 C1）：本地缓存最近一次写入比这份备份晚，
-        // 载入之后那些更新的文件**不会被覆盖**——用户会以为回到了备份那一刻，其实停在后来。
-        stale === 'older'
-          ? h('p', { className: 'wl-bk-summary-warn', 'data-warn': 'older' },
-            `注意：当前缓存里最近一次写入是 ${timeLabel(newestAt)}，比这份备份新——`
-            + '载入只补缺，那些更新过的文件不会被覆盖，你会停在它们现在的版本上。')
-          : null,
-        h('p', { className: 'wl-bk-note' },
-          '载入**只补缺**：目标里已经有的文件算「已存在」，原样不动——本地缓存可能比备份更新。'))
+    stale === 'older'
+      ? h('p', { className: 'wl-bak-warn', 'data-warn': 'older' },
+        `注意：当前缓存里最近一次写入是 ${timeLabel(newestAt)}，比这份备份新——`
+        + '载入只补缺，那些更新过的文件不会被覆盖，你会停在它们现在的版本上。')
       : null,
-    // 二次确认：**只有真的可能弄丢东西时才要**。
-    //   - 「比手上的旧」：confirmLoad 会真问一次（用户点了「确定」才交出任务）；
-    //   - 「一个都不会新增」在点下去**之前**是算不出来的（要读目标目录），所以不在这一层拦：
-    //     载入完成之后由任务行把那句话原样画出来（`taskNote` 的「什么都没变」）。
-    confirmLoad && confirmLoad.asked === true
-      ? h('div', { className: 'wl-bk-confirm', 'data-confirm': 'load' },
-        h('p', { className: 'wl-bk-confirm-title' }, confirmLoad.text ?? '这份备份比你现在手上的旧，仍然载入？'),
-        h('div', { className: 'wl-bk-actions' },
-          h('button', {
-            type: 'button',
-            className: 'wl-button wl-button-primary',
-            'data-action': 'load-confirm',
-            onClick: () => confirmLoad.onConfirm(),
-          }, '仍然载入'),
-          h('button', {
-            type: 'button',
-            className: 'wl-button',
-            'data-action': 'load-cancel',
-            onClick: () => confirmLoad.onCancel(),
-          }, '先不载入')))
+    h('p', { className: 'wl-bak-note' }, '载入只补缺：当前缓存里已有的同名文件算「已存在」，原样保留。'))
+}
+
+/** 比本地旧时的二次确认。 */
+export function LoadConfirm({ confirm }) {
+  if (!confirm || confirm.asked !== true) return null
+  return h('div', { className: 'wl-bak-confirm', 'data-confirm': 'load', role: 'alertdialog' },
+    h('p', { className: 'wl-bak-confirm-title' }, confirm.text ?? '这份备份比你现在手上的旧，仍然载入？'),
+    h('div', { className: 'wl-bak-row-actions' },
+      h(BackupButton, { action: 'load-confirm', label: '仍然载入', primary: true, onClick: confirm.onConfirm }),
+      h(BackupButton, { action: 'load-cancel', label: '先不载入', onClick: confirm.onCancel })))
+}
+
+/** 载入结果：新增 / 已存在 / 跳过，结论照抄 Host。 */
+export function RestoreResult({ task }) {
+  if (task?.kind !== 'load' || task.state !== 'done') return null
+  const result = task.result ?? {}
+  const leftAlone = Array.isArray(result.leftAloneFiles) ? result.leftAloneFiles : []
+  const reason = Object.keys(result.leftAloneReasons ?? {})[0] || '这份备份不含媒体'
+  const cells = [
+    { id: 'added', label: '新增', value: result.added },
+    { id: 'existed', label: '已存在', value: result.existed },
+    { id: 'skipped', label: '跳过', value: result.skipped },
+  ]
+  return h('section', { className: 'wl-bak-restore', 'data-restore': result.outcome || 'done' },
+    h('div', { className: 'wl-bak-stats' },
+      cells.map((cell) => h('div', { key: cell.id, className: 'wl-bak-stat', 'data-result': cell.id },
+        h('span', { className: 'wl-bak-stat-label' }, cell.label),
+        h('strong', { className: 'wl-bak-stat-value' }, numberLabel(Number(cell.value) || 0))))),
+    result.message ? h('p', { className: 'wl-bak-note', 'data-result': 'message' }, String(result.message)) : null,
+    leftAlone.length > 0
+      ? h('p', { className: 'wl-bak-note', 'data-result': 'left-alone' },
+        `这次没动 ${leftAlone.length} 个目标里已有的文件（${reason}，它们还在）`)
       : null)
 }
 
-/** 一份任务：进度、结论、取消 / 打开所在文件夹。 */
-export function BackupTaskRow({ task, busy, onCancel, onReveal }) {
-  const state = task?.state ?? 'idle'
-  const tone = TASK_TONE[state] ?? 'muted'
-  const kind = task?.kind === 'load' ? '载入' : '备份'
-  const summary = task?.kind === 'create' && state === 'done' ? manifestSummary(task.manifest) : null
-  const leftAlone = Array.isArray(task?.result?.leftAloneFiles) ? task.result.leftAloneFiles : []
-  return h('div', { className: 'wl-bk-task', 'data-task': task?.id, 'data-state': state, 'data-kind': task?.kind ?? '' },
-    h('div', { className: 'wl-bk-task-head' },
-      h('span', { className: 'wl-bk-task-title' }, `${kind} · ${task?.account ?? ''}`),
-      h('span', { className: 'wl-bk-task-state', 'data-tone': tone }, taskNote(task))),
-    state === 'running' && Number(task?.progress?.total) > 0
-      ? h('div', { className: 'wl-bk-task-bar', 'data-tone': tone, 'aria-hidden': true },
-        h('span', {
-          className: 'wl-bk-task-fill',
-          style: { width: `${Math.round((Number(task.progress.done) / Number(task.progress.total)) * 100)}%` },
-        }))
-      : null,
-    task?.kind === 'create' && state === 'running' && Number(task?.progress?.bytes) > 0
-      ? h('p', { className: 'wl-bk-task-line' }, `已经读了 ${sizeLabel(task.progress.bytes)}`)
-      : null,
-    task?.error?.detail ? h('p', { className: 'wl-bk-task-error' }, task.error.detail) : null,
-    task?.error?.suggestion ? h('p', { className: 'wl-bk-task-hint' }, task.error.suggestion) : null,
-    summary
-      ? h('p', { className: 'wl-bk-task-line', 'data-archive': task.archivePath ?? '' },
-        `${task.archivePath}（${sizeLabel(task.archiveBytes)}）· ${summary.line}`)
-      : null,
-    // 载入的结论**原样照抄 Host 那句话**（评审 C1）：`added: 0` 时说「什么都没变」，
-    // 目标里有比备份新的文件时说「没有覆盖」。页面不自己拼——两处各说一种，迟早对不上。
-    task?.kind === 'load' && state === 'done' && task?.result?.message
-      ? h('p', { className: 'wl-bk-task-line', 'data-result': 'message' }, String(task.result.message))
-      : null,
-    // **没碰的**东西单独说：以前这里借 `skippedFiles` 说「它们本来就没在里面」，
-    // 而它数的是**目标里已有的媒体**——那些文件明明就在，只是这份备份不含它们（评审 C6）。
-    task?.kind === 'load' && state === 'done' && leftAlone.length > 0
-      ? h('p', { className: 'wl-bk-task-line', 'data-result': 'left-alone' },
-        `这次没动 ${leftAlone.length} 个目标里已有的文件（这份备份不含媒体，它们还在）`)
-      : null,
-    h('div', { className: 'wl-bk-task-actions' },
-      state === 'running'
-        ? h('button', {
+/** 合并本次会话创建的备份与备份目录里的已有归档。 */
+export function pickerRows(tasks, catalog) {
+  const rows = new Map()
+  for (const task of Array.isArray(tasks) ? tasks : []) {
+    if (task?.kind !== 'create' || task.state !== 'done' || !task.archivePath) continue
+    const summary = manifestSummary(task.manifest)
+    rows.set(task.archivePath, {
+      path: task.archivePath,
+      at: summary?.createdAt ?? '',
+      bytes: task.archiveBytes,
+      meta: summary?.line ?? '清单里没有内容摘要',
+    })
+  }
+  for (const archive of Array.isArray(catalog?.archives) ? catalog.archives : []) {
+    if (!archive?.path || rows.has(archive.path)) continue
+    rows.set(archive.path, { path: archive.path, at: archive.modifiedAt, bytes: archive.bytes, meta: archive.name ?? '' })
+  }
+  return [...rows.values()].sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))
+}
+
+/** 「选择备份」打开的选择器。 */
+export function BackupPicker({ tasks, catalog, picked, path, busy, actions }) {
+  const rows = pickerRows(tasks, catalog)
+  const listed = catalog?.status === 'ready'
+  return h('section', {
+    className: 'wl-bak-picker',
+    role: 'dialog',
+    'aria-label': '选择备份',
+    'data-panel': 'picker',
+    onKeyDown: (event) => { if (event.key === 'Escape') actions.closePicker() },
+  },
+  h('div', { className: 'wl-bak-detail-head' },
+    h('h2', { className: 'wl-bak-detail-title' }, '选择备份'),
+    h('div', { className: 'wl-bak-row-actions' },
+      h(BackupButton, { action: 'reveal-root', label: '打开备份目录', disabled: busy, onClick: () => actions.reveal(null) }),
+      h(BackupButton, { action: 'pick-cancel', label: '取消', onClick: actions.closePicker }))),
+  catalog?.status === 'error' ? h(FailureReport, { error: catalog.error, onRetry: actions.reloadCatalog }) : null,
+  rows.length > 0
+    ? h('ul', { className: 'wl-bak-picker-list' },
+      rows.map((row) => h('li', { key: row.path, className: 'wl-bak-picker-item' },
+        h('button', {
           type: 'button',
-          className: 'wl-button',
-          'data-action': 'cancel',
-          disabled: busy === true,
-          onClick: () => onCancel(task.id),
-        }, '取消')
+          className: 'wl-bak-picker-row',
+          'data-action': 'list-pick',
+          'data-archive': row.path,
+          'data-picked': row.path === picked ? 'true' : 'false',
+          onClick: () => actions.pickArchive(row.path),
+        },
+        h('strong', { className: 'wl-bak-picker-title' }, `${timeLabel(row.at)} · ${sizeLabel(row.bytes)}`),
+        h('span', { className: 'wl-bak-muted' }, row.meta),
+        h('span', { className: 'wl-bak-picker-path' }, String(row.path))))))
+    : (catalog?.status === 'error'
+      ? null
+      : h('p', { className: 'wl-bak-note', 'data-list': 'empty' }, listed
+        ? '备份目录里还没有这个账号的备份。先点「创建备份」生成一份。'
+        : '本次启动后还没有创建过备份。以前做好的备份仍在备份目录里，可以把完整路径填到下面。')),
+  h('div', { className: 'wl-bak-manual' },
+    h('input', {
+      className: 'wl-bak-input',
+      type: 'text',
+      'data-field': 'archive-path',
+      placeholder: '其他位置的备份：粘贴 .tar.gz 的完整路径',
+      value: path ?? '',
+      'aria-label': '备份文件的完整路径',
+      onChange: (event) => actions.editPath(event.target.value),
+      onKeyDown: (event) => { if (event.key === 'Enter' && String(path ?? '').trim()) actions.inspect() },
+    }),
+    h(BackupButton, { action: 'inspect', label: '读取', primary: true, disabled: !String(path ?? '').trim(), onClick: actions.inspect })),
+  h('p', { className: 'wl-bak-note', 'data-delete-note': 'true' }, DELETE_NOTE))
+}
+
+const INITIAL_TASKS = { status: 'idle', tasks: [], error: null, account: null }
+const INITIAL_INSPECT = { status: 'idle', manifest: null, contents: null, archive: null, error: null, path: null }
+const INITIAL_PAGE = { sending: '', busy: false, note: '', failed: false, taskId: null, picker: false }
+const INITIAL_CATALOG = { status: 'idle', sourceDir: '', archiveDir: '', archives: [], error: null }
+
+/** 只留当前账号的任务。 */
+export function accountTasks(tasks, account) {
+  return (Array.isArray(tasks) ? tasks : []).filter((task) => task && (!account || task.account === account))
+}
+
+/** 当前要在状态行展示的任务：本次发起的那个，或仍在运行的那个。 */
+export function currentTask(tasks, taskId) {
+  return tasks.find((task) => task.id === taskId) ?? tasks.find((task) => task.state === 'running') ?? null
+}
+
+/**
+ * 当前选中且已校验的备份包。刚创建完的那份由 Host 在收尾时校验过，直接作为选中项。
+ */
+export function selectionOf(inspect, task) {
+  if (task?.kind === 'create' && task.state === 'done' && task.manifest && task.archivePath) {
+    return {
+      status: 'ready',
+      manifest: task.manifest,
+      contents: task.contents ?? null,
+      archive: { path: task.archivePath, bytes: task.archiveBytes },
+      error: null,
+      path: task.archivePath,
+    }
+  }
+  if (inspect?.status === 'ready' && inspect.manifest) {
+    const path = inspect.path || inspect.archive?.path
+    return path ? { ...inspect, path } : null
+  }
+  return null
+}
+
+/** 页面全部内容，状态由外部传入。 */
+export function BackupBody({ stage, state, actions, account, resources, path, inspect, tasks, catalog, newestAt, confirmLoad }) {
+  const page = settle(state, INITIAL_PAGE)
+  const view = settle(inspect, INITIAL_INSPECT)
+  const shelf = settle(catalog, INITIAL_CATALOG)
+  const ready = stage === 'ready' || stage === 'idle'
+  const list = ready ? accountTasks(tasks?.tasks, account) : []
+  const task = ready ? currentTask(list, page.taskId) : null
+  const selection = ready ? selectionOf(view, task?.id === page.taskId ? task : null) : null
+  const busy = !ready || Boolean(page.sending) || view.status === 'loading' || list.some((item) => item.state === 'running')
+  const sourceDir = shelf.sourceDir || list.find((item) => item.sourceDir)?.sourceDir || ''
+
+  return h('div', { className: 'wl-bak', 'data-stage': stage },
+    h(BackupHeader, { busy, canLoad: Boolean(selection), actions }),
+    h('div', { className: 'wl-bak-body' },
+      h(ResourceOptions, { resources, busy, onToggle: actions.toggleResource }),
+      ready && page.picker
+        ? h(BackupPicker, { tasks: list, catalog: shelf, picked: selection?.path, path, busy: page.busy === true, actions })
         : null,
-      state === 'done' && task?.kind === 'create' && task?.archivePath
-        ? h('button', {
-          type: 'button',
-          className: 'wl-button',
-          'data-action': 'reveal',
-          disabled: busy === true,
-          onClick: () => onReveal(task.archivePath),
-        }, '打开所在文件夹')
+      h(BackupInfo, { account, sourceDir, archiveDir: shelf.archiveDir, selection }),
+      stage === 'no-account'
+        ? h(EmptyState, { text: '还没有可以备份的微信账号', hint: '先在这台电脑上登录微信，再回来点「重试」。' })
+        : null,
+      stage === 'error' ? h(FailureReport, { error: page.error, onRetry: actions.reload }) : null,
+      stage === 'loading' ? h(EmptyState, { text: '正在读备份任务…', hint: '这一步只读状态，不碰任何文件。' }) : null,
+      ready
+        ? h('div', { className: 'wl-bak-stack' },
+          h(StatusBand, { task, page, inspect: view, selection, onCancel: actions.cancel }),
+          view.status === 'error' ? h(FailureReport, { error: view.error, onRetry: () => actions.pickArchive(view.path) }) : null,
+          h(LoadConfirm, { confirm: confirmLoad }),
+          h(BackupStats, { selection }),
+          selection
+            ? h(BackupDetail, { selection, newestAt: newestAt ?? newestWriteAt(list), busy: page.busy === true, onReveal: actions.reveal })
+            : null,
+          h(RestoreResult, { task }))
         : null))
 }
 
-/** 任务表。**重启后是空的**（任务表在内存里），所以「还没有任务」要顺手说清这一点。 */
-export function BackupTaskList({ tasks, busy, onCancel, onReveal }) {
-  if (!tasks || tasks.length === 0) {
-    return h('div', { className: 'wl-bk-tasks wl-bk-tasks-empty' },
-      h(EmptyState, {
-        text: '还没有备份任务',
-        hint: '上面点「创建备份」；插件重启过之后这张表会清空，但已经做好的归档还在目录里。',
-      }))
+/** 把新任务并进任务表，避免等下一轮轮询。 */
+export function withTask(tasks, task) {
+  if (!task?.id) return tasks
+  const rest = tasks.filter((item) => item.id !== task.id)
+  return [task, ...rest]
+}
+
+/** 读取数据源、备份目录和其中已有的归档。 */
+export async function readCatalog(account) {
+  const view = await api.backupCatalog(account)
+  if (!view || !Array.isArray(view.archives)) throw new Error('备份目录清单的格式不对')
+  return {
+    status: 'ready',
+    sourceDir: String(view.sourceDir ?? ''),
+    archiveDir: String(view.archiveDir ?? ''),
+    archives: view.archives,
+    error: null,
   }
-  return h('div', { className: 'wl-bk-tasks', role: 'list' },
-    tasks.map((task) => h(BackupTaskRow, { key: task.id, task, busy, onCancel, onReveal })))
 }
 
-/** 页面主体：那句话 + 创建 + 列表 + 载入 + 任务 + 删除那一栏。 */
-export function BackupBody({ stage, state, actions, includeMedia, path, inspect, tasks, newestAt, confirmLoad }) {
-  return h('div', { className: 'wl-bk', 'data-stage': stage },
-    h(SnapshotNotice),
-    stage === 'no-account'
-      ? h(EmptyState, { text: '还没有可以备份的微信账号', hint: '先在这台电脑上登录微信，再回来点「重试」。' })
-      : null,
-    stage === 'error'
-      ? h(FailureReport, { error: state.error, onRetry: actions.reload })
-      : null,
-    stage === 'loading'
-      ? h(EmptyState, { text: '正在读备份任务…', hint: '这一步只读状态，不碰任何文件。' })
-      : null,
-    stage === 'ready' || stage === 'idle'
-      ? h('div', { className: 'wl-bk-body' },
-        h(CreatePanel, {
-          includeMedia,
-          busy: state.createBusy === true,
-          onToggleMedia: actions.toggleMedia,
-          onCreate: actions.create,
-        }),
-        h(BackupList, {
-          tasks: tasks?.tasks,
-          picked: path,
-          busy: state.busy === true || state.inspectBusy === true,
-          onInspect: actions.inspectPath,
-          onPick: actions.pickArchive,
-          onReveal: actions.reveal,
-        }),
-        h(InspectPanel, {
-          path,
-          inspect,
-          loading: state.inspectBusy === true,
-          onEdit: actions.editPath,
-          onInspect: actions.inspect,
-          onLoad: actions.load,
-          loadBusy: state.loadBusy === true,
-          newestAt: newestAt ?? null,
-          confirmLoad: confirmLoad ?? null,
-        }),
-        // 「删掉一份备份 / 恢复」那一栏：说明 + 目录入口（这一版没有删除 op，见 DELETE_NOTE）。
-        h('section', { className: 'wl-bk-panel', 'data-panel': 'delete' },
-          h('h3', { className: 'wl-bk-title' }, '删掉一份备份 / 恢复'),
-          h('p', { className: 'wl-bk-note', 'data-delete-note': 'true' }, DELETE_NOTE),
-          h('div', { className: 'wl-bk-actions' },
-            h('button', {
-              type: 'button',
-              className: 'wl-button',
-              'data-action': 'reveal-root',
-              disabled: state.busy === true,
-              onClick: () => actions.reveal(null),
-            }, '打开备份目录'))),
-        h('section', { className: 'wl-bk-panel wl-bk-panel-tasks', 'data-panel': 'tasks' },
-          h('h3', { className: 'wl-bk-title' }, '任务'),
-          tasks.error
-            ? h(FailureReport, { error: tasks.error, onRetry: actions.refreshTasks })
-            : h(BackupTaskList, {
-              tasks: tasks.tasks,
-              busy: state.busy === true,
-              onCancel: actions.cancel,
-              onReveal: actions.reveal,
-            })))
-      : null,
-    state.note
-      ? h('p', { className: 'wl-bk-note', 'data-note': 'true' }, state.note)
-      : null)
-}
-
-// ---------------------------------------------------------------------------
-// 页面
-// ---------------------------------------------------------------------------
-
-const INITIAL_TASKS = { status: 'idle', tasks: [], error: null, account: null }
-
-const INITIAL_INSPECT = { status: 'idle', manifest: null, archive: null, error: null, path: null }
-
-const INITIAL_PAGE = {
-  createBusy: false,
-  inspectBusy: false,
-  loadBusy: false,
-  busy: false,
-  note: '',
-}
-
+/** 数据库备份页：持有状态并调用 Host。 */
 export function Component() {
   const account = useAccount()
   const active = account.active
@@ -528,264 +592,221 @@ export function Component() {
   const page = settle(rawPage, INITIAL_PAGE)
   const [rawInspect, setInspect] = useState()
   const inspect = settle(rawInspect, INITIAL_INSPECT)
+  const [rawResources, setResources] = useState()
+  const resources = settle(rawResources, NO_RESOURCES)
+  const [rawCatalog, setCatalog] = useState()
+  const catalog = settle(rawCatalog, INITIAL_CATALOG)
   const [rawPath, setPath] = useState()
-  const [includeMedia, setIncludeMedia] = useState(false)
+  const path = typeof rawPath === 'string' ? rawPath : ''
   const [reloadAt, setReloadAt] = useState(0)
-  // 「这份比手上的旧，仍然载入？」——点了「仍然载入」才置 true，交完任务就清回去。
-  const [confirmedLoad, setConfirmedLoad] = useState()
-  const [confirmLoad, setConfirmLoad] = useState()
+  const [rawConfirm, setConfirm] = useState()
+  const confirm = settle(rawConfirm, null)
 
-  // 换号：任务表里的东西是**上一个号**的，清单也是——全部清掉（别让人以为能载到新号里）。
+  /** 局部更新页面状态。 */
+  const patch = useCallback((fields) => {
+    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), ...fields }))
+  }, [])
+
   const taskAccount = tasks.account
   useEffect(() => {
-    if (!active) return
-    if (taskAccount && taskAccount !== active) {
-      setTasks(INITIAL_TASKS)
-      setInspect(INITIAL_INSPECT)
-      setPath('')
-      setConfirmLoad(null)
-      setConfirmedLoad(false)
-    }
+    if (!active || !taskAccount || taskAccount === active) return
+    setTasks(INITIAL_TASKS)
+    setInspect(INITIAL_INSPECT)
+    setPage(INITIAL_PAGE)
+    setCatalog(INITIAL_CATALOG)
+    setPath('')
+    setConfirm(null)
   }, [active, taskAccount])
 
-  // —— 任务表：进来读一次，然后一直轮询（Host 在后台打包） ——
   useEffect(() => {
     if (!active) return undefined
     let stopped = false
-    let timer = null
     const read = async () => {
       try {
         const list = await api.backupList()
         if (stopped) return
         setTasks({ status: 'ready', tasks: list, error: null, account: active })
+        // 离开页面再回来时，接上仍在运行的任务。
+        const running = accountTasks(list, active).find((task) => task.state === 'running')
+        if (running) {
+          setPage((previous) => {
+            const base = settle(previous, INITIAL_PAGE)
+            return base.taskId || base.sending ? base : { ...base, taskId: running.id }
+          })
+        }
       } catch (err) {
         if (stopped) return
-        setTasks((previous) => ({
-          ...settle(previous, INITIAL_TASKS),
-          status: 'error',
-          error: err,
-          account: active,
-        }))
+        setTasks((previous) => ({ ...settle(previous, INITIAL_TASKS), status: 'error', error: err, account: active }))
       }
     }
     void read()
-    timer = setInterval(() => { void read() }, POLL_MS)
+    const timer = setInterval(() => { void read() }, POLL_MS)
     return () => {
       stopped = true
-      if (timer) clearInterval(timer)
+      clearInterval(timer)
     }
   }, [active, reloadAt])
 
-  const refreshTasks = useCallback(() => {
-    void api.backupList()
-      .then((list) => setTasks({ status: 'ready', tasks: list, error: null, account: active }))
-      .catch((err) => setTasks((previous) => ({ ...settle(previous, INITIAL_TASKS), status: 'error', error: err })))
+  const reloadCatalog = useCallback(() => {
+    if (!active) return
+    readCatalog(active)
+      .then((view) => setCatalog({ ...view, account: active }))
+      .catch((err) => setCatalog({ ...INITIAL_CATALOG, status: 'error', error: err, account: active }))
   }, [active])
 
-  const create = useCallback(() => {
-    if (!active) return
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), createBusy: true, note: '' }))
-    void (async () => {
-      try {
-        await api.backupCreate(active, { includeMedia })
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          createBusy: false,
-          note: '已经交出去了，进度在下面「任务」里。',
-        }))
-        refreshTasks()
-      } catch (err) {
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          createBusy: false,
-          note: `没交上：${String(err?.message ?? err)}`,
-        }))
-      }
-    })()
-  }, [active, includeMedia, refreshTasks])
+  useEffect(() => { reloadCatalog() }, [reloadCatalog])
 
-  /** 校验一段路径（输入框里的、或者列表里点的那一行）。 */
-  const inspectPath = useCallback((archivePath) => {
-    const wanted = String(archivePath ?? rawPath ?? '').trim()
-    if (!wanted) return
-    setPath(wanted)
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: true, note: '' }))
-    setInspect({ ...INITIAL_INSPECT, status: 'loading', path: wanted })
-    void (async () => {
-      try {
-        const view = await api.backupInspect(wanted)
-        setInspect({
-          status: 'ready',
-          manifest: view?.manifest ?? null,
-          archive: view?.archive ?? null,
-          error: null,
-          path: wanted,
-        })
-        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }))
-      } catch (err) {
-        setInspect({ ...INITIAL_INSPECT, status: 'error', error: err, path: wanted })
-        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), inspectBusy: false }))
-      }
-    })()
-  }, [rawPath])
+  const mine = accountTasks(tasks.tasks, active)
+  const tracked = mine.find((task) => task.id === page.taskId) ?? null
+  const selection = selectionOf(inspect, tracked)
+  const newestAt = newestWriteAt(mine)
 
-  const inspectNow = useCallback(() => inspectPath(rawPath), [inspectPath, rawPath])
-
-  /** 列表上的「载入这一份」：先校验（解锁载入），再让用户自己点「载入到当前账号」。 */
-  const pickArchive = useCallback((archivePath) => {
-    setConfirmLoad(null)
-    setConfirmedLoad(false)
-    inspectPath(archivePath)
-  }, [inspectPath])
-
-  const load = useCallback(() => {
-    if (!active) return
-    // 载入**看过的**那一份：校验成功时记下的 `inspect.path` 才是清单对应的归档。
-    // 用输入框里当下的值会在「校验完又改了一次路径」时载错文件。
-    const archivePath = inspect.path || inspect.archive?.path
-    if (!archivePath) return
-    // **比手上的旧 → 先问一句**（评审 C1）：载入只补缺，那些更新过的文件不会被覆盖，
-    // 用户却以为回到了备份那一刻。这句话不弹就问下去，就是「静默降级」。
-    const newest = newestWriteAt(tasks.tasks)
-    if (compareAge(inspect.manifest?.createdAt, newest) === 'older' && !confirmedLoad) {
-      setConfirmLoad({
-        asked: true,
-        text: `这份备份是 ${timeLabel(inspect.manifest.createdAt)} 做的，比当前缓存最近一次写入`
-          + `（${timeLabel(newest)}）旧。载入之后，更新过的那些文件不会被覆盖——仍然载入？`,
-      })
-      return
-    }
-    setConfirmLoad(null)
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), loadBusy: true, note: '' }))
-    void (async () => {
-      try {
-        await api.backupLoad(active, archivePath)
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          loadBusy: false,
-          note: '已经交出去了，载入的结论在下面「任务」里。',
-        }))
-        refreshTasks()
-      } catch (err) {
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          loadBusy: false,
-          note: `没交上：${String(err?.message ?? err)}`,
-        }))
-      }
-    })()
-  }, [active, inspect, refreshTasks, tasks.tasks, confirmedLoad])
-
-  const cancel = useCallback((taskId) => {
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: true }))
-    void (async () => {
-      try {
-        const task = await api.backupCancel(taskId)
+  /** 发起一个后台任务，并把返回的任务立即放进状态行。 */
+  const start = useCallback(async (kind, request, keep) => {
+    setConfirm(null)
+    patch({ sending: kind, note: '', failed: false, picker: false, taskId: null })
+    setInspect(keep ?? INITIAL_INSPECT)
+    try {
+      const result = await request()
+      const taskId = result?.taskId ?? result?.task?.id ?? null
+      if (result?.task) {
         setTasks((previous) => {
           const base = settle(previous, INITIAL_TASKS)
-          return { ...base, tasks: base.tasks.map((item) => (item.id === task?.id ? task : item)) }
+          return { ...base, tasks: withTask(base.tasks, result.task) }
         })
-        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: false }))
-      } catch (err) {
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          busy: false,
-          note: `没取消成：${String(err?.message ?? err)}`,
-        }))
       }
-    })()
-  }, [])
+      patch({ sending: '', taskId })
+    } catch (err) {
+      patch({ sending: '', failed: true, note: `没交上：${String(err?.message ?? err)}` })
+    }
+  }, [patch])
 
-  const reveal = useCallback((archivePath) => {
-    setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), busy: true }))
-    void (async () => {
-      try {
-        const view = await api.exportReveal({ path: archivePath })
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          busy: false,
-          // `opened: false` + `note` 表示「没开成，你自己去这个路径」——照实说，不写「已打开」。
-          note: view?.note || (view?.opened === true ? '已在资源管理器里打开。' : ''),
-        }))
-      } catch (err) {
-        setPage((previous) => ({
-          ...settle(previous, INITIAL_PAGE),
-          busy: false,
-          note: `打不开：${String(err?.message ?? err)}`,
-        }))
-      }
-    })()
-  }, [])
+  const create = () => {
+    if (!active) return
+    void start('create', () => api.backupCreate(active, { includeMedia: mediaParam(resources) }), selection)
+  }
+
+  /** 选中一份归档并只读校验。 */
+  const pickArchive = (archivePath) => {
+    const wanted = String(archivePath ?? '').trim()
+    if (!wanted) return
+    setPath(wanted)
+    setConfirm(null)
+    patch({ picker: false, note: '', failed: false, taskId: null })
+    setInspect({ ...INITIAL_INSPECT, status: 'loading', path: wanted })
+    api.backupInspect(wanted).then((view) => {
+      setInspect({
+        status: 'ready',
+        manifest: view?.manifest ?? null,
+        contents: view?.contents ?? null,
+        archive: view?.archive ?? null,
+        error: null,
+        path: wanted,
+      })
+      patch({ note: '备份包已读取' })
+    }).catch((err) => {
+      setInspect({ ...INITIAL_INSPECT, status: 'error', error: err, path: wanted })
+      patch({ failed: true, note: '读取备份失败' })
+    })
+  }
+
+  /** 真正交出载入任务。 */
+  const submitLoad = (chosen) => start('load', () => api.backupLoad(active, chosen.path), chosen)
+
+  /** 载入选中的备份；比本地旧时先确认。 */
+  const load = () => {
+    if (!active || !selection) return
+    if (compareAge(selection.manifest.createdAt, newestAt) === 'older') {
+      setConfirm({ asked: true, chosen: selection })
+      return
+    }
+    void submitLoad(selection)
+  }
+
+  const cancel = (taskId) => {
+    patch({ busy: true })
+    api.backupCancel(taskId).then((task) => {
+      setTasks((previous) => {
+        const base = settle(previous, INITIAL_TASKS)
+        return { ...base, tasks: base.tasks.map((item) => (item.id === task?.id ? task : item)) }
+      })
+      patch({ busy: false, taskId })
+    }).catch((err) => patch({ busy: false, failed: true, note: `没取消成：${String(err?.message ?? err)}` }))
+  }
+
+  const reveal = (archivePath) => {
+    patch({ busy: true })
+    api.exportReveal({ path: archivePath }).then((view) => {
+      // `opened: false` + `note` 表示没开成，照实显示。
+      patch({ busy: false, failed: view?.opened !== true, note: view?.note || (view?.opened === true ? '已在资源管理器里打开。' : '没有打开文件夹。') })
+    }).catch((err) => patch({ busy: false, failed: true, note: `打不开：${String(err?.message ?? err)}` }))
+  }
 
   const actions = {
     reload: () => setReloadAt((value) => value + 1),
-    refreshTasks,
-    toggleMedia: (on) => setIncludeMedia(on === true),
-    editPath: (value) => {
-      setPath(String(value ?? ''))
-      // 路径一改，上一份的清单就作废——载入按钮跟着锁回去。
-      setInspect(INITIAL_INSPECT)
-      setConfirmLoad(null)
-      setConfirmedLoad(false)
-    },
+    reloadCatalog,
+    toggleResource: (id, on) => setResources((previous) => ({ ...settle(previous, NO_RESOURCES), [id]: on === true })),
     create,
-    inspect: inspectNow,
-    inspectPath,
+    openPicker: () => {
+      patch({ picker: true })
+      reloadCatalog()
+    },
+    closePicker: () => {
+      // 保留已选中的备份包，只更新状态说明。
+      if (selection) setInspect(selection)
+      patch({ picker: false, taskId: null, failed: false, note: '已取消' })
+    },
+    editPath: (value) => setPath(String(value ?? '')),
+    inspect: () => pickArchive(path),
     pickArchive,
     load,
-    // 二次确认上的两个按钮：确认之后**再走一次** load（这一回 `confirmedLoad` 已置 true）。
-    confirmLoad: confirmedLoad ? {
-      asked: true,
-      text: confirmLoad?.text,
-      onConfirm: () => {
-        setConfirmedLoad(true)
-        setConfirmLoad(null)
-      },
-      onCancel: () => {
-        setConfirmLoad(null)
-        setPage((previous) => ({ ...settle(previous, INITIAL_PAGE), note: '没有载入。' }))
-      },
-    } : (confirmLoad ?? null),
     cancel,
     reveal,
   }
 
-  const stage = backupStage({ account: active, tasksStatus: tasks.status, error: tasks.error })
+  const stage = backupStage({ account: active, tasksStatus: tasks.status })
+  const confirmLoad = confirm?.asked === true
+    ? {
+      asked: true,
+      text: `这份备份是 ${timeLabel(confirm.chosen.manifest.createdAt)} 做的，比当前缓存最近一次写入`
+        + `（${timeLabel(newestAt)}）旧。载入之后，更新过的那些文件不会被覆盖——仍然载入？`,
+      onConfirm: () => { void submitLoad(confirm.chosen) },
+      onCancel: () => {
+        setConfirm(null)
+        patch({ failed: false, note: '没有载入。' })
+      },
+    }
+    : null
 
   return h('div', { className: 'wl-bk-page', 'data-page': 'backup', 'data-stage': stage },
-    // 页头（对齐 WeFlow 截图）：大标题 + 一行说明。
-    h('header', { className: 'wl-page-head' },
-      h('div', { className: 'wl-page-head-main' },
-        h('h1', { className: 'wl-page-title' }, '数据库备份'),
-        h('p', { className: 'wl-page-subtitle' }, '把解密后的数据库快照打包，需要时再载入'))),
-    // 第二轮反馈第 8 条：**不画账号行**（换号只在顶栏右上角）。账号读不到仍然进 `stage`
-    // （`backupStage` 收得到 `active: null` 与失败码），由正文里的失败块说。
     h(BackupBody, {
       stage,
       state: { ...page, error: tasks.error },
       actions,
-      includeMedia,
-      path: String(rawPath ?? ''),
+      account: active,
+      resources,
+      path,
       inspect,
       tasks,
-      newestAt: newestWriteAt(tasks.tasks),
-      confirmLoad: actions.confirmLoad,
+      catalog: catalog.account && catalog.account !== active ? INITIAL_CATALOG : catalog,
+      newestAt,
+      confirmLoad,
     }))
 }
 
-// ---------------------------------------------------------------------------
-// 测试钩子：渲染冒烟不保存挂载之后的 `setState`（见 `src/live/state.js` 文件头），
-// 所以「任务长什么样」「清单摘要长什么样」只能按值单独渲染。冻结对象，不改运行时行为。
-// ---------------------------------------------------------------------------
+// 测试钩子：按值单独渲染各个状态。
 export const BACKUP_TEST_HOOKS = Object.freeze({
   BackupBody,
-  BackupTaskList,
-  BackupTaskRow,
-  BackupList,
-  CreatePanel,
-  InspectPanel,
+  BackupPicker,
+  BackupDetail,
+  StatusBand,
+  RestoreResult,
   SnapshotNotice,
   manifestSummary,
+  backupStats,
+  mediaParam,
+  selectionOf,
+  pickerRows,
 })
 
 Component.BACKUP_TEST_HOOKS = BACKUP_TEST_HOOKS

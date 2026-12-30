@@ -28,6 +28,9 @@ export class LiveError extends Error {
   }
 }
 
+/** 请求体可能超过 1 MiB 的 op（与宿主 `lib/live/rpc.js` 同步）。 */
+const BULK_OPS = new Set(['agent.session.send', 'agent.conversation.save'])
+
 /**
  * 调一个 op，返回解包后的 `data`。
  *
@@ -40,7 +43,7 @@ export async function liveRpc(op, args, { signal } = {}) {
   try {
     response = await fetch(LIVE_RPC_PATH, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': BULK_OPS.has(op) ? 'application/json; live-bulk=1' : 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify(args === undefined ? { op } : { op, args }),
       signal,

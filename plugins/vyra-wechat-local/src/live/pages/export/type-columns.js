@@ -38,7 +38,7 @@ export const TYPE_COLUMNS = Object.freeze([
   { id: 'image', label: '图片', codes: ['3'] },
   { id: 'video', label: '视频', codes: ['43'] },
   // 49 = 文件 / 链接 / 小程序 / 引用…（见文件头说明）
-  { id: 'file', label: '文件', codes: ['49'] },
+  { id: 'file', label: '文件', codes: ['49'], hint: '文件类消息：包含文件、链接、小程序、引用和转账等应用消息' },
 ])
 
 /**
@@ -64,6 +64,7 @@ export function typeColumnsOf(entry) {
 
 /** 这个会话在这段时间里的**总条数**（`null` = 没算到）。 */
 export function totalOf(entry) {
-  const count = Number(entry?.count)
+  if (entry?.count === null || entry?.count === undefined) return null
+  const count = Number(entry.count)
   return Number.isFinite(count) ? count : null
 }

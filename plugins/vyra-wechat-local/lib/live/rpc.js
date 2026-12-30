@@ -17,7 +17,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node
 import { dirname } from 'node:path'
 import { normalizeConversation, readConversations, readMemory, writeConversations, writeMemory } from './ai-agent-store.js'
 import { createAnalytics } from './analytics-data.js'
-import { backupDirFor, backupTask, inspectBackup } from './backup.js'
+import { backupCatalog, backupDirFor, backupTask, inspectBackup } from './backup.js'
 import { createCache } from './cache.js'
 import { createData } from './data.js'
 import { envelopeFromError, isErrorEnvelope } from './envelope.js'
@@ -34,6 +34,15 @@ export const RPC_PATH = '/api/wechat-live/rpc'
 
 /** 请求体上限。页面只发 `{op, args}`，1 MiB 已经比任何真实请求大两个数量级。 */
 export const MAX_BODY_BYTES = 1 << 20
+
+/** AI 对话的发送（带图）和整份保存可能远超 1 MiB，只对这两个 op 放宽。 */
+const BULK_BODY_BYTES = 48 << 20
+const BULK_OPS = new Set(['agent.session.send', 'agent.conversation.save'])
+
+/** 按请求声明的 `live-bulk=1` 参数决定这次读取的上限。 */
+function bodyLimitOf(req) {
+  return /;\s*live-bulk=1\b/u.test(String(req?.headers?.['content-type'] ?? '')) ? BULK_BODY_BYTES : MAX_BODY_BYTES
+}
 
 const JSON_TYPE = 'application/json; charset=utf-8'
 
@@ -120,11 +129,11 @@ function sendJson(res, payload) {
 }
 
 /** 超上限：不再读残余字节，直接断开，免得对端继续灌数据。 */
-function tooLarge(res) {
+function tooLarge(res, limit = MAX_BODY_BYTES) {
   sendJson(res, {
     ok: false,
     error_code: 'bad_args',
-    detail: `请求体超过 ${MAX_BODY_BYTES} 字节上限`,
+    detail: `请求体超过 ${limit} 字节上限`,
     suggestion: '减少一次请求的数据量后重试。',
   })
 }
@@ -958,6 +967,9 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     /** 备份任务表（最新在前）。`args: {}` → `{ tasks }`。 */
     'backup.list': async (_args, ctx) => ({ tasks: (ctx?.backup ?? backups()).list() }),
 
+    /** 该账号的数据源和已有归档。`args: { account }` → `{ account, sourceDir, archiveDir, archives }`。 */
+    'backup.catalog': async (args) => backupCatalog(args?.account),
+
     /**
      * 取消。`args: { taskId }` → `{ task }`；已经做完的结论不变。
      * 取消之后才写完的那份归档由 `backupTask` 删掉（不留一份「看着完整」的）。 */
@@ -1365,9 +1377,10 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
       sendJson(res, { ok: false, error_code: 'bad_args', detail: '请求体必须是 application/json' })
       return
     }
-    const body = await readBody(req, MAX_BODY_BYTES)
+    const limit = bodyLimitOf(req)
+    const body = await readBody(req, limit)
     if (body.tooLarge === true) {
-      tooLarge(res)
+      tooLarge(res, limit)
       return
     }
     if (body.interrupted === true) {
@@ -1389,6 +1402,10 @@ export function createLiveRpc({ sidecar, callJson, log, cache, agentBridge, aiSt
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       sendJson(res, { ok: false, error_code: 'bad_args', detail: '请求体必须是 JSON 对象' })
+      return
+    }
+    if (limit !== MAX_BODY_BYTES && !BULK_OPS.has(parsed.op) && Buffer.byteLength(body.text) > MAX_BODY_BYTES) {
+      tooLarge(res)
       return
     }
     sendJson(res, await invoke(String(parsed.op ?? ''), parsed.args))

@@ -574,13 +574,70 @@ function scanAccountDir(dir, { skip }) {
   return { files, media, bytes, mediaBytes, symlinks, skippedSelf }
 }
 
+/** 资源分类：与页面上「图片 / 视频 / 文件」三个勾选一一对应。 */
+export const RESOURCE_KINDS = Object.freeze(['images', 'videos', 'files'])
+
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'svg'])
+const VIDEO_EXTS = new Set(['mp4', 'mov', 'm4v', 'avi', 'mkv', 'webm'])
+
+/**
+ * 媒体缓存里的一条相对路径 → 资源分类。
+ * 先认 `media.js` 缓存键末尾的 `-<kind>`（图片认不出 mime 时会落成 `.bin`），再看扩展名。
+ */
+export function resourceKindOf(name) {
+  const leaf = String(name).split('/').pop() ?? ''
+  const dot = leaf.lastIndexOf('.')
+  const stem = (dot > 0 ? leaf.slice(0, dot) : leaf).toLowerCase()
+  const ext = dot > 0 ? leaf.slice(dot + 1).toLowerCase() : ''
+  if (stem.endsWith('-image')) return 'images'
+  if (stem.endsWith('-video')) return 'videos'
+  if (stem.endsWith('-file')) return 'files'
+  if (IMAGE_EXTS.has(ext)) return 'images'
+  if (VIDEO_EXTS.has(ext)) return 'videos'
+  return 'files'
+}
+
+/**
+ * 校验并规整 `includeMedia`：布尔照旧；对象 `{ images, videos, files }` 表示按类挑选。
+ * 对象走同一个字段，是因为现有 `backup.create` 会把它原样透传过来。
+ * @returns {{ images: boolean, videos: boolean, files: boolean }}
+ */
+function mediaChoice(includeMedia) {
+  if (includeMedia === undefined || typeof includeMedia === 'boolean') {
+    const on = includeMedia === true
+    return { images: on, videos: on, files: on }
+  }
+  if (includeMedia && typeof includeMedia === 'object' && !Array.isArray(includeMedia)) {
+    const keys = Object.keys(includeMedia)
+    const valid = keys.length > 0
+      && keys.every((key) => RESOURCE_KINDS.includes(key) && typeof includeMedia[key] === 'boolean')
+    if (valid) {
+      return Object.fromEntries(RESOURCE_KINDS.map((kind) => [kind, includeMedia[kind] === true]))
+    }
+    throw badArgs(
+      `includeMedia 按类选择时只能是 { images, videos, files } 三个布尔值：收到 ${JSON.stringify(includeMedia)}`,
+      '用页面上的「图片」「视频」「文件」勾选。',
+    )
+  }
+  throw badArgs(
+    `includeMedia 只能是 true / false：收到 ${typeof includeMedia === 'string' ? `"${includeMedia}"` : String(includeMedia)}`,
+    '用页面上的「图片」「视频」「文件」勾选。',
+  )
+}
+
+/** 按类挑出要打包的媒体。 */
+function pickMedia(media, choice) {
+  return media.filter((item) => choice[resourceKindOf(item.name)] === true)
+}
+
 /**
  * 把 `<dir>`（一个账号的缓存目录）打成一份归档。
  *
  * @param {object} options
  * @param {string} options.dir 要备份的账号缓存目录（生产路径是 `liveCacheDir(account)`）
  * @param {string} options.account 这个目录属于谁（写进清单，载入时逐字比对）
- * @param {boolean} [options.includeMedia] 连 `media/` 一起打（**只认真布尔**，`'yes'` 是 `bad_args`）
+ * @param {boolean|{images?: boolean, videos?: boolean, files?: boolean}} [options.includeMedia]
+ *   连 `media/` 一起打（真布尔或按类的布尔对象，`'yes'` 是 `bad_args`）
  * @param {string} [options.outDir] 归档落哪；缺省是 `paths.js` 的 `liveExportRoot()`
  * @param {number} [options.now] 只给测试：固定时间
  * @param {(progress: object) => void} [options.onProgress] 进度：`{ phase, done, total, bytes }`
@@ -589,14 +646,8 @@ function scanAccountDir(dir, { skip }) {
  */
 export async function createBackup({ dir, account, includeMedia, outDir, now, onProgress, shouldStop } = {}) {
   assertAccount(account)
-  if (includeMedia !== undefined && typeof includeMedia !== 'boolean') {
-    throw badArgs(
-      `includeMedia 只能是 true / false：收到 ${typeof includeMedia === 'string' ? `"${includeMedia}"` : String(includeMedia)}`,
-      '用页面上的「连图片 / 视频一起备份」开关。',
-    )
-  }
+  const choice = mediaChoice(includeMedia)
   if (typeof dir !== 'string' || !dir) throw badArgs('要备份哪个目录没给（dir）', '从这一页点「创建备份」。')
-  const withMedia = includeMedia === true
   const progress = typeof onProgress === 'function' ? onProgress : () => {}
   const stopRequested = () => {
     try {
@@ -649,7 +700,8 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
     scan.bytes -= priorSelf.reduce((sum, item) => sum + item.bytes, 0)
     scan.skippedSelf += priorSelf.length
   }
-  const picked = withMedia ? [...scan.files, ...scan.media] : [...scan.files]
+  const media = pickMedia(scan.media, choice)
+  const picked = [...scan.files, ...media]
   if (scan.files.length === 0 && scan.media.length === 0) {
     throw failure(
       'backup_empty',
@@ -661,14 +713,14 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
     throw failure(
       'backup_empty',
       `这个账号的缓存目录里除了媒体没有别的东西（${scan.media.length} 个媒体文件被排除在外）：${dir}`,
-      '勾上「连图片 / 视频一起备份」再试一次。',
+      '勾上「图片」「视频」或「文件」再试一次。',
     )
   }
 
   // 清单的 counts **先算好再写**：写完之后它会与真的条目数逐项比一遍（见 `checkManifest`）。
   const counts = {
     files: scan.files.length,
-    media: withMedia ? scan.media.length : 0,
+    media: media.length,
     bytes: picked.reduce((sum, item) => sum + item.bytes, 0),
   }
   const manifest = {
@@ -677,8 +729,12 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
     account,
     createdAt: new Date(at).toISOString(),
     // 要了媒体、却一个媒体都没有 → 必须是 false（文件头第 4 条）。
-    includesMedia: withMedia && counts.media > 0,
+    includesMedia: counts.media > 0,
     counts,
+  }
+  // 按类挑选时把选了哪几类记下来：载入时没选的那几类要算进 `leftAlone`。
+  if (typeof includeMedia === 'object') {
+    manifest.resourceKinds = RESOURCE_KINDS.filter((kind) => choice[kind])
   }
   if (scan.symlinks > 0) manifest.skippedLinks = scan.symlinks
   // 跳过了什么也要写清：`includesMedia` 里没有它们，清单自己就得能解释这个缺口
@@ -733,10 +789,10 @@ export async function createBackup({ dir, account, includeMedia, outDir, now, on
   // 写完**再量一遍**：文件在、非空、gzip 能完整解开、清单与条目数逐项对得上。
   // 「写完了」不是自己说的，是看出来的（与 `export.js` 同一条规矩）。
   progress({ phase: 'verify', done: picked.length + 1, total: picked.length + 1, bytes: total })
-  await inspectBackup(archivePath, { expectAccount: account })
+  const { contents } = await inspectBackup(archivePath, { expectAccount: account })
   assertCacheUnchanged(dir, scan, picked, sizes, archivePath)
   progress({ phase: 'done', done: picked.length + 1, total: picked.length + 1, bytes: total })
-  return { archivePath, manifest }
+  return { archivePath, manifest, contents }
 }
 
 /**
@@ -935,8 +991,73 @@ function verify(file, size, tar, { expectAccount } = {}) {
   return { manifest, entries: content, archive: { path: file, bytes: size } }
 }
 
+/** 已知缓存文件：显示名与记录所在的数组字段（`null` 表示整份算一条汇总记录）。 */
+const KNOWN_TABLES = {
+  'contacts.json': { label: '通讯录', field: 'contacts' },
+  'reports-years.json': { label: '报告年份', field: 'rows' },
+  'analytics.json': { label: '聊天分析', field: null },
+}
+
 /**
- * 只读地校验一份归档 → `{ manifest, archive }`（`archive: { path, bytes }` 是界面要显示的那一行）。
+ * 数一份缓存 JSON 里的记录条数。
+ * `cache.js` 的外壳 `{ schemaVersion, savedAt, value }` 先剥掉；已知缓存按固定字段，
+ * 其余按顶层数组长度求和；没有数组的非空对象算一条汇总记录。
+ * @returns {number|null} 解析不了返回 `null`
+ */
+function countRecords(name, data) {
+  let parsed
+  try {
+    parsed = JSON.parse(data.toString('utf8'))
+  } catch {
+    return null
+  }
+  const wrapped = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    && 'schemaVersion' in parsed && 'savedAt' in parsed && 'value' in parsed
+  const value = wrapped ? parsed.value : parsed
+  if (Array.isArray(value)) return value.length
+  if (!value || typeof value !== 'object') return value === null || value === undefined ? 0 : 1
+  const known = KNOWN_TABLES[name]
+  if (known) {
+    if (known.field === null) return Object.keys(value).length > 0 ? 1 : 0
+    if (Array.isArray(value[known.field])) return value[known.field].length
+  }
+  const lists = Object.values(value).filter(Array.isArray)
+  if (lists.length > 0) return lists.reduce((sum, list) => sum + list.length, 0)
+  return Object.keys(value).length > 0 ? 1 : 0
+}
+
+/**
+ * 从归档里**实际的条目**算出内容统计（不依赖清单扩展字段，旧备份也能用）。
+ * 一个账号的缓存目录算一个缓存库，每个非媒体文件算一张缓存表，媒体按类计数。
+ */
+export function describeContents(entries) {
+  const resources = { images: 0, videos: 0, files: 0 }
+  const tables = []
+  for (const [name, entry] of entries) {
+    if (name.startsWith(`${MEDIA_DIR}/`)) {
+      resources[resourceKindOf(name)] += 1
+      continue
+    }
+    const records = name.toLowerCase().endsWith('.json') ? countRecords(name, entry.data) : null
+    tables.push({
+      path: name,
+      label: KNOWN_TABLES[name]?.label ?? '缓存',
+      records,
+      bytes: entry.data.length,
+    })
+  }
+  return {
+    stores: entries.size > 0 ? 1 : 0,
+    tables: tables.length,
+    records: tables.reduce((sum, table) => sum + (table.records ?? 0), 0),
+    uncounted: tables.filter((table) => table.records === null).length,
+    resources: { ...resources, total: resources.images + resources.videos + resources.files },
+    tableList: tables,
+  }
+}
+
+/**
+ * 只读地校验一份归档 → `{ manifest, archive, counts, contents }`（`archive: { path, bytes }` 是界面要显示的那一行）。
  *
  * @param {string} archivePath
  * @param {{ expectAccount?: string }} [options]
@@ -948,6 +1069,7 @@ export async function inspectBackup(archivePath, { expectAccount } = {}) {
     manifest: checked.manifest,
     archive: checked.archive,
     counts: { ...checked.manifest.counts },
+    contents: describeContents(checked.entries),
   }
 }
 
@@ -1094,11 +1216,20 @@ export async function loadBackup({ archivePath, account, dir } = {}) {
   // （以前这里叫 `skipped`，但 `skipped` 的口径是「归档里跳过了几条」，两件事被一个数借去
   // 用，`added + existed + skipped` 就加不出条目数了——评审 C6。）
   const leftAloneFiles = []
+  const partial = Array.isArray(checked.manifest.resourceKinds)
+    ? RESOURCE_KINDS.filter((kind) => !checked.manifest.resourceKinds.includes(kind))
+    : []
+  const partialMedia = checked.manifest.includesMedia === true && partial.length > 0
   if (checked.manifest.includesMedia === false) {
     for (const name of existingMedia(root)) leftAloneFiles.push(name)
+  } else if (partialMedia) {
+    for (const name of existingMedia(root)) {
+      if (!checked.entries.has(name) && partial.includes(resourceKindOf(name))) leftAloneFiles.push(name)
+    }
   }
   const leftAlone = leftAloneFiles.length
-  const leftAloneReasons = leftAlone > 0 ? { '这份备份不含媒体': leftAlone } : {}
+  const leftReason = partialMedia ? '这份备份不含这几类媒体' : '这份备份不含媒体'
+  const leftAloneReasons = leftAlone > 0 ? { [leftReason]: leftAlone } : {}
 
   // 这份归档**本来就没有**、所以什么也没动的东西：我们的归档不跳条目，所以这里恒为 0；
   // 字段留着（页面照抄，口径与 `leftAlone` 分开）。
@@ -1109,7 +1240,7 @@ export async function loadBackup({ archivePath, account, dir } = {}) {
   const outcome = added > 0 ? 'restored' : (restored.length > 0 ? 'unchanged' : 'noop')
   return {
     outcome,
-    message: loadMessage({ outcome, added, existed, newer, leftAlone, madeAt: checked.manifest.createdAt }),
+    message: loadMessage({ outcome, added, existed, newer, leftAlone, leftReason, madeAt: checked.manifest.createdAt }),
     added,
     existed,
     newer,
@@ -1133,7 +1264,7 @@ function mtimeOf(file) {
 }
 
 /** 载入结论的那一句话（页面原样画，不自己拼）。 */
-function loadMessage({ outcome, added, existed, newer, leftAlone, madeAt }) {
+function loadMessage({ outcome, added, existed, newer, leftAlone, leftReason, madeAt }) {
   const when = typeof madeAt === 'string' && !Number.isNaN(Date.parse(madeAt)) ? madeAt : ''
   const parts = []
   if (outcome === 'noop') {
@@ -1149,7 +1280,7 @@ function loadMessage({ outcome, added, existed, newer, leftAlone, madeAt }) {
     parts.push(`有 ${newer} 个文件比这份备份新，按规矩没有覆盖——它们还是后来的版本${when ? `（这份备份是 ${when} 做的）` : ''}。`)
   }
   if (leftAlone > 0) {
-    parts.push(`这份备份不含媒体：目标里现有的 ${leftAlone} 个媒体文件这次没动，也还在。`)
+    parts.push(`${leftReason}：目标里现有的 ${leftAlone} 个媒体文件这次没动，也还在。`)
   }
   return parts.join('')
 }
@@ -1219,13 +1350,16 @@ export function backupTask({ outDir, now, log } = {}) {
       account: task.account,
       kind: task.kind,
       includeMedia: task.includeMedia === true,
+      resourceKinds: task.resourceKinds,
       archivePath: task.archivePath,
+      sourceDir: task.sourceDir,
       state: task.state,
       createdAt: task.createdAt,
       finishedAt: task.finishedAt,
       progress: { ...task.progress },
       archiveBytes: task.archiveBytes,
       manifest: task.manifest ? { ...task.manifest, counts: { ...task.manifest.counts } } : null,
+      contents: task.contents ?? null,
       result: task.result ? { ...task.result } : null,
       error: task.error
         ? { code: task.error.code, detail: task.error.message, suggestion: task.error.suggestion ?? '' }
@@ -1269,12 +1403,12 @@ export function backupTask({ outDir, now, log } = {}) {
     say(`备份任务 ${task.id} 失败（${task.error.code}）：${task.error.message}`)
   }
 
-  async function runCreate(task, { dir }) {
+  async function runCreate(task, { dir, includeMedia }) {
     try {
-      const { archivePath, manifest } = await createBackup({
+      const { archivePath, manifest, contents } = await createBackup({
         dir,
         account: task.account,
-        includeMedia: task.includeMedia,
+        includeMedia,
         outDir: typeof outDir === 'string' && outDir ? outDir : undefined,
         onProgress: (step) => track(task, step),
         // 取消信号：`createBackup` 每块让出之前问一次，`true` 就当场停手（不写盘、不留归档）。
@@ -1293,6 +1427,7 @@ export function backupTask({ outDir, now, log } = {}) {
       task.archivePath = archivePath
       task.archiveBytes = described.bytes
       task.manifest = manifest
+      task.contents = contents
       task.state = 'done'
       task.finishedAt = clock()
       doneTasks.add(task.id)
@@ -1326,6 +1461,8 @@ export function backupTask({ outDir, now, log } = {}) {
       account,
       kind,
       includeMedia: fields.includeMedia === true,
+      resourceKinds: fields.resourceKinds ?? [],
+      sourceDir: fields.sourceDir ?? null,
       archivePath: fields.archivePath ?? null,
       state: 'running',
       createdAt: clock(),
@@ -1348,18 +1485,18 @@ export function backupTask({ outDir, now, log } = {}) {
    */
   function startCreate(account, { dir, includeMedia } = {}) {
     assertAccount(account)
-    if (includeMedia !== undefined && typeof includeMedia !== 'boolean') {
-      throw badArgs(
-        `includeMedia 只能是 true / false：收到 ${typeof includeMedia === 'string' ? `"${includeMedia}"` : String(includeMedia)}`,
-        '用页面上的开关。',
-      )
-    }
+    const choice = mediaChoice(includeMedia)
     if (typeof dir !== 'string' || !dir) throw badArgs('要备份哪个目录没给（dir）', '从这一页点「创建备份」。')
+    const resourceKinds = RESOURCE_KINDS.filter((kind) => choice[kind])
     // 目录在这里就核一次「在不在它该在的地方」的**形状**：真正读不到由任务自己判（`backup_empty`）。
-    const task = make(account, 'create', { includeMedia })
+    const task = make(account, 'create', {
+      includeMedia: resourceKinds.length > 0,
+      resourceKinds,
+      sourceDir: resolve(dir),
+    })
     // `runCreate` 的第一件事就是 `await createBackup(...)`：它在读第一个文件之前先让出一次
     // （见 `createBackup` 的 `breathe`），所以这里返回时任务**一定**还是 `running`。
-    void runCreate(task, { dir })
+    void runCreate(task, { dir, includeMedia: typeof includeMedia === 'object' ? choice : task.includeMedia })
     return task.id
   }
 
@@ -1368,7 +1505,7 @@ export function backupTask({ outDir, now, log } = {}) {
     assertAccount(account)
     if (typeof archivePath !== 'string' || !archivePath) throw badArgs('要载入哪一份备份没给（archivePath）', '从列表里选一份。')
     if (typeof dir !== 'string' || !dir) throw badArgs('载入到哪个目录没给（dir）', '从这一页点「载入」。')
-    const task = make(account, 'load', { archivePath })
+    const task = make(account, 'load', { archivePath, sourceDir: resolve(dir) })
     void runLoad(task, { archivePath, dir })
     return task.id
   }
@@ -1432,5 +1569,38 @@ export function backupTask({ outDir, now, log } = {}) {
 /** 这个账号的缓存目录（生产路径**只**在这里拼一次，与 `cache.js` 的 `dirFor` 同一个位置）。 */
 export function backupDirFor(account) {
   return liveCacheDir(assertAccount(account))
+}
+
+/**
+ * 备份页的目录清单：数据源（该账号的缓存目录）与备份目录里已有的该账号归档（最新在前）。
+ * 只看文件名与大小，不解包；真正的校验留给 `inspectBackup`。
+ */
+export function backupCatalog(account, { outDir } = {}) {
+  const sourceDir = backupDirFor(account)
+  const archiveDir = typeof outDir === 'string' && outDir ? resolve(outDir) : liveExportRoot()
+  let names = []
+  try {
+    names = readdirSync(archiveDir)
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      throw failure('backup_read_failed', `读不了备份目录（${err?.code ?? '未知原因'}）：${archiveDir}`, '确认这个目录可以访问，再试一次。')
+    }
+  }
+  const prefix = `live-backup-${fileSafe(account)}-`
+  const archives = names
+    .filter((name) => isBackupArchiveName(name) && name.startsWith(prefix) && name.length === prefix.length + 22)
+    .map((name) => {
+      const path = join(archiveDir, name)
+      try {
+        const info = lstatSync(path)
+        if (!info.isFile()) return null
+        return { name, path, bytes: Number(info.size) || 0, modifiedAt: new Date(info.mtimeMs).toISOString() }
+      } catch {
+        return null
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0))
+  return { account, sourceDir, archiveDir, archives }
 }
 

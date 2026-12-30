@@ -144,49 +144,78 @@ def post_type_of(xml_type, media_types):
 def judge_media(item, ctx=None):
     """**媒体能不能在这一页显示**——本文件里唯一的判定点。
 
-    这一版：`{cached: False}`。原因：朋友圈图片在库里只有远端 `url`/`thumb`（以及
-    `md5`/`token`/`key`/`enc_idx`），本机没有「远端 key → 本机文件」的对照表；`md5` 也
-    不是聊天侧那种「能按 md5 在 attach 目录里找到原图」的 md5（它是素材服务器的 md5）。
-    插件**从不**连腾讯的服务器，所以这里既不能下载也不能猜文件名——照实说没有。
+    固定形状：`{"cached": True, "src": ..., "fullSrc"?: ...}`。
+    `src` 是九宫格里的缩略图（或视频封面），`fullSrc` 是点开后的原图或视频。
+    两者都指向宿主的同源转发路由，由宿主取回并解密。
 
-    将来若某条路能解析出本机文件（例如某个导出工具落地了按 `key` 命名的缓存），
-    **只改这个函数**，形状不变：
-
-        {"cached": True, "src": "/api/wechat-live/sns-media?<本机文件名>"}
-
-    字段名是 **`src`**，三处同一个词：这里的文档、`lib/live/sns.js` 的 `normalizeMedia()`
-    （只在 `cached === True` 时才取 `src`）、`src/live/components/media-grid.js` 的
-    `MediaTile`（只认 `item.src`，有它才画 `<img>`）。写别的名字（曾经写成 `file`）不会报错，
-    但页面会拿到 `cached: true` 却没有地址，于是**每一块砖照样画「未缓存」**——「一处升级」
-    就静默失效了。
-    `ctx` 是留给那时候的上下文（账号根目录、落盘索引），这一版不用。
-
-    @param dict item `parse_post` 产出的一个媒体项
-    @param dict | None ctx 预留：解析本地文件时要用的上下文
-    @returns dict `{"cached": bool, "src"?: str}`
+    @param dict item `_media_items` 产出的一个媒体项
+    @param dict | None ctx `{"video": bool, "videoKey": str}`
+    @returns dict
     """
-    # 朋友圈图片**能显示了**，但不是"直接转发 CDN"——那条路我试过，拿到的是占位图。
-    #
-    # 2026-12-01 第二步（用户："朋友圈还是看不到图片"）：
-    # 上一版把 CDN 地址原样转发出去，`fetch` 回 200 + `image/png` + 5093 字节，
-    # 我以为成了。**打开那张图才看到**：它是 120×120 的「暂时无法查看」占位图。
-    # HTTP 成功 ≠ 图片正确。
-    #
-    # 翻 WeFlow 的 `snsService.fetchAndDecryptImage` 才明白：
-    #   朋友圈的字节是 **ISAAC64 密钥流 XOR** 过的，密钥就是每个媒体项的 `key`。
-    #   不解密直接显示，要么是花屏，要么（CDN 判异常时）就是那张占位图。
-    #
-    # 所以 `src` 里除了 `url` 还要带上 `key`，由宿主侧的转发路由负责**解密后再给页面**：
-    #   `/api/wechat-live/sns-media?url=...&key=...`
-    # `key` 只在本地转发链路里出现，不会暴露给腾讯之外的地方（本来就是它给的）。
-    remote = str(item.get("url") or "").strip() or str(item.get("thumb") or "").strip()
-    if not remote:
+    ctx = ctx or {}
+    full = str(item.get("url") or "").strip()
+    thumb = str(item.get("thumb") or "").strip()
+    if not full and not thumb:
         return {"cached": False}
-    payload = SNS_MEDIA_SRC + "?url=" + quote_url(remote)
-    media_key = str(item.get("key") or "").strip()
-    if media_key:
-        payload += "&key=" + quote_url(media_key)
-    return {"cached": True, "src": payload}
+    token = str(item.get("token") or "")
+    thumb_token = str(item.get("thumbToken") or "") or token
+    key = _usable_key(item.get("key"))
+    thumb_key = _usable_key(item.get("thumbKey")) or key
+    video = bool(ctx.get("video"))
+    if video:
+        enc_key = _usable_key(ctx.get("videoKey"))
+        key = enc_key or key
+        thumb_key = enc_key or thumb_key
+        if not thumb:
+            return {"cached": False}
+        cover = _media_src(thumb, str(item.get("thumbToken") or ""), thumb_key)
+        verdict = {"cached": True, "src": cover}
+        if full:
+            verdict["fullSrc"] = _media_src(full, token, key, video=True)
+        return verdict
+
+    cover = _media_src(thumb, thumb_token, thumb_key) if thumb else ""
+    # 分享链接类帖子的 url 往往是网页本身，原图只在与缩略图同源的朋友圈 CDN 上取。
+    same_origin = bool(full) and (not thumb or _host_of(full) == _host_of(thumb))
+    if not same_origin:
+        return {"cached": True, "src": cover}
+    original = _media_src(full, token, key)
+    if not cover:
+        return {"cached": True, "src": original}
+    return {"cached": True, "src": cover, "fullSrc": original}
+
+
+def _usable_key(value):
+    """解密密钥；`0` 和空串表示没有加密。"""
+    text = str(value or "").strip()
+    return "" if text in ("", "0") else text
+
+
+def _host_of(address):
+    """取地址里的主机名（不引入 URL 库）。"""
+    rest = str(address).split("://", 1)[-1]
+    return rest.split("/", 1)[0].split("?", 1)[0].lower()
+
+
+def _with_token(address, token, video=False):
+    """给 CDN 地址补上自己的 `token` 和 `idx=1`，缺了它们 CDN 只回占位图。"""
+    if not token or token == "0":
+        return address
+    base, _, query = address.partition("?")
+    kept = [p for p in query.split("&") if p and not p.startswith(("token=", "idx="))]
+    auth = ["token=" + token, "idx=1"]
+    params = auth + kept if video else kept + auth
+    return base + "?" + "&".join(params)
+
+
+def _media_src(address, token, key, video=False):
+    """拼一条同源的朋友圈媒体转发地址。"""
+    src = SNS_MEDIA_SRC + "?url=" + quote_url(_with_token(address, token, video))
+    if key:
+        src += "&key=" + quote_url(key)
+    if video:
+        src += "&video=1"
+    return src
 
 
 def _media_items(content_object):
@@ -204,6 +233,7 @@ def _media_items(content_object):
             "token": attr_of(url, "token") or attr_of(thumb, "token"),
             "thumbToken": attr_of(thumb, "token"),
             "key": attr_of(url, "key") or attr_of(thumb, "key"),
+            "thumbKey": attr_of(thumb, "key"),
             "encIdx": attr_of(url, "enc_idx") or attr_of(thumb, "enc_idx"),
             "type": to_int(text_of(m.find("type"))),
         }
@@ -256,11 +286,14 @@ def parse_post(tid, user_name, raw):
     xml_type = to_int(text_of(cobj.find("type"))) if cobj is not None else 0
     media = _media_items(cobj)
     media_types = {m["type"] for m in media}
+    video_key = attr_of(root.find(".//enc"), "key")
     for item in media:
         # 视频是 `media/type == 6`（与 `post_type_of` 同一个依据）。其余一律当图片：
         # 朋友圈的媒体只有「图」「视频」两族，音乐/链接都在 ContentObject 的其它字段里。
-        item["kind"] = "video" if item["type"] == 6 else "image"
-        item.update(judge_media(item))
+        is_video = item["type"] == 6
+        item["kind"] = "video" if is_video else "image"
+        item.update(judge_media(item, {"video": is_video, "videoKey": video_key}))
+        item.pop("thumbKey", None)
 
     return {
         "id": text_of(obj.find("id")) or str(tid),

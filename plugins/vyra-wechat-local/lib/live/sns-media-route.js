@@ -35,7 +35,7 @@ const JSON_TYPE = 'application/json; charset=utf-8'
 /** 这个路由挂在哪个路径上（页面拼 `src` 时用同一个常量）。 */
 export const SNS_MEDIA_PATH = '/api/wechat-live/sns-media'
 
-import { decrypt, looksLikeImage, imageMimeOf } from './sns-crypto.js'
+import { decrypt, looksLikeImage, looksLikeVideo, imageMimeOf, VIDEO_ENCRYPTED_BYTES } from './sns-crypto.js'
 
 /** 回一个 JSON 信封。与 `media-route.js` 的那个同形（那边是模块私有的，不导出）。 */
 function sendJson(res, status, payload) {
@@ -65,13 +65,14 @@ function sendJson(res, status, payload) {
  * @param {Buffer} buf 上游返回的原始字节（调用方已确认它以图片文件头开头）
  */
 export function isWechatPlaceholder(buf) {
-  if (!Buffer.isBuffer(buf) || buf.length === 0) return false
+  if (!(buf instanceof Uint8Array) || buf.length === 0) return false
   // 只认 PNG（占位图是 PNG）
   if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return false
   // PNG IHDR：宽在偏移 16、高在偏移 20（大端 32 位）
   if (buf.length < 24) return false
-  const width = buf.readUInt32BE(16)
-  const height = buf.readUInt32BE(20)
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength)
+  const width = view.getUint32(16)
+  const height = view.getUint32(20)
   // 占位图是 120×120；字节数在 5093 附近（不同微信版本可能略有出入，留一点余量）
   if (width === 120 && height === 120 && buf.length >= 4000 && buf.length <= 6500) return true
   return false
@@ -83,7 +84,12 @@ const ALLOWED_HOSTS = [
   '.qlogo.cn',
   '.weixin.qq.com',
   '.gtimg.cn',       // 腾讯静态资源
+  '.video.qq.com',   // 朋友圈视频及其封面
+  '.tc.qq.com',
 ]
+
+/** 视频体积上限。 */
+const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 
 const DEFAULT_TIMEOUT_MS = 10_000
 /** 单张图片的大小上限：朋友圈原图通常 < 2MB，视频封面更小。 */
@@ -105,6 +111,29 @@ export function allowedImageUrl(raw) {
   return ok ? url : null
 }
 
+/** 解析单段 `Range: bytes=a-b`；不合法就回 null。 */
+function parseRange(header, total) {
+  const match = /^bytes=(\d*)-(\d*)$/u.exec(String(header ?? '').trim())
+  if (!match || (!match[1] && !match[2]) || total === 0) return null
+  const start = match[1] ? Number(match[1]) : Math.max(0, total - Number(match[2]))
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1
+  return start <= end ? { start, end } : null
+}
+
+/** 回送一段 MP4，支持 Range 分段。 */
+function sendVideo(req, res, method, bytes) {
+  const range = parseRange(req?.headers?.range, bytes.length)
+  const slice = range ? bytes.subarray(range.start, range.end + 1) : bytes
+  res.writeHead(range ? 206 : 200, {
+    'content-type': 'video/mp4',
+    'content-length': String(slice.length),
+    'accept-ranges': 'bytes',
+    'cache-control': 'private, max-age=86400',
+    ...(range ? { 'content-range': `bytes ${range.start}-${range.end}/${bytes.length}` } : {}),
+  })
+  res.end(method === 'HEAD' ? undefined : slice)
+}
+
 /**
  * 建一个「朋友圈图片代取」处理函数。
  *
@@ -113,6 +142,8 @@ export function allowedImageUrl(raw) {
 export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const say = typeof log === 'function' ? log : () => {}
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch?.bind(globalThis)
+  // 播放器会分段多次请求同一段视频，留住最近一段，免得每段都重新下载。
+  let lastVideo = null
 
   return async function handleSnsMedia(req, res) {
     const method = String(req?.method ?? 'GET').toUpperCase()
@@ -128,6 +159,9 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
     // 要拿原始字节自己解一遍，才能证明"解密这一步真的起作用"）。
     // 页面上永远不带这个参数——它不该看见密文。
     const wantRaw = url.searchParams.get('raw') === '1'
+    const wantVideo = url.searchParams.get('video') === '1'
+    const maxBytes = wantVideo ? MAX_VIDEO_BYTES : MAX_BYTES
+    const matches = wantVideo ? looksLikeVideo : looksLikeImage
     const parsed = allowedImageUrl(target)
     if (!parsed) {
       // 400 而不是 404：这是**参数**不允许，不是"这张图不存在"。
@@ -145,18 +179,34 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       return
     }
 
+    const videoId = `${target}|${mediaKey}`
+    if (wantVideo && !wantRaw && lastVideo?.id === videoId) {
+      sendVideo(req, res, method, lastVideo.bytes)
+      return
+    }
+
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    const timer = setTimeout(() => controller.abort(), wantVideo ? timeoutMs * 6 : timeoutMs)
     try {
-      const upstream = await doFetch(parsed.toString(), {
+      const init = {
         redirect: 'follow',
         signal: controller.signal,
         headers: {
-          // 与微信客户端一致的来源标识：CDN 对普通浏览器 UA 有时会给缩略图。
+          // 视频 CDN 只认微信 UA；不能带 Referer，否则朋友圈图片 CDN 一律回占位图。
           'user-agent': 'WeChat',
-          referer: 'https://servicewechat.com/',
         },
-      })
+      }
+      // 朋友圈 CDN 对 http 地址只回「暂时无法查看」占位图，必须走 https。
+      const secure = new URL(parsed)
+      secure.protocol = 'https:'
+      let upstream
+      try {
+        upstream = await doFetch(secure.toString(), init)
+      } catch (err) {
+        // 个别封面域名不支持 https，退回原协议。
+        if (parsed.protocol !== 'http:' || controller.signal.aborted || !/tls|ssl|cert|socket|ECONN/iu.test(String(err?.cause?.code ?? err?.cause?.message ?? ''))) throw err
+        upstream = await doFetch(parsed.toString(), init)
+      }
 
       if (!upstream.ok) {
         say(`sns-media：上游 ${upstream.status} ${parsed.hostname}`)
@@ -170,7 +220,7 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
 
       const type = String(upstream.headers.get('content-type') ?? '')
       const declared = Number(upstream.headers.get('content-length'))
-      if (Number.isFinite(declared) && declared > MAX_BYTES) {
+      if (Number.isFinite(declared) && declared > maxBytes) {
         sendJson(res, 502, {
           ok: false,
           error_code: 'too_large',
@@ -180,7 +230,7 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       }
 
       const raw = new Uint8Array(await upstream.arrayBuffer())
-      if (raw.length > MAX_BYTES) {
+      if (raw.length > maxBytes) {
         sendJson(res, 502, { ok: false, error_code: 'too_large', detail: '图片太大' })
         return
       }
@@ -199,7 +249,7 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       //   3. 加密但没有 key → 明确报错（不要给页面花屏）；
       //   4. 解了还不是图片 → 明确报错。
       let body = raw
-      const rawIsImage = looksLikeImage(raw)
+      const rawIsImage = matches(raw)
       // ① 先拦「上游给的是占位图」。
       //
       // 微信 CDN 对**过期或不带 token** 的图片地址不报错，而是返回一张
@@ -223,8 +273,10 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       }
       if (!wantRaw && mediaKey && !rawIsImage) {
         try {
-          const plain = decrypt(raw, mediaKey)
-          if (looksLikeImage(plain)) {
+          // 先只解文件头，确认是媒体再解其余部分。
+          const head = decrypt(raw.subarray(0, 16), mediaKey)
+          if (matches(head)) {
+            const plain = decrypt(raw, mediaKey, wantVideo ? VIDEO_ENCRYPTED_BYTES : Infinity)
             body = plain
           } else {
             say(`sns-media：解密后仍不是图片（key=${mediaKey.slice(0, 6)}…）`)
@@ -254,10 +306,17 @@ export function createSnsMediaRoute({ fetchImpl, log, timeoutMs = DEFAULT_TIMEOU
       }
 
       // content-type 以**字节本身**为准，不信上游（上游那张占位图也自称 image/png）。
-      const finalType = looksLikeImage(body)
-        ? imageMimeOf(body)
-        : (type.startsWith('image/') ? type : 'application/octet-stream')
-      const bytes = Buffer.from(body)
+      const finalType = wantVideo && looksLikeVideo(body)
+        ? 'video/mp4'
+        : looksLikeImage(body)
+          ? imageMimeOf(body)
+          : (type.startsWith('image/') ? type : 'application/octet-stream')
+      const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+      if (wantVideo && !wantRaw) {
+        lastVideo = { id: videoId, bytes }
+        sendVideo(req, res, method, bytes)
+        return
+      }
 
       res.writeHead(200, {
         'content-type': finalType,

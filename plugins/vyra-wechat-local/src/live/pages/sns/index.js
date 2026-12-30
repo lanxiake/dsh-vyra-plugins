@@ -783,12 +783,15 @@ export function Component() {
           onOpenMedia: (item) => {
             const posts = filtered?.posts ?? []
             const group = posts.find((post) => (post.media ?? []).some((m) => m?.src && m.src === item?.src))
-            const items = (group?.media ?? [item])
-              .filter((media) => media?.src)
-              .map((media) => ({ src: media.src, kind: media.kind === 'video' ? 'video' : 'image' }))
+            const shown = (group?.media ?? [item]).filter((media) => media?.src)
+            const items = shown.map((media) => ({
+              src: media.fullSrc || media.src,
+              // 没有视频本体地址时，看到的只是封面图。
+              kind: media.kind === 'video' && media.fullSrc ? 'video' : 'image',
+            }))
             openMediaViewer({
               items,
-              index: Math.max(0, items.findIndex((media) => media.src === item?.src)),
+              index: Math.max(0, shown.findIndex((media) => media.src === item?.src)),
               title: group?.name || group?.author || '朋友圈',
             })
           },

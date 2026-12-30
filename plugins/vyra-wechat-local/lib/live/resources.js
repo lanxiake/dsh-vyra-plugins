@@ -27,9 +27,184 @@
 // node 里跑，宿主并不提供 `react` 包。
 import { TIME_ZONE } from './stats.js'
 import { describeFailure } from './failure.js'
+import { dayString, parseDay, resolveRange } from './time-range.js'
 
 /** 条目分档：图片 / 视频。与侧车 `_MEDIA_KINDS` 同一套取值。 */
 export const MEDIA_TABS = ['all', 'image', 'video']
+
+/** 资源页上分档的排列顺序：默认「图片」，「全部」留在最后。 */
+export const RESOURCE_TABS = Object.freeze(['image', 'video', 'all'])
+
+/** 资源页专用的时间档。3 天没有现成的 preset，由 `resourceRange` 换算。 */
+export const RESOURCE_PRESETS = Object.freeze([
+  { key: 'today', label: '今天', days: 1 },
+  { key: '3d', label: '近 3 天', days: 3 },
+  { key: '7d', label: '近 7 天', days: 7 },
+  { key: '30d', label: '近 1 个月', days: 30 },
+  { key: 'custom', label: '自定义', days: null },
+])
+
+/**
+ * 资源页的时间档 → 闭区间范围。日界仍由 `time-range.js` 计算（Asia/Shanghai）。
+ * @param {string} preset 不含 `custom` 的档位键
+ * @param {number} [now] 当前时间（毫秒）
+ */
+export function resourceRange(preset, now) {
+  const entry = RESOURCE_PRESETS.find((item) => item.key === preset)
+  if (!entry || !entry.days) return resolveRange('today', { now })
+  if (preset !== '3d') return resolveRange(preset, { now })
+  const today = resolveRange('today', { now })
+  const day = parseDay(today.endDay)
+  const shifted = new Date(Date.UTC(day.year, day.month - 1, day.day - (entry.days - 1)))
+  const customStart = dayString({
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+  })
+  return { ...resolveRange('custom', { now, customStart, customEnd: today.endDay }), preset }
+}
+
+/**
+ * 日期框里的起止日期 → 可以拿去查询的范围，或一句拒绝的理由。
+ * 少填一头时两者都为 `null`（等用户填完）。
+ */
+export function customResourceRange(start, end, now) {
+  if (!start || !end) return { range: null, error: null }
+  try {
+    return { range: resolveRange('custom', { now, customStart: start, customEnd: end }), error: null }
+  } catch (err) {
+    return { range: null, error: `这两个日期用不了：${String(err?.message ?? err)}` }
+  }
+}
+
+/**
+ * 刚取回的一页之后是否还有下一页。
+ * @param {object} view `media.index` 的返回
+ * @param {number} size 请求时用的页大小
+ */
+export function hasMoreMedia(view, size) {
+  const got = Array.isArray(view?.items) ? view.items.length : 0
+  if (got < size) return false
+  const next = (Number(view?.offset) || 0) + got
+  return Number.isSafeInteger(view?.total) ? next < view.total : true
+}
+
+/** 把下一页接在已有条目后面，按键去重（翻页期间可能有新消息挤进来）。 */
+export function appendMedia(existing, more) {
+  const seen = new Set(existing.map((item) => item.key))
+  return [...existing, ...more.filter((item) => {
+    if (seen.has(item.key)) return false
+    seen.add(item.key)
+    return true
+  })]
+}
+
+/** 摘要行里描述排序方式的那半句。 */
+export function streamHint(tab) {
+  return `${tab === 'image' ? '图片' : tab === 'video' ? '视频' : '媒体'}按时间倒序流式展示`
+}
+
+/** 宽高比判断是不是长截图（长图在卡片里顶部对齐裁切）。 */
+export function isLongImage(width, height) {
+  return width > 0 && height > 0 && height / width >= 2.8
+}
+
+/**
+ * 一次预先解密请求的结局：`ok` / `missing`（本机没有这份字节）/ `failed`。
+ * @param {number} status 媒体路由的 HTTP 状态码，0 表示请求没发出去
+ */
+export function decryptResult(status) {
+  if ((status >= 200 && status < 300) || status === 304) return 'ok'
+  return status === 404 ? 'missing' : 'failed'
+}
+
+/** 批量解密结束后给人看的一句话，三种结局分开数。 */
+export function decryptSummary({ ok = 0, missing = 0, failed = 0 }) {
+  const parts = [`成功 ${ok}`]
+  if (missing > 0) parts.push(`本机没有 ${missing}`)
+  if (failed > 0) parts.push(`失败 ${failed}`)
+  return `批量解密：${parts.join('，')}。已有的解密缓存会直接复用。`
+}
+
+/** 查看器图片变换的初始状态与范围。 */
+export const VIEW_INITIAL = Object.freeze({ scale: 1, rotate: 0, x: 0, y: 0 })
+export const VIEW_MIN_SCALE = 0.1
+export const VIEW_MAX_SCALE = 10
+
+/**
+ * 图片变换的一步。
+ * @param {{scale:number, rotate:number, x:number, y:number}} view
+ * @param {'in'|'out'|'zoom'|'cw'|'ccw'|'reset'|'pan'} action
+ * @param {number|{x:number,y:number}} [value] zoom 为增量，pan 为新位置
+ */
+export function nextImageView(view, action, value) {
+  const current = view && Number.isFinite(view.scale) ? view : VIEW_INITIAL
+  /** 把倍率限制在允许范围内。 */
+  const clamp = (scale) => Math.min(VIEW_MAX_SCALE, Math.max(VIEW_MIN_SCALE, Math.round(scale * 100) / 100))
+  switch (action) {
+    case 'in': return { ...current, scale: clamp(current.scale + 0.25) }
+    case 'out': return { ...current, scale: clamp(current.scale - 0.25) }
+    case 'zoom': return { ...current, scale: clamp(current.scale + (Number(value) || 0)) }
+    case 'cw': return { ...current, rotate: (current.rotate + 90) % 360 }
+    case 'ccw': return { ...current, rotate: (current.rotate + 270) % 360 }
+    case 'reset': return { ...VIEW_INITIAL }
+    case 'pan': return { ...current, x: Number(value?.x) || 0, y: Number(value?.y) || 0 }
+    default: return current
+  }
+}
+
+/**
+ * 查看器快捷键 → 动作名；不处理的键返回 `null`。
+ * 左右键始终用来切换条目；视频下 Shift + 左右键快退 / 快进。
+ * @param {{key:string, shiftKey?:boolean, ctrlKey?:boolean, metaKey?:boolean, altKey?:boolean}} event
+ * @param {'image'|'video'} kind
+ */
+export function viewerShortcut(event, kind) {
+  if (!event || event.ctrlKey || event.metaKey || event.altKey) return null
+  const key = String(event.key ?? '')
+  if (key === 'Escape') return 'close'
+  const video = kind === 'video'
+  if (key === 'ArrowLeft') return video && event.shiftKey ? 'seek-back' : 'prev'
+  if (key === 'ArrowRight') return video && event.shiftKey ? 'seek-forward' : 'next'
+  const lower = key.toLowerCase()
+  if (lower === 'i') return 'info'
+  if (video) {
+    if (key === ' ' || lower === 'k') return 'play'
+    if (lower === 'm') return 'mute'
+    if (key === 'ArrowUp') return 'volume-up'
+    if (key === 'ArrowDown') return 'volume-down'
+    return null
+  }
+  if (key === '+' || key === '=') return 'in'
+  if (key === '-' || key === '_') return 'out'
+  if (lower === 'r') return event.shiftKey ? 'ccw' : 'cw'
+  if (key === '0') return 'reset'
+  return null
+}
+
+/** 视频进度 `m:ss` / `h:mm:ss`。 */
+export function durationText(seconds) {
+  const total = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const secs = String(total % 60).padStart(2, '0')
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`
+}
+
+/** 一条媒体可以如实展示的信息行 `[标签, 值]`。 */
+export function mediaInfoRows(item) {
+  if (!item) return []
+  return [
+    ['资源类型', item.kind === 'video' ? '视频' : '图片'],
+    ['会话', item.name || item.talker],
+    ['会话 ID', item.talker],
+    ['消息 LocalId', String(item.localId)],
+    ['消息时间', `${dayText(item.time)} ${clockText(item.time)}`.trim()],
+    ['大小', sizeText(item.size) || '未知'],
+    ['md5', item.md5 || '未知'],
+    ['文件名', item.file || '未知'],
+  ]
+}
 
 /** 分档的中文标签（页面与测试共用）。 */
 export const MEDIA_TAB_LABELS = { all: '全部', image: '图片', video: '视频' }
@@ -60,11 +235,11 @@ export const EMPTY_COPY = {
   },
   'no-media': {
     title: '这个时间范围里没有媒体',
-    hint: '本机在这个范围内没有已落盘的图片或视频。试试点「近 7 天」或「近 30 天」，或者换一个时间范围。',
+    hint: '本机在这个范围内没有已落盘的图片或视频。试试点「近 7 天」或「近 1 个月」，或者换一个时间范围。',
   },
   incomplete: {
     title: '这一批里没有媒体，但这次没有扫全',
-    hint: '有会话没扫进来（或有些会话表读不了），所以这里为空不代表这段时间没有媒体。往前放宽到「近 7 天」或「近 30 天」再看。',
+    hint: '有会话没扫进来（或有些会话表读不了），所以这里为空不代表这段时间没有媒体。往前放宽到「近 7 天」或「近 1 个月」再看。',
   },
   error: {
     title: '读不到媒体',

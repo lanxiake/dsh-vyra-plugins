@@ -95,6 +95,8 @@ export function turnState(conversation, live) {
   if (!last) return 'empty'
   if (last.role !== 'assistant') return 'waiting'
   if (last.status === 'streaming') return live?.status === 'waiting' ? 'waiting' : 'running'
+  // 下一句已经排进 DSH，但这一帧读到的仍是上一轮的结尾。
+  if (live?.status === 'running') return 'running'
   if (last.status === 'stopped') return 'stopped'
   if (last.status === 'error') return 'error'
   return 'idle'

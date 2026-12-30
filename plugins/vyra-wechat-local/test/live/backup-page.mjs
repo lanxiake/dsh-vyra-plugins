@@ -57,9 +57,22 @@ function manifest(overrides = {}) {
     account: 'wxid_me',
     createdAt: '2026-11-28T12:45:00.000Z',
     includesMedia: true,
-    counts: { files: 12, media: 34, bytes: 5_452_595 },
+    counts: { files: 2, media: 6, bytes: 5_452_595 },
     ...overrides,
   }
+}
+
+/** Host 从归档条目算出的内容统计。 */
+const CONTENTS = {
+  stores: 1,
+  tables: 2,
+  records: 1301,
+  uncounted: 0,
+  resources: { images: 4, videos: 1, files: 1, total: 6 },
+  tableList: [
+    { path: 'contacts.json', label: '通讯录', records: 1300, bytes: 100 },
+    { path: 'analytics.json', label: '聊天分析', records: 1, bytes: 50 },
+  ],
 }
 
 /** 一份任务（`lib/live/backup.js` 的 `view()` 形状）。 */
@@ -82,18 +95,48 @@ function task(overrides = {}) {
   }
 }
 
+const ARCHIVE = 'C:\\x\\live-backup-wxid_me-1.tar.gz'
+
+/** 一份做完的创建任务。 */
+function doneTask(overrides = {}) {
+  return task({
+    state: 'done',
+    progress: { phase: 'done', done: 9, total: 9, bytes: 5_452_595 },
+    archivePath: ARCHIVE,
+    archiveBytes: 4_194_304,
+    manifest: manifest(),
+    contents: CONTENTS,
+    ...overrides,
+  })
+}
+
+/** 已校验通过的选中状态。 */
+function readyInspect(overrides = {}) {
+  return {
+    status: 'ready',
+    manifest: manifest(),
+    contents: CONTENTS,
+    archive: { path: ARCHIVE, bytes: 4096 },
+    error: null,
+    path: ARCHIVE,
+    ...overrides,
+  }
+}
+
 // ---- 渲染 --------------------------------------------------------------------------
 
-/** 一个用例：安排答案 → 点底栏「数据库备份」→ 等加载完。 */
+/** 一个用例：安排答案 → 打开「数据库备份」→ 等加载完。 */
 async function showBackup(setup = {}) {
   harness.reset()
   harness.setAnswers({
     accounts: ACCOUNTS,
     'backup.list': { tasks: [] },
+    'backup.catalog': { account: 'wxid_me', sourceDir: 'C:\\cache\\wxid_me', archiveDir: 'C:\\Users\\me\\Documents\\微信 Live', archives: [] },
     'backup.create': { taskId: 'backup-1', task: task() },
-    'backup.inspect': { manifest: manifest(), archive: { path: 'C:\\x\\live-backup-wxid_me-1.tar.gz', bytes: 4096 }, counts: manifest().counts },
-    'backup.load': { taskId: 'backup-2', task: task({ id: 'backup-2', kind: 'load' }) },
+    'backup.inspect': { manifest: manifest(), contents: CONTENTS, archive: { path: ARCHIVE, bytes: 4096 }, counts: manifest().counts },
+    'backup.load': { taskId: 'backup-2', task: task({ id: 'backup-2', kind: 'load', archivePath: ARCHIVE }) },
     'backup.cancel': { task: task({ state: 'cancelled' }) },
+    'export.settings.get': { root: 'C:\\Users\\me\\Documents\\微信 Live', layout: 'type', rootSource: 'default', layouts: [] },
     'export.reveal': { path: 'C:\\x', root: 'C:\\x', exists: true, isFile: false, opened: false, note: '' },
     ...(setup.live ?? {}),
   })
@@ -105,17 +148,16 @@ async function showBackup(setup = {}) {
   return result
 }
 
-
 /** 页面导出的测试钩子（`Component.BACKUP_TEST_HOOKS`）。 */
 function hooks() {
   const Component = harness.plugin?.backupPage
   assert.ok(typeof Component === 'function', '产物里要有 `backupPage` 测试钩子（`entry.js`）')
   const found = Component.BACKUP_TEST_HOOKS
-  assert.ok(found && typeof found.BackupTaskRow === 'function', '页面没导出 BACKUP_TEST_HOOKS')
+  assert.ok(found && typeof found.BackupBody === 'function', '页面没导出 BACKUP_TEST_HOOKS')
   return found
 }
 
-/** 按值单独渲染一屏（桩不保存挂载后的写入，见文件头）。 */
+/** 按值单独渲染一屏。 */
 function renderHook(name, props) {
   internals.cursor = 0
   return hooks()[name](props)
@@ -123,148 +165,170 @@ function renderHook(name, props) {
 
 /** 一套「点了会记账」的回调。 */
 function actionsOf(log = []) {
-  const record = (name) => (...args) => { log.push({ name, args }) }
-  return {
-    reload: record('reload'),
-    refreshTasks: record('refreshTasks'),
-    toggleMedia: record('toggleMedia'),
-    editPath: record('editPath'),
-    create: record('create'),
-    inspect: record('inspect'),
-    load: record('load'),
-    cancel: record('cancel'),
-    reveal: record('reveal'),
-  }
+  const names = ['reload', 'reloadCatalog', 'toggleResource', 'create', 'openPicker', 'closePicker',
+    'editPath', 'inspect', 'pickArchive', 'load', 'cancel', 'reveal']
+  return Object.fromEntries(names.map((name) => [name, (...args) => { log.push({ name, args }) }]))
 }
 
+/** 按值渲染整页内容。 */
 function bodyWith(overrides = {}) {
   const log = []
   const tree = renderHook('BackupBody', {
     stage: overrides.stage ?? 'ready',
-    state: {
-      createBusy: false,
-      inspectBusy: false,
-      loadBusy: false,
-      busy: false,
-      note: '',
-      error: null,
-      ...(overrides.state ?? {}),
-    },
+    state: { sending: '', busy: false, note: '', failed: false, taskId: null, picker: false, error: null, ...(overrides.state ?? {}) },
     actions: actionsOf(log),
-    includeMedia: overrides.includeMedia === true,
+    account: overrides.stage === 'no-account' ? null : 'wxid_me',
+    resources: overrides.resources ?? { images: false, videos: false, files: false },
     path: overrides.path ?? '',
-    inspect: overrides.inspect ?? { status: 'idle', manifest: null, archive: null, error: null, path: null },
-    tasks: overrides.tasks ?? { status: 'ready', tasks: [], error: null },
+    inspect: overrides.inspect,
+    tasks: { status: 'ready', tasks: overrides.tasks ?? [], error: null },
+    catalog: overrides.catalog,
+    newestAt: overrides.newestAt,
+    confirmLoad: overrides.confirmLoad,
   })
   return { tree, log }
 }
 
+/** 找一个操作按钮。 */
+function action(tree, name) {
+  return byData(tree, 'data-action', name)[0]
+}
+
+/** 取统计卡的数字文本。 */
+function statOf(tree, id) {
+  return textOf(byData(tree, 'data-stat-value', id)[0])
+}
+
+/** 在真实页面上点一个按钮并等待。 */
+async function press(name) {
+  const button = action(harness.render().page, name)
+  assert.ok(button, `页面上要有「${name}」`)
+  assert.notEqual(button.props.disabled, true, `「${name}」应该能点`)
+  button.props.onClick()
+  await harness.settle()
+  return harness.render().page
+}
+
 // ---- 用例 --------------------------------------------------------------------------
 
-// 1) 那句话：页面上真的有它，而且是这一页的第一块（不是埋在脚注里）。
+// 1) 那句话画在信息框「说明」里，任何阶段都不消失。
 {
   const { page } = await showBackup()
-  const notice = byData(page, 'data-notice', 'snapshot')[0]
-  assert.ok(notice, `页面上必须有「快照」那一块：${textOf(page).slice(0, 200)}`)
-  assert.ok(textOf(page).includes(WARNING), `那句话必须一字不差地画在页面上：「${WARNING}」`)
-  assert.match(textOf(notice), /不是微信数据库的恢复源/u)
+  const about = byData(page, 'data-info', 'about')[0]
+  const notice = byData(about, 'data-notice', 'snapshot')[0]
+  assert.ok(notice, `说明一行必须有快照声明：${textOf(page).slice(0, 200)}`)
+  assert.ok(textOf(notice).includes(WARNING), `那句话必须一字不差地画在页面上：「${WARNING}」`)
   assert.match(textOf(notice), /一次都没读过微信的数据库/u, '要说明它到底备份了什么、还原不了什么')
-  // 它排在创建 / 载入之前：用户先读到这句话，再看到按钮。
-  const noticeAt = textOf(page).indexOf(WARNING)
-  const createAt = textOf(page).indexOf('创建一份备份')
-  const loadAt = textOf(page).indexOf('载入一份备份')
-  assert.ok(noticeAt >= 0 && createAt > noticeAt && loadAt > noticeAt, '那句话要排在「创建 / 载入」前面')
+  assert.doesNotMatch(textOf(page), /解密后的数据库快照/u, '不能暗示备份的是微信数据库')
 
-  // 三种非 ready 阶段也照样有：没账号、读任务表失败、正在读。
   for (const stage of ['no-account', 'error', 'loading']) {
     const { tree } = bodyWith({ stage, state: { error: new Error('读不到') } })
     const block = byData(tree, 'data-notice', 'snapshot')[0]
     assert.ok(block, `${stage} 时那句话也不能消失`)
     assert.ok(textOf(block).includes(WARNING))
+    assert.equal(action(tree, 'create').props.disabled, true, `${stage} 时不能创建`)
   }
 }
 
-// 1b) **终审 C9**：归档落在哪，页面说的与代码做的是同一个地方。
-//
-// 原来那句话是「归档会出现在『PC微信』设置里填的归档目录」——设置页从来没有这一项（`src/settings/`
-// 里没有任何归档目录的设置），`backup.js` 也一直用 `paths.js` 的 `liveExportRoot()`。用户照那句话
-// 去设置里找，永远找不到。这里钉两件事：①页面上说的是真的那个目录；②那句「去设置里填」不再出现。
+// 1b) 归档落点与代码一致。
 {
-  const { page } = await showBackup()
   const { liveExportRoot } = await import('../../lib/live/paths.js')
-  const root = liveExportRoot()
-  assert.equal(root, join(homedir(), 'Documents', '微信 Live'), '归档目录就是 liveExportRoot()')
-  const copy = textOf(page)
-  assert.match(copy, /微信 Live/u, '要说清落在「微信 Live」文件夹')
-  assert.match(copy, /Documents|文档/u, `要说出真实路径的大致样子：${copy.slice(0, 400)}`)
-  assert.doesNotMatch(copy, /「PC微信」设置里填的归档目录/u,
-    '设置页没有「归档目录」这一项：不许让用户去那里找')
-  assert.doesNotMatch(copy, /也可指定目录/u, '代码里没有「指定目录」这条路，文案不许答应')
-  // 代码那一侧也是同一个地方：`createBackup` 不给 `outDir` 时落 `liveExportRoot()`。
+  assert.equal(liveExportRoot(), join(homedir(), 'Documents', '微信 Live'), '归档目录就是 liveExportRoot()')
+  const { tree } = bodyWith()
+  assert.match(textOf(tree), /Documents\/微信 Live/u, '读不到设置时说默认目录')
+  const { page } = await showBackup()
+  assert.match(textOf(page), /C:\\Users\\me\\Documents\\微信 Live/u, '读到设置时说真实的导出目录')
+  assert.doesNotMatch(textOf(page), /「PC微信」设置里填的归档目录|也可指定目录/u)
   const source = readFileSync(new URL('../../lib/live/backup.js', import.meta.url), 'utf8')
   assert.match(source, /liveExportRoot\(\)/u, 'backup.js 得真的用 liveExportRoot()')
 }
 
-// 2) 挂在页面上（不是只躺在常量里）：进来就读任务表，一次只读一次。
+// 2) 初始布局与空闲状态。
 {
   const { page } = await showBackup()
   assert.equal(page.props['data-stage'], 'ready', `进来应当就是「可以做事」：${textOf(page)}`)
   assert.ok(opCalls('backup.list').length >= 1, '任务表要读一次')
   assert.equal(opCalls('backup.create').length, 0, '没点之前不许自己建备份')
   assert.equal(opCalls('backup.load').length, 0, '没点之前不许自己载入')
-  assert.match(textOf(page), /还没有备份任务/u)
-  assert.match(textOf(page), /重启过之后这张表会清空/u, '「还没有任务」要顺手说清任务表在内存里')
+  const head = byClass(page, 'wl-bak-head')[0]
+  for (const label of ['数据库备份', '创建备份', '选择备份', '载入']) assert.ok(textOf(head).includes(label), `页头要有「${label}」`)
+  assert.equal(action(page, 'load').props.disabled, true, '没选中时「载入」是灰的')
+  for (const id of ['images', 'videos', 'files']) {
+    assert.equal(byData(page, 'data-toggle', id)[0].props.checked, false, `${id} 默认不勾`)
+  }
+  const info = textOf(byClass(page, 'wl-bak-info')[0])
+  for (const label of ['当前数据源', '备份包', '说明', 'wxid_me']) assert.ok(info.includes(label), label)
+  assert.match(textOf(page), /等待操作/u)
+  assert.match(textOf(page), /未选择备份包/u)
+  for (const id of ['stores', 'tables', 'records', 'resources']) assert.equal(statOf(page, id), '0')
+  assert.equal(byData(page, 'data-summary', 'ready').length, 0)
+  assert.equal(byData(page, 'data-panel', 'picker').length, 0, '选择器默认收起')
 }
 
-// 3) 「载入」在校验通过之前是灰的；校验之后才解锁，并且点了真的发 `backup.load`。
+// 3) 选择备份 → 选择器 → 读取 → 统计 → 载入。
 {
-  const cold = bodyWith({ path: 'C:\\x\\a.tar.gz' })
-  const loadButton = (tree) => byData(tree, 'data-action', 'load')[0]
-  assert.equal(loadButton(cold.tree).props.disabled, true, '还没校验时「载入」必须是灰的（连清单都没读出来）')
-  const inspectButton = byData(cold.tree, 'data-action', 'inspect')[0]
-  assert.equal(inspectButton.props.disabled, false, '填了路径就能校验')
+  await showBackup({ live: { 'backup.list': { tasks: [doneTask()] } } })
+  let page = await press('pick')
+  const row = action(page, 'list-pick')
+  assert.equal(row.props['data-archive'], ARCHIVE, '选择器列出已完成的备份')
+  page = await press('list-pick')
+  assert.equal(byData(page, 'data-panel', 'picker').length, 0, '选中后选择器关闭')
+  assert.equal(opCalls('backup.inspect').length, 1)
+  assert.equal(opCalls('backup.inspect')[0].args.archivePath, ARCHIVE)
+  assert.match(textOf(page), /备份包已读取/u)
+  assert.match(textOf(byData(page, 'data-info', 'archive')[0]), /live-backup-wxid_me-1/u)
+  assert.equal(statOf(page, 'stores'), '1')
+  assert.equal(statOf(page, 'tables'), '2')
+  assert.equal(statOf(page, 'records'), '1,301')
+  assert.equal(statOf(page, 'resources'), '6')
+  assert.match(textOf(page), /图片 4 \/ 视频 1 \/ 文件 1/u)
+  assert.match(textOf(byData(page, 'data-table', 'contacts.json')[0]), /1,300 条/u)
 
-  const ready = bodyWith({
-    path: 'C:\\x\\a.tar.gz',
-    inspect: {
-      status: 'ready',
-      manifest: manifest(),
-      archive: { path: 'C:\\x\\a.tar.gz', bytes: 4096 },
-      error: null,
-      path: 'C:\\x\\a.tar.gz',
-    },
-  })
-  assert.equal(loadButton(ready.tree).props.disabled, false, '校验通过之后「载入」要能点')
-  assert.match(textOf(ready.tree), /这份备份属于：wxid_me/u)
-  assert.match(textOf(ready.tree), /12 个索引文件/u)
-  assert.match(textOf(ready.tree), /34 个媒体文件/u)
-
-  // 真的点：校验 → 看到清单 → 载入，两步请求都对。
-  const { page } = await showBackup()
-  const field = byData(page, 'data-field', 'archive-path')[0]
-  assert.ok(field, '要有填路径的输入框')
-  field.props.onChange({ target: { value: 'C:\\x\\a.tar.gz' } })
-  await harness.settle()
-  const inspectBtn = byData(harness.render().page, 'data-action', 'inspect')[0]
-  inspectBtn.props.onClick()
-  await harness.settle()
-  const inspected = opCalls('backup.inspect')
-  assert.equal(inspected.length, 1, `点一次只校验一次（实际 ${inspected.length}）`)
-  assert.equal(inspected[0].args.archivePath, 'C:\\x\\a.tar.gz')
-  const loadBtn = byData(harness.render().page, 'data-action', 'load')[0]
-  assert.equal(loadBtn.props.disabled, false, '校验通过后按钮真的解锁了')
-  loadBtn.props.onClick()
-  await harness.settle()
+  page = await press('load')
   const loaded = opCalls('backup.load')
   assert.equal(loaded.length, 1, `点一次只发一次（实际 ${loaded.length}）`)
   assert.equal(loaded[0].args.account, 'wxid_me')
-  assert.equal(loaded[0].args.archivePath, 'C:\\x\\a.tar.gz')
+  assert.equal(loaded[0].args.archivePath, ARCHIVE)
+  assert.equal(byData(page, 'data-summary', 'ready').length, 1, '载入过程中保留选中的备份包')
 }
 
-// 3b) 坏归档：屏幕上要有**原因**（Host 的原话），不是一句「出错了」，也不是一份空清单。
+// 3a) 选择器为空时的说明、手填路径兜底、取消。
+{
+  await showBackup()
+  let page = await press('pick')
+  assert.match(textOf(byData(page, 'data-list', 'empty')[0]), /备份目录里还没有这个账号的备份/u)
+  assert.equal(action(page, 'inspect').props.disabled, true)
+  page = await press('pick-cancel')
+  assert.match(textOf(page), /已取消/u)
+
+  page = await press('pick')
+  byData(page, 'data-field', 'archive-path')[0].props.onChange({ target: { value: 'C:\\y\\a.tar.gz' } })
+  await harness.settle()
+  await press('inspect')
+  assert.equal(opCalls('backup.inspect')[0].args.archivePath, 'C:\\y\\a.tar.gz')
+}
+
+// 3c) 有备份目录清单时列出磁盘上的归档并显示真实数据源；清单失败不当成空。
+{
+  const catalog = { status: 'ready', sourceDir: 'C:\\dsh\\live-cache\\wxid_me', archiveDir: 'D:\\out', archives: [{ name: 'b.tar.gz', path: 'D:\\out\\b.tar.gz', bytes: 2048, modifiedAt: '2026-11-20T00:00:00.000Z' }] }
+  const { tree } = bodyWith({ state: { picker: true }, catalog })
+  assert.match(textOf(byData(tree, 'data-info', 'source')[0]), /C:\\dsh\\live-cache\\wxid_me/u)
+  assert.equal(action(tree, 'list-pick').props['data-archive'], 'D:\\out\\b.tar.gz')
+  const broken = bodyWith({ state: { picker: true }, catalog: { status: 'error', archives: [], error: new Error('读不了') } })
+  assert.equal(byData(broken.tree, 'data-list', 'empty').length, 0)
+}
+
+// 3d) Host 没给内容统计时，记录数显示未知。
+{
+  const { tree } = bodyWith({ inspect: readyInspect({ contents: null }) })
+  assert.equal(statOf(tree, 'records'), '—')
+  assert.equal(statOf(tree, 'resources'), '6')
+}
+
+// 3b) 坏归档：屏幕上要有原因，载入锁住。
 {
   const broken = bodyWith({
-    path: 'C:\\x\\a.tar.gz',
+    path: ARCHIVE,
     inspect: {
       status: 'error',
       manifest: null,
@@ -273,219 +337,142 @@ function bodyWith(overrides = {}) {
         code: 'backup_corrupt',
         suggestion: '重新做一份备份。',
       }),
-      path: 'C:\\x\\a.tar.gz',
+      path: ARCHIVE,
     },
   })
-  // 码表给的那句结论是「这份备份是坏的」，紧接着的提示就是「重新做一份」；侧车的原话
-  // （「归档不完整：…」）原样画在下面一行，不许被一句笼统话盖掉。
   assert.match(textOf(broken.tree), /这份备份是坏的/u)
   assert.match(textOf(broken.tree), /重新做一份/u)
   assert.match(textOf(broken.tree), /归档不完整/u, '侧车原话要原样露出来')
-  assert.equal(byData(broken.tree, 'data-action', 'load')[0].props.disabled, true, '校验失败时「载入」必须锁回去')
+  assert.equal(action(broken.tree, 'load').props.disabled, true, '校验失败时「载入」必须锁回去')
   assert.equal(byData(broken.tree, 'data-summary', 'ready')[0], undefined, '校验失败时不许画一份清单')
 }
 
-// 4) 任务是照抄 Host 的：跑着 / 做完 / 失败 / 取消，四种各画各的。
+// 4) 任务状态照抄 Host。
 {
-  const running = renderHook('BackupTaskRow', { task: task(), busy: false, onCancel: () => {}, onReveal: () => {} })
-  assert.equal(running.props['data-state'], 'running')
-  assert.ok(byData(running, 'data-action', 'cancel')[0], '跑着的任务要有「取消」')
-  assert.equal(byData(running, 'data-action', 'reveal')[0], undefined, '还没写完就别给「打开文件夹」')
-  assert.match(textOf(running), /备份 · wxid_me/u)
-  assert.match(textOf(running), /已经读了 2\.0 MB/u, '进度要显示实际读了多大')
+  const running = bodyWith({ tasks: [task()], state: { taskId: 'backup-1' } })
+  assert.ok(action(running.tree, 'cancel'), '跑着的任务要有「取消」')
+  assert.equal(action(running.tree, 'create').props.disabled, true, '跑着时主操作禁用')
+  assert.match(textOf(running.tree), /进行中（3\/47）/u)
+  assert.match(textOf(running.tree), /已经读了 2\.0 MB/u)
+  assert.equal(byClass(running.tree, 'wl-bak-progress')[0].props['aria-valuenow'], 3)
+  action(running.tree, 'cancel').props.onClick()
+  assert.deepEqual(running.log.at(-1), { name: 'cancel', args: ['backup-1'] })
 
-  const done = renderHook('BackupTaskRow', {
-    task: task({
-      state: 'done',
-      progress: { phase: 'done', done: 47, total: 47, bytes: 5_452_595 },
-      archivePath: 'C:\\x\\live-backup-wxid_me-1.tar.gz',
-      archiveBytes: 4_194_304,
-      manifest: manifest(),
-    }),
-    busy: false,
-    onCancel: () => {},
-    onReveal: () => {},
-  })
-  assert.equal(done.props['data-state'], 'done')
-  assert.equal(byData(done, 'data-action', 'cancel')[0], undefined, '做完了就不该再有「取消」')
-  assert.ok(byData(done, 'data-action', 'reveal')[0], '做完要给「打开所在文件夹」')
-  assert.match(textOf(done), /备份完成/u)
-  assert.ok(textOf(done).includes('live-backup-wxid_me-1.tar.gz'), '要写清归档落在哪')
-  assert.match(textOf(done), /12 个索引文件/u)
+  const done = bodyWith({ tasks: [doneTask()], state: { taskId: 'backup-1' } })
+  assert.match(textOf(done.tree), /备份完成/u)
+  assert.equal(action(done.tree, 'cancel'), undefined)
+  assert.ok(action(done.tree, 'reveal'), '做完可以打开所在文件夹')
+  assert.equal(action(done.tree, 'load').props.disabled, false, '刚创建的备份自动成为选中项')
+  assert.equal(statOf(done.tree, 'records'), '1,301')
 
-  const failed = renderHook('BackupTaskRow', {
-    task: task({
+  const other = bodyWith({ tasks: [task({ account: 'wxid_other' })] })
+  assert.equal(action(other.tree, 'cancel'), undefined, '别的账号的任务不显示在这里')
+
+  const failed = bodyWith({
+    state: { taskId: 'backup-1' },
+    tasks: [task({
       state: 'failed',
-      error: {
-        code: 'backup_account_mismatch',
-        detail: '这份备份是「wxid_a」的，不是「wxid_b」的',
-        suggestion: '换回那个账号再载入；或者换一份属于当前账号的备份。',
-      },
-    }),
-    busy: false,
-    onCancel: () => {},
-    onReveal: () => {},
+      error: { code: 'backup_account_mismatch', detail: '这份备份是「wxid_a」的，不是「wxid_b」的', suggestion: '换回那个账号再载入；或者换一份属于当前账号的备份。' },
+    })],
   })
-  assert.equal(failed.props['data-state'], 'failed')
-  // **两个号都要在屏幕上**：这正是「悄悄弄脏缓存」那一条的下一步。
-  assert.match(textOf(failed), /「wxid_a」/u)
-  assert.match(textOf(failed), /「wxid_b」/u)
-  assert.match(textOf(failed), /换回那个账号再载入/u)
+  assert.match(textOf(failed.tree), /「wxid_a」/u)
+  assert.match(textOf(failed.tree), /「wxid_b」/u)
+  assert.match(textOf(failed.tree), /换回那个账号再载入/u)
 
-  const cancelled = renderHook('BackupTaskRow', {
-    task: task({ state: 'cancelled' }),
-    busy: false,
-    onCancel: () => {},
-    onReveal: () => {},
-  })
-  assert.equal(cancelled.props['data-state'], 'cancelled')
-  assert.match(textOf(cancelled), /已取消/u)
-  assert.equal(byData(cancelled, 'data-action', 'cancel')[0], undefined)
+  const cancelled = bodyWith({ tasks: [task({ state: 'cancelled' })], state: { taskId: 'backup-1' } })
+  assert.match(textOf(cancelled.tree), /已取消/u)
+  assert.equal(action(cancelled.tree, 'cancel'), undefined)
 
-  const loadDone = renderHook('BackupTaskRow', {
-    task: task({
+  const loadDone = bodyWith({
+    state: { taskId: 'backup-2' },
+    inspect: readyInspect(),
+    tasks: [task({
       id: 'backup-2',
       kind: 'load',
       state: 'done',
       result: {
         outcome: 'restored',
-        message: '载入了 5 个文件；另外 2 个已经在里面、原样没动。这份备份不含媒体：目标里现有的 3 个媒体文件这次没动，也还在。',
-        added: 5,
-        existed: 2,
-        newer: 0,
-        leftAlone: 3,
-        skipped: 0,
+        message: '载入了 5 个文件；另外 2 个已经在里面、原样没动。',
+        added: 5, existed: 2, newer: 0, leftAlone: 3, skipped: 0,
         leftAloneFiles: ['media/a', 'media/b', 'media/c'],
         leftAloneReasons: { '这份备份不含媒体': 3 },
-        skippedFiles: [],
-        skippedReasons: {},
       },
-    }),
-    busy: false,
-    onCancel: () => {},
-    onReveal: () => {},
+    })],
   })
-  assert.match(textOf(loadDone), /已载入：新增 5、已存在 2/u)
-  // C1：结论那句话**原样照抄 Host**（页面不自己拼），不再把 `skipped`（归档里跳过的条目数）
-  // 混进「已载入」那一行。
-  assert.match(textOf(loadDone), /载入了 5 个文件/u)
-  assert.match(textOf(loadDone), /另外 2 个已经在里面/u)
-  // C6：没碰的那些是「目标里已有的媒体」，说它们是**留着**的，不说是「本来就没在里面」。
-  assert.match(textOf(loadDone), /这次没动 3 个目标里已有的文件/u)
-  assert.doesNotMatch(textOf(loadDone), /本来就没在里面/u)
+  assert.match(textOf(loadDone.tree), /已载入：新增 5、已存在 2/u)
+  assert.match(textOf(byData(loadDone.tree, 'data-result', 'added')[0]), /5/u)
+  assert.match(textOf(byData(loadDone.tree, 'data-result', 'message')[0]), /载入了 5 个文件/u)
+  assert.match(textOf(loadDone.tree), /这次没动 3 个目标里已有的文件/u)
 
-  // C1：`added: 0` 不许画成「已载入：新增 0」——那句话必须说「什么都没变」。
-  const unchanged = renderHook('BackupTaskRow', {
-    task: task({
+  const unchanged = bodyWith({
+    state: { taskId: 'backup-3' },
+    tasks: [task({
       id: 'backup-3',
       kind: 'load',
       state: 'done',
-      result: {
-        outcome: 'unchanged',
-        message: '什么都没变：这份备份里的 3 个文件已经在里面了（载入不覆盖本地文件，本地可能比备份新）。',
-        added: 0,
-        existed: 3,
-        newer: 0,
-        leftAlone: 0,
-        skipped: 0,
-        leftAloneFiles: [],
-        leftAloneReasons: {},
-        skippedFiles: [],
-        skippedReasons: {},
-      },
-    }),
-    busy: false,
-    onCancel: () => {},
-    onReveal: () => {},
+      result: { outcome: 'unchanged', message: '什么都没变：这份备份里的 3 个文件已经在里面了。', added: 0, existed: 3, skipped: 0 },
+    })],
   })
-  assert.match(textOf(unchanged), /已载入：什么都没变/u, 'added: 0 必须单独说「什么都没变」')
-  assert.match(textOf(unchanged), /什么都没变：这份备份里的 3 个文件已经在里面了/u, '那一句原样画出来')
-  assert.doesNotMatch(textOf(unchanged), /新增 0/u, '「新增 0」看起来像成功，其实什么也没做')
+  assert.match(textOf(unchanged.tree), /已载入：什么都没变/u)
+  assert.match(textOf(unchanged.tree), /什么都没变：这份备份里的 3 个文件已经在里面了/u)
+  assert.doesNotMatch(textOf(unchanged.tree), /新增 0/u)
 
-  // C1：载入的**确认**（「这份比你手上的旧」）：确认框里两个按钮都在。
-  const confirm = renderHook('InspectPanel', {
-    path: 'C:\\x\\live-backup.tar.gz',
-    inspect: {
-      status: 'ready',
-      manifest: {
-        account: 'wxid_me',
-        createdAt: '2026-11-01T08:00:00.000Z',
-        includesMedia: false,
-        counts: { files: 3, media: 0, bytes: 120 },
-      },
-      archive: { path: 'C:\\x\\live-backup.tar.gz' },
-      error: null,
-      path: 'C:\\x\\live-backup.tar.gz',
-    },
-    loading: false,
-    onEdit: () => {},
-    onInspect: () => {},
-    onLoad: () => {},
-    loadBusy: false,
-    newestAt: null,
-    confirmLoad: null,
-  })
-  // 没有「更新」的信息时不吓人：不许冒出那条警告。
-  assert.equal(byData(confirm, 'data-warn', 'older').length, 0, '没有对比信息就别瞎说「比你手上的旧」')
-
-  // 有了对比信息：警告与两个按钮都要在。
-  let confirmed = 0
-  const stale = renderHook('InspectPanel', {
-    path: 'C:\\x\\live-backup.tar.gz',
-    inspect: {
-      status: 'ready',
-      manifest: {
-        account: 'wxid_me',
-        createdAt: '2026-11-01T08:00:00.000Z',
-        includesMedia: false,
-        counts: { files: 3, media: 0, bytes: 120 },
-      },
-      archive: { path: 'C:\\x\\live-backup.tar.gz' },
-      error: null,
-      path: 'C:\\x\\live-backup.tar.gz',
-    },
-    loading: false,
-    onEdit: () => {},
-    onInspect: () => {},
-    onLoad: () => {},
-    loadBusy: false,
-    newestAt: '2026-11-20T09:00:00.000Z',
-    confirmLoad: { asked: true, text: '这份备份比当前缓存旧，仍然载入？', onConfirm: () => { confirmed += 1 }, onCancel: () => {} },
-  })
-  assert.match(textOf(stale), /比这份备份新/u, '清单比手上旧时必须当场说')
-  assert.equal(byData(stale, 'data-confirm', 'load').length, 1, '要有二次确认')
-  const yes = byData(stale, 'data-action', 'load-confirm')[0]
-  assert.ok(yes, '确认框里要有「仍然载入」')
-  assert.ok(byData(stale, 'data-action', 'load-cancel')[0], '确认框里要有「先不载入」')
-  yes.props.onClick()
-  assert.equal(confirmed, 1, '点「仍然载入」才真的往下走')
+  const fresh = bodyWith({ inspect: readyInspect() })
+  assert.equal(byData(fresh.tree, 'data-warn', 'older').length, 0, '没有对比信息就别瞎说「比你手上的旧」')
+  const stale = bodyWith({ inspect: readyInspect(), newestAt: '2026-12-20T09:00:00.000Z' })
+  assert.match(textOf(stale.tree), /比这份备份新/u)
 }
 
-// 5) 点「创建备份」：真的发 `backup.create`，`includeMedia` 跟着开关走。
+// 4a) 比已知更新的备份旧：先确认，确认后才真的载入。
 {
-  const { page } = await showBackup()
-  const toggle = byData(page, 'data-toggle', 'media')[0]
-  assert.ok(toggle, '要有「连图片 / 文件一起备份」开关')
-  assert.equal(toggle.props.checked, false, '默认不带媒体')
-  toggle.props.onChange({ target: { checked: true } })
+  const older = 'C:\\x\\older.tar.gz'
+  await showBackup({
+    live: {
+      'backup.list': { tasks: [doneTask(), doneTask({ id: 'backup-0', archivePath: older, manifest: manifest({ createdAt: '2026-11-01T00:00:00.000Z' }) })] },
+      'backup.inspect': { manifest: manifest({ createdAt: '2026-11-01T00:00:00.000Z' }), contents: CONTENTS, archive: { path: older, bytes: 10 } },
+    },
+  })
+  let page = await press('pick')
+  byData(page, 'data-archive', older)[0].props.onClick()
   await harness.settle()
-  const createButton = byData(harness.render().page, 'data-action', 'create')[0]
-  assert.equal(createButton.props.disabled, false)
-  createButton.props.onClick()
+  page = await press('load')
+  assert.equal(byData(page, 'data-confirm', 'load').length, 1, '要有二次确认')
+  assert.equal(opCalls('backup.load').length, 0, '确认之前不载入')
+  await press('load-confirm')
+  assert.equal(opCalls('backup.load')[0].args.archivePath, older, '确认后载入选中的那份')
+}
+
+// 5) 创建备份：资源勾选真实地传给 Host，完成后自动选中。
+{
+  const { page } = await showBackup({ live: { 'backup.list': () => ({ tasks: opCalls('backup.create').length ? [task()] : [] }) } })
+  byData(page, 'data-toggle', 'images')[0].props.onChange({ target: { checked: true } })
   await harness.settle()
+  const during = await press('create')
   const created = opCalls('backup.create')
   assert.equal(created.length, 1, `点一次只发一次（实际 ${created.length}）`)
   assert.equal(created[0].args.account, 'wxid_me')
-  assert.equal(created[0].args.includeMedia, true, '勾上之后 includeMedia 必须真的是 true')
+  assert.deepEqual(created[0].args.includeMedia, { images: true, videos: false, files: false })
   assert.equal('dir' in created[0].args, false, '页面不许给目录：备份哪个目录由 Host 算')
+  assert.ok(action(during, 'cancel'), '发起后状态行立即显示这个任务')
+
+  const { mediaParam } = hooks()
+  assert.equal(mediaParam({}), false)
+  assert.equal(mediaParam({ images: true, videos: true, files: true }), true)
+
+  await showBackup({ live: {
+    'backup.create': { taskId: 'backup-1', task: doneTask() },
+    'backup.list': () => ({ tasks: opCalls('backup.create').length ? [doneTask()] : [] }),
+  } })
+  const finished = await press('create')
+  assert.equal(opCalls('backup.create')[0].args.includeMedia, false)
+  assert.equal(statOf(finished, 'resources'), '6')
 }
 
-// 6) 四种「没东西」各说各的：没有账号 / 读任务表失败 / 真的没有任务 / 加载中。
+// 6) 没有账号 / 读任务表失败各说各的。
 {
   const noAccount = await showBackup({ live: { accounts: { active: null, accounts: [] } } })
   assert.equal(noAccount.page.props['data-stage'], 'no-account')
   assert.match(textOf(noAccount.page), /还没有可以备份的微信账号/u)
-  assert.ok(byData(noAccount.page, 'data-notice', 'snapshot')[0], '没有账号时那句话照样在')
 
   const broken = await showBackup({
     live: {
@@ -495,22 +482,20 @@ function bodyWith(overrides = {}) {
     },
   })
   assert.equal(broken.page.props['data-stage'], 'error')
-  assert.equal(byClass(broken.page, 'wl-bk-task').length, 0, '失败时不许画一个空任务表')
+  assert.equal(byClass(broken.page, 'wl-bak-stats').length, 0, '失败时不许画成空闲状态')
 }
 
-// 7) 失败的那一下要**说出口**：交任务失败时页面上有一句「没交上：…」。
+// 7) 交任务失败要说出口。
 {
-  const { page } = await showBackup({
+  await showBackup({
     live: {
       'backup.create': () => {
         throw Object.assign(new Error('账号是必填的'), { code: 'bad_args' })
       },
     },
   })
-  const createButton = byData(page, 'data-action', 'create')[0]
-  createButton.props.onClick()
-  await harness.settle()
-  assert.match(textOf(harness.render().page), /没交上：账号是必填的/u, '交任务失败不能静默')
+  const page = await press('create')
+  assert.match(textOf(page), /没交上：账号是必填的/u, '交任务失败不能静默')
 }
 
 // 8) 源码门禁（两个真的咬过人的坑，与导出页 / 足迹页同一套）：
@@ -567,28 +552,19 @@ function bodyWith(overrides = {}) {
 // 10) 样式与产物：这一页画到的类名都有样式；没有字面色值；那句话真的进了 client.js。
 {
   void (await showBackup())
-  void bodyWith({ path: 'C:\\x\\a.tar.gz', inspect: { status: 'ready', manifest: manifest(), archive: { path: 'C:\\x\\a.tar.gz', bytes: 1 }, error: null, path: 'x' } })
-  void renderHook('BackupTaskRow', { task: task({ state: 'done', manifest: manifest(), archivePath: 'a', archiveBytes: 1 }), busy: false, onCancel: () => {}, onReveal: () => {} })
   const css = styleTags[styleTags.length - 1].textContent
-  const files = [new URL('../../src/live/pages/backup/index.js', import.meta.url)]
-  const used = new Set(
-    files.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/className:\s*'([^']+)'|className:\s*`([^`]+)`/g)])
-      .flatMap((match) => (match[1] ?? match[2]).split(/\s+/))
-      .filter((cls) => /^wl-[a-z0-9-]+$/.test(cls)),
-  )
+  const files = ['index.js', 'icons.js'].map((name) => new URL('../../src/live/pages/backup/' + name, import.meta.url))
+  const used = new Set(files.flatMap((file) => [...readFileSync(file, 'utf8').matchAll(/wl-[a-z0-9-]+/g)].map((m) => m[0])))
   assert.ok(used.size > 10, `没扫到类名（扫到 ${used.size} 个），这条检查就白做了`)
   const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![a-z0-9-])`).test(css))
   assert.deepEqual(missing, [], `这些类名没有样式：${missing.join(', ')}`)
-  for (const wanted of ['wl-bk-page', 'wl-bk-notice', 'wl-bk-panel', 'wl-bk-task', 'wl-bk-task-fill', 'wl-bk-summary']) {
-    assert.match(css, new RegExp(`\\.${wanted}(?![a-z0-9-])`), `${wanted} 要有样式`)
-  }
-  const pageCss = css.slice(css.indexOf('.wl-bk-page {'))
+  const pageCss = css.slice(css.indexOf('.wl-root .wl-bk-page {'))
   assert.deepEqual(pageCss.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [], [], '备份页的样式里不该出现字面色值')
 
   // 产物里那句话**原文**（不是被转义成 \u 之后再拼的近似物）。
   const bundle = readFileSync(new URL('../../client.js', import.meta.url), 'utf8')
     .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-  for (const needle of [WARNING, '创建备份', '载入到当前账号', '校验这一份', '还没有备份任务']) {
+  for (const needle of [WARNING, '创建备份', '选择备份', '等待操作', '未选择备份包']) {
     assert.ok(bundle.includes(needle), `client.js 里缺少「${needle}」`)
   }
   // 浏览器产物里不许出现 Host 那一半的文件名（它一旦被打进去，node 内建模块就会跟进来）。

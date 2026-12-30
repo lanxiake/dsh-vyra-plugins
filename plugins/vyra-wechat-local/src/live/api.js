@@ -727,6 +727,11 @@ export function backupCreate(account, { includeMedia, signal } = {}) {
   return liveRpc('backup.create', args, { signal })
 }
 
+/** 备份目录清单（`backup.catalog`）→ `{ account, sourceDir, archiveDir, archives }`。 */
+export function backupCatalog(account, { signal } = {}) {
+  return liveRpc('backup.catalog', { account }, { signal })
+}
+
 /**
  * 校验一份归档（`backup.inspect`）→ `{ manifest, archive: { path, bytes }, counts }`。
  * 坏归档**抛 `LiveError`**（`backup_corrupt` / `backup_path_escape` / `backup_version`），

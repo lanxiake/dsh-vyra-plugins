@@ -94,11 +94,28 @@ export function MediaTile({ item, video = false, onOpen }) {
     return h('button', {
       type: 'button',
       className: 'wl-grid-tile',
-      'data-media-kind': 'image',
+      'data-media-kind': isVideo ? 'video' : 'image',
       'data-media-state': 'cached',
-      title: '看大图',
+      title: isVideo ? '播放视频' : '看大图',
       onClick: () => onOpen?.(item),
-    }, h('img', { className: 'wl-grid-image', src, alt: '朋友圈图片', loading: 'lazy' }))
+    },
+    h('img', {
+      className: 'wl-grid-image',
+      src,
+      alt: '朋友圈图片',
+      loading: 'lazy',
+      // 缩略图取不到时退回原图；仍然失败就标成不可用。
+      onError: (event) => {
+        const img = event.currentTarget
+        if (!isVideo && item?.fullSrc && img.getAttribute('src') !== item.fullSrc) {
+          img.src = item.fullSrc
+          return
+        }
+        img.dataset.failed = 'true'
+        img.alt = '图片已失效'
+      },
+    }),
+    isVideo ? h('span', { className: 'wl-grid-play wl-grid-play-over', 'aria-hidden': true }, '▶') : null)
   }
   return h('span', {
     className: 'wl-grid-tile',

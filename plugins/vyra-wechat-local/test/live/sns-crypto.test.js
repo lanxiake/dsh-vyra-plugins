@@ -46,11 +46,10 @@ test('密钥流长度可变，且前缀稳定（取 32 字节是取 64 字节的
   assert.deepEqual([...short], [...long.slice(0, 32)], '前 32 字节必须一致（按 8 字节对齐展开）')
 })
 
-test('种子是**逆序**的（WeFlow 注释说的 reverse）', () => {
-  // 如果忘了逆序，'ab' 和 'ba' 会算出同一个流——这里正好能验出来。
-  const ab = keystream('ab', 32)
-  const ba = keystream('ba', 32)
-  assert.notDeepEqual([...ab], [...ba], '逆序种子时，ab 与 ba 必须不同')
+test('密钥流与微信的 ISAAC64 一致（实测朋友圈图片的固定向量）', () => {
+  const head = Buffer.from(keystream('16606171549479941371', 16)).toString('hex')
+  assert.equal(head, 'a8f349adb914a5ad89807503b6b5029c')
+  assert.throws(() => keystream('ab', 8), /不是数字/u)
 })
 
 test('加密再解密能还原（端到端）', () => {
@@ -87,7 +86,7 @@ test('imageMimeOf 按字节给类型', () => {
 })
 
 test('Isaac64 实例可以直接用（不是只导出了一组函数）', () => {
-  const gen = new Isaac64(new TextEncoder().encode('seed'))
+  const gen = new Isaac64(42n)
   const first = gen.nextU64()
   assert.equal(typeof first, 'bigint')
   assert.ok(first >= 0n && first < (1n << 64n), '必须是 64 位无符号数')

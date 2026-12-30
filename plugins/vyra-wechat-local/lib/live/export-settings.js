@@ -37,12 +37,12 @@ export const LAYOUTS = Object.freeze([
   {
     id: 'type',
     label: 'A（类型分目录）',
-    hint: '按 文本 / 图片 / 语音 / 视频 / 文件 分目录，同一个会话的文件各归各类。',
+    hint: '聊天文本、统计与媒体各放一个类型目录，文件名带上会话名。',
   },
   {
     id: 'session',
     label: 'B（文本根目录 + 媒体按会话）',
-    hint: '文本记录放在根目录，媒体文件按会话分目录。',
+    hint: '聊天正文直接放在导出根目录，媒体文件按类型再按会话分目录。',
   },
   {
     id: 'by-session',
@@ -99,7 +99,7 @@ export function checkExportRoot(value) {
   const text = typeof value === 'string' ? value.trim() : ''
   if (!text) return { ok: false, why: '路径不能为空' }
   if (!isAbsolute(text)) {
-    return { ok: false, why: '要写绝对路径（例如 C:\\\\Users\\\\你\\\\Downloads）' }
+    return { ok: false, why: '要写绝对路径（例如 C:\\Users\\你\\Downloads）' }
   }
   if (text.length > 400) return { ok: false, why: '路径太长（超过 400 字）' }
   return { ok: true, root: resolve(text) }

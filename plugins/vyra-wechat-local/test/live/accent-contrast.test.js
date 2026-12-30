@@ -80,6 +80,11 @@ function resolve(expr, theme, depth = 0) {
     if (!theme[b]) throw new Error(`主题里没有 ${b}`)
     return mix(rgbOf(theme[a]), rgbOf(theme[b]), Number(percent))
   }
+  // 不透明底：正常主题取 bg-base，壁纸主题（bg-base 透明）取 layer-2。
+  if (text === 'rgb(from color-mix(in srgb, var(--dsw-alias-bg-base) 99.9%, var(--dsw-alias-bg-layer-2)) r g b / 1)') {
+    const base = theme['--dsw-alias-bg-base']
+    return rgbOf(base === 'transparent' ? theme['--dsw-alias-bg-layer-2'] : base)
+  }
   throw new Error(`不认识的表达式：${text}`)
 }
 
@@ -181,4 +186,11 @@ test('强调色被用在看得见的地方（不是定义了却没人用）', ()
     const uses = all.some((match) => /wl-accent-(mid|soft|ink)/u.test(css.slice(match.index, match.index + 400)))
     assert.ok(uses, `${label}必须用强调色（不然页面太素）`)
   }
+})
+test('壁纸主题把底色设为透明时，反白字和选中页签仍然可见', () => {
+  const glass = { ...THEMES.浅色, '--dsw-alias-bg-base': 'transparent' }
+  const on = resolve(token('--wl-accent-on'), glass)
+  assert.deepEqual(on, rgbOf(glass['--dsw-alias-bg-layer-2']))
+  assert.doesNotMatch(css, /\n\s*color:\s*var\(--(dsw-alias-bg-base|wl-base|wl-card-inner|wl-soft-surface)\)/u)
+  assert.match(css, /\.wl-root \.wl-nav-item\[aria-current='page'\][^}]*color: var\(--dsw-alias-label-primary\)/u)
 })
