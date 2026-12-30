@@ -16,7 +16,7 @@
 
 ## 功能截图
 
-![内容工作室功能截图 1](./assets/screenshots/01-inspiration-desk.jpg)
+![内容决策功能截图 1](./assets/screenshots/01-inspiration-desk.jpg)
 
 ## 四个页面
 

@@ -61,7 +61,7 @@ export function readDesk({ home } = {}) {
 export function deskStatus({ home } = {}) {
   const read = readDesk({ home })
   if (!read.present) {
-    return { installed: false, reason: '没有找到自媒体工作台的数据（~/.dsh/media-desk/state.json），装好之后可以一键派工' }
+    return { installed: false, reason: '没有找到自媒体工作台的数据（~/.dsh/media-desk/state.json），装好之后可以生成写作包贴过去' }
   }
   if (read.error) {
     return { installed: false, reason: `自媒体工作台的数据读不了：${read.error}` }
