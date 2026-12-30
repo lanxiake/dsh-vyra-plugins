@@ -2,8 +2,8 @@
 
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%3E%3D0.2.2--rc.1-2563eb)](#安装)
-[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.11-2ea44f)](#安装)
-[![Version](https://img.shields.io/badge/version-0.4.11-informational)](./package.json)
+[![Status](https://img.shields.io/badge/status-market%20%C2%B7%20v0.4.12-2ea44f)](#安装)
+[![Version](https://img.shields.io/badge/version-0.4.12-informational)](./package.json)
 
 为 DeepSeek Harness 提供 **精选主题 + 壁纸 + 壁纸市场 + 自动换肤 + 情绪关怀**：4 套带专属交互设计的 OKLCH 主题（天青 / 青莲 / 琥珀 / 朱砂），外加「官方原版」一键回到 DSH 原生外观与「跟随壁纸」按当前壁纸实时取色；21 张随包内置壁纸（10 组现代唯美背景静图 + 10 组霓虹点亮终帧 + 默认「雨夜窗台 · 动态」）离线可用，另外 19 段官方动态视频（9 段背景 5.1 秒循环 + 10 段霓虹 6.6 秒动态，约 104 MB）放在壁纸市场里**点击下载**，不随插件包分发（安装包 11.3 MB）；另有旧版壁纸市场（7 图 + 2 段循环视频）与用户上传；可以让规则按 **心情 / 时段 / 季节 / 周期** 自动换，也可以在对话里察觉你的情绪后**自动**换一套主题壁纸并在页面顶部弹出关怀提示，或者让 Agent 用 `vft care <情绪>` 主动换肤并安慰你。
 
@@ -31,7 +31,7 @@
 
 ## 安装
 
-当前版本 **v0.4.11**（开机动画最先播放且只接受视频；选中开机视频立刻预览；心情 / 自动换肤会同步匹配壁纸，同场景优先动态视频）已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
+当前版本 **v0.4.12**（开机动画最先播放且只接受视频；选中开机视频立刻预览；心情 / 自动换肤会在匹配的壁纸场景间轮换，同场景优先动态视频）已重新收录到 Veyra 插件市场（分类「界面外观」），在 DSH 插件市场里搜索「Vyra 主题壁纸商店」即可一键安装 / 更新；也可以从本仓库源码挂载：
 
 ```sh
 # 在 dsh-vyra-plugins 仓库根目录执行
@@ -93,7 +93,7 @@ dsh plugin --profile desktop add ./plugins/vyra-free-theme
 - 心情词表：`calm 宁静`、`focus 专注`、`energetic 活力`、`warm 温暖`、`melancholy 忧郁`、`festive 节庆`；自动选包只在 4 套精选主题里选。
 - 旧 15 套官方目录仍保留在 `OFFICIAL_PACKS` 与市场静态产物里做兼容（4 套自带 + 11 套旧目录），但客户端只下发 4 套精选主题，设置页不再出现主题市场；旧状态里的 `official.mist` 等旧内置 id 读时会回落到默认 `official.ripple`。
 
-每套包在页面上等价于：`body[data-vyra-pack="<id>"]`（浅色）与 `body[data-ds-dark-theme][data-vyra-pack="<id>"]`（深色）两块规则，覆盖主色、底色、文字色、两层 surface 与 3 个 motion 色；同时通过 `theme.overrideTokens()` 把 4 个表面变量报给宿主。**壁纸开启时**壳层必须让路，否则 DSH 从 `body` → `frame` → `centerCol` → `tabHost` → `vms-root` 叠了 4–5 层同色底，哪怕每层 64% 不透明叠起来也会把壁纸压到几乎看不见：现在 `--dsw-alias-bg-base` 直接 `transparent`，`--dsw-specific-sidebar-fill`（Windows 标题栏 frame + 侧栏列）保留 20% 薄染做层次，`--dsw-alias-bg-layer-1`（卡片 / 菜单 / 输入区）保留 84% 玻璃感，`--dsw-alias-bg-layer-2` 仍保持不透明主题色（弹出菜单等）。**对话框窗口**（设置等 `[role="dialog"]`）在壁纸开启且为图片时由 `body.vyra-wp-on [role="dialog"]` 覆写背景：直接铺当前壁纸图片（`--vyra-dialog-image-light/dark`，`background-size:cover; background-position:center; background-attachment:fixed`），上面叠一层与壁纸同色系的玻璃渐变，透明度随 `wallpaperOpacity` 联动（默认 80% 时浅色 73% / 深色 79%），所以弹窗里也能看到壁纸、文字仍可读；调低壁纸透明度时弹窗背景同步变淡。壁纸关闭、视频壁纸或无壁纸时，对话框回到不透明主题色（动态取色仍保留 4 个宿主表面变量走主题色）。
+每套包在页面上等价于：`body[data-vyra-pack="<id>"]`（浅色）与 `body[data-ds-dark-theme][data-vyra-pack="<id>"]`（深色）两块规则，覆盖主色、底色、文字色、两层 surface 与 3 个 motion 色；同时通过 `theme.overrideTokens()` 把 4 个表面变量报给宿主。**壁纸开启时**壳层必须让路，否则 DSH 从 `body` → `frame` → `centerCol` → 对话根节点叠了多层同色底，哪怕每层 64% 不透明叠起来也会把壁纸压到几乎看不见：现在 `--dsw-alias-bg-base` 直接 `transparent`，`--dsw-specific-sidebar-fill`（Windows 标题栏 frame + 侧栏列）保留 20% 薄染做层次，`--dsw-alias-bg-layer-1`（卡片 / 菜单 / 输入区）保留 84% 玻璃感，`--dsw-alias-bg-layer-2` 仍保持不透明主题色（弹出菜单等）。插件主面板 `[data-global-panel]` 和右侧栏面板只铺一层 35% 的主题色薄纱，壁纸图案仍然可见；`[data-shell-overlay]` 浮层、对话框、菜单以及挂到 `body` 的弹层使用当前主题的不透明底色。**对话框窗口**（设置等 `[role="dialog"]`）在壁纸开启且为图片时由 `body.vyra-wp-on [role="dialog"]` 覆写背景：直接铺当前壁纸图片（`--vyra-dialog-image-light/dark`，`background-size:cover; background-position:center; background-attachment:fixed`），上面叠一层与壁纸同色系的玻璃渐变，透明度随 `wallpaperOpacity` 联动（默认 80% 时浅色 73% / 深色 79%），所以弹窗里也能看到壁纸、文字仍可读；调低壁纸透明度时弹窗背景同步变淡。壁纸关闭、视频壁纸或无壁纸时，对话框回到不透明主题色（动态取色仍保留 4 个宿主表面变量走主题色）。
 
 ## 壁纸
 
@@ -301,6 +301,7 @@ npm run check         # build + node --check 三个产物 + npm test
 
 ## 版本与迁移
 
+- **0.4.12**：修复自动换肤总把壁纸换回同一张（如「鲸尾少女 · 动态」）的问题，改为在匹配场景间轮换；同一自动切换周期只提交一次；壁纸开启时插件面板和右侧栏改为单层半透明玻璃底，浮层和对话框保持不透明。详细变更见 [CHANGELOG.md](./CHANGELOG.md)。
 - **0.4.11**：开机动画在插件加载最前面播放，且只接受视频；设置里选中开机视频立刻预览一次；心情 / 自动换肤同步匹配壁纸并优先同场景视频；上传壁纸按文件名、主色和手动标签进入心情映射。测试 123 例 / smoke 94 项。详细变更见 [CHANGELOG.md](./CHANGELOG.md)。
 - **0.4.8**：安装包瘦身——`assets/wallpapers/` 只保留 20 张静态图 + 默认视频 `wp.rain-window-video`（共 21 张）；其余 19 段动态视频迁到 `docs/vyra-theme-market/wallpapers/`，索引新增 19 条 `official: true` 的 `market.<key>-video`（共 28 条市场壁纸）；设置页新增「动态视频 19」筛选与「官方动态壁纸」点击下载区；情绪关怀「清晨」改用随包静态 `wp.star-whale`；客户端 bundle 预算 144 → 128 KB（126.6 KB）；测试 106 例 / smoke 87 项。
 - **0.4.7**：内置壁纸库整体升级为 40 张 aurora-dream 系列（10 组现代唯美背景图 + 5.1 秒循环动态、10 组霓虹点亮终帧 + 6.6 秒动态，默认 `wp.rain-window-video`「雨夜窗台 · 动态」；精选主题配对 `wp.deepsea-library` / `wp.moonlit-rooftop` / `wp.autumn-glasshouse` / `wp.seaside-train`），移除旧 15 张内置壁纸；情绪关怀映射、设置页说明、语言包与 `dsh-vyra-free-theme` / `dsh-vyra-mood-care` 技能同步；客户端 bundle 预算 128 → 144 KB；测试 104 例。

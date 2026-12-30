@@ -1862,6 +1862,31 @@ function pickWallpaperForMoods(pool, moods, opts = {}) {
   }
   return tied[0];
 }
+function narrowScenes(items, keep, min) {
+  const hits = items.filter(keep);
+  return hits.length >= min ? hits : items;
+}
+function pickRotatingWallpaper(state, pool, moods, now, seed) {
+  const usable = pool.map(withInferredTags);
+  const matched = usable.filter((wp) => moods.some((mood) => wp.tags.mood.includes(mood)));
+  const scenes = /* @__PURE__ */ new Map();
+  for (const wp of matched.length > 0 ? matched : usable) {
+    const key = sceneKey(wp.id);
+    const prev = scenes.get(key);
+    if (!prev || prev.kind !== "video" && wp.kind === "video") scenes.set(key, wp);
+  }
+  const date = new Date(now);
+  const time = periodOf(date);
+  const season = seasonOf(date);
+  let candidates = [...scenes.values()];
+  const triggers = state.auto.triggers;
+  if (triggers.includes("time")) candidates = narrowScenes(candidates, (wp) => wp.tags.time.includes(time), 2);
+  if (triggers.includes("season")) candidates = narrowScenes(candidates, (wp) => wp.tags.season.includes(season), 3);
+  const current = state.wallpaperId ? sceneKey(state.wallpaperId) : "";
+  candidates = narrowScenes(candidates, (wp) => sceneKey(wp.id) !== current, 1);
+  const rand = mulberry32(hashSeed(`wallpaper|${seed}|${candidates.length}`))();
+  return candidates[Math.floor(rand * candidates.length)];
+}
 function pickWallpaperForCare(mapping, pool, opts = {}) {
   if (!mapping) return void 0;
   return pickWallpaperForMoods(pool, moodsForCare(mapping.emotion), {
@@ -1943,15 +1968,10 @@ function migrateWallpaperTags(dir) {
 }
 function applyMoodWallpaper(dir, moods, opts = {}) {
   const now = opts.now ?? Date.now();
-  const pool = localWallpapers(dir);
-  const picked = pickWallpaperForMoods(pool, moods, {
-    preferVideo: true,
-    preferredId: opts.preferredId,
-    time: periodOf(new Date(now)),
-    season: seasonOf(new Date(now))
-  });
-  if (!picked) return readState(dir);
   const current = readState(dir);
+  const seed = opts.seed ?? new Date(now).toISOString().slice(0, 13);
+  const picked = pickRotatingWallpaper(current, localWallpapers(dir), moods, now, `mood|${seed}`);
+  if (!picked) return current;
   return patchState(dir, {
     wallpaperId: picked.id,
     wallpaperEnabled: true,
@@ -2112,7 +2132,7 @@ function applyPackById(dir, spec, opts = {}) {
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
   state = writeState(dir, next);
-  if (mood) state = applyMoodWallpaper(dir, [mood]);
+  if (mood) state = applyMoodWallpaper(dir, [mood], { seed: opts.seed, now });
   return { state, from, to: id, trigger };
 }
 function patchState(dir, patch) {
@@ -3302,7 +3322,7 @@ function applyCare(dir, mapping, opts = {}) {
 }
 
 // src/meta.ts
-var PLUGIN_VERSION = "0.4.11";
+var PLUGIN_VERSION = "0.4.12";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,

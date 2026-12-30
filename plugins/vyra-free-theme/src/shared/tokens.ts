@@ -129,16 +129,21 @@ function tokenBody(p: PackPalette, dark: boolean, translucent: boolean): string 
   const a = readableAccent(p, dark)
   const shift = (c: string) => `color-mix(in oklch, ${c}, ${dark ? 'white' : 'black'} 8%)`
   // Wallpaper mode: the shell planes go clear / glass so the wallpaper layer actually
-  // reads through them. DSH stacks 4–5 full-viewport planes (body, frame, centerCol,
-  // tabHost, vms-root) on top of the wallpaper; even 64% alpha per plane multiplies to
+  // reads through them. DSH stacks several full-viewport planes (body, frame, centerCol,
+  // conversation root) on top of the wallpaper; even 64% alpha per plane multiplies to
   // ~0.5% visibility, so base must be fully transparent and only the sidebar brush and
   // cards keep a thin tint. Dialogs (layer-2) stay opaque for readability.
+  // Plugin panels get a single veil and floating UI gets the `--vyra-solid-*` colours
+  // back (see client/wallpaper.ts).
   const bgSurface = translucent ? 'transparent' : bg
   const sfSurface = translucent ? `color-mix(in oklch, ${sf} 84%, transparent)` : sf
   const sf2Surface = sf2
   const sidebarSurface = translucent ? `color-mix(in oklch, ${sidebar} 20%, transparent)` : sidebar
   const inputSurface = translucent ? `color-mix(in oklch, ${bg} 88%, transparent)` : bg
   return `${baseVars(p, dark)}${sharedDswTokens(p, dark)}
+  --vyra-solid-base: ${bg};
+  --vyra-solid-layer1: ${sf};
+  --vyra-solid-sidebar: ${sidebar};
   --dsw-alias-bg-base: ${bgSurface};
   --dsw-alias-bg-layer-1: ${sfSurface};
   --dsw-alias-bg-layer-2: ${sf2Surface};
@@ -222,7 +227,7 @@ export function buildThemeCss(packs: Array<Pick<PackManifest, 'id' | 'tokens'>>,
 /**
  * Token overrides handed to DSH's official `ctx.theme.overrideTokens` layer.
  * When a wallpaper is showing, the shell planes must not paint over the wallpaper layer:
- *   · `--dsw-alias-bg-base` → transparent (body / frame / centerCol / tabHost / vms-root)
+ *   · `--dsw-alias-bg-base` → transparent (body / frame / centerCol / conversation root)
  *   · `--dsw-specific-sidebar-fill` → 20% tint (frame on Windows + sidebar column, brushed)
  *   · `--dsw-alias-bg-layer-1` → 84% glass (cards, menus, composer)
  *   · `--dsw-alias-bg-layer-2` stays opaque on purpose: DSH paints dialogs and popovers

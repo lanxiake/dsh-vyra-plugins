@@ -152,3 +152,31 @@ test('commitAuto time: rematches a pinned wallpaper to the active pack moods', (
   assert.notEqual(next.wallpaperId, 'wp.seaside-train')
   assert.ok(wp.tags.mood.includes('calm') || wp.tags.mood.includes('melancholy'), `${wp.id} tags ${wp.tags.mood.join(',')}`)
 })
+
+test('commitAuto: repeated rotations vary the wallpaper among matching scenes', () => {
+  const dir = mkTmpDir()
+  writeState(dir, defaultState())
+  patchState(dir, { wallpaperId: 'wp.star-whale', auto: { mood: 'calm', triggers: ['mood', 'time', 'season', 'interval'] } })
+  const seen = new Set()
+  let previous = sceneKey('wp.star-whale')
+  const start = Date.parse('2026-12-29T11:00:00')
+  for (let i = 0; i < 8; i += 1) {
+    const next = commitAuto(dir, { from: 'official.ripple', to: 'official.lavender', slotKey: `mcalm|tday|swinter|i${i}`, trigger: 'mood', reason: 'mood=calm,time=day,season=winter', now: start + i * 60_000 })
+    const wp = pool.find(w => w.id === next.wallpaperId)
+    assert.ok(wp?.tags.mood.includes('calm'), `${next.wallpaperId} should match calm`)
+    assert.notEqual(sceneKey(wp.id), previous, 'auto rotation should move to another scene')
+    previous = sceneKey(wp.id)
+    seen.add(previous)
+  }
+  assert.ok(seen.size >= 3, `expected several scenes, got ${[...seen].join(',')}`)
+})
+
+test('commitAuto: a duplicate tick for the same slot is ignored', () => {
+  const dir = mkTmpDir()
+  writeState(dir, defaultState())
+  const input = { from: 'official.ripple', to: 'official.amber', slotKey: 'tday', trigger: 'time', reason: 'time=day', now: Date.parse('2026-12-29T12:00:00') }
+  const first = commitAuto(dir, input)
+  const second = commitAuto(dir, input)
+  assert.equal(second.history.length, first.history.length)
+  assert.equal(second.wallpaperId, first.wallpaperId)
+})

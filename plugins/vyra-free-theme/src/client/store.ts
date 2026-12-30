@@ -26,11 +26,11 @@ import {
   SPECIAL_PACK_IDS,
 } from '../shared/packs.js'
 import { BUILTIN_WALLPAPERS, DEFAULT_WALLPAPER_ID, builtinWallpaper, wallpaperForTheme, wallpaperSourceOf } from '../shared/wallpapers.js'
-import { moodsFromPalette, pickWallpaperForMoods, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
+import { moodsFromPalette, pickAutoWallpaper, pickRotatingWallpaper, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
 import { makeWallpaperPack, samplePixels, samplePreview, type PaletteSample } from '../shared/palette.js'
 import { buildNativeCss, buildInteractionCss } from '../shared/interactions.js'
 import { mergeMarket, mergeWallpaperMarket, isRevoked, resolveEntryUrl, type MarketRow, type WallpaperMarketRow } from '../shared/market.js'
-import { currentSlotKey, decide, periodOf, pickByMood, seasonOf, type RuleCandidate } from '../shared/rules.js'
+import { currentSlotKey, decide, pickByMood, type RuleCandidate } from '../shared/rules.js'
 import { CARE_MAP, type CareEmotion } from '../shared/care.js'
 import { defaultState, normalizeState, pushHistory, resolveActiveId } from '../shared/state.js'
 import { buildThemeCss, buildThemeTokenOverrides } from '../shared/tokens.js'
@@ -684,10 +684,11 @@ export async function switchTo(spec: string, opts: { trigger?: string; lockMinut
   let mood: Mood | undefined = opts.mood
   if (spec.startsWith('mood:')) {
     mood = spec.slice(5) as Mood
-    const picked = pickByMood(orderedPacks(), mood, new Date().toISOString().slice(0, 13), [snap.state.active])
+    const seed = new Date().toISOString().slice(0, 13)
+    const picked = pickByMood(orderedPacks(), mood, seed, [snap.state.active])
     if (!picked) return notify('err', L('没有可用的主题', 'No packs available'))
     id = picked.id
-    const wp = pickWallpaperForMoods(snap.wallpapers, [mood], { preferVideo: true })
+    const wp = pickRotatingWallpaper(snap.state, snap.wallpapers, [mood], Date.now(), `mood|${seed}`)
     if (wp) snap.state = { ...snap.state, wallpaperId: wp.id, wallpaperEnabled: true }
   }
   if (!snap.packs.has(id) && !SPECIAL_PACK_IDS.includes(id)) return notify('err', L(`主题未安装：${id}`, `Pack is not installed: ${id}`))
@@ -984,35 +985,50 @@ async function enforceRevocations(): Promise<void> {
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let tickTimer: ReturnType<typeof setInterval> | null = null
 let visibilityHandler: (() => void) | null = null
-let polling = false
+let polling: Promise<void> | null = null
+let ticking = false
 
-async function pollHost(): Promise<void> {
-  if (polling || !snap.online) return
-  polling = true
-  try {
-    const payload = await bridge.getState()
-    if (!payload || payload.ok !== true || !payload.state) {
-      if (snap.online) {
-        snap.online = false
-        emit()
-      }
-      return
+/** Pull the host state; concurrent callers share the in-flight request. */
+function pollHost(): Promise<void> {
+  if (polling) return polling
+  if (!snap.online) return Promise.resolve()
+  polling = syncFromHost().finally(() => { polling = null })
+  return polling
+}
+
+/** Fetch the host state once and apply it when it changed. */
+async function syncFromHost(): Promise<void> {
+  const payload = await bridge.getState()
+  if (!payload || payload.ok !== true || !payload.state) {
+    if (snap.online) {
+      snap.online = false
+      emit()
     }
-    const map = new Map<string, PackManifest>()
-    for (const pack of payload.official ?? BUILTIN_PACKS) map.set(pack.id, pack)
-    const wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]
-    if (signature(payload.state, map, wallpapers) !== lastSig) applyPayload(payload)
-  } finally {
-    polling = false
+    return
   }
+  const map = new Map<string, PackManifest>()
+  for (const pack of payload.official ?? BUILTIN_PACKS) map.set(pack.id, pack)
+  const wallpapers = payload.wallpapers && payload.wallpapers.length > 0 ? payload.wallpapers : [...BUILTIN_WALLPAPERS]
+  if (signature(payload.state, map, wallpapers) !== lastSig) applyPayload(payload)
 }
 
 /**
  * Evaluate the auto rules once. `decide()` returns a decision only when the
  * current slot changed, so calling this repeatedly is cheap and idempotent.
+ * Overlapping calls (e.g. timer + wake-from-lock) are dropped while one is in flight.
  */
 export async function tick(now: number = Date.now()): Promise<void> {
-  if (!snap.ready) return
+  if (!snap.ready || ticking) return
+  ticking = true
+  try {
+    await runTick(now)
+  } finally {
+    ticking = false
+  }
+}
+
+/** Apply one auto-rule decision, persisting it through the host when online. */
+async function runTick(now: number): Promise<void> {
   const st = snap.state
   if (!st.auto.enabled) return
   if (st.lockUntil > now) return
@@ -1022,25 +1038,31 @@ export async function tick(now: number = Date.now()): Promise<void> {
 
   if (decision.id === st.active) {
     let next: VyraState = { ...st, lastSlotKey: decision.slotKey }
-    if (!snap.online) next = rematchClientWallpaper(next, decision.id, now)
+    if (!snap.online) next = rematchClientWallpaper(next, now)
     snap.state = next
     lastSig = signature()
     persistLocal()
-    if (snap.online) void bridge.tick({ from: st.active, to: decision.id, slotKey: decision.slotKey, trigger: decision.trigger, reason: decision.reason })
+    if (!snap.online) {
+      applyActive()
+      emit()
+      return
+    }
+    const res = await bridge.tick({ from: st.active, to: decision.id, slotKey: decision.slotKey, trigger: decision.trigger, reason: decision.reason })
+    if (res && res.state) applyPayload(res)
     return
   }
   if (snap.online) {
     const res = await bridge.tick({ from: st.active, to: decision.id, slotKey: decision.slotKey, trigger: decision.trigger, reason: decision.reason })
     if (res && res.state) {
       applyPayload(res)
-      notify('ok', L(`已按时段/规则切换为「${packName(decision.id)}」`, `Auto-switched to ${packName(decision.id)}`))
+      if (snap.state.active === decision.id) notify('ok', L(`已按时段/规则切换为「${packName(decision.id)}」`, `Auto-switched to ${packName(decision.id)}`))
       return
     }
   }
   const next = rematchClientWallpaper(pushHistory(
     { ...st, active: decision.id, lastSlotKey: decision.slotKey },
     { at: new Date(now).toISOString(), from: st.active, to: decision.id, trigger: `${decision.trigger}:${decision.reason}`, ok: true },
-  ), decision.id, now)
+  ), now)
   snap.state = next
   lastSig = signature()
   applyActive()
@@ -1049,11 +1071,8 @@ export async function tick(now: number = Date.now()): Promise<void> {
 }
 
 /** 离线自动换肤时同步改壁纸，让心情 / 时段和画面保持一致。 */
-function rematchClientWallpaper(state: VyraState, packId: string, now: number): VyraState {
-  if (!state.wallpaperId || !state.wallpaperEnabled || state.wallpaperTakeover === false) return state
-  const pack = snap.packs.get(packId)
-  const moods = state.auto.mood ? [state.auto.mood] : (pack?.tags.mood?.length ? pack.tags.mood : ['calm' as Mood])
-  const wp = pickWallpaperForMoods(snap.wallpapers, moods, { preferVideo: true, time: periodOf(new Date(now)), season: seasonOf(new Date(now)) })
+function rematchClientWallpaper(state: VyraState, now: number): VyraState {
+  const wp = pickAutoWallpaper(state, snap.wallpapers, snap.packs.get(state.active)?.tags.mood, now)
   return wp ? { ...state, wallpaperId: wp.id } : state
 }
 
@@ -1073,8 +1092,8 @@ export function startLoops(): void {
   visibilityHandler = () => {
     if (document.visibilityState === 'visible') {
       refreshWallpaper()
-      void pollHost()
-      void tick()
+      // 先拿到宿主最新状态，再判断是否需要自动换肤。
+      void pollHost().then(() => tick())
     }
   }
   document.addEventListener('visibilitychange', visibilityHandler)

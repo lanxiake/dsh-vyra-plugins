@@ -5,8 +5,9 @@
  * 同一场景若已下载动态版，优先选视频。开机动画只接受视频素材。
  */
 import type { CareEmotion } from './care.js'
-import type { Mood, PackTags, Season, TimeOfDay, WallpaperMeta } from './types.js'
+import type { Mood, PackTags, Season, TimeOfDay, VyraState, WallpaperMeta } from './types.js'
 import { MOODS, SEASONS, TIMES } from './types.js'
+import { hashSeed, mulberry32, periodOf, seasonOf } from './rules.js'
 import { DEFAULT_BOOT_ANIMATION_ID } from './state.js'
 import type { PaletteSample } from './palette.js'
 
@@ -16,7 +17,6 @@ export interface PickWallpaperOpts {
   exclude?: string[]
   time?: TimeOfDay
   season?: Season
-  salt?: string
 }
 
 /** 情绪关怀 10 种情绪 → 主题心情词，用于在壁纸池里做标签匹配。 */
@@ -173,6 +173,53 @@ export function pickWallpaperForMoods(pool: WallpaperMeta[], moods: Mood[], opts
     if (videos.length > 0) return videos[0]
   }
   return tied[0]
+}
+
+/** 收窄候选场景；收窄后数量不足时保持原候选，避免轮换退化成固定一张。 */
+function narrowScenes(items: WallpaperMeta[], keep: (wp: WallpaperMeta) => boolean, min: number): WallpaperMeta[] {
+  const hits = items.filter(keep)
+  return hits.length >= min ? hits : items
+}
+
+/**
+ * 在匹配心情的场景之间轮换壁纸：每个场景只占一席（有动态版则用视频），
+ * 再按启用的时段 / 季节规则收窄，避开当前场景，并用种子确定性地选出下一张。
+ */
+export function pickRotatingWallpaper(
+  state: Pick<VyraState, 'auto' | 'wallpaperId'>,
+  pool: WallpaperMeta[],
+  moods: Mood[],
+  now: number,
+  seed: string,
+): WallpaperMeta | undefined {
+  const usable = pool.map(withInferredTags)
+  const matched = usable.filter(wp => moods.some(mood => wp.tags.mood.includes(mood)))
+  const scenes = new Map<string, WallpaperMeta>()
+  for (const wp of matched.length > 0 ? matched : usable) {
+    const key = sceneKey(wp.id)
+    const prev = scenes.get(key)
+    if (!prev || (prev.kind !== 'video' && wp.kind === 'video')) scenes.set(key, wp)
+  }
+  const date = new Date(now)
+  const time = periodOf(date)
+  const season = seasonOf(date)
+  let candidates = [...scenes.values()]
+
+  const triggers = state.auto.triggers
+  if (triggers.includes('time')) candidates = narrowScenes(candidates, wp => wp.tags.time.includes(time), 2)
+  if (triggers.includes('season')) candidates = narrowScenes(candidates, wp => wp.tags.season.includes(season), 3)
+
+  const current = state.wallpaperId ? sceneKey(state.wallpaperId) : ''
+  candidates = narrowScenes(candidates, wp => sceneKey(wp.id) !== current, 1)
+  const rand = mulberry32(hashSeed(`wallpaper|${seed}|${candidates.length}`))()
+  return candidates[Math.floor(rand * candidates.length)]
+}
+
+/** 自动换肤后的壁纸：按用户心情或新主题的心情轮换一张，只在钉住壁纸时生效。 */
+export function pickAutoWallpaper(state: VyraState, pool: WallpaperMeta[], packMoods: Mood[] | undefined, now: number): WallpaperMeta | undefined {
+  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return undefined
+  const moods: Mood[] = state.auto.mood ? [state.auto.mood] : (packMoods?.length ? packMoods : ['calm'])
+  return pickRotatingWallpaper(state, pool, moods, now, `${state.lastSlotKey}|${state.active}`)
 }
 
 /** 情绪关怀选壁纸：先落到对照场景（能升视频就升），否则按心情标签从本机池里挑。 */

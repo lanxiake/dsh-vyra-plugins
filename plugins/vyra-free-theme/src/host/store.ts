@@ -35,8 +35,8 @@ import { readZip, writeZip, ZipError, type ZipEntry } from './zip.js'
 import { BUILTIN_BY_ID, BUILTIN_PACKS, DEFAULT_PACK_ID, SPECIAL_PACK_IDS, SPECIAL_PACKS } from '../shared/packs.js'
 import { BUILTIN_WALLPAPERS, builtinWallpaper, wallpaperSourceOf } from '../shared/wallpapers.js'
 import { LIMITS, validateMarketWallpaperEntry, validatePackManifest, validateWallpaperMeta } from '../shared/schema.js'
-import { currentSlotKey, periodOf, pickByMood, seasonOf } from '../shared/rules.js'
-import { inferTagsFromFilename, mergeTags, pickWallpaperForMoods, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
+import { currentSlotKey, pickByMood } from '../shared/rules.js'
+import { inferTagsFromFilename, mergeTags, pickAutoWallpaper, pickRotatingWallpaper, resolveBootClipId, withInferredTags } from '../shared/mood-map.js'
 import { normalizeState, pushHistory, recordInstalled, recordUninstalled, resolveWallpaperId } from '../shared/state.js'
 import {
   MOODS,
@@ -132,18 +132,13 @@ function migrateWallpaperTags(dir: string): void {
   if (changed) writeWallpaperRegistry(dir, { user, market })
 }
 
-/** 按心情从本机壁纸池挑一张（优先同场景视频），并钉成当前壁纸。 */
-export function applyMoodWallpaper(dir: string, moods: Mood[], opts: { preferredId?: string; now?: number } = {}): VyraState {
+/** 按心情从本机壁纸池轮换挑一张（优先同场景视频），并钉成当前壁纸。 */
+export function applyMoodWallpaper(dir: string, moods: Mood[], opts: { seed?: string; now?: number } = {}): VyraState {
   const now = opts.now ?? Date.now()
-  const pool = localWallpapers(dir)
-  const picked = pickWallpaperForMoods(pool, moods, {
-    preferVideo: true,
-    preferredId: opts.preferredId,
-    time: periodOf(new Date(now)),
-    season: seasonOf(new Date(now)),
-  })
-  if (!picked) return readState(dir)
   const current = readState(dir)
+  const seed = opts.seed ?? new Date(now).toISOString().slice(0, 13)
+  const picked = pickRotatingWallpaper(current, localWallpapers(dir), moods, now, `mood|${seed}`)
+  if (!picked) return current
   return patchState(dir, {
     wallpaperId: picked.id,
     wallpaperEnabled: true,
@@ -151,13 +146,12 @@ export function applyMoodWallpaper(dir: string, moods: Mood[], opts: { preferred
   })
 }
 
-/** 自动换肤后让壁纸跟上当前心情 / 主题心情，避免只换主题、壁纸还停在旧场景。 */
+/** 自动换肤后让壁纸跟上当前心情 / 主题心情，并在匹配场景之间轮换。 */
 function rematchAutoWallpaper(dir: string, now: number): VyraState {
   const state = readState(dir)
-  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return state
   const pack = knownPacks(dir).find(p => p.id === state.active)
-  const moods = state.auto.mood ? [state.auto.mood] : (pack?.tags.mood?.length ? pack.tags.mood : ['calm' as Mood])
-  return applyMoodWallpaper(dir, moods, { now })
+  const picked = pickAutoWallpaper(state, localWallpapers(dir), pack?.tags.mood, now)
+  return picked && picked.id !== state.wallpaperId ? patchState(dir, { wallpaperId: picked.id }) : state
 }
 
 /** Atomic write: tmp file → rename; previous version kept as state.json.bak. */
@@ -401,7 +395,7 @@ export function applyPackById(dir: string, spec: string, opts: ApplyOptions = {}
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : 'manual')
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true })
   state = writeState(dir, next)
-  if (mood) state = applyMoodWallpaper(dir, [mood])
+  if (mood) state = applyMoodWallpaper(dir, [mood], { seed: opts.seed, now })
   return { state, from, to: id, trigger }
 }
 
@@ -412,6 +406,8 @@ export function commitAuto(
 ): VyraState {
   const now = input.now ?? Date.now()
   let state = readState(dir)
+  // 多个窗口或重复 tick 可能上报同一个 slot：已经处理过的直接返回当前状态。
+  if (state.lastSlotKey === input.slotKey) return state
   state = { ...state, active: input.to, lastSlotKey: input.slotKey }
   if (input.to !== input.from || input.ok === false) {
     state = pushHistory(state, {

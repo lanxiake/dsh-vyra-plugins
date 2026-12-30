@@ -17,10 +17,13 @@
  */
 import { bridge } from './bridge.js'
 import { surfacePalette } from '../shared/tokens.js'
+import { NATIVE_PACK_ID } from '../shared/packs.js'
 import type { PackManifest, VyraState, WallpaperMeta } from '../shared/types.js'
 
 const LAYER_ID = 'vyra-theme-wallpaper'
 const FADE_MS = 600
+/** Body flag set while a wallpaper is showing behind the app. */
+const WALLPAPER_ATTR = 'data-vyra-wallpaper'
 
 let layer: HTMLDivElement | null = null
 let bufA: HTMLDivElement | null = null
@@ -141,6 +144,7 @@ function stopVideo(): void {
  * to trip over. The next renderWallpaper() re-creates the layer on demand.
  */
 function detachLayer(): void {
+  document.body.removeAttribute(WALLPAPER_ATTR)
   currentKey = ''
   stopVideo()
   if (layer && layer.parentNode) layer.parentNode.removeChild(layer)
@@ -214,6 +218,7 @@ export function renderWallpaper(wp: WallpaperMeta | undefined, state: Pick<VyraS
   }
   ensureLayer()
   if (!layer || !bufA || !bufB) return
+  if (!document.body.hasAttribute(WALLPAPER_ATTR)) document.body.setAttribute(WALLPAPER_ATTR, '')
   const opacityPct = Math.round(clampOpacity(state.wallpaperOpacity) * 100)
   layer.style.setProperty('--vyra-wp-opacity', String(clampOpacity(state.wallpaperOpacity)))
   layer.classList.toggle('is-scrubbing', scrubbing)
@@ -302,7 +307,21 @@ export function mountWallpaper(): () => void {
   }
 }
 
+const SCOPE = `body[${WALLPAPER_ATTR}][data-vyra-pack]:not([data-vyra-pack="${NATIVE_PACK_ID}"])`
+/**
+ * Plugin main panels and docked right-sidebar panes get ONE translucent veil.
+ * Their inner `--dsw-alias-bg-base` stays clear, otherwise nested plugin layers
+ * would stack up and hide the wallpaper.
+ */
+const GLASS_REGIONS = '[data-global-panel],[data-rightbar-col] [data-dockkit-pane],[data-rightbar-col] [data-dockkit-empty]'
+const GLASS_VEIL = 'color-mix(in oklch,var(--vyra-solid-base) 35%,transparent)'
+/** Floating UI that sits above other content keeps opaque surfaces. */
+const SOLID_REGIONS = '[data-shell-overlay],[data-dockkit-float],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]'
+const SOLID_SURFACES = '--dsw-alias-bg-base:var(--vyra-solid-base);--dsw-alias-bg-layer-1:var(--vyra-solid-layer1);--dsw-specific-sidebar-fill:var(--vyra-solid-sidebar)'
+
 export const WALLPAPER_CSS = `
+${SCOPE} :is(${GLASS_REGIONS}){background-color:${GLASS_VEIL}}
+${SCOPE} :is(${SOLID_REGIONS}),${SCOPE}:has(>#root)>:not(#root){${SOLID_SURFACES}}
 .vyra-wallpaper{position:fixed;inset:0;z-index:-1;pointer-events:none !important;overflow:hidden;opacity:0;transition:opacity .45s ease;background:var(--dsw-alias-bg-layer-2,#fff);--vyra-wp-opacity:.8}
 .vyra-wallpaper.is-on{opacity:1}
 .vyra-wp-buf{position:absolute;inset:0;background-position:center;background-repeat:no-repeat;background-size:cover;opacity:0;transition:opacity ${FADE_MS}ms ease}

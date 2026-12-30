@@ -212,6 +212,56 @@ test('wallpaper stays behind DSH chat when overlay already exists at boot, and a
     }, shot2.toString('base64'))
     assert.ok(visible2.r > 200 && visible2.b > 120 && visible2.g < 80, `after overlay remount chat must remain visible, sampled rgb=${JSON.stringify(visible2)}`)
 
+    // Host theme layer makes bg-base transparent; only the conversation shell should stay clear.
+    const surfaces = await page.evaluate(() => {
+      document.body.style.setProperty('--dsw-alias-bg-base', 'transparent')
+      document.body.style.setProperty('--dsw-specific-sidebar-fill', 'transparent')
+      const frame = document.getElementById('frame')
+      const probe = (parent, attr, value = '') => {
+        const host = document.createElement('div')
+        host.setAttribute(attr, value)
+        const child = document.createElement('div')
+        child.style.background = 'var(--dsw-alias-bg-base)'
+        child.style.borderColor = 'var(--dsw-specific-sidebar-fill)'
+        host.append(child)
+        parent.append(host)
+        const style = getComputedStyle(child)
+        const result = { base: style.backgroundColor, sidebar: style.borderTopColor, host: getComputedStyle(host).backgroundColor }
+        host.remove()
+        return result
+      }
+      const rightbar = document.createElement('div')
+      rightbar.setAttribute('data-rightbar-col', '')
+      frame.append(rightbar)
+      const read = () => ({
+        chat: probe(frame, 'data-chat'),
+        panel: probe(frame, 'data-global-panel'),
+        pane: probe(rightbar, 'data-dockkit-pane'),
+        overlay: probe(frame, 'data-shell-overlay'),
+        dialog: probe(frame, 'role', 'dialog'),
+        portal: probe(document.body, 'data-portal'),
+      })
+      const light = read()
+      document.body.setAttribute('data-ds-dark-theme', '')
+      const dark = read()
+      document.body.removeAttribute('data-ds-dark-theme')
+      rightbar.remove()
+      return { light, dark }
+    })
+    const clear = 'rgba(0, 0, 0, 0)'
+    for (const [mode, regions] of Object.entries(surfaces)) {
+      assert.equal(regions.chat.base, clear, `${mode}: conversation shell stays see-through`)
+      for (const name of ['panel', 'pane']) {
+        assert.equal(regions[name].base, clear, `${mode}: ${name} content stays see-through`)
+        assert.match(regions[name].host, /\/ 0\.35\)$/, `${mode}: ${name} paints one translucent veil`)
+      }
+      for (const name of ['overlay', 'dialog', 'portal']) {
+        assert.notEqual(regions[name].base, clear, `${mode}: ${name} gets an opaque base`)
+        assert.notEqual(regions[name].sidebar, clear, `${mode}: ${name} gets an opaque sidebar fill`)
+      }
+    }
+    assert.notEqual(surfaces.light.panel.host, surfaces.dark.panel.host, 'panel veil follows the colour scheme')
+
     await page.close()
   } finally {
     await browser?.close()

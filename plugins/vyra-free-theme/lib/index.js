@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // src/meta.ts
 var PLUGIN_ID = "dsh-vyra-free-theme";
-var PLUGIN_VERSION = "0.4.11";
+var PLUGIN_VERSION = "0.4.12";
 var API_PREFIX = "/api/vyra-theme";
 var ROUTES = {
   state: `${API_PREFIX}/state`,
@@ -1128,6 +1128,69 @@ function isAutoTrigger(v) {
   return typeof v === "string" && AUTO_TRIGGERS.includes(v);
 }
 
+// src/shared/rules.ts
+function periodOf(date) {
+  const h = date.getHours();
+  if (h >= 6 && h < 11) return "morning";
+  if (h >= 11 && h < 17) return "day";
+  if (h >= 17 && h < 20) return "dusk";
+  return "night";
+}
+function seasonOf(date) {
+  const m = date.getMonth();
+  if (m >= 2 && m <= 4) return "spring";
+  if (m >= 5 && m <= 7) return "summer";
+  if (m >= 8 && m <= 10) return "autumn";
+  return "winter";
+}
+function intervalSlot(now, minutes) {
+  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
+  return Math.floor(now / span);
+}
+function hashSeed(input) {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = a + 1831565813 >>> 0;
+    let t = a;
+    t = Math.imul(t ^ t >>> 15, t | 1);
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function currentSlotKey(state, now) {
+  const date = typeof now === "number" ? new Date(now) : now;
+  const t = state.auto.triggers;
+  const parts = [];
+  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
+  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
+  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
+  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
+  return parts.join("|") || "none";
+}
+function seededPick(items, key) {
+  const rand = mulberry32(hashSeed(key))();
+  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
+  return items[index];
+}
+function pickByMood(candidates, mood, salt = "", exclude = []) {
+  if (!candidates.length) return null;
+  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
+  if (pool.length === 0) pool = candidates;
+  if (exclude.length > 0 && pool.length > exclude.length) {
+    const excluded = new Set(exclude);
+    pool = pool.filter((c) => !excluded.has(c.id));
+  }
+  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
+}
+
 // src/shared/wallpapers.ts
 var CREDIT = "Vyra \u753B\u5BA4 \xB7 \u539F\u521B AI \u7ED8\u4F5C";
 var LICENSE = "CC0-1.0";
@@ -1635,6 +1698,36 @@ function pickWallpaperForMoods(pool, moods, opts = {}) {
   }
   return tied[0];
 }
+function narrowScenes(items, keep, min) {
+  const hits = items.filter(keep);
+  return hits.length >= min ? hits : items;
+}
+function pickRotatingWallpaper(state, pool, moods, now, seed) {
+  const usable = pool.map(withInferredTags);
+  const matched = usable.filter((wp) => moods.some((mood) => wp.tags.mood.includes(mood)));
+  const scenes = /* @__PURE__ */ new Map();
+  for (const wp of matched.length > 0 ? matched : usable) {
+    const key = sceneKey(wp.id);
+    const prev = scenes.get(key);
+    if (!prev || prev.kind !== "video" && wp.kind === "video") scenes.set(key, wp);
+  }
+  const date = new Date(now);
+  const time = periodOf(date);
+  const season = seasonOf(date);
+  let candidates = [...scenes.values()];
+  const triggers = state.auto.triggers;
+  if (triggers.includes("time")) candidates = narrowScenes(candidates, (wp) => wp.tags.time.includes(time), 2);
+  if (triggers.includes("season")) candidates = narrowScenes(candidates, (wp) => wp.tags.season.includes(season), 3);
+  const current = state.wallpaperId ? sceneKey(state.wallpaperId) : "";
+  candidates = narrowScenes(candidates, (wp) => sceneKey(wp.id) !== current, 1);
+  const rand = mulberry32(hashSeed(`wallpaper|${seed}|${candidates.length}`))();
+  return candidates[Math.floor(rand * candidates.length)];
+}
+function pickAutoWallpaper(state, pool, packMoods, now) {
+  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return void 0;
+  const moods = state.auto.mood ? [state.auto.mood] : packMoods?.length ? packMoods : ["calm"];
+  return pickRotatingWallpaper(state, pool, moods, now, `${state.lastSlotKey}|${state.active}`);
+}
 function pickWallpaperForCare(mapping, pool, opts = {}) {
   if (!mapping) return void 0;
   return pickWallpaperForMoods(pool, moodsForCare(mapping.emotion), {
@@ -1831,69 +1924,6 @@ var CRC_TABLE = (() => {
   return table;
 })();
 
-// src/shared/rules.ts
-function periodOf(date) {
-  const h = date.getHours();
-  if (h >= 6 && h < 11) return "morning";
-  if (h >= 11 && h < 17) return "day";
-  if (h >= 17 && h < 20) return "dusk";
-  return "night";
-}
-function seasonOf(date) {
-  const m = date.getMonth();
-  if (m >= 2 && m <= 4) return "spring";
-  if (m >= 5 && m <= 7) return "summer";
-  if (m >= 8 && m <= 10) return "autumn";
-  return "winter";
-}
-function intervalSlot(now, minutes) {
-  const span = Math.max(1, Math.min(24 * 60, Math.round(minutes))) * 6e4;
-  return Math.floor(now / span);
-}
-function hashSeed(input) {
-  let h = 2166136261;
-  for (let i = 0; i < input.length; i += 1) {
-    h ^= input.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = a + 1831565813 >>> 0;
-    let t = a;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-function currentSlotKey(state, now) {
-  const date = typeof now === "number" ? new Date(now) : now;
-  const t = state.auto.triggers;
-  const parts = [];
-  if (t.includes("mood")) parts.push(`m${state.auto.mood ?? "-"}`);
-  if (t.includes("time")) parts.push(`t${periodOf(date)}`);
-  if (t.includes("season")) parts.push(`s${seasonOf(date)}`);
-  if (t.includes("interval")) parts.push(`i${intervalSlot(date.getTime(), state.auto.intervalMinutes)}`);
-  return parts.join("|") || "none";
-}
-function seededPick(items, key) {
-  const rand = mulberry32(hashSeed(key))();
-  const index = Math.min(items.length - 1, Math.floor(rand * items.length));
-  return items[index];
-}
-function pickByMood(candidates, mood, salt = "", exclude = []) {
-  if (!candidates.length) return null;
-  let pool = candidates.filter((c) => c.tags.mood.includes(mood));
-  if (pool.length === 0) pool = candidates;
-  if (exclude.length > 0 && pool.length > exclude.length) {
-    const excluded = new Set(exclude);
-    pool = pool.filter((c) => !excluded.has(c.id));
-  }
-  return seededPick(pool, `mood|${mood}|${salt}|${pool.map((c) => c.id).join(",")}`);
-}
-
 // src/host/store.ts
 var StoreError = class extends Error {
   constructor(code, message) {
@@ -1957,15 +1987,10 @@ function migrateWallpaperTags(dir) {
 }
 function applyMoodWallpaper(dir, moods, opts = {}) {
   const now = opts.now ?? Date.now();
-  const pool = localWallpapers(dir);
-  const picked = pickWallpaperForMoods(pool, moods, {
-    preferVideo: true,
-    preferredId: opts.preferredId,
-    time: periodOf(new Date(now)),
-    season: seasonOf(new Date(now))
-  });
-  if (!picked) return readState(dir);
   const current = readState(dir);
+  const seed = opts.seed ?? new Date(now).toISOString().slice(0, 13);
+  const picked = pickRotatingWallpaper(current, localWallpapers(dir), moods, now, `mood|${seed}`);
+  if (!picked) return current;
   return patchState(dir, {
     wallpaperId: picked.id,
     wallpaperEnabled: true,
@@ -1974,10 +1999,9 @@ function applyMoodWallpaper(dir, moods, opts = {}) {
 }
 function rematchAutoWallpaper(dir, now) {
   const state = readState(dir);
-  if (!state.wallpaperId || state.wallpaperEnabled === false || state.wallpaperTakeover === false) return state;
   const pack = knownPacks(dir).find((p) => p.id === state.active);
-  const moods = state.auto.mood ? [state.auto.mood] : pack?.tags.mood?.length ? pack.tags.mood : ["calm"];
-  return applyMoodWallpaper(dir, moods, { now });
+  const picked = pickAutoWallpaper(state, localWallpapers(dir), pack?.tags.mood, now);
+  return picked && picked.id !== state.wallpaperId ? patchState(dir, { wallpaperId: picked.id }) : state;
 }
 function writeState(dir, state) {
   mkdirSync(dir, { recursive: true });
@@ -2133,12 +2157,13 @@ function applyPackById(dir, spec, opts = {}) {
   const trigger = opts.trigger ?? (mood ? `mood:${mood}` : "manual");
   if (id !== from) next = pushHistory(next, { at: new Date(now).toISOString(), from, to: id, trigger, ok: true });
   state = writeState(dir, next);
-  if (mood) state = applyMoodWallpaper(dir, [mood]);
+  if (mood) state = applyMoodWallpaper(dir, [mood], { seed: opts.seed, now });
   return { state, from, to: id, trigger };
 }
 function commitAuto(dir, input) {
   const now = input.now ?? Date.now();
   let state = readState(dir);
+  if (state.lastSlotKey === input.slotKey) return state;
   state = { ...state, active: input.to, lastSlotKey: input.slotKey };
   if (input.to !== input.from || input.ok === false) {
     state = pushHistory(state, {
