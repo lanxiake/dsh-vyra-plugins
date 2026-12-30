@@ -25,7 +25,8 @@ const ctx = {
         effect: (fn) => { const d = fn(); if (typeof d === 'function') cleanups.push(['webServer', d]) },
         webServer: {
           register(route) {
-            rpcHandler = route.handler
+            routes[route.path] = route
+            if (route.path === '/api/xianyu-delivery/rpc') rpcHandler = route.handler
             return () => {}
           },
         },
@@ -47,12 +48,25 @@ const ctx = {
     return undefined
   },
 }
+const routes = {}
 
 // 用临时数据库，别碰真实数据。
 const dataFile = process.env.BOOT_DATA || 'C:/Users/75791/AppData/Local/Temp/xy-boot.sqlite'
 apply(ctx, { dataFile, chatPollSeconds: 999, pollSeconds: 999, watchEnabled: false })
 
 if (!rpcHandler) throw new Error('RPC 路由没有注册')
+if (!routes['/api/xianyu-delivery/image']) throw new Error('图片缓存路由没有注册')
+
+{
+  let status = 0
+  let body = ''
+  await routes['/api/xianyu-delivery/image'].handler(
+    { method: 'GET', url: '/api/xianyu-delivery/image?u=x&s=y' },
+    { writeHead(code) { status = code }, end(data) { body = String(data || '') } },
+  )
+  if (status !== 403) throw new Error(`非法图片签名应返回 403，实际 ${status}`)
+  console.log('ok image route rejects invalid signature')
+}
 
 async function rpc(body) {
   let statusCode = 0

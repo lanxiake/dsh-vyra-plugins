@@ -50,6 +50,14 @@ test('商品详情区分实物/虚拟，实物不显示 AI 绑定；健康项按
   assert.doesNotMatch(CLIENT, /有可用卡券（下单能自动发货）/)
 })
 
+test('商品卡片不显示完成标签，只有缺项才出现提示', () => {
+  assert.doesNotMatch(CLIENT, /资料齐全|发货就绪/)
+  assert.doesNotMatch(CLIENT, /'发货已配置'|'资料已填写'/)
+  assert.doesNotMatch(CLIENT, /'本地还有配置，平台上没了'/)
+  assert.match(CLIENT, /r\.health && r\.health\.level !== 'g'[\s\S]{0,1200}`缺 \$\{/)
+  assert.match(CLIENT, /r\.health && r\.health\.level !== 'g'[\s\S]{0,1200}style: S\.tag\('warn'\)/)
+})
+
 test('界面接入新的后端能力', () => {
   for (const op of ['setAutoReply', 'handoffTasks', 'netdiskVirtualList', 'mapVirtualAsset', 'unmapVirtualAsset']) {
     assert.ok(INDEX.includes(`case '${op}'`), `缺少 op: ${op}`)

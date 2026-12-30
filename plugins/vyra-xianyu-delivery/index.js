@@ -1,6 +1,7 @@
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
+import { randomBytes } from 'node:crypto'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { readdir, readFile, copyFile, writeFile, mkdir, rm } from 'node:fs/promises'
 import { readFileSync, mkdirSync, existsSync } from 'node:fs'
@@ -48,6 +49,7 @@ import { butlerPreset, openButlerSession, BUTLER_TITLE_PREFIX } from './lib/butl
 import { BUTLER_PRESET_ID } from './lib/butler-preset.js'
 import { aiEligibility, isVirtualItem, normalizeGoodsType } from './lib/goods-type.js'
 import { decodeDisplayName } from './lib/display-name.js'
+import { createImageCache } from './lib/image-cache.js'
 
 export const name = 'dsh-vyra-xianyu-delivery'
 // agentPresets 必须**声明**才在 ctx 上：cordis 只保证声明过的服务可用。
@@ -96,6 +98,21 @@ export function apply(ctx, config = {}) {
     voucherFile: cfg.voucherFile || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'card-voucher', 'data.sqlite'),
   })
   const cli = createCli({ command: cfg.cliCommand, prefix: cfg.cliPrefix })
+
+  // 商品图缓存：签名地址只在本进程生成；下过一次后磁盘命中，不再走 CDN。
+  // 密钥持久化，插件热重载或重启后旧页面上的图片地址仍然有效。
+  let imageCacheSecret = String(cfg.imageCacheSecret || store.getSetting('imageCache.secret') || '')
+  if (!imageCacheSecret) {
+    imageCacheSecret = randomBytes(32).toString('hex')
+    store.setSetting('imageCache.secret', imageCacheSecret)
+  }
+  const imageCache = createImageCache({
+    dir: cfg.imageCacheDir || join(dirname(cfg.dataFile), 'image-cache'),
+    secret: imageCacheSecret,
+    logger: (msg) => log(msg),
+  })
+  /** 面板只拿同源缓存地址；非 http(s) 图（草稿 dataURL 等）原样保留。 */
+  const productImageSrc = (url) => imageCache.src(url) || String(url || '')
 
   // AI 自动回复的真实总闸。默认关闭；配置里的 ai.enabled 只保留为历史兼容字段，
   // 不再能悄悄打开它。开启时用 ai.fromTs 建立时间基线，不追着历史消息回复。
@@ -2338,6 +2355,15 @@ export function apply(ctx, config = {}) {
         }),
       'xianyu-delivery.route',
     )
+    owner.effect(
+      () =>
+        owner.webServer.register({
+          kind: 'exact',
+          path: '/api/xianyu-delivery/image',
+          handler: imageCache.handle,
+        }),
+      'xianyu-delivery.image-route',
+    )
   })
 
   // 把底层的英文/错误码翻成面板能照着做的提示。
@@ -3164,7 +3190,11 @@ export function apply(ctx, config = {}) {
         // status、没有 status_code，之前服务端计数用中文状态兜底、前端筛选只看
         // statusCode，导致「在售 8」点进去是空列表。这里把每行的 filters 一并
         // 下发，chips 计数也由同一份函数算出，前端不再自己判状态。
-        for (const row of rows) row.filters = productFilters(row)
+        for (const row of rows) {
+          // 封面统一走本地图片缓存；草稿封面是 dataURL，会被原样保留。
+          if (row.kind === 'item' && row.image) row.image = productImageSrc(row.image)
+          row.filters = productFilters(row)
+        }
         const counts = productCounts(rows)
         return { items: rows, counts, platformOk: !platformError, platformError }
       }
@@ -3208,7 +3238,10 @@ export function apply(ctx, config = {}) {
           ok: true,
           itemId,
           config,
-          detail,
+          // 详情图同样走本地缓存；缓存里仍保存远程 URL，方便以后重新签名。
+          detail: detail
+            ? { ...detail, images: (detail.images || []).map((u) => productImageSrc(u)) }
+            : null,
           detailSource,
           health: precheckItem({ store, itemId, accountId: acc }),
           drafts: store.draftsOfItem(itemId, acc),

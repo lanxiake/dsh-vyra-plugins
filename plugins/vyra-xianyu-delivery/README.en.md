@@ -6,6 +6,8 @@
 
 > **0.12.1:** hides the login button once authenticated, decodes URL-encoded account nicknames, fixes the squeezed chat sidebar toolbar, stops counting buyer-side/system chats as awaiting replies, clears stale page notices and adds accessible button semantics. It also keeps the newer upstream auth recovery and managed-item rules: auto reply, auto delivery and new-order alerts only handle items managed by this plugin, with card-voucher bindings taking priority.
 
+> **0.12.2:** removes completion badges from product cards (only missing-item warnings remain) and caches product cover/gallery images under `~/.dsh/xianyu-delivery/image-cache/` via signed same-origin URLs, so images are downloaded once and served locally afterwards.
+
 A workflow console for Xianyu (Goofish) sellers: manual-first chat, product information, order lookup and an AI handoff queue for physical second-hand goods, with optional virtual-goods auto-delivery. It supports multi-account and login-session management, product configuration / publishing / drafts, Quark and Baidu dual netdisk delivery, AI safety guardrails (manual takeover, intent interception, price floor, reply audit), and a built-in "Xianyu Butler" floating AI assistant (a real DSH session with history restore). No idle device needed: no phone, emulator, or always-on browser.
 
 ```sh

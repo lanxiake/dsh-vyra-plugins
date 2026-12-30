@@ -12,6 +12,12 @@ dsh plugin --profile web add dsh-vyra-xianyu-delivery
 
 ![闲鱼自动客服功能截图 1](./assets/screenshots/01-customer-service.jpg)
 
+## 0.12.2 图片缓存与卡片精简
+
+- **卡片不再显示完成标签**：商品卡片去掉「资料齐全 / 发货就绪」等完成标签；只有缺项时，图片右上角才显示「缺 N 项」，底部列具体缺项。商品详情里的准备情况与聊天里的商品资料仍保留。
+- **商品图本地缓存**：商品封面与详情图统一经过 `/api/xianyu-delivery/image` 的同源签名地址，首次访问时从阿里 CDN 下载并保存到 `~/.dsh/xianyu-delivery/image-cache/`，之后从本地文件读取，重启后仍有效。可用 `imageCacheDir` 改目录。
+- **缓存安全边界**：图片地址使用 HMAC 签名，只接受本插件生成的地址；拒绝私网目标与非图片响应，单图上限 15MB；浏览器侧也缓存 7 天。
+
 ## 0.12.1 界面与待回复判定修正
 
 - **已登录不再出现「扫码登录」**：顶部按钮改为按登录态条件渲染；已确认登录时只显示账号与「退出」，未登录 / 过期 / 主动退出后才提供扫码入口，首屏读取快照期间也不闪烁按钮。
@@ -168,6 +174,7 @@ uvx goofish-cli auth status --format json
 | `sendIntervalMs` | `60000` | 两次发货之间的最小间隔 |
 | `authKeepaliveSeconds` | `480` | 登录保活间隔（秒） |
 | `dataFile` | `~/.dsh/xianyu-delivery/data.sqlite` | SQLite 数据文件 |
+| `imageCacheDir` | `~/.dsh/xianyu-delivery/image-cache` | 商品图本地缓存目录；删除后强制刷新或浏览器缓存过期时会重新下载 |
 | `cliCommand` | `uv` | 拉起 worker 的命令 |
 | `multiMessageDelayMs` | `500` | 模板里 `######` 拆成多条消息时的发送间隔 |
 | `watchEnabled` | — | 配置里写这个键**不生效**；实际开关在数据库 `watch.enabled`，默认「开」，由面板「实时」开关 / `setWatch` RPC 修改 |
@@ -562,7 +569,9 @@ ai:
 
 ## 数据
 
-全部落在 `~/.dsh/xianyu-delivery/data.sqlite`：
+业务数据全部落在 `~/.dsh/xianyu-delivery/data.sqlite`：
+
+商品图本地缓存位于 `~/.dsh/xianyu-delivery/image-cache/`（`imageCacheDir` 可改），不属于业务数据库；删除缓存目录后，强制刷新或浏览器缓存过期时会重新下载。
 
 | 表 | 内容 |
 |---|---|

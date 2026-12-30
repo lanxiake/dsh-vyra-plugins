@@ -530,23 +530,6 @@ window.__ModuleLoader__.load({
       const safePage = Math.min(page, maxPage)
       const paged = rows.slice((safePage - 1) * PAGE, safePage * PAGE)
 
-      const healthTag = (r) => {
-        if (r.kind === 'draft') {
-          const tone = r.status === 'failed' ? 'bad' : (r.status === 'submitted' ? 'ok' : '')
-          return h('span', { style: S.tag(tone) }, r.statusText)
-        }
-        if (r.orphan) return h('span', { style: S.tag() }, '平台上已找不到')
-        if (!r.health) return null
-        const miss = Array.isArray(r.health.missing) ? r.health.missing : []
-        const text = r.health.level === 'g'
-          ? (r.goodsType === 'virtual' ? '发货就绪' : '资料齐全')
-          : ('缺 ' + miss.length + ' 项')
-        return h('span', {
-          title: miss.length ? miss.map((m) => m.label || m.code).join('、') : '',
-          style: S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
-        }, text)
-      }
-
       return h('div', null,
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '10px' } },
           chips.map((x) => h('button', {
@@ -597,19 +580,16 @@ window.__ModuleLoader__.load({
                     : null,
                   r.orphan
                     ? h('span', { style: { position: 'absolute', left: '8px', top: '8px', ...S.tag('warn'), background: 'rgba(0,0,0,.6)', border: 'none', color: '#fff' } }, '平台上已找不到')
-                    : (r.health
+                    : (r.health && r.health.level !== 'g'
                       ? h('span', {
                         title: (r.health.missing || []).map((m) => m.label || m.code).join('、'),
                         style: {
                           position: 'absolute', right: '8px', top: '8px',
-                          ...S.tag(r.health.level === 'g' ? 'ok' : (r.health.level === 'r' ? 'bad' : 'warn')),
+                          ...S.tag(r.health.level === 'r' ? 'bad' : 'warn'),
                           background: 'rgba(0,0,0,.55)', border: 'none', color: '#fff', maxWidth: '62%',
                           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                         },
-                      },
-                        r.health.level === 'g'
-                          ? (r.goodsType === 'virtual' ? '发货就绪' : '资料齐全')
-                          : ((r.health.missing || [])[0]?.label || ('缺 ' + (r.health.missing || []).length + ' 项')))
+                      }, `缺 ${(r.health.missing || []).length} 项`)
                       : null)),
                 h('div', { style: { padding: '10px 12px', display: 'flex', flexDirection: 'column', flex: 1 } },
                   h('div', { style: { fontSize: '13px', fontWeight: 600, lineHeight: 1.35, height: '2.7em', overflow: 'hidden' } }, r.title || '(无标题)'),
@@ -625,16 +605,8 @@ window.__ModuleLoader__.load({
                       r.health && r.health.level !== 'g'
                         ? (r.health.missing || []).slice(0, 2).map((m) => h('span', { key: m.code, style: S.tag('warn') }, m.label || m.code))
                         : null)
-                    : null,
-                  r.kind === 'draft'
-                    ? h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
-                      h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布'))
                     : h('div', { style: { display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' } },
-                      r.orphan
-                        ? h('span', { key: 'o', style: S.tag('warn') }, '本地还有配置，平台上没了')
-                        : (r.health && r.health.level === 'g'
-                          ? h('span', { key: 'ok', style: S.tag('ok') }, r.goodsType === 'virtual' ? '发货已配置' : '资料已填写')
-                          : null)))))),
+                      h('span', { style: S.tag() }, r.error ? String(r.error).slice(0, 24) : '待发布')))))),
             maxPage > 1 ? h(Pager, { page: safePage, maxPage, total: rows.length, unit: '个', onChange: setPage }) : null),
         h('div', { style: { marginTop: '14px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' } },
           h('span', { style: { ...S.muted, fontSize: '12px' } }, '发布不是主流程；日常上新推荐在闲鱼 App 操作。'),
