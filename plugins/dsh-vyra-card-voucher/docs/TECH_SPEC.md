@@ -140,9 +140,10 @@ tick()
  ├─ ticking 防重入
  ├─ 先重试 ordersDueForRetry(): state='failed' 且 attempts<3 且退避到期
  │    └─ cli.orderDetail(order_no) → processOrder
- ├─ cli.soldList(1,'NOT_SHIP') → 取前 maxOrdersPerTick 单
+ ├─ cli.soldList(1,'NOT_SHIP') → 只计入有绑定的前 maxOrdersPerTick 单
  └─ processOrder(order)
-      ├─ store.getBinding(item_id)? 无/停用 → 记 blocked:no_binding + event
+      ├─ store.getBinding(item_id) 无绑定 → 跳过，不写订单或事件
+      ├─ 绑定已停用 → 记 blocked:binding_disabled + event
       ├─ 已 delivered/refunded/cancelled → skip
       ├─ 无订单行 → createOrder
       ├─ state=ordering → ensureCards()

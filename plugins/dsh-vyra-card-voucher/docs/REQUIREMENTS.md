@@ -57,7 +57,8 @@ flowchart TD
   W -- 是 --> R[下一轮重试]
   R --> S
   W -- 否 --> N[人工事件 voucher_events / 通知]
-  S -->|无绑定| B[blocked: no_binding]
+  S -->|无绑定| B[跳过，不写订单或事件]
+  S -->|绑定已停用| D1[blocked: binding_disabled]
   S -->|直充商品| T[blocked: goods_type_not_supported]
   S -->|卡密为空| Z[blocked: empty_cards]
   S -->|确认失败| C[delivering, 下轮只重试 confirm]

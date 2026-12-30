@@ -270,19 +270,18 @@ export function createFulfill({ store, shop, cli, cfg = {}, logger = () => {}, g
     const orderNo = String(order.order_no)
     if (!orderNo) return null
     const binding = store.getBinding(order.item_id)
-    if (!binding || !binding.enabled) {
-      const reason = binding ? 'binding_disabled' : 'no_binding'
+    if (!binding) return null
+    if (!binding.enabled) {
+      const reason = 'binding_disabled'
       const curBlocked = store.getOrder(orderNo)
       store.createOrder({ orderNo, accountId: account(), buyerId: order.buyer_id || '', buyerNick: order.buyer_nick || '',
         itemId: order.item_id || '', quantity: order.quantity || 1, amount: order.amount || 0, gid: binding?.gid || '' })
       if (!curBlocked || curBlocked.state !== 'blocked' || curBlocked.error !== reason) {
         store.updateOrder(orderNo, { state: 'blocked', error: reason })
         store.addEvent({
-          kind: reason === 'binding_disabled' ? 'binding_disabled' : 'no_binding',
+          kind: reason,
           orderNo, gid: binding?.gid || '',
-          message: reason === 'binding_disabled'
-            ? `订单 ${orderNo} 商品 ${order.item_id} 绑定已停用，暂停自动发货`
-            : `订单 ${orderNo} 商品 ${order.item_id} 未绑定卡券站商品`,
+          message: `订单 ${orderNo} 商品 ${order.item_id} 绑定已停用，暂停自动发货`,
         })
       }
       return { order: orderNo, state: 'blocked', reason }
@@ -412,6 +411,7 @@ export function createFulfill({ store, shop, cli, cfg = {}, logger = () => {}, g
         const due = store.ordersDueForRetry()
         const retried = []
         for (const row of due) {
+          if (!store.getBinding(row.item_id)) continue
           const detail = await cli.orderDetail(row.order_no).catch(() => null)
           const o = detail?.order || detail
           if (o && (o.buyer_id || o.buyerId)) {
@@ -420,14 +420,15 @@ export function createFulfill({ store, shop, cli, cfg = {}, logger = () => {}, g
               buyer_id: row.buyer_id || o.buyer_id || o.buyerId || '', buyer_nick: row.buyer_nick || o.buyer_nick || '',
               quantity: row.quantity || 1, amount: row.amount || 0,
             })
-            retried.push(r)
+            if (r) retried.push(r)
           }
         }
         const page = await cli.soldList(1, 'NOT_SHIP')
         const list = Array.isArray(page?.orders) ? page.orders : []
         const results = []
         const max = Math.max(1, Number(cfg.maxOrdersPerTick) || 10)
-        for (const order of list.slice(0, max)) {
+        for (const order of list) {
+          if (results.length >= max) break
           const r = await processOrder(order)
           if (r) results.push(r)
         }
