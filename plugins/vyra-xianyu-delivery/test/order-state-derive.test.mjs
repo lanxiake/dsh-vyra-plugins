@@ -61,16 +61,18 @@ check('平台同步且还没结论的才更新 state', () => {
   assert(/WHEN orders\.source = 'platform' THEN excluded\.state/.test(DB), '平台行不会更新 state')
 })
 
-console.log('=== 4. 前端显示中文，不露英文状态词 ===')
-check('有 LOCAL_LABEL 映射表', () => {
-  assert(/const LOCAL_LABEL = \{/.test(CLIENT), '没有状态中文映射')
-  for (const k of ['pending', 'completed', 'blocked', 'done', 'closed']) {
-    assert(new RegExp(`${k}:`).test(CLIENT), `缺少 ${k} 的中文说法`)
-  }
+console.log('=== 4. 订单页只做查询，不展示虚拟发货状态 ===')
+check('订单页标题是订单查询', () => {
+  assert(/`订单查询 \$\{list\.length\} 条`/.test(CLIENT), '订单页没有改成订单查询')
 })
-check('done/closed 用中性色，不抢眼', () => {
-  assert(/const quiet = local === 'done' \|\| local === 'closed'/.test(CLIENT), '没有区分终态')
-  assert(/S\.tag\(quiet \? '' : local\)/.test(CLIENT), '终态没有用中性标签')
+check('只显示平台状态，不再展示插件虚拟发货状态', () => {
+  assert(/const renderPlatformStatus = \(o\) => h\('span', \{ style: S\.tag\(o\.status \|\| ''\) \}, String\(o\.status \|\| '未知'\)\)/.test(CLIENT),
+    '订单页仍保留虚拟发货状态渲染')
+  assert(!/const LOCAL_LABEL = \{/.test(CLIENT), '旧 LOCAL_LABEL 还在')
+  assert(!/h\('span', null, '发货状态'\)/.test(CLIENT.slice(CLIENT.indexOf('function OrdersTab'), CLIENT.indexOf('// 卡券页'))), '订单表头仍有发货状态')
+})
+check('说明实物订单需要在闲鱼 App 发货', () => {
+  assert(/这里只查询订单和平台状态，不发货、不改订单/.test(CLIENT), '缺少只读说明')
 })
 
 console.log('')

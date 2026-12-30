@@ -33,7 +33,7 @@ check('忽略后 awaiting 变 false', () => {
   assert(/if \(ignored\) awaiting = false/.test(seg), '忽略后仍算待回复')
 })
 check('列表带出 ignored 字段', () => {
-  assert(/ignored,\n\s*\}/.test(INDEX), '列表没带 ignored')
+  assert(/ignored,\n/.test(INDEX), '列表没带 ignored')
 })
 check('前端有切换按钮', () => {
   assert(/标记忽略/.test(CLIENT), '没有忽略按钮')

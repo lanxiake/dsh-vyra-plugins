@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { installSessionSchema, installSessionStore } from './db-session.js'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { normalizeGoodsType } from './goods-type.js'
 
 /**
  * 「退出登录」用的哨兵账号：任何真实 unb 都不会等于它，所以按它查询必然 0 行。
@@ -95,6 +96,7 @@ CREATE TABLE IF NOT EXISTS items (
   knowledge  TEXT NOT NULL DEFAULT '',
   skills     TEXT NOT NULL DEFAULT '',
   ai_enabled INTEGER NOT NULL DEFAULT 0,
+  goods_type TEXT NOT NULL DEFAULT 'physical',
   updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   PRIMARY KEY (item_id, account_id)
 );
@@ -196,7 +198,9 @@ CREATE TABLE IF NOT EXISTS pending_tasks (
   kind       TEXT NOT NULL,
   order_no   TEXT NOT NULL DEFAULT '',
   item_id    TEXT NOT NULL DEFAULT '',
+  cid        TEXT NOT NULL DEFAULT '',
   buyer_nick TEXT NOT NULL DEFAULT '',
+  buyer_text TEXT NOT NULL DEFAULT '',
   detail     TEXT NOT NULL DEFAULT '',
   state      TEXT NOT NULL DEFAULT 'open',
   created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
@@ -463,6 +467,16 @@ export function createStore(file, { voucherFile } = {}) {
   // 先重建 items（补 account_id），再做客服迁移，否则旧表没有这两列。
   ensureColumn(db, 'items', 'ai_enabled', 'INTEGER NOT NULL DEFAULT 0')
   ensureColumn(db, 'items', 'service_id', 'INTEGER NOT NULL DEFAULT 0')
+  // 实物 / 虚拟。旧库只有「卡券/网盘配置」没有类型字段：有卡券或网盘来源的
+  // 商品自动认定为虚拟商品，其余一律按实物处理。
+  ensureColumn(db, 'items', 'goods_type', "TEXT NOT NULL DEFAULT 'physical'")
+  db.exec(`UPDATE items SET goods_type = 'virtual'
+    WHERE goods_type = 'physical' AND (
+      EXISTS (SELECT 1 FROM cards c WHERE c.item_id = items.item_id AND c.account_id IN (items.account_id, ''))
+      OR EXISTS (SELECT 1 FROM card_sources s WHERE s.item_id = items.item_id AND s.account_id IN (items.account_id, ''))
+    )`)
+  ensureColumn(db, 'pending_tasks', 'cid', "TEXT NOT NULL DEFAULT ''")
+  ensureColumn(db, 'pending_tasks', 'buyer_text', "TEXT NOT NULL DEFAULT ''")
   ensureColumn(db, 'customer_services', 'tools', "TEXT NOT NULL DEFAULT ''")
   migrateServices(db)
 
@@ -633,11 +647,12 @@ export function createStore(file, { voucherFile } = {}) {
        ORDER BY updated_at DESC LIMIT 1`,
     ),
     upsertItem: db.prepare(
-      `INSERT INTO items (item_id, account_id, title, knowledge, skills, ai_enabled, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, datetime('now','localtime'))
+      `INSERT INTO items (item_id, account_id, title, knowledge, skills, ai_enabled, goods_type, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
        ON CONFLICT(item_id, account_id) DO UPDATE SET
          title = excluded.title, knowledge = excluded.knowledge,
          skills = excluded.skills, ai_enabled = excluded.ai_enabled,
+         goods_type = excluded.goods_type,
          updated_at = datetime('now','localtime')`,
     ),
     listItems: db.prepare(
@@ -663,6 +678,11 @@ export function createStore(file, { voucherFile } = {}) {
     ),
     ensureItem: db.prepare(
       `INSERT OR IGNORE INTO items (item_id, account_id, title) VALUES (?, ?, ?)`,
+    ),
+    markItemVirtual: db.prepare(
+      `UPDATE items SET goods_type = 'virtual',
+         title = CASE WHEN ? <> '' THEN ? ELSE title END,
+         updated_at = datetime('now','localtime') WHERE item_id = ? AND account_id = ?`,
     ),
     getSetting: db.prepare('SELECT value FROM settings WHERE key = ?'),
     setSetting: db.prepare(
@@ -745,15 +765,33 @@ export function createStore(file, { voucherFile } = {}) {
     ),
 
     insertPending: db.prepare(
-      `INSERT INTO pending_tasks (account_id, kind, order_no, item_id, buyer_nick, detail)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO pending_tasks (account_id, kind, order_no, item_id, cid, buyer_nick, buyer_text, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ),
     listPending: db.prepare('SELECT * FROM pending_tasks WHERE state = ? ORDER BY id DESC LIMIT ?'),
+    listHandoffs: db.prepare(
+      `SELECT * FROM pending_tasks
+       WHERE state = 'open' AND kind = 'ask_owner' AND (account_id = ? OR account_id = '')
+       ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    ),
+    countHandoffs: db.prepare(
+      `SELECT COUNT(*) AS n FROM pending_tasks
+       WHERE state = 'open' AND kind = 'ask_owner' AND (account_id = ? OR account_id = '')`,
+    ),
     resolvePending: db.prepare(
       "UPDATE pending_tasks SET state = ?, updated_at = datetime('now','localtime') WHERE id = ?",
     ),
     openPendingForOrder: db.prepare(
       "SELECT id FROM pending_tasks WHERE order_no = ? AND state = 'open' LIMIT 1",
+    ),
+    openHandoffForCid: db.prepare(
+      `SELECT id FROM pending_tasks
+       WHERE state = 'open' AND kind = 'ask_owner' AND cid = ? AND (account_id = ? OR account_id = '')
+       ORDER BY id DESC LIMIT 1`,
+    ),
+    updateHandoff: db.prepare(
+      `UPDATE pending_tasks SET item_id = ?, buyer_nick = ?, buyer_text = ?, detail = ?,
+         updated_at = datetime('now','localtime') WHERE id = ?`,
     ),
 
     insertShare: db.prepare(
@@ -1059,6 +1097,11 @@ export function createStore(file, { voucherFile } = {}) {
       name, type = 'data', content, template = '', delaySeconds = 0, mode = 'pool',
       sourceId = 0, strategy = 'reuse', expireDays = 7,
     }) {
+      // 卡券只服务虚拟商品：建卡即登记虚拟类型，避免实物商品被卷进自动发货。
+      if (itemId && bound(accountId)) {
+        q.ensureItem.run(String(itemId), String(accountId), '')
+        q.markItemVirtual.run('', '', String(itemId), String(accountId))
+      }
       return q.insertCard.run(
         accountId, itemId, specName, specValue, name, type, content, template, delaySeconds, mode,
         Number(sourceId) || 0, String(strategy || 'reuse'), Number(expireDays) || 7,
@@ -1113,8 +1156,13 @@ export function createStore(file, { voucherFile } = {}) {
          GROUP BY item_id ORDER BY MAX(updated_at) DESC`,
       ).all(String(buyerId), String(accountId)).map((r) => String(r.item_id))
     },
-    setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, netdiskPath = null, netdiskProvider = null, minPrice = null, maxDiscount = null }) {
-      q.upsertItem.run(String(itemId), String(accountId), title, knowledge, skills, aiEnabled ? 1 : 0)
+    setItem({ itemId, accountId = '', title = '', knowledge = '', skills = '', aiEnabled = 0, goodsType = null, netdiskPath = null, netdiskProvider = null, minPrice = null, maxDiscount = null }) {
+      const current = q.getItem.get(String(itemId), String(accountId))
+      const nextType = normalizeGoodsType(goodsType ?? current?.goods_type)
+      q.upsertItem.run(
+        String(itemId), String(accountId), title, knowledge, skills,
+        aiEnabled ? 1 : 0, nextType,
+      )
       // 网盘路径是可选字段：传了才更新，没传保持原值。
       if (minPrice !== null || maxDiscount !== null) {
         const cur = db.prepare('SELECT min_price, max_discount FROM items WHERE item_id = ? AND account_id = ?')
@@ -1151,6 +1199,7 @@ export function createStore(file, { voucherFile } = {}) {
       if (patch.skills !== undefined) put('skills', String(patch.skills ?? ''))
       if (patch.aiEnabled !== undefined) put('ai_enabled', patch.aiEnabled ? 1 : 0)
       if (patch.serviceId !== undefined) put('service_id', Number(patch.serviceId) || 0)
+      if (patch.goodsType !== undefined) put('goods_type', normalizeGoodsType(patch.goodsType))
       if (patch.minPrice !== undefined) put('min_price', Math.max(0, Math.trunc(Number(patch.minPrice) || 0)))
       if (patch.maxDiscount !== undefined) put('max_discount', Math.max(0, Math.trunc(Number(patch.maxDiscount) || 0)))
       if (patch.netdiskPath !== undefined) put('netdisk_path', String(patch.netdiskPath ?? ''))
@@ -1173,6 +1222,20 @@ export function createStore(file, { voucherFile } = {}) {
       }
       const row = q.getItemExact.get(id, acc, acc, acc)
       return { changed: Number(info.changes), version: Number(row?.version || 0) }
+    },
+
+    /**
+     * 把商品登记为虚拟商品（必要时先补一行 items）。
+     * 卡券、网盘映射、AI 客服都只允许挂在虚拟商品上，所有入口必须经过这里
+     * 或 updateItem({ goodsType: 'virtual' })，不能只靠前端隐藏。
+     */
+    ensureVirtualItem({ itemId, accountId = '', title = '' }) {
+      const id = String(itemId || '')
+      const acc = String(accountId || '')
+      if (!id || !bound(acc)) return null
+      q.ensureItem.run(id, acc, String(title || ''))
+      q.markItemVirtual.run(String(title || ''), String(title || ''), id, acc)
+      return q.getItemExact.get(id, acc, acc, acc) ?? null
     },
 
     /** 平台商品详情摘要：点开先读这里秒开，没有缓存再去拉。 */
@@ -1559,15 +1622,30 @@ export function createStore(file, { voucherFile } = {}) {
       )
     },
 
-    // ---- 待人工 ----
-    addPendingTask({ kind, orderNo = '', itemId = '', buyerNick = '', detail = '', accountId = '' }) {
+    // ---- 待处理 / 发货异常 ----
+    addPendingTask({
+      kind, orderNo = '', itemId = '', cid = '', buyerNick = '', buyerText = '', detail = '', accountId = '',
+    }) {
       // 同一单同一类失败不重复堆砌，避免每次轮询都新增一条。
       if (orderNo && q.openPendingForOrder.get(String(orderNo))) return null
+      // AI 转人工按会话合并：同一会话只留一条 open，最新买家原话覆盖旧内容。
+      if (kind === 'ask_owner' && cid) {
+        const existing = q.openHandoffForCid.get(String(cid), String(accountId || ''))
+        if (existing?.id) {
+          q.updateHandoff.run(
+            String(itemId), String(buyerNick), String(buyerText), String(detail), Number(existing.id),
+          )
+          return Number(existing.id)
+        }
+      }
       return Number(q.insertPending.run(
-        String(accountId), String(kind), String(orderNo), String(itemId), String(buyerNick), String(detail),
+        String(accountId), String(kind), String(orderNo), String(itemId), String(cid),
+        String(buyerNick), String(buyerText), String(detail),
       ).lastInsertRowid)
     },
     listPendingTasks: (state = 'open', limit = 200) => q.listPending.all(String(state), Number(limit)),
+    listHandoffTasks: (accountId = '', limit = 200) => q.listHandoffs.all(String(accountId || ''), Number(limit)),
+    countHandoffTasks: (accountId = '') => Number(q.countHandoffs.get(String(accountId || '')).n || 0),
     resolvePendingTask(id, state = 'resolved') {
       q.resolvePending.run(String(state), Number(id))
     },
@@ -1649,6 +1727,10 @@ export function createStore(file, { voucherFile } = {}) {
       accountId = '', itemId = '', specValue = '', provider = 'quark',
       path = '', fid = '', strategy = 'reuse', expireDays = 7,
     }) {
+      if (itemId && bound(accountId)) {
+        q.ensureItem.run(String(itemId), String(accountId), '')
+        q.markItemVirtual.run('', '', String(itemId), String(accountId))
+      }
       q.upsertSource.run(
         String(accountId), String(itemId), String(specValue ?? ''), String(provider),
         String(path), String(fid ?? ''), String(strategy), Number(expireDays) || 7,
@@ -1751,6 +1833,7 @@ export function createStore(file, { voucherFile } = {}) {
         item_id: i.item_id, title: i.title, service_id: i.service_id,
         service_name: services.find((s) => s.id === i.service_id)?.name || '',
         knowledge: i.knowledge, skills: i.skills, ai_enabled: i.ai_enabled,
+        goods_type: normalizeGoodsType(i.goods_type),
         netdisk_path: i.netdisk_path || '', netdisk_provider: i.netdisk_provider || '',
       }))
       // 发货记录只带「发出去的内容 + 状态」，用于对账；不带上游订单快照。
@@ -1849,6 +1932,7 @@ export function createStore(file, { voucherFile } = {}) {
           q.upsertItem.run(
             String(it.item_id), acc, String(it.title || ''), String(it.knowledge ?? ''),
             String(it.skills ?? ''), it.ai_enabled ? 1 : 0,
+            normalizeGoodsType(it.goods_type),
           )
           q.setItemService.run(Number(sid) || 0, String(it.item_id), acc)
           if (it.netdisk_path) {

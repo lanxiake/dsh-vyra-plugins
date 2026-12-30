@@ -85,7 +85,9 @@ test('外部商品不占订单、实时去重标记或工单', async () => {
   assert.ok(!store.isHandled('delivery', 'order:O1'))
   assert.equal(store.listPendingTasks().length, 0)
   assert.deepEqual(notes, [])
-  store.setItem({ itemId: 'I1', accountId: ACC })
+  // 0.12 起未配置商品默认按实物处理；这条用例验证的是受管虚拟商品缺卡券，
+  // 所以显式声明为虚拟。
+  store.setItem({ itemId: 'I1', accountId: ACC, goodsType: 'virtual' })
   assert.equal((await d.tick()).results[0].reason, 'no_card')
 })
 

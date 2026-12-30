@@ -60,6 +60,7 @@ export function latestBuyerText(history, { self = '', notBefore = 0 } = {}) {
       text,
       userId: String(m.send_user_id || ''),
       nick: String(m.send_user_name || ''),
+      createdAt,
     }
   }
   return null

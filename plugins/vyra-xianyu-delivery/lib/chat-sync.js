@@ -65,7 +65,12 @@ export function hasUnansweredBuyer(store, cid, selfId = '') {
       if (type !== 1 || !text) continue // 跳过卡片/提示
       const from = String(row.send_user_id || '')
       const self = String(selfId || '')
-      return Boolean(from) && from !== self
+      if (!from || from === self) return false
+      // 已经回复 / 已经作为「待人工」提醒过的消息不再每轮重拉，
+      // 否则实物账号几十条旧会话会永久留在轮询目标里，白耗接口配额。
+      if (row.message_id && typeof store.isHandled === 'function'
+        && store.isHandled('message', String(row.message_id))) return false
+      return true
     }
   } catch {
     // 读库失败就当没有待回复，交给下一轮

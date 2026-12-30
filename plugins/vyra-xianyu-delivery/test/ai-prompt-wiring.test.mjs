@@ -27,7 +27,7 @@ function harness({ agentAvailable = true } = {}) {
     ai: createAi({
       config: { ai: { mode: 'agent' } },
       store: {
-        getItem: () => ({ item_id: '1', title: '测试商品', service_id: 1 }),
+        getItem: () => ({ item_id: '1', title: '测试虚拟商品', service_id: 1, goods_type: 'virtual', ai_enabled: 1 }),
         getService: () => ({
           id: 1, name: '客服', enabled: 1, system_prompt: '你是客服', tools: 'xianyu_list_items',
         }),

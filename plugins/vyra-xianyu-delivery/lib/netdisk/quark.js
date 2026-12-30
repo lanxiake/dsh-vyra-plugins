@@ -18,6 +18,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { findQuarkCli, credentialLocations, searchedRoots } from './locate.js'
+import { normalizeRelPath, joinRelPath } from './paths.js'
 
 const execFileP = promisify(execFile)
 
@@ -136,6 +137,7 @@ export function createQuark({
       async authState() { return { state: 'unauthorized', hint: 'cli_not_installed' } },
       async login() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
       async list() { return [] },
+      async browsePath() { return { path: '', entries: [] } },
       async resolve() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
       async share() { throw netdiskError('cli_not_installed', searched.slice(0, 3).join('|')) },
       async verify() { return { ok: false, status: 0, error: 'cli_not_installed' } },
@@ -279,6 +281,27 @@ export function createQuark({
         is_dir: String(row.file_type ?? '0') === '0',
         size: Number(row.size) || 0,
       }))
+    },
+
+    /** 面板「虚拟商品列表」用：按相对路径列一层目录，返回统一结构。 */
+    async browsePath(path = '') {
+      const clean = normalizeRelPath(path)
+      let fid = '0'
+      if (clean) {
+        const hit = await this.resolve(clean)
+        fid = hit.fid
+      }
+      const rows = await this.list(fid)
+      return {
+        path: clean,
+        entries: rows.map((row) => ({
+          name: row.filename,
+          fid: row.fid,
+          isDir: row.is_dir,
+          size: row.size,
+          path: joinRelPath(clean, row.filename),
+        })),
+      }
     },
 
     /**

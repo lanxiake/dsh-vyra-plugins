@@ -59,7 +59,7 @@ check('卡片上有「对话记录」按钮', () => {
   assert(/onViewChats\(s\)/.test(CLIENT), '按钮没调用 onViewChats')
 })
 check('ServicesTab 解构了 onViewChats', () => {
-  assert(/onCreate, onDelete, onViewChats \} = props/.test(CLIENT), '没有解构 onViewChats')
+  assert(/const \{ services, items,[^}]*onViewChats[^}]*\} = props/.test(CLIENT), '没有解构 onViewChats')
 })
 check('父组件提供 onViewChats 并开对话框', () => {
   assert(/onViewChats: \(s\) => setChatsOfService\(s\)/.test(CLIENT), '父组件没接')

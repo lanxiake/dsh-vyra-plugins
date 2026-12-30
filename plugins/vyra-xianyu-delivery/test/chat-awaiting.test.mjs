@@ -21,13 +21,16 @@ check('会话列表带 awaiting / lastFromMe', () => {
   assert(/awaiting,/.test(INDEX), '没有 awaiting 字段')
   assert(/lastFromMe,/.test(INDEX), '没有 lastFromMe 字段')
 })
-check('判定依据是「最后一条是买家发的文字」', () => {
-  const i = INDEX.indexOf('let awaiting = false')
+check('判定依据是「本店商品会话里最后一条是买家发的文字」', () => {
+  const i = INDEX.indexOf('const ownItem = Boolean(row.item_id)')
   assert(i > 0, '找不到 awaiting 判定')
-  const seg = INDEX.slice(i, i + 500)
+  const seg = INDEX.slice(i, i + 1100)
   assert(/lastFromMe = String\(last\.send_user_id/.test(seg), '没比对发送方')
   assert(/awaiting = Boolean\(last\.send_user_id\) && !lastFromMe/.test(seg), '判定逻辑不对')
   assert(/content_type\) === 1/.test(seg), '没排除卡片/提示类消息')
+  assert(/const ownItem = Boolean\(row\.item_id\) && ownIds\.has/.test(seg), '没判断是否本店商品')
+  assert(/awaiting = Boolean\(last\.send_user_id\)[\s\S]*?&& ownItem && !system/.test(seg),
+    '买家侧会话或平台系统通知仍被算成待回复')
 })
 check('取最后一条用 messagesAscending 的末项', () => {
   const i = INDEX.indexOf('let awaiting = false')
@@ -43,9 +46,11 @@ check('读库失败不炸，退化成未知', () => {
 
 console.log('=== 2. 前端置顶 + 筛选 ===')
 check('有待回复时排在最前', () => {
-  assert(/const shownChats = onlyAwaiting \? chats\.filter\(\(c\) => c\.awaiting\)/.test(CLIENT),
+  assert(/const isWaitingOnMe = \(c\) => Boolean\([\s\S]*?c\.awaiting && c\.ownItem && !c\.ignored && Number\(c\.system\) !== 1/.test(CLIENT),
+    '待回复判定没有限定本店商品 + 人工在等 + 排除忽略/系统会话')
+  assert(/const shownChats = onlyAwaiting \? chats\.filter\(isWaitingOnMe\)/.test(CLIENT),
     '没有只看待回复的过滤')
-  assert(/if \(Boolean\(a\.awaiting\) !== Boolean\(b\.awaiting\)\) return a\.awaiting \? -1 : 1/.test(CLIENT),
+  assert(/if \(waitingA !== waitingB\) return waitingA \? -1 : 1/.test(CLIENT),
     '没有把待回复置顶')
 })
 check('标题显示待回复数量', () => {
@@ -56,7 +61,7 @@ check('有「只看待回复」开关按钮', () => {
   assert(/onClick: \(\) => setOnlyAwaiting\(\(v\) => !v\)/.test(CLIENT), '按钮没绑状态')
 })
 check('每个待回复会话有红标', () => {
-  assert(/c\.awaiting \? h\('span'/.test(CLIENT), '没有红标')
+  assert(/isWaitingOnMe\(c\) \? h\('span'/.test(CLIENT), '没有红标')
   assert(/'待回复'\) : null/.test(CLIENT), '红标文案不对')
 })
 check('筛选后为空时给出解释而不是白屏', () => {

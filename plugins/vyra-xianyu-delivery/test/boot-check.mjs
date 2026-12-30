@@ -83,6 +83,25 @@ if (!Array.isArray(chatsOut.data.sessions)) throw new Error('chats.sessions 必�
 
 const status = await rpc({ op: 'status' })
 if (typeof status.data.watch !== 'boolean') throw new Error('status.watch 缺失')
+if (status.data.autoReply !== false) throw new Error('AI 自动回复必须默认关闭')
+
+// 0.12.0：AI 总闸 / 待处理 / 卡券显示默认值
+const settings0 = await rpc({ op: 'settings' })
+if (settings0.data.autoReply !== false) throw new Error('settings.autoReply 应默认 false')
+if (settings0.data.showCards !== false) throw new Error('卡券应默认隐藏')
+const handoffs = await rpc({ op: 'handoffTasks' })
+if (!handoffs.ok || !Array.isArray(handoffs.data)) throw new Error('handoffTasks 必须返回数组')
+const noPhysicalAi = await rpc({
+  op: 'updateItem', itemId: 'P-BOOT', patch: { goodsType: 'physical', title: '实物', aiEnabled: true },
+})
+if (noPhysicalAi.ok !== false || !/虚拟商品/.test(noPhysicalAi.error || '')) {
+  throw new Error('实物商品不应允许开启 AI')
+}
+const autoOn = await rpc({ op: 'setAutoReply', enabled: true })
+if (!autoOn.ok || autoOn.data.enabled !== true) throw new Error('setAutoReply 开启失败')
+const autoOff = await rpc({ op: 'setAutoReply', enabled: false })
+if (!autoOff.ok || autoOff.data.enabled !== false) throw new Error('setAutoReply 关闭失败')
+console.log('ok physical-mode rpc defaults')
 
 // 导入导出 RPC 往返：接线错了这里会直接炸。
 const exp = await rpc({ op: 'exportConfig' })

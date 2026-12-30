@@ -6,6 +6,7 @@
 //
 // 默认顺序 send_then_confirm；卡密已发、确认失败时进 confirm_failed，之后只重试确认。
 import { validateDelivery, validationModeFor } from './validate.js'
+import { normalizeGoodsType } from './goods-type.js'
 
 const MULTI_MESSAGE_SEP = '######'
 
@@ -179,6 +180,24 @@ export function createDispatcher({
     if (blockRefund && order.in_refund) return { order: order.order_no, skip: 'refund' }
     if (blockZeroAmount && Number(order.amount) === 0) return { order: order.order_no, skip: 'zero_amount' }
 
+    // 实物订单（以及尚未归类为虚拟商品的订单）绝不进入虚拟履约链路：
+    // 不建本地订单、不匹配卡券、不写待处理、不尝试确认发货。
+    // 仅对实物订单发一次「新订单待发货」提醒，其余交给卖家在闲鱼 App 处理。
+    const item = order.item_id ? store.getItem(order.item_id, account()) : null
+    if (normalizeGoodsType(item?.goods_type) !== 'virtual') {
+      if (!store.isHandled('new_order', order.order_no)) {
+        store.markHandled('new_order', order.order_no, { action: 'physical-order' })
+        notify('new_order', {
+          orderNo: order.order_no,
+          itemTitle: item?.title || order.item_id || '',
+          buyerNick: order.buyer_nick || '',
+          detail: '实物订单：请打开闲鱼 App 完成发货',
+          throttleKey: `new_order:${order.order_no}`,
+        })
+      }
+      return { order: order.order_no, skip: 'not-virtual' }
+    }
+
     const { created } = store.beginOrder({
       order_no: order.order_no,
       account_id: account(),
@@ -191,7 +210,6 @@ export function createDispatcher({
     })
     if (!created) return { order: order.order_no, skip: 'duplicate' }
 
-    const item = order.item_id ? store.getItem(order.item_id, account()) : null
     const service = item && item.service_id ? store.getService(item.service_id) : null
     if (service && service.enabled === 1 && service.auto_deliver === 0) {
       return fail(order, 'service_auto_deliver_off', 0, {

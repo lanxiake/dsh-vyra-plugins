@@ -1,9 +1,10 @@
 {
   "name": "dsh-vyra-xianyu-delivery",
-  "version": "0.11.15",
+  "version": "0.12.1",
   "icon": "./icon.svg",
   "type": "module",
-  "description": "闲鱼虚拟商品自动客服：实时监听买家消息，拍下即发卡密，并用 DSH Agent 与技能回答买家问题；支持多账号与登录态管理、商品/草稿管理、网盘自动发货，内置「闲鱼管家」AI 助手浮窗（真实 DSH 会话、历史恢复）",
+  "main": "index.js",
+  "description": "闲鱼客服工作台（实物优先）：聊天人工优先、商品资料与准备度、订单查询、AI 转人工待处理；虚拟商品可选 AI、卡券与夸克/百度网盘映射自动发货",
   "exports": {
     ".": "./index.js",
     "./butler-tools": "./lib/butler-tools.js",

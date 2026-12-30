@@ -64,7 +64,7 @@ check('测试是锁定该客服的弹窗', () => {
   assert(/function TestDialog\(\{ service, items, onNotice, onClose \}\)/.test(SRC), '没有 TestDialog')
   const seg = testBody()
   assert(/service\.id/.test(seg), '弹窗没锁定客服')
-  assert(/这个客服还没有绑定商品/.test(seg), '没有「未绑定商品」的提示')
+  assert(/这个客服还没绑定虚拟商品/.test(seg), '没有「未绑定虚拟商品」的提示')
 })
 check('弹窗由 state 控制显示', () => {
   assert(/const \[testOfService, setTestOfService\] = useState\(null\)/.test(SRC), '缺少 state')

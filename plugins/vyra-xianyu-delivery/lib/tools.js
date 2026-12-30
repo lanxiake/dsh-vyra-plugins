@@ -31,6 +31,7 @@ function definition({ name, description, parameters, run }) {
 
 import { resolveCsTools } from './tool-policy.js'
 import { preflightDraft } from './preflight.js'
+import { normalizeGoodsType } from './goods-type.js'
 
 export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () => '', links = null }) {
   const account = () => String(getAccount() || '')
@@ -452,8 +453,8 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
         properties: {
           itemId: { type: 'string', description: '闲鱼商品 ID' },
           serviceId: { type: 'number', description: '绑定的客服 id，0 = 不绑定' },
-          minPrice: { type: 'number', description: '议价底线（分），0 = 不设底线' },
-          maxDiscount: { type: 'number', description: '最大让价（分）' },
+          minPrice: { type: 'number', description: '议价底线（元），0 = 不设底线' },
+          maxDiscount: { type: 'number', description: '最大让价（元）' },
           skills: { type: 'string', description: '逗号分隔的技能名' },
           knowledge: { type: 'string', description: '商品资料（AI 回答买家的核心）' },
           aiEnabled: { type: 'boolean', description: '是否开启 AI 自动回复' },
@@ -462,6 +463,12 @@ export function createXianyuTools({ cli, im, store, dispatcher, getAccount = () 
       },
       async run(args) {
         const patch = {}
+        if (args.aiEnabled) {
+          const item = store.getItem?.(String(args.itemId), String(args.accountId || ''))
+          if (normalizeGoodsType(item?.goods_type) !== 'virtual') {
+            throw new Error('AI 自动回复只支持虚拟商品；请先把商品设为虚拟商品')
+          }
+        }
         if (args.serviceId !== undefined) patch.serviceId = Number(args.serviceId) || 0
         if (args.minPrice !== undefined) patch.minPrice = Number(args.minPrice) || 0
         if (args.maxDiscount !== undefined) patch.maxDiscount = Number(args.maxDiscount) || 0

@@ -14,6 +14,7 @@ import { homedir } from 'node:os'
 // `resolveCsTools is not defined` the moment it builds its prompt, which the
 // panel surfaces only as "测试失败" and which a buyer would see as silence.
 import { resolveCsTools } from './tool-policy.js'
+import { isVirtualItem } from './goods-type.js'
 
 const REPLY_TOOL = 'send_buyer_reply'
 
@@ -342,14 +343,13 @@ export function createAi({ config = {}, store, agent, logger = () => {}, toolNam
 
   async function reply({ cid, itemId, text, history = [], selfUserId = '', accountId = '', buyerNick = '', skipCooldown = false, ownerNotes = '', priceHint = '' }) {
     if (!isEnabled()) return { reason: 'agent-unavailable' }
-    // 商品绑定了客服就按商品走；买家还没下过单、或商品没绑定时，
-    // 用第一个启用的客服兜底，避免「发你好没人理」。
+    // 商品必须显式绑定一个启用的客服；不再回退到「第一个启用客服」。
+    // 这样「不绑定（不自动回复）」才是真的不回复，也不会让实物会话被全局客服兜住。
     const item = itemId ? store.getItem(itemId, accountId) : null
-    let service = item && item.service_id ? store.getService(item.service_id) : null
-    if (!service) {
-      service = store.listServices().find((candidate) => candidate.enabled === 1) || null
-    }
-    if (!service) return { reason: 'no-service' }
+    // 第二道硬闸：即使上层漏了判断，AI 层也绝不回复实物商品、绝不全局兜底。
+    if (!item || !isVirtualItem(item)) return { reason: 'not-virtual' }
+    const service = item.service_id ? store.getService(item.service_id) : null
+    if (!service || Number(service.enabled ?? 1) === 0) return { reason: 'no-service' }
     // 冷却/次数上限是为了防刷屏，只在「真的对着买家说话」时该生效。
     // 面板上的「测试」是人工点一次问一句，被冷却挡住只会让人以为坏了。
     if (!skipCooldown) {

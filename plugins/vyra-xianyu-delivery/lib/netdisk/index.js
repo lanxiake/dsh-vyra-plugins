@@ -28,6 +28,7 @@ export function createProvider(providerId = 'quark', config = {}) {
     async authState() { return { state: 'unsupported', hint: '尚未接入' } },
     async login() { throw new Error('unsupported') },
     async list() { return [] },
+    async browsePath() { return { path: '', entries: [] } },
     async resolve() { throw new Error('unsupported') },
     async share() { throw new Error('unsupported') },
     async verify() { return { ok: false, status: 0, error: 'unsupported' } },

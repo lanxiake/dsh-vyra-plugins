@@ -1,0 +1,61 @@
+// 实物优先改版的界面契约：防止后续改动把首页、导航、通知/待处理入口改回旧结构。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url))
+const CLIENT = readFileSync(`${ROOT}client.js`, 'utf8')
+const INDEX = readFileSync(`${ROOT}index.js`, 'utf8')
+
+test('商品是默认首页，且不再自动跳去聊天或开始使用', () => {
+  assert.match(CLIENT, /const \[tab, setTab\] = useState\('items'\)/)
+  assert.doesNotMatch(CLIENT, /const autoJumped = useRef/)
+  assert.doesNotMatch(CLIENT, /ck\.cardCount > 0/)
+})
+
+test('一级导航只保留商品 / 聊天 / 订单查询 / 客服 / 网盘 / 卡券(可显隐) / 设置', () => {
+  assert.match(CLIENT, /\['items', 'chat', 'orders', 'services', 'netdisk',\s*\n\s*\.\.\.\(settings && settings\.showCards \? \['cards'\] : \[\]\), 'settings'\]\.map/)
+  const navAt = CLIENT.indexOf("['items', 'chat', 'orders'")
+  const nav = CLIENT.slice(navAt, navAt + 800)
+  assert.match(nav, /items: '商品'/)
+  assert.match(nav, /orders: '订单查询'/)
+  assert.doesNotMatch(nav, /pending:|notify:|deliveries:/)
+})
+
+test('通知与卡券显隐都收进设置，待处理收进聊天', () => {
+  assert.match(CLIENT, /function SettingsTab/)
+  assert.match(CLIENT, /显示卡券管理/)
+  assert.match(CLIENT, /h\(NotifyTab, \{ onNotice \}\)/)
+  assert.match(CLIENT, /待处理 \/ 转人工/)
+  assert.match(CLIENT, /打开会话/)
+  assert.match(CLIENT, /标记已处理/)
+  assert.doesNotMatch(CLIENT, /tab === 'notify' \? h\(NotifyTab/)
+  assert.doesNotMatch(CLIENT, /tab === 'pending' \? h\(PendingTab/)
+})
+
+test('订单页只保留平台状态，说明需要去闲鱼 App 发货', () => {
+  const seg = CLIENT.slice(CLIENT.indexOf('function OrdersTab'), CLIENT.indexOf('// 卡券页'))
+  assert.match(seg, /renderPlatformStatus/)
+  assert.match(seg, /这里只查询订单和平台状态，不发货、不改订单/)
+  assert.doesNotMatch(seg, /h\('span', null, '发货状态'\)/)
+})
+
+test('商品详情区分实物/虚拟，实物不显示 AI 绑定；健康项按类型重做', () => {
+  assert.match(CLIENT, /'商品类型'/)
+  assert.match(CLIENT, /实物商品（人工聊天 \/ 闲鱼 App 发货）/)
+  assert.match(CLIENT, /虚拟商品（可用网盘 \/ 卡券 \/ AI）/)
+  assert.match(CLIENT, /cfg\.goodsType === 'virtual' \? h\('div'/)
+  assert.match(CLIENT, /商品资料已填写（人工回复时可直接查用）/)
+  assert.doesNotMatch(CLIENT, /有可用卡券（下单能自动发货）/)
+})
+
+test('界面接入新的后端能力', () => {
+  for (const op of ['setAutoReply', 'handoffTasks', 'netdiskVirtualList', 'mapVirtualAsset', 'unmapVirtualAsset']) {
+    assert.ok(INDEX.includes(`case '${op}'`), `缺少 op: ${op}`)
+  }
+  assert.match(CLIENT, /op: 'netdiskVirtualList'/)
+  assert.match(CLIENT, /op: 'mapVirtualAsset'/)
+  assert.match(CLIENT, /op: 'setAutoReply'/)
+  assert.match(CLIENT, /op: 'handoffTasks'/)
+})

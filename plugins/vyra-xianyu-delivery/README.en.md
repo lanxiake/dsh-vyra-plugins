@@ -1,8 +1,12 @@
-# Xianyu Auto Customer Service
+# Xianyu Customer Service (physical-first, optional virtual goods)
 
 [简体中文](README.md) · **English**
 
-An auto-reply and auto-delivery assistant for virtual goods on Xianyu (Goofish): it listens to buyer messages in real time, delivers cards/codes as soon as an order is placed, and uses DSH agents + skills to answer buyer questions. It supports multi-account and login-session management, product configuration / publishing / drafts, Quark and Baidu dual netdisk delivery, AI safety guardrails (manual takeover, intent interception, price floor, reply audit), and a built-in "Xianyu Butler" floating AI assistant (a real DSH session with history restore). No idle device needed: no phone, emulator, or always-on browser.
+> **0.12.0:** this plugin is now physical-first: physical items default to manual chat and never enter AI auto-reply or virtual fulfilment; AI is off by default and only available for explicitly marked virtual goods. The Chinese [README.md](README.md) is the authoritative, up-to-date documentation for the new navigation, handoff queue, notification events and netdisk-to-virtual-product mapping. Parts of the English sections below still describe the pre-0.12.0 virtual-focused UI.
+
+> **0.12.1:** hides the login button once authenticated, decodes URL-encoded account nicknames, fixes the squeezed chat sidebar toolbar, stops counting buyer-side/system chats as awaiting replies, clears stale page notices and adds accessible button semantics. It also keeps the newer upstream auth recovery and managed-item rules: auto reply, auto delivery and new-order alerts only handle items managed by this plugin, with card-voucher bindings taking priority.
+
+A workflow console for Xianyu (Goofish) sellers: manual-first chat, product information, order lookup and an AI handoff queue for physical second-hand goods, with optional virtual-goods auto-delivery. It supports multi-account and login-session management, product configuration / publishing / drafts, Quark and Baidu dual netdisk delivery, AI safety guardrails (manual takeover, intent interception, price floor, reply audit), and a built-in "Xianyu Butler" floating AI assistant (a real DSH session with history restore). No idle device needed: no phone, emulator, or always-on browser.
 
 ```sh
 dsh plugin --profile web add dsh-vyra-xianyu-delivery

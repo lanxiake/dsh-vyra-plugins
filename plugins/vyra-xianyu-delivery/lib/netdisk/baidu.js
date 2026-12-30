@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { normalizeRelPath, joinRelPath } from './paths.js'
 
 const DEFAULT_CANDIDATES = () => [
   join(process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'), 'bdpan', 'bdpan.exe'),
@@ -196,6 +197,22 @@ export function createBaidu({ command, timeoutMs = 120000 } = {}) {
         size: Number(it.size || 0),
         isDir: Boolean(it.isdir ?? it.isDir ?? false),
       }))
+    },
+
+    /** 面板「虚拟商品列表」用：按相对路径列一层目录，返回统一结构。 */
+    async browsePath(path = '') {
+      const clean = normalizeRelPath(path)
+      const rows = await this.list(clean)
+      return {
+        path: clean,
+        entries: rows.map((row) => ({
+          name: row.name,
+          fid: row.path || '',
+          isDir: row.isDir,
+          size: row.size,
+          path: joinRelPath(clean, row.name),
+        })),
+      }
     },
 
     /**

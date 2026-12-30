@@ -59,7 +59,9 @@ export function createOwnerAsk({
         kind: 'ask_owner',
         orderNo: '',
         itemId: String(itemId || ''),
+        cid: String(key),
         buyerNick: String(buyerNick || ''),
+        buyerText: String(question || '').slice(0, 500),
         detail: `${reason}${question ? ` ｜ 买家原话：${String(question).slice(0, 200)}` : ''}`,
         accountId: account(),
       })

@@ -35,6 +35,17 @@ test('resolve walks directories to a file fid', async () => {
   assert.deepEqual(hit, { fid: 'F-ZIP', filename: 'weflow.zip', size: 269634560 })
 })
 
+test('browsePath lists one directory level with normalized relative paths', async () => {
+  const q = withTree()
+  const out = await q.browsePath('开源项目资源')
+  assert.equal(out.path, '开源项目资源')
+  assert.deepEqual(out.entries, [{
+    name: '产品', fid: 'F-PROD', isDir: true, size: 0, path: '开源项目资源/产品',
+  }])
+  const root = await q.browsePath('')
+  assert.equal(root.entries[0].path, '开源项目资源')
+})
+
 test('resolve throws path_not_found with the missing segment', async () => {
   const q = withTree()
   await assert.rejects(() => q.resolve('不存在的目录/weflow.zip'), /path_not_found:不存在的目录/)
