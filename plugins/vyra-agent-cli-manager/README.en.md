@@ -38,7 +38,7 @@ Pick a CLI next to the composer and chat with it just like you would with a mode
 
 ## Quick start
 
-Requires DSH `>=0.2.2-rc.1 <0.3.0`, Node.js `>=22`, and a CLI that is installed and logged in.
+Requires DSH `>=0.2.2-rc.1 <0.5.0`, Node.js `>=22`, and a CLI that is installed and logged in.
 
 1. In DSH's left sidebar, open **Plugins**, click **Add plugin** in the top right, enter `dsh-vyra-agent-cli-manager`, and click **Install**.
 2. When prompted that DSH must restart to load it, press Cmd+Q to quit completely and reopen it. Do not click "Enable now", or old and new code may end up in the same process and fail to start.
@@ -49,10 +49,10 @@ Requires DSH `>=0.2.2-rc.1 <0.3.0`, Node.js `>=22`, and a CLI that is installed 
 
 ```sh
 # DSH desktop: quit completely with Cmd+Q first, then install using the bundled dsh
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.4.0
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.4.1
 
 # DSH CLI edition (dsh web)
-dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.0
+dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.1
 ```
 
 To uninstall, replace `add ...` with `remove dsh-vyra-agent-cli-manager`.
@@ -60,7 +60,7 @@ To uninstall, replace `add ...` with `remove dsh-vyra-agent-cli-manager`.
 </details>
 
 > [!TIP]
-> When installing from this repository or source, `lib/` is a committed runtime artifact — **no** dependency install, build or `pnpm run build` is needed. Enter the repository's local path in **Add plugin** (on the command line, replace `dsh-vyra-agent-cli-manager@1.4.0` with the repository path or `link:./plugins/vyra-agent-cli-manager`).
+> When installing from this repository or source, `lib/` is a committed runtime artifact — **no** dependency install, build or `pnpm run build` is needed. Enter the repository's local path in **Add plugin** (on the command line, replace `dsh-vyra-agent-cli-manager@1.4.1` with the repository path or `link:./plugins/vyra-agent-cli-manager`).
 
 <div align="right"><a href="#readme-top">Back to top ↑</a></div>
 

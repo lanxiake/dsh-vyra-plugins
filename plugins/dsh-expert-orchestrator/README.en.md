@@ -106,14 +106,14 @@ Since DSH **0.1.7-alpha**, agent presets are **declaration rows carried by bundl
 
 ### DSH compatibility
 
-`engines.dsh`: `>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`.
+`engines.dsh`: `>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.5.0`.
 
 - `0.1.7-alpha.2`: legacy generation — one-shot summon, resume probe falls back to the legacy track;
 - `0.2.0-rc.1` / `0.2.1-alpha.1`: long-running host line, probe-based `startActivation`;
 - `0.2.1-alpha.2`: supported since v2.9.1 (that host removed `SubagentRuntime.start`; v2.9.0 and earlier cannot register expert tools there);
 - `0.2.2-rc.2`: fixed in v2.14.1 for the flat `startActivation` spec (emitting a nested `request` crashed that host).
 
-Peers: `@deepseek-ai/dsh-tools >=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`; `@deepseek-ai/dsh-typert-protocol >=0.2.0-rc.1 <0.3.0-0` (optional); `@deepseek-ai/schemastery >=3.19.0 <4.0.0` (optional; settings schema is loaded dynamically and downgrades to no settings page when missing).
+Peers: `@deepseek-ai/dsh-tools >=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.5.0`; `@deepseek-ai/dsh-typert-protocol >=0.2.0-rc.1 <0.5.0` (optional); `@deepseek-ai/schemastery >=3.19.0 <4.0.0` (optional; settings schema is loaded dynamically and downgrades to no settings page when missing).
 
 ### First install and expert sources
 

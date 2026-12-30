@@ -29,7 +29,7 @@
 
 ## Local extension: members composed from an agent preset
 
-This repository's snapshot (`0.1.31-vyra.1`) adds an optional `agent_preset` to `agent_teams_add_member`, `agent_teams_create`'s `plan.members[]`, and `agent_teams_edit_plan`. When set, the member is composed from that preset (for example a `code-reviewer` created by the Agent manager): the preset's prompt, tools and skills apply, the team protocol arrives in the member's first message, and `tool_policy` still layers on top; a cold restart restores the preset recorded in the member session. The staged-plan Web editor offers a preset dropdown per member. Requires `memberProvider: spawn` and `@deepseek-ai/dsh-agent-preset-registry` mounted in the profile; the `fork` provider cannot mount an independent preset.
+This repository's snapshot (`0.1.31-vyra.2`) adds an optional `agent_preset` to `agent_teams_add_member`, `agent_teams_create`'s `plan.members[]`, and `agent_teams_edit_plan`. When set, the member is composed from that preset (for example a `code-reviewer` created by the Agent manager): the preset's prompt, tools and skills apply, the team protocol arrives in the member's first message, and `tool_policy` still layers on top; a cold restart restores the preset recorded in the member session. The staged-plan Web editor offers a preset dropdown per member. Requires `memberProvider: spawn` and `@deepseek-ai/dsh-agent-preset-registry` mounted in the profile; the `fork` provider cannot mount an independent preset.
 
 ## One prompt. A working team.
 
@@ -43,7 +43,7 @@ Ask in natural language. The plugin provides the team protocol, 14 coordination 
 
 ## Releases
 
-This repository's snapshot is `0.1.31-vyra.1`, adding the local "members composed from an agent preset" extension above on top of upstream `0.1.30`. Upstream's [latest release](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) restores plugin activation on Harness `0.2.2-rc.2`, adapts member creation and messaging, and prevents duplicate completion wakeups. The recommended host is Harness `0.2.1-rc.2`. See the [tested matrix](./compatibility.json) and [upstream release notes](./release-notes/v0.1.30.md).
+This repository's snapshot is `0.1.31-vyra.2`, adding the local "members composed from an agent preset" extension above on top of upstream `0.1.30`. Upstream's [latest release](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) restores plugin activation on Harness `0.2.2-rc.2`, adapts member creation and messaging, and prevents duplicate completion wakeups. The recommended host is Harness `0.2.1-rc.2`. See the [tested matrix](./compatibility.json) and [upstream release notes](./release-notes/v0.1.30.md).
 
 ## Why AgentTeams?
 
@@ -62,9 +62,9 @@ The conversation card and activity panel use Harness's official locale service. 
 
 ## Install and choose versions
 
-> This repository's `0.1.31-vyra.1` snapshot is installed through this repository's plugin market index. The table and commands below describe upstream `0.1.30`; installing from npm or upstream GitHub yields the upstream version, without this repository's local `agent_preset` extension.
+> This repository's `0.1.31-vyra.2` snapshot is installed through this repository's plugin market index. The table and commands below describe upstream `0.1.30`; installing from npm or upstream GitHub yields the upstream version, without this repository's local `agent_preset` extension.
 
-**Recommended pair: DeepSeek Harness `0.2.1-rc.2` + upstream AgentTeams `0.1.30` (this repository's `0.1.31-vyra.1` snapshot uses the same compatibility range). The host remains an RC.**
+**Recommended pair: DeepSeek Harness `0.2.1-rc.2` + upstream AgentTeams `0.1.30` (this repository's `0.1.31-vyra.2` snapshot uses the same compatibility range). The host remains an RC.**
 
 | Use case | DeepSeek Harness | Upstream AgentTeams plugin |
 | --- | --- | --- |

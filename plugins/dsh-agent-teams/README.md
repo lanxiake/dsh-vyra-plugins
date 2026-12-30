@@ -29,7 +29,7 @@
 
 ## 本地扩展：成员使用 Agent 预设
 
-本仓库的这份快照（`0.1.31-vyra.1`）在 `agent_teams_add_member`、`agent_teams_create` 的 `plan.members[]` 和 `agent_teams_edit_plan` 上增加了可选的 `agent_preset`。填写后，成员由该预设（例如 Agent 管理器创建的 `code-reviewer`）组装：预设的提示词、工具与技能生效，团队协议放在成员的首条消息里，`tool_policy` 仍叠加生效；冷重启后按成员会话记录的预设恢复。暂存计划的 Web 编辑器会在成员行提供预设下拉。要求 `memberProvider: spawn`，且 profile 中挂载了 `@deepseek-ai/dsh-agent-preset-registry`；`fork` provider 不支持独立预设。
+本仓库的这份快照（`0.1.31-vyra.2`）在 `agent_teams_add_member`、`agent_teams_create` 的 `plan.members[]` 和 `agent_teams_edit_plan` 上增加了可选的 `agent_preset`。填写后，成员由该预设（例如 Agent 管理器创建的 `code-reviewer`）组装：预设的提示词、工具与技能生效，团队协议放在成员的首条消息里，`tool_policy` 仍叠加生效；冷重启后按成员会话记录的预设恢复。暂存计划的 Web 编辑器会在成员行提供预设下拉。要求 `memberProvider: spawn`，且 profile 中挂载了 `@deepseek-ai/dsh-agent-preset-registry`；`fork` provider 不支持独立预设。
 
 ## 一句话，拉起一支真正协作的团队
 
@@ -43,7 +43,7 @@
 
 ## 版本更新
 
-本仓库收录的快照版本为 `0.1.31-vyra.1`，在上游 `0.1.30` 的基础上加入了上方「成员使用 Agent 预设」本地扩展。上游[最新发布](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) 修复 Harness `0.2.2-rc.2` 的插件启用失败，适配成员创建与消息，并避免完成通知重复唤醒队长。推荐宿主为 Harness `0.2.1-rc.2`。详见[测试矩阵](./compatibility.json)和[上游发布说明](./release-notes/v0.1.30.md)。
+本仓库收录的快照版本为 `0.1.31-vyra.2`，在上游 `0.1.30` 的基础上加入了上方「成员使用 Agent 预设」本地扩展。上游[最新发布](https://github.com/NanmiCoder/dsh-agent-teams/releases/latest) 修复 Harness `0.2.2-rc.2` 的插件启用失败，适配成员创建与消息，并避免完成通知重复唤醒队长。推荐宿主为 Harness `0.2.1-rc.2`。详见[测试矩阵](./compatibility.json)和[上游发布说明](./release-notes/v0.1.30.md)。
 
 ## 为什么需要 AgentTeams？
 
@@ -62,9 +62,9 @@
 
 ## 安装与版本选择
 
-> 本仓库的快照 `0.1.31-vyra.1` 通过本仓库插件市场索引安装。下面的表格与命令描述上游 `0.1.30`；从 npm 或上游 GitHub 安装得到的是上游版本，不包含本仓库的 `agent_preset` 本地扩展。
+> 本仓库的快照 `0.1.31-vyra.2` 通过本仓库插件市场索引安装。下面的表格与命令描述上游 `0.1.30`；从 npm 或上游 GitHub 安装得到的是上游版本，不包含本仓库的 `agent_preset` 本地扩展。
 
-**推荐组合：DeepSeek Harness `0.2.1-rc.2` + 上游 AgentTeams `0.1.30`（本仓库快照 `0.1.31-vyra.1` 使用同一兼容范围）。宿主仍为 RC 版本。**
+**推荐组合：DeepSeek Harness `0.2.1-rc.2` + 上游 AgentTeams `0.1.30`（本仓库快照 `0.1.31-vyra.2` 使用同一兼容范围）。宿主仍为 RC 版本。**
 
 | 使用场景 | DeepSeek Harness | AgentTeams 上游插件 |
 | --- | --- | --- |

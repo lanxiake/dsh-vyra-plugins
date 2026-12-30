@@ -105,14 +105,14 @@ dsh plugin --profile web add /绝对路径/dsh-expert-orchestrator
 
 ### DSH 兼容范围
 
-`engines.dsh`：`>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`。
+`engines.dsh`：`>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.5.0`。
 
 - `0.1.7-alpha.2`：旧世代——one-shot 召唤，续跑探测回退旧轨；
 - `0.2.0-rc.1` / `0.2.1-alpha.1`：长期运行宿主线，探测式 `startActivation`；
 - `0.2.1-alpha.2`：自 v2.9.1 起支持（该宿主移除了 `SubagentRuntime.start`，v2.9.0 及更早版本无法在其上注册专家工具）；
 - `0.2.2-rc.2`：自 v2.14.1 起修复 `startActivation` 平铺 spec 兼容（此前按嵌套 `request` 发射会在该宿主崩溃）。
 
-对等依赖：`@deepseek-ai/dsh-tools >=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0`；`@deepseek-ai/dsh-typert-protocol >=0.2.0-rc.1 <0.3.0-0`（可选）；`@deepseek-ai/schemastery >=3.19.0 <4.0.0`（可选，设置页 schema 动态加载，缺失时降级为无设置页）。
+对等依赖：`@deepseek-ai/dsh-tools >=0.1.6-alpha.1 <0.1.7-0 || >=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.5.0`；`@deepseek-ai/dsh-typert-protocol >=0.2.0-rc.1 <0.5.0`（可选）；`@deepseek-ai/schemastery >=3.19.0 <4.0.0`（可选，设置页 schema 动态加载，缺失时降级为无设置页）。
 
 ### 首次安装与专家来源
 

@@ -64,7 +64,7 @@ npx @deepseek-ai/dsh plugin --profile headless add @anht3889/dsh-superpowers
 dsh plugin --profile <name> add /path/to/dsh-superpowers
 ```
 
-需要 profile 一侧能解析 `package.json` 声明的依赖与 peer 依赖：`@deepseek-ai/schemastery ^3.18.1`、`@deepseek-ai/cordis ^4.0.5-alpha.1`、`@deepseek-ai/dsh-skill-filesystem ^0.2.1-alpha.1`、`@deepseek-ai/dsh-system-prompt ^0.2.1-alpha.1`。
+需要 profile 一侧能解析 `package.json` 声明的依赖与 peer 依赖：`@deepseek-ai/schemastery ^3.18.1`、`@deepseek-ai/cordis ^4.0.5-alpha.1`、`@deepseek-ai/dsh-skill-filesystem >=0.2.1-alpha.1 <0.5.0`、`@deepseek-ai/dsh-system-prompt >=0.2.1-alpha.1 <0.5.0`。DSH 版本范围是 `>=0.2.1-alpha.1 <0.5.0`。
 
 ## 不要重复挂载
 

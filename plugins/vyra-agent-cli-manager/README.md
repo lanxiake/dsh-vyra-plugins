@@ -36,7 +36,7 @@
 
 ## 快速开始
 
-需要 DSH `>=0.2.2-rc.1 <0.3.0`、Node.js `>=22`，以及已安装并登录的 CLI。
+需要 DSH `>=0.2.2-rc.1 <0.5.0`、Node.js `>=22`，以及已安装并登录的 CLI。
 
 1. 点 DSH 左侧栏的「插件」，再点右上角「添加插件」，输入 `dsh-vyra-agent-cli-manager`，点「安装」。
 2. 提示“请重启 DSH 加载它”时，Cmd+Q 完全退出再打开，不要点“立即启用”，否则新旧代码混在一个进程里会启动失败。
@@ -47,10 +47,10 @@
 
 ```sh
 # DSH 桌面版：先 Cmd+Q 完全退出，再用应用内置的 dsh 安装
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.4.0
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add dsh-vyra-agent-cli-manager@1.4.1
 
 # DSH 命令行版（dsh web）
-dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.0
+dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.1
 ```
 
 卸载把 `add ...` 换成 `remove dsh-vyra-agent-cli-manager`。
@@ -58,7 +58,7 @@ dsh plugin --profile web add dsh-vyra-agent-cli-manager@1.4.0
 </details>
 
 > [!TIP]
-> 从本仓库或源码安装时，`lib/` 是已提交的运行产物，**不需要**安装依赖、构建或 `pnpm run build`；在「添加插件」里填仓库本地路径（命令行则把 `dsh-vyra-agent-cli-manager@1.4.0` 换成仓库路径或 `link:./plugins/vyra-agent-cli-manager`）即可。
+> 从本仓库或源码安装时，`lib/` 是已提交的运行产物，**不需要**安装依赖、构建或 `pnpm run build`；在「添加插件」里填仓库本地路径（命令行则把 `dsh-vyra-agent-cli-manager@1.4.1` 换成仓库路径或 `link:./plugins/vyra-agent-cli-manager`）即可。
 
 <div align="right"><a href="#readme-top">返回顶部 ↑</a></div>
 

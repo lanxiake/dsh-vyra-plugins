@@ -64,7 +64,7 @@ This snapshot has no build step (no `scripts`, no `lib/types/`, no `src/`). Add 
 dsh plugin --profile <name> add /path/to/dsh-superpowers
 ```
 
-The profile must be able to resolve the dependencies and peers declared in `package.json`: `@deepseek-ai/schemastery ^3.18.1`, `@deepseek-ai/cordis ^4.0.5-alpha.1`, `@deepseek-ai/dsh-skill-filesystem ^0.2.1-alpha.1`, `@deepseek-ai/dsh-system-prompt ^0.2.1-alpha.1`.
+The profile must be able to resolve the dependencies and peers declared in `package.json`: `@deepseek-ai/schemastery ^3.18.1`, `@deepseek-ai/cordis ^4.0.5-alpha.1`, `@deepseek-ai/dsh-skill-filesystem >=0.2.1-alpha.1 <0.5.0`, `@deepseek-ai/dsh-system-prompt >=0.2.1-alpha.1 <0.5.0`. The DSH range is `>=0.2.1-alpha.1 <0.5.0`.
 
 ## Do not mount twice
 

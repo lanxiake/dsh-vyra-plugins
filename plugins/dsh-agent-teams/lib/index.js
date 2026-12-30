@@ -38,6 +38,21 @@ import { authenticatedWebRoutes, readJsonRequest, RequestBodyError, writeJsonWit
 const WEB_SERVER_KEYS = ['webServer', 'httpServer'];
 /** Workspace registry service key candidates, newest first. */
 const WORKSPACE_KEYS = ['workspaceRegistry', 'workspace'];
+/**
+ * 读取工作区主目录。DSH 0.4 起 Workspace 不再带 path，目录改由默认环境给出；
+ * 旧客户端若仍暴露 path，则继续沿用，避免活动面板在新旧宿主之间断开。
+ * @param {object} registry 工作区注册表
+ * @param {object} workspace 注册表列出的工作区
+ * @returns {string | undefined} 主目录绝对路径；无法解析时返回 undefined
+ */
+function workspaceDirectory(registry, workspace) {
+    if (typeof workspace?.path === 'string' && workspace.path !== '')
+        return workspace.path;
+    const environmentId = workspace?.defaultEnvironmentId;
+    if (typeof environmentId === 'string' && typeof registry?.environments?.mainDirectory === 'function')
+        return registry.environments.mainDirectory(environmentId);
+    return undefined;
+}
 export const name = 'agent-teams';
 export const inject = ['tools', 'llm', 'subagents', 'systemPrompt', 'agents'];
 // `z.object()` has an implicit `{}` default in Schemastery.  Fallback routes
@@ -185,13 +200,18 @@ export function apply(ctx, config) {
             handler: async (req, res) => {
                 const url = new URL(req.url ?? '/', 'http://x');
                 const captainSessionId = url.searchParams.get('session')?.trim() || undefined;
-                const roots = workspaceRegistry.list().map((workspace) => ({
-                    workspace: workspace.title,
-                    // The panel audits the same current bytes as agent_teams_status, so it
-                    // cannot advertise a passing gate over a changed revision (#161).
-                    workspacePath: workspace.path,
-                    stateRoot: join(workspace.path, resolved.stateDir),
-                }));
+                const roots = workspaceRegistry.list().flatMap((workspace) => {
+                    const workspacePath = workspaceDirectory(workspaceRegistry, workspace);
+                    if (typeof workspacePath !== 'string' || workspacePath === '')
+                        return [];
+                    return [{
+                        workspace: workspace.title,
+                        // The panel audits the same current bytes as agent_teams_status, so it
+                        // cannot advertise a passing gate over a changed revision (#161).
+                        workspacePath,
+                        stateRoot: join(workspacePath, resolved.stateDir),
+                    }];
+                });
                 // ?archived=1 serves teams moved to archive/ (post-delete review).
                 const snapshots = url.searchParams.get('archived') === '1'
                     ? await collectArchivedTeamsActivity(ctx, roots, captainSessionId)
