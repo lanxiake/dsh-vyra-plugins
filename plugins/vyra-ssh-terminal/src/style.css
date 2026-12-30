@@ -93,6 +93,7 @@
 .sx-termel .sx-termhost{width:100%;height:100%}
 .sx-termel .xterm,
 .sx-termel .xterm .xterm-viewport,
+.sx-termel .xterm .xterm-scrollable-element,
 .sx-termel .xterm .xterm-screen{background-color:var(--sx-bg) !important}
 .sx-host .xterm{padding:6px 0 0 10px;height:100%}
 .sx-msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;background:var(--sx-bg);color:var(--sx-fg2);text-align:center;padding:24px}

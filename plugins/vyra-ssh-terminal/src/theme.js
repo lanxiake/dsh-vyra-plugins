@@ -66,7 +66,8 @@ export const LIGHT = {
  * 白色兜底），拿不到才退回白。
  */
 export function termTheme() {
-  const bg = rootColor('--sx-bg', '#ffffff');
+  // 壁纸主题会把底色设成透明，这时用它提供的不透明主题色来选 ANSI 调色板。
+  const bg = rootColor('--sx-bg', rootVar('--vyra-solid-base') || '#ffffff');
   const fg = rootColor('--sx-fg', '#1f2328');
   const accent = rootColor('--sx-accent', '#3b82f6');
   return {
@@ -91,8 +92,7 @@ export function termTheme() {
  * 统一丢给 canvas 取色（toRgb 内部就是干这个的）。
  */
 function rootColor(name, fallback) {
-  const root = document.querySelector('.sx-root');
-  const raw = root ? getComputedStyle(root).getPropertyValue(name).trim() : '';
+  const raw = rootVar(name);
   if (!raw) return toRgb(fallback);
   const rgb = toRgb(raw);
   // toRgb 对无法解析的值会得到纯黑（canvas 初始填充色），这时用兜底
@@ -100,6 +100,11 @@ function rootColor(name, fallback) {
     return toRgb(fallback);
   }
   return rgb;
+}
+/** 读取 `.sx-root` 上的自定义属性原始值；面板未挂载时读 body。 */
+function rootVar(name) {
+  const root = document.querySelector('.sx-root') ?? document.body;
+  return root ? getComputedStyle(root).getPropertyValue(name).trim() : '';
 }
 export function watchTheme(cb) {
   let t;
