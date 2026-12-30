@@ -563,11 +563,25 @@ export function apply(ctx, config = {}) {
     // 工作区在插件启动后常要几秒才注册好，以前失败就静默放弃，
     // 会话于是掉进「未分组」。现在失败会重试，并把待挂载的会话记下来，
     // 由每轮轮询补挂，保证最终一定归到「闲鱼客服」下。
-    attachSession: async (sessionId) => {
+    attachSession: async (sessionId, cwd) => {
       if (!sessionId) return false
       // 不再用 DSH 工作区时直接返回 false：没有会话需要归类，
       // 免得每轮白等 3 次重试、还往 pendingAttach 里堆东西。
       if (!useDshWorkspace) return false
+      // DSH 的 Web 历史加载要求 session header 带 cwd：`header.cwd === undefined`
+      // 会被直接判成 session/not-found。旧版插件在启用工作区之前建的会话（文件在
+      // sessions/_no-cwd/）没有 cwd，挂进工作区后只会留下永远打不开的侧栏条目。
+      // 这类会话不挂；新会话创建时带 meta.cwd，正常挂载。
+      const sessionCwd = cwd ?? getService('agents')?.get?.(sessionId)?.session?.header?.cwd
+      const trimTail = (value) => String(value || '').replace(/[\\/]+$/, '')
+      const sameCwd = process.platform === 'win32'
+        ? trimTail(sessionCwd).toLowerCase() === trimTail(csWorkspace).toLowerCase()
+        : trimTail(sessionCwd) === trimTail(csWorkspace)
+      if (!sessionCwd || !sameCwd) {
+        pendingAttach.delete(sessionId)
+        log(`attach ${sessionId} skipped: no cwd / cwd mismatch (legacy session is not openable in DSH sidebar)`)
+        return false
+      }
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const ws = await ensureCsWorkspace().catch(() => null)
         if (ws?.attachSession) {
@@ -638,6 +652,69 @@ export function apply(ctx, config = {}) {
       fileURLToPath(new URL('./builtin-skills', import.meta.url)),
     ],
   })
+  // 一次性清理：旧版插件在开启「闲鱼客服」工作区之前创建的 xianyu-selfcheck 会话没有 cwd。
+  // 这种会话挂进工作区后，DSH 的 Web 历史加载会直接报 session/not-found（永远打不开）。
+  // 删掉它，再补跑一次自检，让新会话按当前工作区 cwd 重建。
+  ctx.effect(() => {
+    if (store.getSetting('selfcheck.legacyCwdFix') === 'v1') return
+    if (!useDshWorkspace) return
+    let stopped = false
+    let running = false
+    let attempts = 0
+    let timer = null
+    const finish = () => {
+      if (timer) clearInterval(timer)
+      timer = null
+    }
+    const tryRepair = async () => {
+      if (stopped || running) return
+      running = true
+      attempts += 1
+      try {
+        const registry = getService('workspaceRegistry')
+        const persistence = getService('sessionPersistence')
+        if (typeof registry?.deleteSession !== 'function' || typeof persistence?.stat !== 'function') {
+          if (attempts >= 30) finish()
+          return
+        }
+        const stored = await persistence.stat('xianyu-selfcheck')
+        const legacy = stored?.header !== undefined && stored.header.cwd === undefined
+        if (legacy) {
+          await registry.deleteSession('xianyu-selfcheck')
+          log('已删除无 cwd 的旧自检会话 xianyu-selfcheck；接下来会按「闲鱼客服」工作区目录重建')
+        }
+        store.setSetting('selfcheck.legacyCwdFix', 'v1')
+        finish()
+        if (legacy) {
+          try {
+            const result = await ai.selfCheck?.()
+            if (result) {
+              store.setSetting(SELFCHECK_SETTING, new Date().toISOString())
+              store.setSetting(`${SELFCHECK_SETTING}.result`, JSON.stringify(result))
+              if (!result.ok) log(`selfcheck failed: ${result.reason || ''} ${result.detail || ''}`)
+            }
+          } catch (err) {
+            log(`selfcheck after legacy cleanup failed: ${err?.message || err}`)
+          }
+        }
+      } catch (err) {
+        if (attempts >= 30) {
+          finish()
+          log(`旧自检会话清理失败，已放弃：${err?.message || err}`)
+        } else {
+          log(`旧自检会话清理重试（${attempts}/30）：${err?.message || err}`)
+        }
+      } finally {
+        running = false
+      }
+    }
+    void tryRepair()
+    timer = setInterval(() => { void tryRepair() }, 2000)
+    return () => {
+      stopped = true
+      finish()
+    }
+  }, 'xianyu-delivery.selfcheck-legacy-fix')
   let selfUserId = ''
   /** 登录态。state 与 valid 必须始终一致，避免各处只读 valid 而漏掉过期态。 */
   const emptyAuth = () => ({

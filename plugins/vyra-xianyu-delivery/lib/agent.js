@@ -415,9 +415,11 @@ export function createDshAgent({ agents, getAgents, sessionTitle, config = {}, l
     }
 
     // 挂到「闲鱼客服」工作区：不 attach 的话会话不会出现在侧栏分组里。
+    // 把 header.cwd 一并交给 attachSession：DSH 的 Web 历史加载把 cwd 缺失的会话判为
+    // session/not-found，只有带 cwd 的会话挂上去才打得开。
     if (typeof attachSession === 'function') {
       try {
-        await attachSession(sessionId)
+        await attachSession(sessionId, unwrap(handle)?.session?.header?.cwd)
       } catch (err) {
         logger(`attach session failed: ${err?.message || err}`)
       }
