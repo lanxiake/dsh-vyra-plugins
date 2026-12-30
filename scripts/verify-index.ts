@@ -26,7 +26,15 @@ interface MarketIndexError extends Error {
 }
 
 interface ValidatedIndex {
-  readonly plugins: readonly { readonly name: string; readonly versions: readonly unknown[]; readonly metadata: { readonly category?: string } }[]
+  readonly plugins: readonly {
+    readonly name: string
+    readonly versions: readonly {
+      readonly version: string
+      readonly engines?: { readonly dsh?: string }
+      readonly source?: { readonly commit?: string }
+    }[]
+    readonly metadata: { readonly category?: string }
+  }[]
   readonly metadata: { readonly categories: Readonly<Record<string, unknown>> }
 }
 
@@ -134,7 +142,7 @@ const reachable = (sha: string): boolean => {
 
 for (const [position, entry] of manifest.plugins.entries()) {
   const listed = index.plugins[position]
-  for (const declared of Object.values(entry.versions)) {
+  for (const [version, declared] of Object.entries(entry.versions)) {
     if (declared.source.type !== 'git' || declared.source.path === undefined) continue
     const blobPath = `${declared.source.commit}:${declared.source.path}/package.json`
     const shown = spawnSync('git', ['show', blobPath], { cwd: root, encoding: 'utf8' })
@@ -155,11 +163,14 @@ for (const [position, entry] of manifest.plugins.entries()) {
       failures.push(`${entry.name}: ${blobPath} is not valid JSON (${String(error)})`)
       continue
     }
-    const indexRange = listed?.versions[0]?.engines?.dsh
+    // Compare this version's own index range with the package that version
+    // installs. A later release may widen engines.dsh; older pins keep theirs.
+    const listedVersion = listed?.versions.find((item) => item.version === version)
+    const indexRange = listedVersion?.engines?.dsh
     const pinnedRange = pinned.engines?.dsh
     if (indexRange !== pinnedRange) {
       failures.push(
-        `${entry.name}: the index declares engines.dsh ${JSON.stringify(indexRange)} `
+        `${entry.name}@${version}: the index declares engines.dsh ${JSON.stringify(indexRange)} `
         + `but the pinned commit declares ${JSON.stringify(pinnedRange)} — repin the version `
         + 'to a commit whose package matches, or update the index range',
       )

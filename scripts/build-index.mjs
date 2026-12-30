@@ -124,6 +124,17 @@ function source(install) {
     }
 }
 
+/**
+ * 选出这一版要写进索引的 DSH 范围。
+ * 版本自己声明了范围就用它，否则沿用插件级范围，这样旧 pin 不会被新版本的范围盖掉。
+ * @param {object} entry 清单里的插件
+ * @param {object} published 清单里的一个版本
+ * @returns {string | undefined} 要写入索引的 engines.dsh；两边都没有则返回 undefined
+ */
+function versionEngineRange(entry, published) {
+  return published.engines?.dsh ?? entry.engines?.dsh
+}
+
 /** Project one plugin. */
 function plugin(entry, stats) {
   // `metadata` is omitted entirely when it carries nothing, matching how
@@ -146,14 +157,17 @@ function plugin(entry, stats) {
     ...(entry.homepage === undefined ? {} : { homepage: entry.homepage }),
     ...(entry.repository === undefined ? {} : { repository: entry.repository }),
     versions: Object.entries(entry.versions)
-      .map(([version, published]) => ({
-        version,
-        publishTimestamp: published.publishTimestamp,
-        source: source(published.source),
-        // An empty object here means "any DSH", which is the same as omitting
-        // the field, so it is omitted rather than written empty.
-        ...(entry.engines?.dsh === undefined ? {} : { engines: { dsh: entry.engines.dsh } }),
-      }))
+      .map(([version, published]) => {
+        const range = versionEngineRange(entry, published)
+        return {
+          version,
+          publishTimestamp: published.publishTimestamp,
+          source: source(published.source),
+          // An empty object here means "any DSH", which is the same as omitting
+          // the field, so it is omitted rather than written empty.
+          ...(range === undefined ? {} : { engines: { dsh: range } }),
+        }
+      })
       .sort((left, right) => compareVersions(left.version, right.version)),
     ...(hasMetadata
       ? {

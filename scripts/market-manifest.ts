@@ -901,6 +901,18 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 0.10.0 registers the PC WeChat workspace and global preset, and
+        // declares the DSH 0.4 baseline the current client can install.
+        '0.10.0': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.9.4 adds the export settings page (its own op, wired through
         // paths.js and rpc.js), and repairs two bugs found while verifying: the
         // resources page still called openTheater(null) after the viewer moved to
@@ -1216,6 +1228,18 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // 0.11.15 ships the DSH 0.4 baseline and skips history sessions that
+        // have no workspace cwd, which the current client refuses to load.
+        '0.11.15': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 2026-12-17 00:00 UTC —— 插件说明同步：多账号、闲鱼管家浮窗与最新面板功能。
         '0.11.14': {
           publishTimestamp: 1797465600,
@@ -1889,6 +1913,17 @@ export const manifest: MarketManifest = {
       // so an older client cannot load it.
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // 1.4.1 widens the DSH range so the 0.4 client can install this plugin.
+        '1.4.1': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.2.2-rc.1 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-agent-cli-manager',
+          },
+        },
         // 1.4.0 lets a CLI run on a model DSH already has configured. Claude Code only knows
         // its own login or ANTHROPIC_*, so a machine with neither cannot run it at all; the
         // new 设置 → Agent CM → 模型来源 page picks that per CLI, and `agents[].models` names the
@@ -2598,6 +2633,17 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_FREE_MODEL_ICON,
       versions: {
+        // 0.6.7 declares a DSH range that includes the 0.4 client.
+        '0.6.7': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.1.2-rc.1 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-free-model',
+          },
+        },
         // 0.6.6 adds the QQ group section to the README.
         '0.6.6': {
           publishTimestamp: 1796454000,
@@ -3093,6 +3139,16 @@ export const manifest: MarketManifest = {
         url: 'https://github.com/lanxiake/dsh-vyra-plugins',
       },
       versions: {
+        // 6.1.0 aligns the bridge with the DSH 0.4 gateway contracts.
+        '6.1.0': {
+          publishTimestamp: 1798612024,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/dsh-im',
+          },
+        },
         '6.0.1': {
           publishTimestamp: 1796004039,
           source: {
@@ -3200,6 +3256,17 @@ export const manifest: MarketManifest = {
         url: 'https://github.com/anht3889/dsh-superpowers',
       },
       versions: {
+        // 0.0.5 declares a DSH range that includes the 0.4 client.
+        '0.0.5': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.2.1-alpha.1 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/dsh-superpowers',
+          },
+        },
         '0.0.4': {
           publishTimestamp: 1794967200,
           source: {
@@ -3265,6 +3332,17 @@ export const manifest: MarketManifest = {
       // package a client actually installs.
       engines: { dsh: '>=0.2.0-0 <0.2.1-0 || >=0.2.1-0 <0.3.0-0' },
       versions: {
+        // 0.10.1 widens the DSH range so the 0.4 client can install this snapshot.
+        '0.10.1': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.2.0-0 <0.2.1-0 || >=0.2.1-0 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/dsh-workflow-lite',
+          },
+        },
         '0.10.0': {
           publishTimestamp: 1795337200,
           source: {
@@ -3371,6 +3449,17 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.3.0-0' },
       versions: {
+        // 2.14.4 widens the DSH range so the 0.4 client can install this snapshot.
+        '2.14.4': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.1.7-alpha.2 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0 || >=0.2.1-0 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/dsh-expert-orchestrator',
+          },
+        },
         '2.14.3': {
           publishTimestamp: 1796688000,
           source: {
@@ -3432,6 +3521,17 @@ export const manifest: MarketManifest = {
             type: 'git',
             url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
             commit: 'd80f3287b4da422a8a96b25c0fe871fe10320d0e',
+            path: 'plugins/dsh-agent-teams',
+          },
+        },
+        // 0.1.31-vyra.2 reads a workspace directory from the DSH 0.4 environment
+        // when the workspace entity no longer carries `path`.
+        '0.1.31-vyra.2': {
+          publishTimestamp: 1798612024,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
             path: 'plugins/dsh-agent-teams',
           },
         },
@@ -3755,6 +3855,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // 0.5.1 widens the DSH range so the 0.4 client can install this plugin.
+        '0.5.1': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.2.1-rc.5 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         // 2026-12-18 17:15 UTC —— 轻量重构：四页创作流程，删除八步闭环旧功能。
         '0.5.0': {
           publishTimestamp: 1797614153,
@@ -4099,6 +4210,17 @@ export const manifest: MarketManifest = {
       },
       engines: { dsh: '>=0.2.1-rc.5 <0.3.0' },
       versions: {
+        // 2.8.1 widens the DSH range so the 0.4 client can install this plugin.
+        '2.8.1': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '>=0.2.1-rc.5 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/vyra-media-desk',
+          },
+        },
         '2.8.0': {
           publishTimestamp: 1797465600,
           source: {
@@ -4539,6 +4661,17 @@ export const manifest: MarketManifest = {
       },
       icon: 'https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/dsh-vyra-card-voucher/icon.svg',
       versions: {
+        // 0.3.1 declares the DSH 0.4 baseline the current client can install.
+        '0.3.1': {
+          publishTimestamp: 1798612024,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'e4e8a4138c94310b5e228c9e1c2bcbd5aeffab44',
+            path: 'plugins/dsh-vyra-card-voucher',
+          },
+        },
         '0.3.0': {
           // 2026-12-25 —— 延迟发货、订单 IM 通知与卡券商城注册引导。
           publishTimestamp: 1798182807,

@@ -73,6 +73,12 @@ export interface MarketVersionSource {
    * so rebuilding the index cannot rewrite a published version's timestamp.
    */
   readonly publishTimestamp: number
+  /**
+   * This version's own DSH range. Older pins keep the range their commit
+   * declared; only a version whose package changed range needs this override.
+   * When omitted, the plugin-level `engines` still applies to that version.
+   */
+  readonly engines?: { readonly dsh: string }
   readonly source: MarketInstallSource
 }
 
