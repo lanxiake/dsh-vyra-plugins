@@ -1249,6 +1249,17 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // Restore the notify / pending / deliveries top-level tabs removed in 0.12.0.
+        '0.12.5': {
+          publishTimestamp: 1798815000,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'dd3707901288a80af13681a111699b5cbc8ef38e',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // Retain the conversation facet so the embedded butler conversation renders in DSH 0.4.
         '0.12.4': {
           publishTimestamp: 1798805118,
