@@ -1,4 +1,4 @@
-// 平台订单落库：同步后库里订单数会增长，但**绝不能覆盖插件的发货状态**。
+﻿// 平台订单落库：同步后库里订单数会增长，但**绝不能覆盖插件的发货状态**。
 //
 // 现场：本地只有 7 条订单，平台有 15 条。原因是 remoteOrders 只在内存里合并展示，
 // 现拉现用、用完即弃，从不写库，于是订单页永远显示那 7 条。
@@ -45,10 +45,10 @@ check('平台字段才更新，已处理的发货状态一律不动', () => {
     assert(new RegExp(`${col}\\s*=`).test(setPart), `平台字段 ${col} 没更新`)
   }
   // state 在 SET 里，但必须是「受保护的条件更新」：
-  //   已处理的（completed/blocked/send_failed/processing）保住原值
+  //   已处理的（completed/blocked/send_failed/processing/confirm_failed）保住原值
   //   只有还没结论的才允许被平台状态推进
   assert(/state\s*=\s*CASE/.test(setPart), 'state 必须走条件更新，不能直接赋 excluded.state')
-  assert(/WHEN orders\.state IN \('completed', 'blocked', 'send_failed', 'processing'\) THEN orders\.state/.test(setPart),
+  assert(/WHEN orders\.state IN \('completed', 'blocked', 'send_failed', 'processing', 'confirm_failed'\) THEN orders\.state/.test(setPart),
     '插件已处理的 state 没被保护')
   // 这几个字段绝不能出现在 SET 里
   for (const col of ['delivered', 'fail_reason', 'source']) {

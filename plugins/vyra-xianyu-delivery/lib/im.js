@@ -62,9 +62,14 @@ export function createIm({
         emitter.emit('ready', frame)
       } else if (frame.event === 'error' && /superseded/i.test(String(frame.message || ''))) {
         // 另一份插件实例已经在连 IM 了；本进程不该再抢连接，否则两边互相踢。
+        // 但**不能永久让位**：那个「另一实例」可能是上次运行遗留、已经卡死但进程还活着的
+        // serve（它占着 serve.pid 的心跳位），这时让位就等于 IM 永远不可用
+        // （2027-01-01 现场：遗留 serve 活了 30 小时、WS 已断、新实例每 60s 试一次都被挡回，
+        // 发货全部 send_failed / IM 通道未就绪）。让位后照常进入退避重试；
+        // worker.py 的 _claim_serve_slot 会在对方心跳超过 120s 时自动接管。
         superseded = true
         ready = false
-        logger('im: 已有另一实例在运行，本实例让位（不再重连）')
+        logger('im: 已有另一实例在运行，本实例让位（稍后重试，若对方已失效会自动接管）')
         emitter.emit('superseded', frame)
       } else if (frame.event !== 'error') {
         emitter.emit('event', frame)
@@ -163,6 +168,8 @@ export function createIm({
       retryTimer = setTimeout(() => {
         retryTimer = null
         starting = null
+        // 让位后保留「对方可能已死」的语义：每 60s 探测一次，
+        // 直到真正拿到 ready 或被 update 的 auth-failed 叫停。
         logger('im restarting…')
         void ensure().catch(() => {})
       }, waited)

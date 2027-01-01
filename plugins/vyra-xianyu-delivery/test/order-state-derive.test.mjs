@@ -1,4 +1,4 @@
-// 平台同步来的订单，state 必须按平台状态推导，不能一律 pending。
+﻿// 平台同步来的订单，state 必须按平台状态推导，不能一律 pending。
 //
 // 现场：15 条平台订单（3 交易关闭 / 4 已发货 / 8 交易成功）全被写成 pending，
 // 界面上显示「pending」。但它们都不需要插件再发货了——
@@ -54,7 +54,7 @@ check('不再把 pending 写死进 INSERT', () => {
 
 console.log('=== 3. 已完成的订单不能被平台状态退回 ===')
 check('state 只允许从「无结论」推进到有结论', () => {
-  assert(/WHEN orders\.state IN \('completed', 'blocked', 'send_failed', 'processing'\) THEN orders\.state/.test(DB),
+  assert(/WHEN orders\.state IN \('completed', 'blocked', 'send_failed', 'processing', 'confirm_failed'\) THEN orders\.state/.test(DB),
     '插件已处理的 state 会被平台覆盖')
 })
 check('平台同步且还没结论的才更新 state', () => {

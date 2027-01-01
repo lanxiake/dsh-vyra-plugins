@@ -901,7 +901,7 @@ export function createStore(file, { voucherFile } = {}) {
           -- state 只允许从「还没有结论」推进到有结论，绝不能把插件已完成的退回。
           -- 否则已完成订单会被平台状态覆盖成 closed/done，丢掉发货历史。
           state      = CASE
-                         WHEN orders.state IN ('completed', 'blocked', 'send_failed', 'processing') THEN orders.state
+                         WHEN orders.state IN ('completed', 'blocked', 'send_failed', 'processing', 'confirm_failed') THEN orders.state
                          WHEN orders.source = 'platform' THEN excluded.state
                          ELSE orders.state
                        END

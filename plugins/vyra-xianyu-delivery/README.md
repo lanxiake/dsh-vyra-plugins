@@ -134,6 +134,8 @@ uvx goofish-cli auth status --format json
 
 已有的 serve 进程死掉（心跳超过 120 秒）或被杀时，新实例会立即接管。
 
+> **0.11.16 修复**：以前「主人」如果 WS 已断但进程还活着，心跳会继续续、新实例永远被挡回，导致 IM 通道永久 `ready=false`、发货全部 `send_failed`（2027-01-01 现场：遗留 serve 活了 30 小时）。现在：WS 断开（reader 结束）→ 该 serve 不再续心跳、主动退出并释放槽位；宿主侧 `im.js` 被顶替后也不再永久停摆，每 60 秒探测一次，对方心跳过期即自动接管。
+
 ## 配置
 
 `cordis.patch.yml` 示例：

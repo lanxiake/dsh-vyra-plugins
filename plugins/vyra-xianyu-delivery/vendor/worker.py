@@ -1740,18 +1740,66 @@ async def _serve() -> None:
             raise GoofishError("IM 连接未就绪")
         heartbeat = asyncio.create_task(heartbeat_loop(ws))
         reader = asyncio.create_task(_reader(ws))
-        # 独立心跳任务：主循环只在收到命令时才续，长时间空闲会被误判卡死。
+        # 连接 watchdog 与心跳：
+        # - 心跳只在「WS 连接还活着」时续；WS 断开后不再续，等 120s 后被新 serve 接管，
+        #   而不是让一个 WS 已死但进程还在的 serve 永远占着 serve.pid（2027-01-01 现场）。
+        # - reader 结束（WS 关闭）时从内部取消主循环（不等下一行 stdin），
+        #   让进程干净退出、释放槽位，宿主侧 im.js 会自动重连并接管。
+        stop_event = asyncio.Event()
+        reader_task = reader
+        pending_lines: list[str] = []
+
+        def _on_reader_done(_task: asyncio.Task) -> None:
+            if not _task.cancelled() and _task.exception() is not None:
+                logger_serve(f"IM reader 异常退出：{_task.exception()}")
+            stop_event.set()
+            try:
+                _release_serve_slot()
+            except Exception:  # noqa: BLE001
+                pass
+
+        reader_task.add_done_callback(_on_reader_done)
+        beat_done = asyncio.Event()
+
         async def _serve_beat() -> None:
-            while True:
+            """独立心跳任务：只在 WS 还活着时续 serve.pid。
+
+            WS 断开后 reader 结束 → 不再续心跳 → 120s 后新 serve 可接管，
+            避免「进程活着但 WS 已死」的 serve 永远占着 serve.pid。
+            """
+            while not beat_done.is_set() and not stop_event.is_set() and not reader.done():
                 await asyncio.sleep(30)
+                if beat_done.is_set() or stop_event.is_set() or reader.done():
+                    break
                 _touch_serve_slot()
+
         beat_task = asyncio.create_task(_serve_beat())
-        try:
-            _emit({"event": "ready", "unb": session.unb, "tracknick": session.tracknick})
+
+        async def _wait_stdin() -> None:
             while True:
                 line = await asyncio.to_thread(sys.stdin.readline)
                 if not line:
-                    break
+                    stop_event.set()
+                    return
+                if stop_event.is_set():
+                    return
+                pending_lines.append(line)
+
+        stdin_task = asyncio.create_task(_wait_stdin())
+        try:
+            _emit({"event": "ready", "unb": session.unb, "tracknick": session.tracknick})
+            while not stop_event.is_set():
+                if not pending_lines:
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), 0.2)
+                    except asyncio.TimeoutError:
+                        pass
+                    if stop_event.is_set():
+                        break
+                if pending_lines:
+                    line = pending_lines.pop(0)
+                else:
+                    continue
                 line = line.strip()
                 if not line:
                     continue
@@ -1809,9 +1857,11 @@ async def _serve() -> None:
                 except Exception as exc:  # noqa: BLE001
                     _emit({"id": req_id, "ok": False, "error": str(exc)})
         finally:
+            beat_done.set()
             reader.cancel()
             heartbeat.cancel()
             beat_task.cancel()
+            stdin_task.cancel()
             _release_serve_slot()
 
 
