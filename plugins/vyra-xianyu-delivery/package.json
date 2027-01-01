@@ -1,6 +1,6 @@
 {
   "name": "dsh-vyra-xianyu-delivery",
-  "version": "0.12.4",
+  "version": "0.12.5",
   "icon": "./icon.svg",
   "type": "module",
   "main": "index.js",

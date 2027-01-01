@@ -4903,7 +4903,8 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
           }, '关闭')) : null,
         h('nav', { 'data-testid': 'main-nav', style: { ...S.tabs, flex: 'none' }, 'aria-label': '功能导航' },
           ['items', 'chat', 'orders', 'services', 'netdisk',
-            ...(settings && settings.showCards ? ['cards'] : []), 'settings'].map((k) => {
+            ...(settings && settings.showCards ? ['cards'] : []),
+            'notify', 'pending', 'deliveries', 'settings'].map((k) => {
             const active = (tab === 'migrate' ? 'settings' : tab) === k
             return h('button', {
               key: k,
@@ -4913,7 +4914,9 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
               onClick: () => navigate(k),
             }, {
                 items: '商品', chat: '聊天', orders: '订单查询', services: '客服',
-                netdisk: '网盘', cards: '卡券', settings: '设置',
+                netdisk: '网盘', cards: '卡券',
+                notify: '通知', pending: '待人工', deliveries: '发货记录',
+                settings: '设置',
               }[k])
           })),
         // 只有这块滚动：头部、横幅、标签栏固定不动，窗口怎么缩放都对齐。
@@ -4987,6 +4990,14 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
           onClose: () => setTestOfService(null),
         }) : null,
         tab === 'netdisk' ? h(NetdiskTab, { onNotice: setNotice, onChanged: refresh }) : null,
+        tab === 'deliveries' ? h(DeliveriesTab, {
+          deliveries: deliveryPaged && deliveryPaged.rows ? deliveryPaged.rows : deliveries,
+          pager: deliveryPaged,
+          onPage: loadDeliveryPage,
+          onDetail: openOrderDetail,
+        }) : null,
+        tab === 'notify' ? h(NotifyTab, { onNotice: setNotice }) : null,
+        tab === 'pending' ? h(PendingTab, { onNotice: setNotice }) : null,
         tab === 'settings' ? h(SettingsTab, {
           showCards: Boolean(settings && settings.showCards),
           onToggleShowCards: toggleShowCards,

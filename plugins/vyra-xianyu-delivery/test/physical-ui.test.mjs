@@ -14,24 +14,27 @@ test('商品是默认首页，且不再自动跳去聊天或开始使用', () =>
   assert.doesNotMatch(CLIENT, /ck\.cardCount > 0/)
 })
 
-test('一级导航只保留商品 / 聊天 / 订单查询 / 客服 / 网盘 / 卡券(可显隐) / 设置', () => {
-  assert.match(CLIENT, /\['items', 'chat', 'orders', 'services', 'netdisk',\s*\n\s*\.\.\.\(settings && settings\.showCards \? \['cards'\] : \[\]\), 'settings'\]\.map/)
+test('一级导航补齐商品 / 聊天 / 订单查询 / 客服 / 网盘 / 卡券(可显隐) / 通知 / 待人工 / 发货记录 / 设置', () => {
+  assert.match(CLIENT, /\['items', 'chat', 'orders', 'services', 'netdisk',\s*\n\s*\.\.\.\(settings && settings\.showCards \? \['cards'\] : \[\]\),\s*\n\s*'notify', 'pending', 'deliveries', 'settings'\]\.map/)
   const navAt = CLIENT.indexOf("['items', 'chat', 'orders'")
   const nav = CLIENT.slice(navAt, navAt + 800)
   assert.match(nav, /items: '商品'/)
   assert.match(nav, /orders: '订单查询'/)
-  assert.doesNotMatch(nav, /pending:|notify:|deliveries:/)
+  assert.match(nav, /notify: '通知'/)
+  assert.match(nav, /pending: '待人工'/)
+  assert.match(nav, /deliveries: '发货记录'/)
 })
 
-test('通知与卡券显隐都收进设置，待处理收进聊天', () => {
+test('通知 / 待人工 / 发货记录 恢复一级入口并渲染对应组件', () => {
   assert.match(CLIENT, /function SettingsTab/)
   assert.match(CLIENT, /显示卡券管理/)
   assert.match(CLIENT, /h\(NotifyTab, \{ onNotice \}\)/)
   assert.match(CLIENT, /待处理 \/ 转人工/)
   assert.match(CLIENT, /打开会话/)
   assert.match(CLIENT, /标记已处理/)
-  assert.doesNotMatch(CLIENT, /tab === 'notify' \? h\(NotifyTab/)
-  assert.doesNotMatch(CLIENT, /tab === 'pending' \? h\(PendingTab/)
+  assert.match(CLIENT, /tab === 'notify' \? h\(NotifyTab, \{ onNotice: setNotice \}\) : null/)
+  assert.match(CLIENT, /tab === 'pending' \? h\(PendingTab, \{ onNotice: setNotice \}\) : null/)
+  assert.match(CLIENT, /tab === 'deliveries' \? h\(DeliveriesTab, \{/)
 })
 
 test('订单页只保留平台状态，说明需要去闲鱼 App 发货', () => {
