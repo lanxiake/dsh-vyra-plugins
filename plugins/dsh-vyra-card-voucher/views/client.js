@@ -1,4 +1,4 @@
-﻿// 卡券管理面板：侧边栏「卡券管理」+ 选品/草稿/已上架/订单/价格/设置 六个页签。
+// 卡券管理面板：侧边栏「卡券管理」+ 选品/草稿/已上架/订单/价格/设置 六个页签。
 // 所有读写走 host 的 /api/card-voucher/rpc；查询只读本地库，只有点同步/刷新账户/拉取规范才访问远程。
 // 本轮：右滑详情抽屉、全列表分页(20/50/100，默认20)、主题自适应(深/浅色下拉与输入控件)、
 //       定价策略与上游调价、AI 文案提示词与合规二次校验、绑定改价真实同步闲鱼。
@@ -829,7 +829,9 @@ window.__ModuleLoader__.load({
             }
             if (!alive) return
             try {
-              held = sessions.retain(assistantSessionId, { source: 'cardVoucherAssistant' })
+              // DSH 0.4 起，嵌入的 conversation.content 要求 retain 时声明 conversation 这个 facet，
+              // 否则对话装配不跟随数据，浮窗里只有输入框、看不到消息。
+              held = sessions.retain(assistantSessionId, { source: 'cardVoucherAssistant', facets: { conversation: true } })
               setAssistantReference(held)
               try { await Promise.resolve(held && held.ready) } catch (err) {
                 if (!alive) return

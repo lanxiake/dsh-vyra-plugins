@@ -4111,7 +4111,9 @@ body[data-ds-dark-theme] .smb-figure__frame > svg { filter: brightness(.85); }
         if (!sessionId || !sessions || typeof sessions.retain !== 'function') return undefined;
         let reference = null;
         try {
-          reference = sessions.retain(sessionId, { source: ASK_RETAIN_SOURCE });
+          // DSH 0.4 起，嵌入的 conversation.content 要求 retain 时声明 conversation 这个 facet，
+          // 否则对话装配不跟随数据，浮窗里只有输入框、看不到消息。
+          reference = sessions.retain(sessionId, { source: ASK_RETAIN_SOURCE, facets: { conversation: true } });
         } catch (failure) {
           setError({ unavailable: false, reason: '这条会话引不住：' + String((failure && failure.message) || failure) });
           return undefined;

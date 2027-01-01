@@ -1739,7 +1739,7 @@ function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, sessions 
         }
         if (!alive) return;
         try {
-          held = sessions.retain(sessionId, { source: RETAIN_SOURCE });
+          held = sessions.retain(sessionId, { source: RETAIN_SOURCE, facets: { conversation: true } });
           setReference(held);
           try {
             await Promise.resolve(held && held.ready);

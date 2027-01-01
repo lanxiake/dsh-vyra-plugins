@@ -517,7 +517,9 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
             }
             if (!alive) return
             try {
-              held = sessions.retain(assistantSessionId, { source: 'xianyuHunterAssistant' })
+              // DSH 0.4 起，嵌入的 conversation.content 要求 retain 时声明 conversation 这个 facet，
+              // 否则对话装配不跟随数据，浮窗里只有输入框、看不到消息。
+              held = sessions.retain(assistantSessionId, { source: 'xianyuHunterAssistant', facets: { conversation: true } })
               setAssistantReference(held)
               try {
                 await Promise.resolve(held && held.ready)
@@ -3302,4 +3304,3 @@ const loginEsRef = useRef(null) // EventSource，弹窗关闭时断开
               h('span', null, '助手')),
       )
     }
-

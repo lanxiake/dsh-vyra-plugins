@@ -274,7 +274,9 @@ export function AssistantPanel({ onClose, SessionProvider, renderFactorySlot, se
         }
         if (!alive) return
         try {
-          held = sessions.retain(sessionId, { source: RETAIN_SOURCE })
+          // DSH 0.4 起，嵌入的 conversation.content 要求 retain 时声明 conversation 这个 facet，
+          // 否则对话装配不跟随数据，浮窗里只有输入框、看不到消息。
+          held = sessions.retain(sessionId, { source: RETAIN_SOURCE, facets: { conversation: true } })
           setReference(held)
           try {
             await Promise.resolve(held && held.ready)

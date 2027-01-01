@@ -3830,7 +3830,10 @@ h('span', { style: { ...S.muted, flex: 'none' } }, fmtTime(activeChat.ts))),
             }
             if (!alive) return
             try {
-              held = sessions.retain(sessionId, { source: 'xianyuButler' })
+              // facets 是 DSH 0.4 新增的：retain 时保留 conversation 这一路「会话正文装配」，
+              // 否则嵌入的 conversation.content 会拿到空的对话快照（只有输入框、没有消息）。
+              // 旧版宿主不认这个字段，会直接忽略。
+              held = sessions.retain(sessionId, { source: 'xianyuButler', facets: { conversation: true } })
               setReference(held)
               try {
                 // reference.ready 是这次 open 尝试的落定信号。只看 retain 返回了对象不够。
