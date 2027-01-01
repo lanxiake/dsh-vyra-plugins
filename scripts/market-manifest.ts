@@ -498,6 +498,16 @@ export const manifest: MarketManifest = {
       },
       icon: SSH_TERMINAL_ICON,
       versions: {
+        // Keep the ANSI palette readable on wallpaper themes.
+        '0.2.1': {
+          publishTimestamp: 1798805118,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '548bf865658104db78284134bdac1a50e7a95525',
+            path: 'plugins/vyra-ssh-terminal',
+          },
+        },
         '0.2.0': {
           publishTimestamp: 1795833104,
           source: {
@@ -901,6 +911,17 @@ export const manifest: MarketManifest = {
       icon: WECHAT_LOCAL_ICON,
       engines: { dsh: '>=0.2.2-rc.1 <0.3.0' },
       versions: {
+        // Browse backup media, export layout, and resource cards.
+        '0.10.1': {
+          publishTimestamp: 1798805118,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '548bf865658104db78284134bdac1a50e7a95525',
+            path: 'plugins/vyra-wechat-local',
+          },
+        },
         // 0.10.0 registers the PC WeChat workspace and global preset, and
         // declares the DSH 0.4 baseline the current client can install.
         '0.10.0': {
@@ -1228,6 +1249,17 @@ export const manifest: MarketManifest = {
       },
       icon: XIANYU_DELIVERY_ICON,
       versions: {
+        // Retain the conversation facet so the embedded butler conversation renders in DSH 0.4.
+        '0.12.4': {
+          publishTimestamp: 1798805118,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4fc9a09db46c4852c2f8b387022a5852e612e897',
+            path: 'plugins/vyra-xianyu-delivery',
+          },
+        },
         // 0.11.15 ships the DSH 0.4 baseline and skips history sessions that
         // have no workspace cwd, which the current client refuses to load.
         '0.11.15': {
@@ -2573,6 +2605,16 @@ export const manifest: MarketManifest = {
       },
       icon: FREE_THEME_ICON,
       versions: {
+        // Rotate matching wallpapers and use one glass panel.
+        '0.4.12': {
+          publishTimestamp: 1798805118,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: 'a2ca4c2f92e8879bdf23ffa371021e8ecf2e2f0e',
+            path: 'plugins/vyra-free-theme',
+          },
+        },
         '0.4.8': {
           publishTimestamp: 1798381094,
           source: {
@@ -2844,6 +2886,16 @@ export const manifest: MarketManifest = {
       },
       icon: VYRA_SCREEN_RECORDER_ICON,
       versions: {
+        // Highlight the Agent cursor and clean up stale indicators.
+        '0.10.2': {
+          publishTimestamp: 1798805118,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '3349662bca6f789839e59aa2f4056434847b2d10',
+            path: 'plugins/vyra-screen-recorder',
+          },
+        },
         // 0.10.0 adds the desktop-top stop bar, configurable click-ripple color,
         // 0.5×–2.0× cursor size and zoom strength, fixes hidden-cursor effects and
         // screenshot translation direction (zh↔en), makes panels draggable and
@@ -3376,6 +3428,16 @@ export const manifest: MarketManifest = {
       },
       icon: STUDYMATE_ICON,
       versions: {
+        // Retain the conversation facet so the embedded AI reading conversation renders in DSH 0.4.
+        '2.3.1': {
+          publishTimestamp: 1798805118,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4fc9a09db46c4852c2f8b387022a5852e612e897',
+            path: 'plugins/vyra-studymate',
+          },
+        },
         // 2.3.0 remembers where you were: switching menus unmounts the panel, so
         // the level, subject, lesson, pane state, right-tab and scroll offsets
         // are kept in local storage and replayed on the next open (verified
@@ -3855,6 +3917,17 @@ export const manifest: MarketManifest = {
         directory: 'plugins/vyra-media-studio',
       },
       versions: {
+        // Retain the conversation facet so the embedded AI assistant conversation renders in DSH 0.4.
+        '0.5.2': {
+          publishTimestamp: 1798805118,
+          engines: { dsh: '>=0.2.1-rc.5 <0.5.0' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4fc9a09db46c4852c2f8b387022a5852e612e897',
+            path: 'plugins/vyra-media-studio',
+          },
+        },
         // 0.5.1 widens the DSH range so the 0.4 client can install this plugin.
         '0.5.1': {
           publishTimestamp: 1798612024,
@@ -4532,6 +4605,16 @@ export const manifest: MarketManifest = {
         directory: 'plugins/dsh-vyra-xianyu-hunter',
       },
       versions: {
+        // Retain the conversation facet so the embedded AI assistant conversation renders in DSH 0.4.
+        '0.8.1': {
+          publishTimestamp: 1798805118,
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4fc9a09db46c4852c2f8b387022a5852e612e897',
+            path: 'plugins/dsh-vyra-xianyu-hunter',
+          },
+        },
         // 2026-12-24 00:00 UTC —— 0.8.0：决策 / 方案 / 跟踪阶段页、课题级盯梢与告警铃、旧规则迁移、方案直交发布插件。
         '0.8.0': {
           publishTimestamp: 1798070400,
@@ -4661,6 +4744,17 @@ export const manifest: MarketManifest = {
       },
       icon: 'https://cdn.jsdelivr.net/gh/lanxiake/dsh-vyra-plugins@master/plugins/dsh-vyra-card-voucher/icon.svg',
       versions: {
+        // Retain the conversation facet so the embedded AI assistant conversation renders in DSH 0.4.
+        '0.3.3': {
+          publishTimestamp: 1798805118,
+          engines: { dsh: '^0.4.0-rc.1' },
+          source: {
+            type: 'git',
+            url: 'https://github.com/lanxiake/dsh-vyra-plugins.git',
+            commit: '4fc9a09db46c4852c2f8b387022a5852e612e897',
+            path: 'plugins/dsh-vyra-card-voucher',
+          },
+        },
         // 0.3.1 declares the DSH 0.4 baseline the current client can install.
         '0.3.1': {
           publishTimestamp: 1798612024,
