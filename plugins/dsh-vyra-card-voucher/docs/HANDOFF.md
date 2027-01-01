@@ -1,6 +1,6 @@
-# 卡券管理插件 · 交接说明（HANDOFF）
+﻿# 卡券管理插件 · 交接说明（HANDOFF）
 
-> 更新时间：2026-12-23（第五轮迭代 + 真机验收后，v0.2.0）
+> 更新时间：2027-01-01（第十三轮：数据同步导出/导入，v0.3.2）
 > 状态：**第五轮已在真实 DSH 桌面客户端完整验收**（31/31 PASS + AI 助手布局 11/11 PASS，详见 §13；第一至四轮记录保留在后文）。
 
 ## 0. 一句话状态
@@ -497,3 +497,14 @@ node --check <file>              # 语法检查
 - `views/client.js`：设置页「发货与轮询」增加延迟分钟、通知开关与模板（含恢复默认、占位符提示）；订单列表增加「等待发货」和预计时间；订单详情显示下单时间、预计发货时间与已发 IM 通知文案；「商户与连接」在未配置凭据或连接失败时显示卡券商城注册引导与「去卡券商城注册」（`https://cardshop.im01.cn`）、「已注册，填写配置」按钮。
 - `controllers/tools.js` / `index.js`：`voucher_settings_get/set` 与面板保存均支持以上字段；`package.json` 版本升至 0.3.0。
 - 验证：`node test/selfcheck.mjs` → `selfcheck OK`（覆盖延迟等待、到期发货、通知幂等/失败重试、真实下单时间解析、设置读写）。
+
+## 26. 数据同步（导出 / 导入到其他设备，2027-01-01）
+
+- 新增 controllers/data-sync.js：collectExport（导出 JSON：14 张业务表 + 设置，排除上游商品快照 oucher_goods 与机器专属缓存/凭据）、alidateBundle、previewImport、pplyImport（merge / replace）。
+- models/store.js 新增 syncTables / listTableRows / countTableRows / findRow / importTables / backupToFile；草稿按 gid、改价历史/调价日志/事件/审计按业务键对齐，导入时自增 id 不采用导出值。
+- index.js 新增 RPC dataExport / dataImportPreview / dataImport（dataImport 纳入 WRITE_OPS 审计）；controllers/tools.js 新增 oucher_data_export / voucher_data_import。
+- iews/client.js 设置页新增「数据同步」卡片：导出（下载 + 复制 JSON）、选文件预览（每表行数/本机现有/可匹配）、按合并或整体替换导入（替换前自动备份）。
+- 验证：
+ode test/data-sync.test.mjs 9/9 通过；
+ode test/selfcheck.mjs → selfcheck OK（工具数 42）；
+ode test/ownership.test.mjs 通过。package.json 版本升至 0.3.2。

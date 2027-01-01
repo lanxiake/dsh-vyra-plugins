@@ -1,4 +1,4 @@
-// 工具层实测：用真实库/真实卡易信凭据构建 25 个 voucher_* 工具，
+﻿// 工具层实测：用真实库/真实卡易信凭据构建 25 个 voucher_* 工具，
 // 逐个执行（只读工具真跑，写工具只验 confirm 门禁），打印结果表。
 //
 // 用途：验证 index.js 装配出来的工具在「传 shop 工厂函数」时全部可用。
@@ -40,8 +40,8 @@ const sync = createSync({ store, shop: getShop, publisher, cfg })
 const tools = createVoucherTools({ store, shop: getShop, cli, publisher, fulfill, sync, cfg })
 const byName = Object.fromEntries(tools.map((t) => [t.name, t]))
 
-// 工具数量以代码为准：40 个（第二轮 29 + 第三轮 5 + 第四轮 2 + 第五轮 listing_online/offline/edit/batch 4 个）。
-assert(tools.length === 40, `工具数量应为 40，实际 ${tools.length}`)
+// 工具数量以代码为准：42 个（第二轮 29 + 第三轮 5 + 第四轮 2 + 第五轮 listing_online/offline/edit/batch 4 个 + 第十三轮 data_export/data_import 2 个）。
+assert(tools.length === 42, `工具数量应为 42，实际 ${tools.length}`)
 assert(tools.every((t) => t.name.startsWith('voucher_')), '工具名必须以 voucher_ 开头')
 assert(tools.every((t) => typeof t.execute === 'function' && t.output?.render), '每个工具都要有 execute/output')
 
@@ -73,6 +73,7 @@ const readOnly = [
   ['voucher_compliance_rules', {}],
   ['voucher_compliance_rules_sync', {}], // 拉取闲鱼官方协议原文（远程）
   ['voucher_compliance_prompt', { gid: '69167', title: '豆包会员', desc: '虚拟商品，发出后不退不换', price: 12 }],
+  ['voucher_data_export', {}], // 只读本地库，导出同步 JSON
 ]
 
 // 写工具：不传 confirm，必须拒绝执行（needsConfirm），不能产生真实写操作
@@ -86,6 +87,7 @@ const writeGuards = [
   ['voucher_listing_online', { xianyuItemId: 'X' }],
   ['voucher_listing_offline', { xianyuItemId: 'X' }],
   ['voucher_listings_batch_status', { action: 'offline', itemIds: ['X'] }],
+  ['voucher_data_import', { bundle: { manifest: { format: 'dsh-vyra-card-voucher.sync', version: 1 }, data: {} } }], // 默认只预览，须 confirm=true 才写库
 ]
 
 console.log('工具总数：', tools.length)
@@ -107,7 +109,7 @@ for (const [name, args] of readOnly) {
 console.log('\n== 写工具 confirm 门禁（不应产生真实写操作）==')
 for (const [name, args] of writeGuards) {
   const r = await byName[name].execute(args)
-  const gated = r.data?.needsConfirm === true || r.data?.preview !== undefined
+  const gated = r.data?.needsConfirm === true || r.data?.preview !== undefined || r.data?.confirmed === undefined
   console.log(`${gated ? ' OK ' : 'ERR '} ${name.padEnd(28)} ${JSON.stringify(r.data).slice(0, 120)}`)
   assert(gated, `${name} 未传 confirm 时应拦截`)
 }

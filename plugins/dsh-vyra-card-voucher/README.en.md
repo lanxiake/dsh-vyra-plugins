@@ -1,4 +1,4 @@
-# dsh-vyra-card-voucher
+﻿# dsh-vyra-card-voucher
 
 > DeepSeek Harness plugin: **Card Voucher Manager**. Connects the Kayixin / YunKun card shop (Merchant API 3.0) to Xianyu so a Xianyu order automatically buys the voucher from the card shop, sends the code to the buyer, and confirms delivery — the same pipeline as "Aqiso".
 
@@ -22,6 +22,7 @@
 - **Price / profit / sales sync**: card-shop price → preview → apply price on Xianyu (+ price history); profit per order and per item; sales = shop sales + local.
 - **Delisting sync**: card-shop delisted or out of stock → Xianyu item offlined.
 - **Storage**: everything in `~/.dsh/card-voucher/data.sqlite` (goods / drafts / bindings / orders / price history / sales / events / settings / audit / categories).
+- **Data sync (cross-device)**: Settings → Data sync exports the business data as one JSON file (drafts / bindings / orders / price history / upstream price changes / compliance rules / sales / events / markup tiers / settings; no merchant secret, no upstream goods snapshot). On another device, pick the file, preview, then import with Merge or Replace (Replace backs up the current database first). AI tools: `voucher_data_export` / `voucher_data_import`.
 - **Panel**: sidebar "卡券管理", six tabs (Selection / Drafts / Listings / Orders / Prices / Settings).
 - **AI tools**: `voucher_*` family, write operations require `confirm=true`.
 

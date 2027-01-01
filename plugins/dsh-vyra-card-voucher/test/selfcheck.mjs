@@ -1,4 +1,4 @@
-// 整体自检：用假 shop / 假 cli 跑通 创建草稿 → 发布 → 自动发货 → 改价 → 自动下架，
+﻿// 整体自检：用假 shop / 假 cli 跑通 创建草稿 → 发布 → 自动发货 → 改价 → 自动下架，
 // 以及合规拦截、幂等回查、存储持久化。不碰真实闲鱼/卡易信。
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
@@ -493,7 +493,7 @@ store2.close()
   const pub = createPublisher({ store: st, cli: { publishItem: async () => ({ item_id: 'X' }) }, shop, cfg: { markupRate: 20 }, downloadImage: async () => '/tmp/x.png' })
   const sy = createSync({ store: st, shop, publisher: pub, cfg: { markupRate: 20 } })
   const tools = createVoucherTools({ store: st, shop, cli: fakeCli, publisher: pub, fulfill, sync: sy, cfg: { markupRate: 20 } })
-  assert.equal(tools.length, 40, '工具总数应为 36（第 4 轮新增 status_check / notifications）')
+  assert.equal(tools.length, 42, '工具总数应为 40（第 4 轮新增 status_check / notifications；第 13 轮新增 data_export / data_import）')
   const by = Object.fromEntries(tools.map((t) => [t.name, t]))
   const cats = await by.voucher_categories.execute({})
   assert.equal(cats.data.length, 1)
@@ -666,7 +666,7 @@ store2.close()
   const sy3 = createSync({ store: st2, shop: shopFn, publisher: { pricePreview: () => [] }, cfg: s })
   const pub3 = createPublisher({ store: st2, cli, shop: shopFn, cfg: s, downloadImage: async () => '/tmp/a.png' })
   const tools = createVoucherTools({ store: st2, shop: shopFn, cli, publisher: pub3, fulfill, sync: sy3, cfg: s })
-  assert.equal(tools.length, 40)
+  assert.equal(tools.length, 42)
   const by = Object.fromEntries(tools.map((t) => [t.name, t]))
   const gl = await by.voucher_goods_list.execute({ page: 1, pageSize: 20 })
   assert.equal(gl.ok, true)
@@ -984,7 +984,7 @@ store2.close()
 
   // 22d. 新工具：40 个且存在 listing_online/offline/edit/batch + draft_list 可过滤 published
   const tools = createVoucherTools({ store: st, shop: fakeShop, cli: fakeCli2, publisher: pub2, fulfill, cfg: { markupRate: 20 } })
-  assert.equal(tools.length, 40)
+  assert.equal(tools.length, 42)
   const names = tools.map((t) => t.name)
   for (const n of ['voucher_listing_online', 'voucher_listing_offline', 'voucher_listings_batch_status', 'voucher_listing_edit']) assert.ok(names.includes(n), `缺少工具 ${n}`)
   const by = Object.fromEntries(tools.map((t) => [t.name, t]))

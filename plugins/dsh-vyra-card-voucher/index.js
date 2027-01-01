@@ -17,6 +17,7 @@ import { createStatusMonitor } from './controllers/status.js'
 import { createXianyuSync } from './controllers/xianyu-sync.js'
 import { createVoucherTools } from './controllers/tools.js'
 import { checkCompliance, syncComplianceDocs, buildCopyPrompt, BASELINE_RULES } from './controllers/compliance.js'
+import { collectExport as dataCollectExport, previewImport as dataPreviewImport, applyImport as dataApplyImport } from './controllers/data-sync.js'
 import { decryptCards } from './models/notify-crypto.js'
 import { installBuiltinSkills } from './lib/skills-install.js'
 import {
@@ -277,6 +278,13 @@ export function apply(ctx, config = {}) {
   const tools = createVoucherTools({ store, shop: getShop, cli, publisher, fulfill, sync, cfg: liveCfg, complianceRules, syncCompliance: syncComplianceDocs, buildCopyPrompt, statusMonitor })
   const disposers = tools.map((def) => ctx.tools.register(def))
 
+  // 数据同步（导出/导入）：与闲鱼猎手一致的「导出 JSON → 另一台设备导入」方式。
+  const dataSync = {
+    collectExport: (opts = {}) => dataCollectExport({ ...opts, generator: `${name}@${pluginVersion}` }),
+    previewImport: (opts = {}) => dataPreviewImport(opts),
+    applyImport: (opts = {}) => dataApplyImport(opts),
+  }
+
   // ---- 本地缓存的账户状态（status 只读本地，不访问远程；点「测试连接/刷新账户」才访问上游并写缓存）----
   const cachedStatus = () => {
     const bal = store.getSetting('lastBalance', '')
@@ -420,7 +428,7 @@ export function apply(ctx, config = {}) {
   }
 
   // ---- RPC（面板）----
-  const WRITE_OPS = new Set(['publish', 'saveXianyuDraft', 'priceApply', 'offline', 'online', 'batchOnline', 'batchOffline', 'syncOffline', 'orderRefund', 'orderResend', 'syncPrices', 'bind', 'unbind', 'bindingUpdate', 'bindingSave', 'bindingDiscardDraft', 'dropDraft', 'updateDraft', 'saveImage', 'adjustPriceSync', 'complianceSync', 'statusCheck', 'markNotificationsRead', 'xianyuSwitchAccount'])
+  const WRITE_OPS = new Set(['publish', 'saveXianyuDraft', 'priceApply', 'offline', 'online', 'batchOnline', 'batchOffline', 'syncOffline', 'orderRefund', 'orderResend', 'syncPrices', 'bind', 'unbind', 'bindingUpdate', 'bindingSave', 'bindingDiscardDraft', 'dropDraft', 'updateDraft', 'saveImage', 'adjustPriceSync', 'complianceSync', 'statusCheck', 'markNotificationsRead', 'xianyuSwitchAccount', 'dataImport'])
 
   const dispatch = async (body) => {
     const op = String(body.op || '')
@@ -957,6 +965,28 @@ export function apply(ctx, config = {}) {
       case 'notifyTokenSet': {
         store.setSetting('notifyToken', String(body.token || ''))
         return { ok: true }
+      }
+      // ---- 数据同步：导出 / 导入（与闲鱼猎手一致的跨设备迁移方式）----
+      case 'dataExport': {
+        return dataSync.collectExport({
+          store, includeSecrets: body.includeSecrets === true,
+          tables: Array.isArray(body.tables) ? body.tables : null,
+        })
+      }
+      case 'dataImportPreview':
+        return dataSync.previewImport({ store, bundle: body.bundle })
+      case 'dataImport': {
+        const res = dataSync.applyImport({
+          store, bundle: body.bundle, mode: body.mode === 'replace' ? 'replace' : 'merge',
+          confirm: body.confirm === true, includeSecrets: body.includeSecrets === true,
+          backupFile: join(homedir(), '.dsh', 'card-voucher', `data-backup-before-import-${Date.now()}.sqlite`),
+        })
+        if (res.confirmed && res.ok !== false) {
+          try {
+            store.addEvent({ kind: 'data_import', message: `导入同步数据（${res.mode}）：写入 ${res.written ?? 0} 行，跳过 ${res.skipped ?? 0} 行` })
+          } catch { /* 事件写失败不影响导入 */ }
+        }
+        return res
       }
       default:
         throw new Error(`未知操作：${body.op}`)

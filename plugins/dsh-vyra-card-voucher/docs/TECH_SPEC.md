@@ -479,3 +479,23 @@ syncOffline({confirm})
 | `index.js` | 接入 `xianyuSync`；新增 RPC `xianyuItemsSync` 与 3–4 分钟随机定时任务；全量同步后触发状态检测；`goodsDetailSync` 更新绑定成本/利润并触发状态策略；`autoOffline` 默认开启；新增 `xianyuSyncSeconds` 设置 |
 | `views/client.js` | 草稿/已上架新增勾选、批量/单条「同步上游」；已上架新增「同步闲鱼信息」；设置页新增闲鱼回写间隔 |
 | `test/selfcheck.mjs` | 第 27 节：闲鱼快照解析、反向回写、下架状态、幂等 |
+
+## 25. 第十三轮技术实现（2027-01-01，数据同步：导出 / 导入到其他设备）
+
+目标：把本机 `~/.dsh/card-voucher/data.sqlite` 里的业务数据导出成一份 JSON，在另一台设备（或重装后）导入，实现跨设备同步；与闲鱼猎手同样的迁移方式，不引入外部依赖。
+
+| 文件 | 改动 |
+|---|---|
+| `controllers/data-sync.js` | 新增：`collectExport` / `validateBundle` / `previewImport` / `applyImport` / `summaryCounts`；定义 `SYNC_TABLES`（14 张业务表）、`NON_SYNC_SETTINGS`（机器专属键）、`SECRET_SETTINGS`（appSecret）；导出格式 `{manifest:{format,version,exportedAt,counts,...}, data:{表:行[]}}` |
+| `models/store.js` | 新增 `syncTables / listTableRows / countTableRows / findRow / importTables / backupToFile`；表清单 `SYNC_PK` 含 natural（业务键）与 auto（自增主键），草稿按 gid、改价历史/调价日志/事件/审计按业务键对齐，导入时自增 id 不采用导出值 |
+| `index.js` | RPC 新增 `dataExport` / `dataImportPreview` / `dataImport`；`WRITE_OPS` 增加 `dataImport`；导入写事件日志 `data_import` |
+| `controllers/tools.js` | 新增工具 `voucher_data_export` / `voucher_data_import`（默认只预览，confirm=true 才写库） |
+| `views/client.js` | 设置页新增「数据同步」卡片：导出（下载 JSON + 复制 JSON）、选择同步文件（预览表/行数/可匹配数）、按合并方式导入、按整体替换导入（先备份） |
+| `test/data-sync.test.mjs` | 新增 9 组用例：导出范围与脱敏、格式校验、预览不写库、merge/replace、密钥保护、草稿按 gid 对齐、工具层 |
+| `package.json` | 版本 0.3.2 |
+
+口径：
+- 导出排除上游商品快照 `voucher_goods`（体积大、可随时重新同步）与机器专属缓存（余额/账号/上次同步时间/assistant 会话/notifyToken/skills.installed 等）。
+- `appSecret` 默认不导出；导入默认不用文件里的密钥覆盖本机密钥，需 `includeSecrets:true`。
+- 导入在单个 SQLite 事务内完成，失败整体回滚；`replace` 先 `VACUUM INTO` 备份当前库（备份路径随返回给出）。
+- 合并语义：按业务键对齐——本机已有对应行整行覆盖为导入值，没有则插入，本机独有的行保留；再次导入幂等。

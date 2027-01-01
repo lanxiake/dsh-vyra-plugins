@@ -1,4 +1,4 @@
-// 卡券管理：给 AI 用的工具集（前缀 voucher_）。
+﻿// 卡券管理：给 AI 用的工具集（前缀 voucher_）。
 //
 // 与闲鱼客服插件约定一致：execute 返回 { ok, data }，render 成 JSON 文本。
 // 写操作（publish / priceApply / offline / refund / void）需显式 confirm=true。
@@ -6,6 +6,7 @@ function text(value) {
   return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 }
 import { checkCompliance, syncComplianceDocs, buildCopyPrompt as buildCopyPromptBase } from './compliance.js'
+import { collectExport, previewImport, applyImport } from './data-sync.js'
 import { priceFor, suggestedPrice, evaluatePriceChange, pricingExplain } from './publisher.js'
 import {
   RECOMMENDED_POLICY, DEFAULT_MARKUP_MODE, DEFAULT_STATUS_CHECK_SECONDS, DEFAULT_NOTIFY_DESKTOP,
@@ -674,6 +675,45 @@ export function createVoucherTools({ store, shop, cli, publisher, fulfill, sync,
       async run(args) {
         const gid = String(args.gid || '')
         return gid ? store.salesSummary({ gid }) : { ...store.salesSummary(), ordersSummary: store.orderSummary() }
+      },
+    }),
+
+    definition({
+      name: 'voucher_data_export',
+      description: '导出卡券管理业务数据为同步 JSON（草稿、已上架绑定、订单、改价历史、上游调价、规范规则、销售统计、事件日志、加价模板与设置），用于在另一台设备的设置 → 数据同步里导入。默认不含商户密钥 appSecret、机器专属缓存与上游商品快照；includeSecrets=true 才带密钥。只读本地库。',
+      parameters: {
+        type: 'object',
+        properties: {
+          includeSecrets: { type: 'boolean', description: 'true 时把 appSecret 也导出（默认 false，建议不传）' },
+          tables: { type: 'array', items: S, description: '只导出指定表（可选）；不传=全部业务表' },
+        },
+      },
+      async run(args) {
+        return collectExport({ store, includeSecrets: args.includeSecrets === true, tables: Array.isArray(args.tables) ? args.tables : null })
+      },
+    }),
+
+    definition({
+      name: 'voucher_data_import',
+      description: '把另一台设备导出的同步 JSON 导入本机（与设置 → 数据同步同源）。默认只预览（confirm=false）：返回各表行数、本机现有数与可匹配数；confirm=true 才写库，mode=merge（默认，按主键覆盖现有行、保留本机独有）或 replace（先备份当前库再清空业务表重建）。includeSecrets=true 才用文件里的 appSecret 覆盖本机密钥。写库为真实写操作，必须用户确认。',
+      parameters: {
+        type: 'object',
+        properties: {
+          bundle: { type: 'object', description: '导出 JSON（format=dsh-vyra-card-voucher.sync）' },
+          mode: { type: 'string', enum: ['merge', 'replace'] },
+          confirm: { type: 'boolean', description: 'true 才真正写库；默认 false 仅预览' },
+          includeSecrets: { type: 'boolean' },
+        },
+        required: ['bundle'],
+      },
+      async run(args) {
+        const bundle = args.bundle
+        if (args.confirm !== true) return previewImport({ store, bundle })
+        return applyImport({
+          store, bundle, mode: args.mode === 'replace' ? 'replace' : 'merge',
+          confirm: true, includeSecrets: args.includeSecrets === true,
+          backupFile: `${store.path || ''}.backup-before-import-${Date.now()}.sqlite`,
+        })
       },
     }),
   ]

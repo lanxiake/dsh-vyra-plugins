@@ -274,6 +274,29 @@ const MIGRATIONS = {
   ],
 }
 
+// ---- 数据同步表清单与主键（与 controllers/data-sync.js 的 SYNC_TABLES 保持一致）----
+// pk 用于导出排序与旧逻辑兜底；natural 是跨设备对齐用的业务键：
+// 自增 id 每台机器各自分配，不跨设备；导入时按 natural 找到本机对应行，整行更新或插入。
+const SYNC_PK = {
+  voucher_categories: { pk: ['dir_id'] },
+  voucher_drafts: { pk: ['id'], auto: true, natural: ['gid'] },
+  voucher_bindings: { pk: ['xianyu_item_id'] },
+  voucher_orders: { pk: ['order_no'] },
+  voucher_price_history: { pk: ['id'], auto: true, natural: ['gid', 'changed_at', 'reason', 'old_cost', 'new_cost'] },
+  voucher_goods_price_log: { pk: ['id'], auto: true, natural: ['gid', 'changed_at', 'source', 'old_cost', 'new_cost'] },
+  voucher_upstream_price_changes: { pk: ['gid', 'changed_at', 'old_price', 'new_price'] },
+  voucher_compliance_docs: { pk: ['key'] },
+  voucher_compliance_rules: { pk: ['code'] },
+  voucher_sales: { pk: ['date', 'gid'] },
+  voucher_events: { pk: ['id'], auto: true, natural: ['created_at', 'kind', 'order_no', 'gid', 'message'] },
+  voucher_markup_tiers: { pk: ['template_id'] },
+  voucher_audit: { pk: ['id'], auto: true, natural: ['ts', 'action', 'target', 'detail'] },
+  voucher_settings: { pk: ['key'] },
+}
+const SYNC_NATURAL = Object.fromEntries(Object.entries(SYNC_PK).map(([t, info]) => [t, info.natural || info.pk]))
+const SYNC_AUTO = new Set(Object.entries(SYNC_PK).filter(([, info]) => info.auto).map(([t]) => t))
+const SYNC_TABLE_NAMES = Object.keys(SYNC_PK)
+
 function migrate(db) {
   for (const [table, cols] of Object.entries(MIGRATIONS)) {
     const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name))
@@ -381,6 +404,140 @@ export function createVoucherStore(file) {
   return {
     path,
     close: () => db.close(),
+
+    // ---- 数据同步：通用表读写（导出/导入用）----
+    /** 当前库里实际存在的、属于同步范围的业务表（排除内部表与上游快照 voucher_goods）。 */
+    syncTables() {
+      const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+      const have = new Set(rows.map((r) => String(r.name)))
+      return SYNC_TABLE_NAMES.filter((name) => have.has(name))
+    },
+    /** 读整张表的全部行（按主键排序，导出结果稳定）。 */
+    listTableRows(table) {
+      if (!SYNC_TABLE_NAMES.includes(table)) throw new Error(`不支持的数据表：${table}`)
+      return db.prepare(`SELECT * FROM ${table}`).all()
+    },
+    countTableRows(table) {
+      if (!SYNC_TABLE_NAMES.includes(table)) throw new Error(`不支持的数据表：${table}`)
+      return Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n || 0)
+    },
+    /** 按主键查一行是否存在。 */
+    findRow(table, pk) {
+      if (!SYNC_TABLE_NAMES.includes(table)) return null
+      const info = SYNC_PK[table]
+      if (!info) return null
+      const where = info.pk.map((k) => `${k} = ?`).join(' AND ')
+      const args = info.pk.map((k) => pk?.[k])
+      if (args.some((v) => v === undefined || v === null)) return null
+      return db.prepare(`SELECT * FROM ${table} WHERE ${where} LIMIT 1`).get(...args) || null
+    },
+    /**
+     * 把另一台设备导出的数据写进本库（单事务）。
+     * - merge：按业务键对齐——本机已有的对应行整行更新为导入值；没有就插入；本机独有的行保留。
+     * - replace：先清空被导入的表，再按导出数据重建（事务失败整体回滚）。
+     * 自增主键（id）跨设备可能撞号：导入时按 SYNC_NATURAL 找到本机对应行（id 保持不变），
+     * 新插入的行不采用导出 id，交给 SQLite 重新分配；没有业务键的表（如 voucher_settings）按主键 upsert。
+     */
+    importTables({ mode = 'merge', rowsOf = () => [], tables = [] } = {}) {
+      const summary = []
+      const errors = []
+      const wanted = (Array.isArray(tables) && tables.length ? tables : SYNC_TABLE_NAMES)
+        .filter((t) => SYNC_TABLE_NAMES.includes(t))
+      const run = () => {
+        try {
+          if (mode === 'replace') {
+            for (const table of wanted) db.exec(`DELETE FROM ${table}`)
+          }
+          for (const table of wanted) {
+            const rows = rowsOf(table) || []
+            const info = SYNC_PK[table]
+            const auto = SYNC_AUTO.has(table)
+            const cols = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => String(r.name)))
+            const natural = (SYNC_NATURAL[table] || []).filter((k) => cols.has(k))
+            const pkCols = natural.length ? natural : (info ? info.pk.filter((k) => cols.has(k)) : [])
+            const stmtCache = new Map()
+            let written = 0
+            let skipped = 0
+            let updated = 0
+            const stmtOf = (sql) => {
+              let stmt = stmtCache.get(sql)
+              if (!stmt) { stmt = db.prepare(sql); stmtCache.set(sql, stmt) }
+              return stmt
+            }
+            const findExisting = (row) => {
+              if (!pkCols.length) return null
+              const where = pkCols.map((k) => `${k} = ?`).join(' AND ')
+              return db.prepare(`SELECT * FROM ${table} WHERE ${where} LIMIT 1`).get(...pkCols.map((k) => row[k])) || null
+            }
+            for (const row of rows) {
+              try {
+                if (!row || typeof row !== 'object') { skipped += 1; continue }
+                const keys = Object.keys(row).filter((k) => cols.has(k))
+                if (!keys.length) { skipped += 1; continue }
+                const existing = mode === 'merge' ? findExisting(row) : null
+                const existed = Boolean(existing)
+                if (existed && existing.id != null) {
+                  // 整行更新本机已有行（自增表 id 不变；非自增表按主键 UPDATE，避免主键冲突）
+                  const updCols = auto ? keys.filter((k) => k !== 'id') : keys
+                  if (!updCols.length) { skipped += 1; continue }
+                  const whereCol = auto ? 'id' : (info ? info.pk[0] : null)
+                  if (!whereCol) { skipped += 1; continue }
+                  const whereVal = auto ? existing.id : row[whereCol]
+                  const sql = `UPDATE ${table} SET ${updCols.map((k) => `${k} = ?`).join(', ')} WHERE ${whereCol} = ?`
+                  const changed = stmtOf(sql).run(...updCols.map((k) => row[k]), whereVal).changes
+                  if (changed > 0) { written += 1; updated += 1 } else skipped += 1
+                  continue
+                }
+                // 插入：自增 id 不采用导出值（跨设备会撞号），其余列照写
+                const insertCols = auto ? keys.filter((k) => k !== 'id') : keys
+                if (!insertCols.length) { skipped += 1; continue }
+                let sql = `INSERT INTO ${table} (${insertCols.join(', ')}) VALUES (${insertCols.map(() => '?').join(', ')})`
+                const conflictCols = (info && Array.isArray(info.pk) ? info.pk : []).filter((k) => cols.has(k) && insertCols.includes(k))
+                if (conflictCols.length) {
+                  const updateCols = insertCols.filter((k) => !conflictCols.includes(k))
+                  if (updateCols.length) {
+                    sql += ` ON CONFLICT(${conflictCols.join(', ')}) DO UPDATE SET ` +
+                      updateCols.map((k) => `${k} = excluded.${k}`).join(', ')
+                  } else {
+                    sql += ` ON CONFLICT(${conflictCols.join(', ')}) DO NOTHING`
+                  }
+                }
+                const changed = stmtOf(sql).run(...insertCols.map((k) => row[k])).changes
+                if (changed > 0) written += 1
+                else skipped += 1
+              } catch (err) {
+                skipped += 1
+                if (errors.length < 30) errors.push(`${table}: ${String(err?.message || err)}`)
+              }
+            }
+            summary.push({ table, total: rows.length, written, skipped, updated })
+          }
+          return true
+        } catch (err) {
+          errors.push(String(err?.message || err))
+          return false
+        }
+      }
+      db.exec('BEGIN')
+      let ok = false
+      try {
+        ok = run()
+        if (ok) db.exec('COMMIT')
+        else db.exec('ROLLBACK')
+      } catch (err) {
+        try { db.exec('ROLLBACK') } catch { /* 忽略 */ }
+        errors.push(String(err?.message || err))
+        ok = false
+      }
+      return { ok, summary, errors }
+    },
+    /** 把当前 sqlite 文件整库备份一份（VACUUM INTO，WAL 下也安全），返回备份路径。 */
+    backupToFile(target) {
+      const file = target || `${path}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}`
+      mkdirSync(dirname(file), { recursive: true })
+      db.exec(`VACUUM INTO '${String(file).replace(/'/g, "''")}'`)
+      return file
+    },
 
     getSetting(key, fallback = '') {
       const row = db.prepare('SELECT value FROM voucher_settings WHERE key = ?').get(String(key))

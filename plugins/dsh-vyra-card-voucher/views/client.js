@@ -1,4 +1,4 @@
-// 卡券管理面板：侧边栏「卡券管理」+ 选品/草稿/已上架/订单/价格/设置 六个页签。
+﻿// 卡券管理面板：侧边栏「卡券管理」+ 选品/草稿/已上架/订单/价格/设置 六个页签。
 // 所有读写走 host 的 /api/card-voucher/rpc；查询只读本地库，只有点同步/刷新账户/拉取规范才访问远程。
 // 本轮：右滑详情抽屉、全列表分页(20/50/100，默认20)、主题自适应(深/浅色下拉与输入控件)、
 //       定价策略与上游调价、AI 文案提示词与合规二次校验、绑定改价真实同步闲鱼。
@@ -349,6 +349,10 @@ window.__ModuleLoader__.load({
       const [syncAll, setSyncAll] = useState(null)
       const [complianceData, setComplianceData] = useState({ rules: [], docs: [], meta: {} })
       const [promptModal, setPromptModal] = useState(null)
+      // 数据同步（导出/导入）
+      const [dataDeliver, setDataDeliver] = useState(null) // { text, count, name }
+      const [dataImportPreview, setDataImportPreview] = useState(null) // { bundle, preview, fileName }
+      const [dataImportBusy, setDataImportBusy] = useState('')
 
       // 选品
       const [goodsFilter, setGoodsFilter] = useState({ q: '', category: '', state: '', bind: '', goodsType: '', priceMin: '', priceMax: '', costMin: '', costMax: '', salesMin: '', sort: '' })
@@ -1481,6 +1485,62 @@ window.__ModuleLoader__.load({
         try { const r = await rpc({ op: 'syncOffline', confirm: true }); say(`已自动下架 ${r.offlined?.length || 0} 个`); await loadBindings(bindingsPg); await loadGoods(goodsFilter, goodsPg) } catch (e) { fail(e) }
       }
 
+      // ---------- 数据同步（导出 / 导入，跨设备迁移）----------
+      const exportDataTo = async () => {
+        try {
+          const bundle = await rpc({ op: 'dataExport', includeSecrets: false })
+          const text = JSON.stringify(bundle, null, 2)
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+          const name = `card-voucher-${stamp}.json`
+          try {
+            const blob = new Blob([text], { type: 'application/json' })
+            const url = URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url; a.download = name
+            document.body.appendChild(a); a.click(); a.remove()
+            setTimeout(() => URL.revokeObjectURL(url), 4000)
+          } catch { /* 下载失败仍可复制 */ }
+          setDataDeliver({ text, count: bundle?.manifest?.totalRows || 0, name })
+          say(`已导出同步数据（${bundle?.manifest?.totalRows || 0} 行）；文件已开始下载，也可点「复制 JSON」`)
+          try { await navigator.clipboard.writeText(text) } catch { /* 剪贴板不可用则跳过 */ }
+        } catch (e) { fail(e) }
+      }
+      const copyDataExport = async () => {
+        if (!dataDeliver?.text) return
+        try { await navigator.clipboard.writeText(dataDeliver.text); say('已复制同步 JSON，可粘贴到另一台设备导入') }
+        catch (e) { fail(e) }
+      }
+      const pickDataFile = async (file) => {
+        setDataImportPreview(null)
+        if (!file) return
+        try {
+          const text = await file.text()
+          let bundle
+          try { bundle = JSON.parse(text) } catch { throw new Error('文件不是合法 JSON') }
+          const preview = await rpc({ op: 'dataImportPreview', bundle })
+          setDataImportPreview({ bundle, preview, fileName: file.name })
+          if (!preview.ok) { fail(new Error(preview.error || '同步文件校验失败')); return }
+          say(`已读取 ${file.name}：共 ${preview.totalRows} 行，含设置 ${preview.settingsCount} 项`)
+        } catch (e) { fail(e) }
+      }
+      const doImportData = async (mode) => {
+        if (!dataImportPreview?.bundle) return
+        const label = mode === 'replace' ? '整体替换（清空现有业务表后写入，导入前会自动备份当前库）' : '合并（按主键覆盖现有行、保留本机独有数据）'
+        if (!window.confirm(`确认导入并「${label}」？`)) return
+        setDataImportBusy(mode)
+        try {
+          const res = await rpc({ op: 'dataImport', bundle: dataImportPreview.bundle, mode, confirm: true, includeSecrets: false })
+          const ok = res?.ok !== false
+          const written = res?.written ?? (res.summary || []).reduce((n, x) => n + (x.written || 0), 0)
+          const skipped = res?.skipped ?? (res.summary || []).reduce((n, x) => n + (x.skipped || 0), 0)
+          if (!ok) { fail(new Error(res?.error || '导入失败')); return }
+          say(`导入完成：写入 ${written} 行，跳过 ${skipped} 行${res.backup ? `；导入前备份已保存到 ${res.backup}` : ''}`)
+          setDataImportPreview(null)
+          await loadAll()
+        } catch (e) { fail(e) }
+        finally { setDataImportBusy('') }
+      }
+
       // ---------- 设置 / 连接 / 规范 ----------
       const setS = (k, v) => setSettings({ ...settings, [k]: v })
       const updateTier = (idx, patch) => {
@@ -2272,6 +2332,42 @@ window.__ModuleLoader__.load({
               h('td', { style: S.td }, h('div', null, r.title), h('div', { style: S.tiny }, r.content)),
               h('td', { style: { ...S.td, fontSize: '12px', maxWidth: '220px' } }, (r.keywords || []).join('、') || '—'),
               h('td', { style: { ...S.td, fontSize: '11px', color: P.muted } }, r.source))))))),
+        h('div', { style: S.card, 'data-cv-data-sync': '1' },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' } },
+            h('span', { style: { fontWeight: 600, flex: 1 } }, '数据同步（导出 / 导入到其他设备）'),
+            h('span', { style: S.tiny }, '与闲鱼猎手同样的 JSON 迁移方式')),
+          h('div', { style: { ...S.muted, marginBottom: '8px', fontSize: '12px' } },
+            '导出包含草稿、已上架绑定、订单、改价历史、上游调价、规范规则、销售统计、事件日志、加价模板与设置（不含商户密钥 appSecret、机器专属缓存和上游商品快照）。把 JSON 文件带到另一台设备的「设置 → 数据同步」，选文件预览后按「合并」或「整体替换」导入。'),
+          h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '8px' } },
+            h('button', { style: S.primary, onClick: exportDataTo, 'data-cv-data-export': '1' }, '导出同步数据（下载 JSON）'),
+            dataDeliver && h('button', { style: S.btn, onClick: copyDataExport }, '复制 JSON'),
+            h('span', { style: S.tiny }, '导入：'),
+            h('label', { style: { ...S.btn, display: 'inline-block' } },
+              '选择同步文件',
+              h('input', {
+                type: 'file', accept: '.json,application/json', style: { display: 'none' }, 'data-cv-data-file': '1',
+                onChange: (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; pickDataFile(f) },
+              })),
+          ),
+          dataDeliver && h('div', { style: { ...S.muted, fontSize: '12px', marginBottom: '6px' } },
+            `已导出 ${dataDeliver.count} 行，文件名 ${dataDeliver.name}；文件已下载，也可点「复制 JSON」粘贴到另一台设备。`),
+          dataImportPreview && dataImportPreview.preview?.ok && h('div', { style: { ...S.info, marginBottom: '8px' } },
+            h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, `同步文件预览 · ${dataImportPreview.fileName || ''}`),
+            h('div', { style: { ...S.muted, fontSize: '12px', marginBottom: '6px' } },
+              `共 ${dataImportPreview.preview.totalRows} 行；导入前请选择方式：合并=按主键覆盖现有行并保留本机独有数据；整体替换=先清空现有业务表再写入（会先自动备份当前库）。`),
+            h('div', { style: S.wrap, maxHeight: '220px', overflowY: 'auto', marginBottom: '8px' }, h('table', { style: S.table },
+              h('thead', null, h('tr', null, h('th', { style: S.th }, '数据表'), h('th', { style: S.th }, '文件行数'), h('th', { style: S.th }, '本机现有'), h('th', { style: S.th }, '可匹配'))),
+              h('tbody', null, (dataImportPreview.preview.tables || []).filter((t) => t.rows > 0).map((t) => h('tr', { key: t.table },
+                h('td', { style: S.td }, t.label || t.table),
+                h('td', { style: S.td }, String(t.rows)),
+                h('td', { style: S.td }, String(t.existing)),
+                h('td', { style: S.td }, String(t.matches))))))),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } },
+              h('button', { style: S.primary, onClick: () => doImportData('merge'), disabled: !!dataImportBusy, 'data-cv-data-import-merge': '1' }, dataImportBusy === 'merge' ? '导入中…' : '按合并方式导入'),
+              h('button', { style: S.btn, onClick: () => doImportData('replace'), disabled: !!dataImportBusy, 'data-cv-data-import-replace': '1' }, dataImportBusy === 'replace' ? '导入中…' : '按「整体替换」导入（先备份，仅用于全新设备）'),
+              h('button', { style: S.btn, onClick: () => setDataImportPreview(null) }, '取消'))),
+          dataImportPreview && !dataImportPreview.preview?.ok && h('div', { style: S.err },
+            `同步文件校验失败：${dataImportPreview.preview?.error || '未知错误'}`)),
         h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '14px' } },
           h('button', { style: S.primary, onClick: saveSettings }, '保存设置'),
           h('span', { style: S.muted }, '保存后即时生效（无需重启）')),

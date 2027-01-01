@@ -1,4 +1,4 @@
-# dsh-vyra-card-voucher
+﻿# dsh-vyra-card-voucher
 
 > DeepSeek Harness 插件：**卡券管理**。对接 卡易信 / 云鲲卡券站（商户 API 3.0），做到和「阿奇索」一样的自动发货：
 > 站内商品 → 闲鱼草稿 → 发布 → 自动绑定 → 买家拍下自动下单取卡密 → 发消息 → 确认发货；
@@ -24,6 +24,7 @@
 - **价格/利润同步**：站内改价 → 改价预览 → 应用改价（真实写闲鱼）+ 价格历史；每个订单/商品都算利润；销售数量 = 站内销量 + 本地成交。
 - **下架同步**：站内下架/无货 → 自动下架对应闲鱼商品；也可手动上下架。
 - **数据**：全部落 `~/.dsh/card-voucher/data.sqlite`（商品快照/草稿/绑定/订单/价格历史/销售/事件/设置）。
+- **数据同步（跨设备）**：设置 → 数据同步，把业务数据导出成一份 JSON（草稿/绑定/订单/改价历史/上游调价/规范规则/销售/事件/加价模板/设置，不含商户密钥与上游商品快照），在另一台设备选文件预览后按「合并」或「整体替换」导入；替换前自动备份当前库。AI 侧对应工具 `voucher_data_export` / `voucher_data_import`。
 - **面板**：侧栏「卡券管理」，六个页签（选品/草稿/已上架/订单/价格/设置）。
 - **AI 工具**：`voucher_*` 系列（商品/草稿/发布/绑定/合规/价格/订单/统计），写操作需 `confirm=true`。
 
@@ -45,7 +46,8 @@ lib/compliance.js   闲鱼社区规范校验
 lib/publisher.js    草稿/发布/下架/改价
 lib/fulfill.js      自动发货编排
 lib/sync.js         价格/销售/分类同步
-lib/tools.js        AI 工具
+controllers/data-sync.js  数据同步（导出/导入）
+controllers/tools.js     AI 工具
 docs/               需求与设计文档
 prototype/index.html 可点击原型
 test/selfcheck.mjs  自检（假 shop/cli，不碰真实账号）

@@ -1,4 +1,4 @@
----
+﻿---
 name: card-voucher
 description: 卡券管理插件（dsh-vyra-card-voucher）的完整操作手册：卡易信选品与本地库、闲鱼草稿/合规/发布、自动发货与订单售后、分段加价与调价策略、商品状态一致性检测与通知。需要查询或操作卡券、闲鱼虚拟商品、订单、价格、规范时先读本技能。
 ---
@@ -106,7 +106,16 @@ voucher_notifications({ state:'unread', page:1, pageSize:20 }) → 查看状态�
 - 改了策略用 `voucher_settings_set({ autoOffline:true/false, statusCheckSeconds:600 })`。
 - 旧工具 `voucher_sync_offline({ confirm:true })` 只根据本地已同步状态下架，不重新查上游；优先用 `voucher_status_check`。
 
-### 2.6 已上架商品的编辑、上下架与改价
+### 2.6 数据同步（导出 / 导入到其他设备）
+
+把本机卡券管理的业务数据导出成一份 JSON（与闲鱼猎手同样的迁移方式），在另一台设备的「设置 → 数据同步」导入：
+- 导出：`voucher_data_export({})` → 返回 `{manifest, data}`（草稿/绑定/订单/改价历史/上游调价/规范规则/销售/事件/加价模板/设置；**不含**商户密钥 appSecret、机器专属缓存、上游商品快照 voucher_goods）。`includeSecrets:true` 才带密钥。
+- 预览：`voucher_data_import({ bundle })`（默认 confirm=false）→ 各表行数、本机现有数、可匹配数，不写库。
+- 导入：`voucher_data_import({ bundle, confirm:true, mode:'merge'|'replace' })`；merge=按业务键覆盖现有行、保留本机独有；replace=先备份当前库再清空业务表重建（先在文件/对话里确认）。
+- 自增 id 不跨设备：草稿按 gid、改价历史/调价日志/事件/审计按业务键对齐，导入不会串行到本机已有行。
+- 面板入口：设置页「数据同步」卡片（导出下载/复制 JSON、选文件预览、合并/整体替换导入）。
+
+### 2.7 已上架商品的编辑、上下架与改价
 
 - 查看：`voucher_bindings_list({ page, pageSize })`（返回与草稿同字段的 `images/description/original_price/stock/delivery/post_price/specs/sku_rows/edit_draft`）。
 - 手动绑定（不通过草稿发布时）：`voucher_bind({ xianyuItemId, gid, title?, salePrice?, template? })`（会做合规校验）。
@@ -128,7 +137,7 @@ voucher_listings_batch_status({ action:'online'|'offline', itemIds:[...], confir
 - 分类（站内分类 / 闲鱼分类回显）只读，不能通过编辑修改。
 - 按策略批量改价仍用 `voucher_price_apply({ confirm:true, force:true })`；单商品改价可直接 `voucher_listing_edit({..., price, saveDraft:false, confirm:true })`。
 
-### 2.7 闲鱼规范库
+### 2.8 闲鱼规范库
 
 ```
 voucher_compliance_rules()                  → 本地规范规则（block/warn）与文档版本
